@@ -3,7 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../shared/database.types';
 import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
-type Db = SupabaseClient<Database>;
+// Untyped client: these tests loop over tables generically.
+type Db = SupabaseClient;
 type Table = keyof Database['public']['Tables'];
 
 // User B must not be able to read or change any of user A's rows, in any table or in storage.
@@ -14,13 +15,13 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
   const filePath = `${DEV_USER_ID}/rls-test/syllabus.txt`;
 
   beforeAll(async () => {
-    a = await signIn('dev@stayahead.local');
-    b = await signIn('other@stayahead.local');
+    a = (await signIn('dev@stayahead.local')) as unknown as Db;
+    b = (await signIn('other@stayahead.local')) as unknown as Db;
 
     const one = async (table: Table, row: Record<string, unknown>) => {
-      const { data, error } = await a.from(table).insert(row as never).select('id').single();
+      const { data, error } = await a.from(table).insert(row).select('id').single();
       if (error) throw new Error(`${table}: ${error.message}`);
-      ids[table] = (data as { id: string }).id;
+      ids[table] = data.id;
     };
     await one('semesters', { name: 'RLS semester', start_date: '2026-01-01', end_date: '2026-05-01' });
     await one('classes', { name: 'RLS class', semester_id: ids.semesters, start_date: '2026-01-01', end_date: '2026-05-01' });
@@ -58,7 +59,7 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     const read = await b.from(table).select('*').eq('id', id);
     expect(read.data).toEqual([]);
 
-    const changed = await b.from(table).update({ created_at: '2000-01-01T00:00:00Z' } as never).eq('id', id).select('id');
+    const changed = await b.from(table).update({ created_at: '2000-01-01T00:00:00Z' }).eq('id', id).select('id');
     expect(changed.data ?? []).toEqual([]);
 
     const deleted = await b.from(table).delete().eq('id', id).select('id');
@@ -70,7 +71,7 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
 
   it('profiles: B sees only its own profile and cannot change A’s', async () => {
     const all = await b.from('profiles').select('user_id');
-    expect(all.data?.map((r) => r.user_id)).toEqual([OTHER_USER_ID]);
+    expect(all.data?.map((r: { user_id: string }) => r.user_id)).toEqual([OTHER_USER_ID]);
     const changed = await b.from('profiles').update({ scratch_pad: 'hacked' }).eq('user_id', DEV_USER_ID).select('user_id');
     expect(changed.data ?? []).toEqual([]);
   });
