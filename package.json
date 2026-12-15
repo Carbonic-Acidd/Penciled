@@ -10,12 +10,12 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
+    "test:e2e": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('npx playwright test',{stdio:'inherit'})\"",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:types": "supabase gen types typescript --local > shared/database.types.ts",
-    "e2e:install": "playwright install chromium",
+    "e2e:install": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('npx playwright install chromium',{stdio:'inherit'})\"",
     "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {

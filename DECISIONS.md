@@ -16,3 +16,11 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Weekly event occurrences** fall on the chosen weekdays on or after the event's first date (`starts_at`), at the same local time.
 - **DST edge cases:** a wall time skipped by spring-forward (02:30) resolves to the later side (03:30); a repeated fall-back time resolves to its first occurrence.
 - **Seed data is relative to "now"** so the calendar always has current content after `npm run db:reset`.
+
+## UI
+- **Week and day views are time-ordered lists per day** (7 columns on laptop, stacked on phone), not an hour grid. Plain and readable now; an hour grid is design work for later.
+- **Projects render as due-time markers** like assignments and quizzes (they have a due date, not a time block). Exams render as blocks (default 60 min if no length).
+- **Calendar view + date live in the URL** (`/?view=week&date=2026-12-15`), so back/forward and reloads keep your place.
+- **Type toggles are saved in `profiles.hidden_types`**, so they follow you between phone and laptop.
+- **Completing a class marks every meeting of that class on that date** (per-date completion key); a class rarely meets twice a day.
+- **Playwright browsers live in `node_modules`** (`PLAYWRIGHT_BROWSERS_PATH=0`, set by the `e2e:install` / `test:e2e` scripts), so nothing is installed outside the project.

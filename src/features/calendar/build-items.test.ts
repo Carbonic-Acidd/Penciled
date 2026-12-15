@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { buildItems, groupByDate, type CalendarData } from './build-items';
+
+const NY = 'America/New_York';
+const base = { user_id: 'u', created_at: '', updated_at: '' };
+
+const data: CalendarData = {
+  classes: [
+    {
+      ...base, id: 'c1', semester_id: 's', name: 'Algebra', color: '#16a34a', start_date: '2026-03-01', end_date: '2026-03-31',
+      teacher: null, teacher_email: null, teacher_phone: null, location: 'Richards', syllabus_path: null,
+      class_patterns: [{ ...base, id: 'p1', class_id: 'c1', kind: 'meeting', weekdays: [1], start_time: '10:30:00', end_time: '11:35:00', location: null }],
+    },
+  ],
+  events: [
+    {
+      ...base, id: 'e1', title: 'Trip', starts_at: '2026-03-06T19:00:00Z', duration_minutes: 2880, repeat: 'once', weekdays: [], repeat_until: null,
+      color: null, location: null, notes: null, link: null, is_completed: false, completed_at: null, source: 'manual', is_edited: false,
+    },
+  ],
+  coursework: [
+    {
+      ...base, id: 'w1', class_id: 'c1', kind: 'assignment', title: 'HW 5', due_at: '2026-03-10T03:59:00Z', duration_minutes: null, details: null,
+      progress: null, is_completed: true, completed_at: null, source: 'canvas', is_edited: false, canvas_assignment_id: 5, canvas_url: null, canvas_fingerprint: null,
+    },
+  ],
+  completions: [{ id: 'x', user_id: 'u', created_at: '', class_id: 'c1', event_id: null, occurrence_date: '2026-03-09' }],
+};
+
+describe('buildItems', () => {
+  const items = buildItems(data, '2026-03-08', '2026-03-14', NY);
+
+  it('marks a completed class meeting only on its date and gives coursework the class color', () => {
+    const cls = items.filter((i) => i.type === 'class');
+    expect(cls.map((i) => [i.date, i.isCompleted])).toEqual([['2026-03-09', true]]);
+    const hw = items.find((i) => i.type === 'assignment')!;
+    expect(hw).toMatchObject({ date: '2026-03-09', isMarker: true, isCompleted: true, color: '#16a34a', endsAt: null });
+  });
+
+  it('shows a multi-day event on each day it covers', () => {
+    const byDate = groupByDate(items, '2026-03-08', '2026-03-14', NY);
+    expect(byDate.get('2026-03-08')?.map((i) => i.title)).toEqual(['Trip']);
+    expect(byDate.has('2026-03-09') && byDate.get('2026-03-09')!.some((i) => i.title === 'Trip')).toBe(false);
+  });
+
+  it('hides toggled-off types', () => {
+    expect(buildItems(data, '2026-03-08', '2026-03-14', NY, ['class', 'event']).map((i) => i.type)).toEqual(['assignment']);
+  });
+});
