@@ -1,0 +1,30 @@
+import { z } from 'zod';
+
+const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
+
+/** Editable fields per review kind ("edit before approving"). Unknown keys are dropped. */
+export const reviewEditSchemas = {
+  coursework_new: z.object({
+    title: z.string().trim().min(1), kind: z.enum(['assignment', 'quiz', 'exam', 'project']), due_at: z.iso.datetime({ offset: true }),
+    class_id: z.guid(), duration_minutes: z.number().int().positive().nullable(), details: z.string().nullable(),
+  }).partial(),
+  coursework_change: z.object({
+    title: z.string().trim().min(1), kind: z.enum(['assignment', 'quiz', 'exam', 'project']), due_at: z.iso.datetime({ offset: true }),
+  }).partial(),
+  office_hours: z.object({
+    weekdays: z.array(z.number().int().min(0).max(6)).min(1), start_time: time, end_time: time, location: z.string().nullable(),
+  }).partial(),
+  teacher_contact: z.object({
+    teacher: z.string().nullable(), teacher_email: z.string().nullable(), teacher_phone: z.string().nullable(),
+  }).partial(),
+} as const;
+
+export type ReviewKind = keyof typeof reviewEditSchemas;
+
+export const reviewRequestSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  ids: z.array(z.guid()).min(1).max(500),
+  edits: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+});
+
+export type ReviewResult = { approved: number; rejected: number; failed: { id: string; error: string }[] };

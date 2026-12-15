@@ -40,3 +40,15 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **The quick-add endpoint accepts either a session JWT (in-app bar) or the quick-add token**. Token requests use the service client, so server code always filters by `user_id` explicitly.
 - **Laptop voice input** uses the browser's Web Speech API when available (mic button); iPhone voice goes through the Shortcut's dictation.
 - **Notification/toast links open the item** with `/?view=day&date=…&open=<item key>`.
+
+## Canvas + review
+- **No `api/canvas-courses` endpoint** (it was in the plan): the course list lives in `canvas_courses`, which the browser reads and updates (matching) directly under RLS. One less endpoint.
+- **Courses are auto-matched once by course code** ("CS 3500" ↔ a class named "CS 3500 …") on first sight; anything else waits as "Don't import" until matched in Settings. Assignments of unmatched courses are skipped, not queued.
+- **Exam names beat quiz type**: a Canvas quiz named "Midterm" is classified as an exam.
+- **Change detection uses a fingerprint** of title, due date, kind and URL. Submission state is not part of it, so submitting doesn't create a review item; it completes the stored item directly (and a brand-new already-submitted item arrives pre-completed when approved).
+- **A fingerprint already pending, rejected or approved is never re-queued.** This keeps rejected items hidden until Canvas changes them, and also means an approved item you later delete doesn't come back unless Canvas changes it.
+- **A newer Canvas version replaces an older one still pending** in the review list.
+- **"Approve all" approves everything except likely duplicates, which it rejects** ("reject pre-selected"); each duplicate row also shows Reject first with "Approve anyway".
+- **Edits before approval are validated per kind** with Zod (`shared/review.ts`). IDs are validated as GUIDs, not strict RFC UUIDs, because the seed uses readable fixed IDs.
+- **Sync always runs with the service client** (it needs the encrypted token); every query filters by `user_id`.
+- **The daily cron syncs users with a saved token**; with `CANVAS_USE_FIXTURES=true` it syncs everyone (local dev).

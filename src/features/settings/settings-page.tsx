@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CanvasSettings } from './canvas-settings';
 import { api } from '../../lib/api';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -53,6 +54,7 @@ export function SettingsPage() {
           {zones.map((z) => <option key={z}>{z}</option>)}
         </select>
       </section>
+      <CanvasSettings />
       <section className="card" id="quick-add">
         <h3>Quick add from anywhere</h3>
         <TokenReset

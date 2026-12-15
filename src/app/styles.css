@@ -82,3 +82,10 @@ ul.plain li { padding: 4px 0; }
 .toast .muted { color: #bbb; }
 .toast .close { border: none; background: none; color: #fff; font-size: 1.2em; }
 code, .secret { word-break: break-all; background: #f4f4f4; padding: 2px 4px; border-radius: 3px; }
+
+/* Review */
+.tag { font-size: 0.75em; background: #eee; border-radius: 3px; padding: 1px 5px; }
+.tag.warn { background: #fef3c7; color: #92400e; }
+button.primary { background: #222; color: #fff; border-color: #222; }
+.review-item > div { margin: 3px 0; }
+.badge { background: #b91c1c; color: #fff; border-radius: 8px; padding: 0 6px; font-size: 0.8em; margin-left: 3px; }

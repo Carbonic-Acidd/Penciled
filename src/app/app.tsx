@@ -9,9 +9,11 @@ import { ClassesPage } from '../features/classes/classes-page';
 import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
 import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAddBar } from '../features/quick-add/quick-add-bar';
+import { ReviewPage } from '../features/review/review-page';
 import { SettingsPage } from '../features/settings/settings-page';
 import { Link, matchPath, usePath } from '../lib/router';
 import { supabase } from '../lib/supabase';
+import { usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
 
@@ -28,11 +30,14 @@ const routes: Route[] = [
   ['/coursework/new', () => <CourseworkFormPage />],
   ['/coursework/:id', (p) => <CourseworkFormPage key={p.id} id={p.id} />],
   ['/settings', () => <SettingsPage />],
+  ['/review', () => <ReviewPage />],
 ];
 
 export function App() {
   const session = useSession();
   const path = usePath();
+  useSyncOnOpen(!!session);
+  const pending = usePendingReviewCount(!!session);
   if (session === undefined) return null;
   if (!session) return <LoginPage />;
 
@@ -50,6 +55,7 @@ export function App() {
       <nav className="nav">
         <Link to="/">Calendar</Link>
         <Link to="/classes">Classes</Link>
+        <Link to="/review">Review{pending > 0 && <span className="badge">{pending}</span>}</Link>
         <Link to="/settings">Settings</Link>
         <span className="spacer" />
         <button type="button" className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
