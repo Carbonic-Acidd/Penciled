@@ -73,3 +73,12 @@ fieldset { border: 1px solid #ddd; border-radius: 6px; margin: 8px 0; }
 .color-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 ul.plain { list-style: none; padding: 0; margin: 0; }
 ul.plain li { padding: 4px 0; }
+
+/* Quick add + toast */
+.quick-add { display: flex; gap: 6px; margin: 6px 0 10px; }
+.quick-add input { flex: 1; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom)); background: #222; color: #fff; padding: 10px 12px; border-radius: 8px; max-width: min(560px, 94vw); display: flex; gap: 8px; align-items: center; z-index: 30; }
+.toast .link { color: #93c5fd; text-align: left; }
+.toast .muted { color: #bbb; }
+.toast .close { border: none; background: none; color: #fff; font-size: 1.2em; }
+code, .secret { word-break: break-all; background: #f4f4f4; padding: 2px 4px; border-radius: 3px; }

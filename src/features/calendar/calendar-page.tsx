@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type TouchEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { todayIn } from '../../../shared/time';
 import { navigate, useSearchParams, Link } from '../../lib/router';
 import { updateProfile, useProfile } from '../../lib/use-profile';
@@ -21,6 +21,9 @@ export function CalendarPage() {
   const { from, to } = visibleRange(view, anchor);
   const { data, error, reload } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const openParam = params.get('open');
+  // Notification and toast links open an item with ?open=<item key>.
+  useEffect(() => setSelectedKey(openParam), [openParam]);
   const hidden = useMemo(() => profile?.hidden_types ?? [], [profile?.hidden_types]);
 
   const items = useMemo(() => (data ? buildItems(data, from, to, tz, hidden) : []), [data, from, to, tz, hidden]);

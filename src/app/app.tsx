@@ -8,6 +8,8 @@ import { ClassPage } from '../features/classes/class-page';
 import { ClassesPage } from '../features/classes/classes-page';
 import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
 import { EventFormPage } from '../features/events/event-form-page';
+import { QuickAddBar } from '../features/quick-add/quick-add-bar';
+import { SettingsPage } from '../features/settings/settings-page';
 import { Link, matchPath, usePath } from '../lib/router';
 import { supabase } from '../lib/supabase';
 
@@ -25,6 +27,7 @@ const routes: Route[] = [
   ['/events/:id', (p) => <EventFormPage key={p.id} id={p.id} />],
   ['/coursework/new', () => <CourseworkFormPage />],
   ['/coursework/:id', (p) => <CourseworkFormPage key={p.id} id={p.id} />],
+  ['/settings', () => <SettingsPage />],
 ];
 
 export function App() {
@@ -47,9 +50,11 @@ export function App() {
       <nav className="nav">
         <Link to="/">Calendar</Link>
         <Link to="/classes">Classes</Link>
+        <Link to="/settings">Settings</Link>
         <span className="spacer" />
         <button type="button" className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
       </nav>
+      <QuickAddBar />
       <main>{page}</main>
     </div>
   );

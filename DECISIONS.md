@@ -29,3 +29,14 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Editing a quick-added item sets `is_edited`**, which removes its Undo (CLAUDE.md: undo available until edited).
 - **Lint rule `react-hooks/set-state-in-effect` is off**: pages load data with fetch-in-`useEffect` since there's no query library, and that rule flags the pattern.
 - **Cross-feature imports are blocked by ESLint** (`no-restricted-imports` on `src/features/**`).
+
+## Quick add
+- **Parsers return local date + time strings**; the server converts them with the user's timezone. chrono gets a reference date whose machine-local fields equal the user's wall time, so it works on a UTC server.
+- **Gemini failures fall back to the rule parser** (bad key, quota, network, malformed output), so quick add never breaks because of AI.
+- **Gemini is called with plain `fetch`** and a JSON response schema; default model `gemini-2.5-flash`, override with `GEMINI_MODEL`.
+- **Missing pieces:** no date → today; no time → learned time if consistent, else the next full hour; no duration → learned, else 60 min. Coursework with no time is due 23:59 (exams 09:00).
+- **Learned defaults also copy the color** of the matching past events (cheap, and keeps "Parties" purple). Listed in the "filled" note so a wrong guess is visible.
+- **Coursework needs a coursework word and a class match** (course code like "CS 3500"/"cs3500", or a distinctive name word of 5+ letters, ignoring generic words like "design"). Otherwise the item is an event.
+- **The quick-add endpoint accepts either a session JWT (in-app bar) or the quick-add token**. Token requests use the service client, so server code always filters by `user_id` explicitly.
+- **Laptop voice input** uses the browser's Web Speech API when available (mic button); iPhone voice goes through the Shortcut's dictation.
+- **Notification/toast links open the item** with `/?view=day&date=…&open=<item key>`.
