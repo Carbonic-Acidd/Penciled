@@ -1,0 +1,89 @@
+// Time-zone helpers built on Intl. Dates are 'YYYY-MM-DD' strings (calendar days in the user's zone);
+// instants are JS Dates (UTC). Weekdays: 0 = Sunday … 6 = Saturday.
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function partsFormatter(tz: string): Intl.DateTimeFormat {
+  let f = formatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    formatters.set(tz, f);
+  }
+  return f;
+}
+
+function zonedParts(instant: Date, tz: string) {
+  const p: Record<string, number> = {};
+  for (const { type, value } of partsFormatter(tz).formatToParts(instant)) {
+    if (type !== 'literal') p[type] = Number(value);
+  }
+  return p as { year: number; month: number; day: number; hour: number; minute: number; second: number };
+}
+
+/** Offset of `tz` from UTC at `instant`, in ms (New York in winter: -5h). */
+export function tzOffset(instant: Date, tz: string): number {
+  const p = zonedParts(instant, tz);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return asUtc - Math.floor(instant.getTime() / 1000) * 1000;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The local calendar date and wall time of an instant in `tz`. */
+export function utcToZoned(instant: Date, tz: string): { date: string; time: string; weekday: number } {
+  const p = zonedParts(instant, tz);
+  const date = `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+  return { date, time: `${pad(p.hour)}:${pad(p.minute)}`, weekday: weekdayOf(date) };
+}
+
+/**
+ * The instant at local `date` + wall `time` ('HH:MM' or 'HH:MM:SS') in `tz`.
+ * Times skipped by spring-forward resolve to the later side (02:30 → 03:30); repeated
+ * fall-back times resolve to the first occurrence.
+ */
+export function zonedToUtc(date: string, time: string, tz: string): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm, ss = 0] = time.split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, hh, mm, ss);
+  const o1 = tzOffset(new Date(guess), tz);
+  const r1 = new Date(guess - o1);
+  const o2 = tzOffset(r1, tz);
+  if (o1 === o2) return r1;
+  const r2 = new Date(guess - o2);
+  return utcToZoned(r2, tz).time === time.slice(0, 5) ? r2 : r1;
+}
+
+export function weekdayOf(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Whole days from a to b ('2026-01-01' → '2026-01-03' = 2). */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+export function todayIn(tz: string, now = new Date()): string {
+  return utcToZoned(now, tz).date;
+}
+
+/** Inclusive list of dates from `from` to `to`. */
+export function dateRange(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
