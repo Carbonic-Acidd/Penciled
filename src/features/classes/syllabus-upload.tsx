@@ -1,0 +1,48 @@
+import { useState, type ChangeEvent } from 'react';
+import type { SyllabusResult } from '../../../shared/syllabus';
+import { api } from '../../lib/api';
+import { notifyDataChanged } from '../../lib/data-events';
+import { Link } from '../../lib/router';
+import { supabase } from '../../lib/supabase';
+
+/** Upload a syllabus PDF to the class's private folder, then have the server read it into the review list. */
+export function SyllabusUpload({ classId, onUploaded }: { classId: string; onUploaded: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function upload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.type !== 'application/pdf') return setMessage('Please choose a PDF.');
+    setBusy(true);
+    setMessage('Uploading…');
+    try {
+      const { data } = await supabase.auth.getUser();
+      const path = `${data.user!.id}/${classId}/${file.name.replace(/[^\w.-]+/g, '_')}`;
+      const up = await supabase.storage.from('syllabi').upload(path, file, { upsert: true, contentType: 'application/pdf' });
+      if (up.error) throw up.error;
+      await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
+      onUploaded();
+      setMessage('Reading the syllabus…');
+      const r = await api<SyllabusResult>('/api/syllabus', { classId, path });
+      const parts = [`${r.exams} exam${r.exams === 1 ? '' : 's'}`, `${r.officeHours} office-hours time${r.officeHours === 1 ? '' : 's'}`, r.contact ? 'teacher contact' : null].filter(Boolean);
+      setMessage(`Found ${parts.join(', ')}.${r.duplicates ? ` ${r.duplicates} look like Canvas duplicates.` : ''}${r.skipped ? ` ${r.skipped} were already in review.` : ''}`);
+      notifyDataChanged();
+    } catch (err) {
+      setMessage((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <label>
+        Upload syllabus (PDF)
+        <input type="file" accept="application/pdf" disabled={busy} onChange={upload} />
+      </label>
+      {message && <p role="status">{message} {message.startsWith('Found') && <Link to="/review">Review</Link>}</p>}
+    </div>
+  );
+}

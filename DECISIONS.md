@@ -52,3 +52,11 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Edits before approval are validated per kind** with Zod (`shared/review.ts`). IDs are validated as GUIDs, not strict RFC UUIDs, because the seed uses readable fixed IDs.
 - **Sync always runs with the service client** (it needs the encrypted token); every query filters by `user_id`.
 - **The daily cron syncs users with a saved token**; with `CANVAS_USE_FIXTURES=true` it syncs everyone (local dev).
+
+## Syllabus
+- **The browser uploads the PDF straight to the private bucket** (`<user_id>/<class_id>/<file>`, storage RLS), then calls `POST /api/syllabus`, which downloads it with the user's JWT. The server refuses paths outside that class's folder.
+- **Gemini reads the PDF itself** (inline PDF part) when a key is set; otherwise unpdf extracts text and line-based rules find: instructor line, first email/phone, "office hours" lines (days + time range + "in <place>"), and exam/midterm/final/test lines with a chrono-parsable date (lines with "%" are skipped as grading tables). Years are inferred from the class start date.
+- **Exams with no stated time default to 09:00** for the review item (editable before approving).
+- **Duplicates:** a syllabus exam on the same local date as a Canvas exam of the same class (already on the calendar, or still pending in review) is tagged. Only exams are compared.
+- **Re-uploading a syllabus doesn't re-queue** findings already in the review list (any status), keyed by class + kind + date/title.
+- **Approving teacher contact fills only the fields found**; it never blanks out what's already on the class.

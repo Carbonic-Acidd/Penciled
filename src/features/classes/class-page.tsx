@@ -6,6 +6,7 @@ import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format'
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { SyllabusUpload } from './syllabus-upload';
 
 type ClassRow = Tables<'classes'> & { class_patterns: Tables<'class_patterns'>[] };
 
@@ -56,6 +57,7 @@ export function ClassPage({ id }: { id: string }) {
         <Field label="Phone">{cls.teacher_phone && <a href={`tel:${cls.teacher_phone}`}>{cls.teacher_phone}</a>}</Field>
         {officeHours.map((p) => <Field key={p.id} label="Office hours">{patternText(p)}</Field>)}
         <Field label="Syllabus">{syllabusUrl && <a href={syllabusUrl} target="_blank" rel="noreferrer">{cls.syllabus_path!.split('/').pop()}</a>}</Field>
+        <SyllabusUpload classId={cls.id} onUploaded={load} />
       </section>
       <section>
         <div className="cal-bar">

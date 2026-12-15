@@ -153,7 +153,7 @@ export function ReviewPage() {
             <div>
               <span className="tag">{item.source === 'canvas' ? 'Canvas' : 'Syllabus'}</span>{' '}
               <span className="tag">{KIND_LABEL[item.kind]}</span>{' '}
-              {item.is_likely_duplicate && <span className="tag warn">Likely duplicate of a Canvas item</span>}{' '}
+              {item.is_likely_duplicate && <span className="tag warn">Likely duplicate of Canvas “{String((item.payload as P).duplicate_title ?? 'item')}”</span>}{' '}
               {item.classes && <><span className="color-dot" style={{ background: item.classes.color }} />{item.classes.name}</>}
             </div>
             <div><Summary item={{ ...item, payload: (editing[item.id] ?? item.payload) as Item['payload'] }} tz={tz} /></div>
