@@ -14,6 +14,8 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      // Pages load data with fetch-in-useEffect (no query library), which this rule flags.
+      'react-hooks/set-state-in-effect': 'off',
     },
   },
   {

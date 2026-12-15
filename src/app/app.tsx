@@ -2,12 +2,30 @@ import type { ReactNode } from 'react';
 import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
+import { ArchivePage } from '../features/classes/archive-page';
+import { ClassFormPage } from '../features/classes/class-form-page';
+import { ClassPage } from '../features/classes/class-page';
+import { ClassesPage } from '../features/classes/classes-page';
+import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
+import { EventFormPage } from '../features/events/event-form-page';
 import { Link, matchPath, usePath } from '../lib/router';
 import { supabase } from '../lib/supabase';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
 
-const routes: Route[] = [['/', () => <CalendarPage />]];
+// First match wins, so fixed paths come before :params.
+const routes: Route[] = [
+  ['/', () => <CalendarPage />],
+  ['/classes', () => <ClassesPage />],
+  ['/classes/new', () => <ClassFormPage />],
+  ['/classes/:id', (p) => <ClassPage key={p.id} id={p.id} />],
+  ['/classes/:id/edit', (p) => <ClassFormPage key={p.id} id={p.id} />],
+  ['/archive', () => <ArchivePage />],
+  ['/events/new', () => <EventFormPage />],
+  ['/events/:id', (p) => <EventFormPage key={p.id} id={p.id} />],
+  ['/coursework/new', () => <CourseworkFormPage />],
+  ['/coursework/:id', (p) => <CourseworkFormPage key={p.id} id={p.id} />],
+];
 
 export function App() {
   const session = useSession();
@@ -28,6 +46,7 @@ export function App() {
     <div className="shell">
       <nav className="nav">
         <Link to="/">Calendar</Link>
+        <Link to="/classes">Classes</Link>
         <span className="spacer" />
         <button type="button" className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
       </nav>

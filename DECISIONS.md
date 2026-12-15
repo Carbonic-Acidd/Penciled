@@ -24,3 +24,8 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Type toggles are saved in `profiles.hidden_types`**, so they follow you between phone and laptop.
 - **Completing a class marks every meeting of that class on that date** (per-date completion key); a class rarely meets twice a day.
 - **Playwright browsers live in `node_modules`** (`PLAYWRIGHT_BROWSERS_PATH=0`, set by the `e2e:install` / `test:e2e` scripts), so nothing is installed outside the project.
+- **Event form uses start date/time + end date/time** (duration is computed). One shape covers short events and multi-day spans; weekly events default to the start date's weekday if no day is ticked.
+- **Saving a class inserts its new patterns before deleting the old ones**, so a failed save never leaves a class without its schedule (supabase-js has no client transactions).
+- **Editing a quick-added item sets `is_edited`**, which removes its Undo (CLAUDE.md: undo available until edited).
+- **Lint rule `react-hooks/set-state-in-effect` is off**: pages load data with fetch-in-`useEffect` since there's no query library, and that rule flags the pattern.
+- **Cross-feature imports are blocked by ESLint** (`no-restricted-imports` on `src/features/**`).
