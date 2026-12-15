@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
+import { NotificationSettings } from './notification-settings';
 import { api } from '../../lib/api';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -51,6 +52,7 @@ export function SettingsPage() {
   return (
     <div className="form">
       <h2>Settings</h2>
+      <NotificationSettings />
       <section className="card">
         <h3>Timezone</h3>
         <select value={profile.timezone} onChange={(e) => void updateProfile({ timezone: e.target.value })}>

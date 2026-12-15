@@ -4,8 +4,11 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { devApi } from './server/dev/vite-api.ts';
 
 export default defineConfig(({ mode }) => {
-  // Server-side code (dev API handlers, tests) reads process.env like it will on Vercel.
-  Object.assign(process.env, { ...loadEnv(mode, process.cwd(), ''), ...process.env });
+  // Server-side code (dev API handlers, tests) reads process.env like it will on Vercel. Real env vars win;
+  // .env values are re-read on every config reload. VITE_ vars are left to Vite (it prefers process.env for them).
+  const realEnv = ((globalThis as { realEnv?: NodeJS.ProcessEnv }).realEnv ??= { ...process.env });
+  const fileEnv = Object.entries(loadEnv(mode, process.cwd(), '')).filter(([k]) => !k.startsWith('VITE_'));
+  Object.assign(process.env, Object.fromEntries(fileEnv), realEnv);
 
   return {
     plugins: [

@@ -68,3 +68,9 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Office hours are not in the feed** (class page only, per CLAUDE.md).
 - **Unknown/old tokens get 404**, not 401, so the URL doesn't reveal anything.
 - **Settings shows the link once when made**, plus a `webcal:` link for one-tap Apple subscribe.
+
+## Scratch pad + PWA
+- **The scratch pad lives in `profiles.scratch_pad`** (one note per user), saved 600 ms after typing stops and flushed on close. The button is disabled until the profile has loaded, so an empty pad can never overwrite the saved note.
+- **Push subscriptions are stored now** (`push_subscriptions`, upsert per device endpoint); sending is still the log stub. Local VAPID keys were generated into `.env` (not committed) so the subscribe flow works locally; production needs its own keys (NEEDS_ETHAN).
+- **Headless test browsers can't test push** (Playwright's Chromium context is incognito, which has no Push API), so push is verified only up to the permission/subscribe call.
+- **Vite config env handling:** real environment variables win over `.env`; `.env` values refresh on every config reload; `VITE_` vars are left to Vite. (Before, a stale empty value could stick until the dev server was restarted.)

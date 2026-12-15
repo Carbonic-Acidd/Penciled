@@ -10,6 +10,7 @@ import { CourseworkFormPage } from '../features/coursework/coursework-form-page'
 import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAddBar } from '../features/quick-add/quick-add-bar';
 import { ReviewPage } from '../features/review/review-page';
+import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { SettingsPage } from '../features/settings/settings-page';
 import { Link, matchPath, usePath } from '../lib/router';
 import { supabase } from '../lib/supabase';
@@ -62,6 +63,7 @@ export function App() {
       </nav>
       <QuickAddBar />
       <main>{page}</main>
+      <ScratchPad />
     </div>
   );
 }

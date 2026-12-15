@@ -89,3 +89,8 @@ code, .secret { word-break: break-all; background: #f4f4f4; padding: 2px 4px; bo
 button.primary { background: #222; color: #fff; border-color: #222; }
 .review-item > div { margin: 3px 0; }
 .badge { background: #b91c1c; color: #fff; border-radius: 8px; padding: 0 6px; font-size: 0.8em; margin-left: 3px; }
+
+/* Scratch pad */
+.scratch-button { position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); width: 40px; height: 40px; border-radius: 50%; opacity: 0.6; z-index: 10; }
+.scratch-button:hover { opacity: 1; }
+.scratch { min-height: 40vh; }
