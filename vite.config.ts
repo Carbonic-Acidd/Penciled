@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { devApi } from './server/dev/vite-api';
+import { devApi } from './server/dev/vite-api.ts';
 
 export default defineConfig(({ mode }) => {
   // Server-side code (dev API handlers, tests) reads process.env like it will on Vercel.
