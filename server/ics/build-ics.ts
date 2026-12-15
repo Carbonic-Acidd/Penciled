@@ -1,0 +1,132 @@
+import type { Tables } from '../../shared/database.types';
+import { completedDates, type CompletionRow } from '../../shared/completion';
+import { addDays, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time';
+
+// RFC 5545 feed. Recurring items use DTSTART;TZID=<IANA zone> + RRULE so they stay at the same local time
+// across DST; completed occurrences become EXDATEs; completed one-off items are left out.
+
+export type IcsInput = {
+  tz: string;
+  classes: (Pick<Tables<'classes'>, 'id' | 'name' | 'location' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] })[];
+  events: Pick<Tables<'events'>, 'id' | 'title' | 'starts_at' | 'duration_minutes' | 'repeat' | 'weekdays' | 'repeat_until' | 'location' | 'notes' | 'link' | 'is_completed'>[];
+  coursework: (Pick<Tables<'coursework'>, 'id' | 'title' | 'kind' | 'due_at' | 'duration_minutes' | 'details' | 'canvas_url' | 'is_completed'> & { className?: string })[];
+  completions: CompletionRow[];
+  now?: Date;
+};
+
+const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+const MARKER_MINUTES = 15;
+
+export function escapeText(s: string): string {
+  return s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+}
+
+/** Fold to 75 octets per line (continuations start with a space), never splitting a UTF-8 character. */
+export function foldLine(line: string): string {
+  const enc = new TextEncoder();
+  if (enc.encode(line).length <= 75) return line;
+  const parts: string[] = [];
+  let current = '';
+  let bytes = 0;
+  for (const ch of line) {
+    const n = enc.encode(ch).length;
+    const limit = parts.length ? 74 : 75; // continuation lines lose one octet to the leading space
+    if (bytes + n > limit) {
+      parts.push(current);
+      current = '';
+      bytes = 0;
+    }
+    current += ch;
+    bytes += n;
+  }
+  parts.push(current);
+  return parts.join('\r\n ');
+}
+
+const utcStamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+const localStamp = (date: string, time: string) => `${date.replace(/-/g, '')}T${time.replace(/:/g, '').padEnd(6, '0').slice(0, 6)}`;
+const duration = (minutes: number) => `PT${minutes}M`;
+
+function vevent(props: [string, string | null | undefined][]): string[] {
+  return ['BEGIN:VEVENT', ...props.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => `${k}${k.includes(';') || k.endsWith(':') ? '' : ':'}${v}`), 'END:VEVENT'];
+}
+
+/** First date on or after `from` whose weekday is in `weekdays`. */
+function firstOccurrence(from: string, weekdays: number[]): string {
+  let d = from;
+  for (let i = 0; i < 7 && !weekdays.includes(weekdayOf(d)); i++) d = addDays(d, 1);
+  return d;
+}
+
+export function buildIcs(input: IcsInput): string {
+  const { tz, now = new Date() } = input;
+  const stamp = utcStamp(now);
+  const lines: string[] = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//StayAhead//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'X-WR-CALNAME:StayAhead', `X-WR-TIMEZONE:${tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H',
+  ];
+
+  for (const cls of input.classes) {
+    const done = completedDates(cls.id, input.completions);
+    for (const p of cls.class_patterns.filter((x) => x.kind === 'meeting')) {
+      const first = firstOccurrence(cls.start_date, p.weekdays);
+      if (first > cls.end_date) continue;
+      const until = utcStamp(zonedToUtc(addDays(cls.end_date, 1), '00:00', tz)); // inclusive of the last day
+      const exdates = done.filter((d) => d >= first && d <= cls.end_date && p.weekdays.includes(weekdayOf(d)));
+      const minutes = (Date.parse(`1970-01-01T${p.end_time}Z`) - Date.parse(`1970-01-01T${p.start_time}Z`)) / 60_000;
+      lines.push(...vevent([
+        ['UID', `class-${p.id}@stayahead`],
+        ['DTSTAMP', stamp],
+        ['SUMMARY', escapeText(cls.name)],
+        ['LOCATION', escapeText(p.location || cls.location || '')],
+        [`DTSTART;TZID=${tz}:`, localStamp(first, p.start_time)],
+        ['DURATION', duration(minutes)],
+        ['RRULE', `FREQ=WEEKLY;BYDAY=${p.weekdays.map((d) => BYDAY[d]).join(',')};UNTIL=${until}`],
+        [`EXDATE;TZID=${tz}:`, exdates.length ? exdates.map((d) => localStamp(d, p.start_time)).join(',') : null],
+        ['CATEGORIES', 'Class'],
+      ]));
+    }
+  }
+
+  for (const ev of input.events) {
+    const start = new Date(ev.starts_at);
+    const common: [string, string | null][] = [
+      ['UID', `event-${ev.id}@stayahead`], ['DTSTAMP', stamp], ['SUMMARY', escapeText(ev.title)],
+      ['LOCATION', ev.location ? escapeText(ev.location) : null],
+      ['DESCRIPTION', [ev.notes, ev.link].filter(Boolean).map((s) => escapeText(s!)).join('\\n') || null],
+      ['URL', ev.link], ['DURATION', duration(ev.duration_minutes)],
+    ];
+    if (ev.repeat === 'weekly') {
+      const local = utcToZoned(start, tz);
+      const first = firstOccurrence(local.date, ev.weekdays);
+      if (ev.repeat_until && first > ev.repeat_until) continue;
+      const done = completedDates(ev.id, input.completions).filter((d) => d >= first && ev.weekdays.includes(weekdayOf(d)));
+      const until = ev.repeat_until ? `;UNTIL=${utcStamp(zonedToUtc(addDays(ev.repeat_until, 1), '00:00', tz))}` : '';
+      lines.push(...vevent([
+        ...common,
+        [`DTSTART;TZID=${tz}:`, localStamp(first, local.time)],
+        ['RRULE', `FREQ=WEEKLY;BYDAY=${ev.weekdays.map((d) => BYDAY[d]).join(',')}${until}`],
+        [`EXDATE;TZID=${tz}:`, done.length ? done.map((d) => localStamp(d, local.time)).join(',') : null],
+      ]));
+    } else if (!ev.is_completed) {
+      lines.push(...vevent([...common, ['DTSTART', utcStamp(start)]]));
+    }
+  }
+
+  for (const cw of input.coursework) {
+    if (cw.is_completed) continue;
+    const isExam = cw.kind === 'exam';
+    const label = isExam ? cw.title : `Due: ${cw.title}`;
+    lines.push(...vevent([
+      ['UID', `coursework-${cw.id}@stayahead`], ['DTSTAMP', stamp],
+      ['SUMMARY', escapeText(cw.className ? `${label} (${cw.className})` : label)],
+      ['DTSTART', utcStamp(new Date(cw.due_at))],
+      ['DURATION', duration(isExam ? (cw.duration_minutes ?? 60) : MARKER_MINUTES)],
+      ['DESCRIPTION', [cw.details, cw.canvas_url].filter(Boolean).map((s) => escapeText(s!)).join('\\n') || null],
+      ['URL', cw.canvas_url], ['CATEGORIES', cw.kind[0].toUpperCase() + cw.kind.slice(1)],
+    ]));
+  }
+
+  lines.push('END:VCALENDAR');
+  return lines.map(foldLine).join('\r\n') + '\r\n';
+}

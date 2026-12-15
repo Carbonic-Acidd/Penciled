@@ -27,7 +27,10 @@ function TokenReset({ purpose, label, help }: { purpose: 'quick_add' | 'ics'; la
         <div className="card">
           <p>Copy it now; it won't be shown again.</p>
           {purpose === 'ics' ? (
-            <p>Subscription link: <span className="secret">{issued.url}</span></p>
+            <>
+              <p>Subscription link: <span className="secret">{issued.url}</span></p>
+              <p><a href={issued.url.replace(/^https?:/, 'webcal:')}>Subscribe in Apple Calendar</a> · In Google Calendar: Other calendars → + → From URL, paste the link.</p>
+            </>
           ) : (
             <>
               <p>Endpoint: <span className="secret">POST {issued.url}</span></p>
@@ -55,6 +58,14 @@ export function SettingsPage() {
         </select>
       </section>
       <CanvasSettings />
+      <section className="card" id="ics">
+        <h3>Calendar subscription link</h3>
+        <TokenReset
+          purpose="ics"
+          label="subscription link"
+          help="A private link Apple Calendar, Google Calendar and others can subscribe to. It has classes, coursework and events, and leaves out completed items. Make a new one if it leaks; the old link stops working."
+        />
+      </section>
       <section className="card" id="quick-add">
         <h3>Quick add from anywhere</h3>
         <TokenReset

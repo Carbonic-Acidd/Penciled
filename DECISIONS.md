@@ -60,3 +60,11 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Duplicates:** a syllabus exam on the same local date as a Canvas exam of the same class (already on the calendar, or still pending in review) is tagged. Only exams are compared.
 - **Re-uploading a syllabus doesn't re-queue** findings already in the review list (any status), keyed by class + kind + date/title.
 - **Approving teacher contact fills only the fields found**; it never blanks out what's already on the class.
+
+## ICS feed
+- **Recurring items use `DTSTART;TZID=<IANA zone>` + `RRULE` + `EXDATE`** (completed dates) with no `VTIMEZONE` block. Apple and Google Calendar resolve IANA zone names; this keeps the feed small. If a client ever shows times shifted, adding a generated VTIMEZONE is the fix.
+- **Durations use `DURATION`** instead of `DTEND`, which covers multi-day events too. Due-time items (assignments, quizzes, projects) are 15-minute events titled "Due: …" at the due time; exams use their length (default 60 min).
+- **The feed includes all items, not a date window** (small scale). `REFRESH-INTERVAL`/`X-PUBLISHED-TTL` ask clients to refresh every 6 hours (Google refreshes on its own schedule regardless).
+- **Office hours are not in the feed** (class page only, per CLAUDE.md).
+- **Unknown/old tokens get 404**, not 401, so the URL doesn't reveal anything.
+- **Settings shows the link once when made**, plus a `webcal:` link for one-tap Apple subscribe.
