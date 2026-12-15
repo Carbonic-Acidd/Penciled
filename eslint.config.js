@@ -1,0 +1,27 @@
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
+import reactHooks from 'eslint-plugin-react-hooks';
+import globals from 'globals';
+
+export default tseslint.config(
+  { ignores: ['dist', 'dev-dist', 'node_modules', 'shared/database.types.ts', 'playwright-report', 'test-results', 'supabase'] },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    files: ['**/*.{ts,tsx}'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    // Features never import from each other (CLAUDE.md layout rule).
+    files: ['src/features/**/*.{ts,tsx}'],
+    rules: {
+      // Feature folders are flat, so any "../x" (single level up) or "features/" import crosses features.
+      'no-restricted-imports': ['error', { patterns: [{ regex: '^\\.\\./[^.]|/features/', message: 'Features must not import from other features.' }] }],
+    },
+  },
+);

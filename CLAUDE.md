@@ -1,0 +1,65 @@
+# StayAhead
+
+Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments, quizzes, exams, projects) and events in month/week/day views, with Canvas sync, syllabus reading, voice/text quick add, and an ICS subscription feed. Full requirements: `PRD.md` — read it before building a feature.
+
+## Stack (decided)
+
+- **Hosting, frontend + backend:** Vercel, Hobby (free) plan
+- **Frontend:** Vite + React + TypeScript, PWA via vite-plugin-pwa. UI: plain React and one CSS file, no UI library.
+- **Backend:** Vercel Functions in root `api/`, one file per endpoint, web-standard handlers (`export GET/POST(request: Request)` returning `Response`). Handlers stay thin; real logic lives in root `server/` so it can be unit tested. Local dev: a dev-only Vite middleware routes `/api/*` to the same handlers (no `vercel dev`, no Vercel login). Daily cron in `vercel.json`.
+- **Database, auth, file storage:** Supabase (free plan). Locally the full stack runs with `npx supabase start` (Docker; no account or keys).
+- **Data access:** no ORM. supabase-js with types from `supabase gen types typescript --local` into `shared/database.types.ts`. Schema changes only via `supabase migration new <name>`. Row-level security on every table, scoped to `auth.uid()`. The service-role key is used only in `server/` code for the cron and token-authenticated endpoints, never in the browser.
+- **Login (prototype phase):** bare email/password screen against local Supabase plus a seeded test user, so RLS is exercised from day one.
+- **File storage:** syllabus PDFs in a private Supabase Storage bucket, one folder per user.
+- **AI:** Gemini API, free tier — the only AI provider in v1 (quick-add parsing, syllabus extraction). Used only when `GEMINI_API_KEY` is set; otherwise quick add falls back to chrono-node (also the parser used in tests).
+- **Libraries:** unpdf (syllabus text), chrono-node (fallback date parsing), Zod (shared schemas). Recurrence and ICS output are hand-written.
+- **Tests:** Vitest for logic, one Playwright smoke test. Must include: user B can't read or change user A's rows; recurrence and ICS output across a daylight-saving change.
+- **Package manager:** npm.
+- **Notifications:** Web Push from the PWA (iOS requires Home Screen install)
+- **Canvas:** per-user personal access token; default base URL `https://northeastern.instructure.com`, configurable per user.
+- **Scheduled jobs:** one daily Vercel cron (Canvas sync); Hobby crons run at most once per day
+
+## Layout and naming
+
+- **Folders:** `api/`, `server/`, `shared/` (Zod schemas + generated types), `src/app`, `src/features/<feature>` (features never import from each other), `src/components` (generic only), `src/lib`, `supabase/migrations`, `supabase/seed.sql`, `tests/e2e`.
+- **Database:** snake_case, plural table names, singular columns, foreign keys `<singular>_id`, `timestamptz` for every stored time (UTC), booleans start with `is_`/`has_`.
+- **Code:** kebab-case file names, PascalCase components and types, camelCase functions and variables, hooks start with `use`.
+- **Env:** only `VITE_`-prefixed vars reach the browser, so secrets never get that prefix. Keep `.env.example` up to date.
+
+## Product decisions
+
+- Name "StayAhead" is a placeholder; no logo yet.
+- Assignments and quizzes (due-time items) render as small markers; classes, exams and events render as time blocks.
+- Event detail fields: location, notes, link. Project progress is a 0–100 percentage.
+- A class can have several weekly meeting patterns, each with its own days, times and optional location.
+- Office hours are stored as weekly patterns on the class and shown on the class page only, not on the calendar.
+- Canvas wins over syllabus: a syllabus exam on the same class and date is tagged "likely duplicate" in the review list with reject pre-selected.
+- Canvas completion (submitted/graded) of an already-approved item marks it complete directly; new and changed items go through review. Rejected Canvas items stay hidden unless Canvas changes them again.
+- Sync on app open only if the last check was more than 6 hours ago.
+- Canvas classification: online quiz → quiz; name contains exam/midterm/final → exam; anything else with a due date → assignment.
+- Editing a recurring class or event edits the whole series; completion is the only per-date exception (classes and weekly events). Weekly events have an optional "until" date.
+- Quick add: strip only a leading "add", "create" or "schedule" — never "generate" ("Generate" is a club name). Result is an event unless the sentence names a coursework type plus a matching class.
+- Learned defaults: from past events with the same normalized name, fill location and duration from the most common value, and time only if every past event used the same time.
+- Quick-add endpoint `POST /api/quick-add` with a per-user bearer token. Quick-add and ICS tokens are stored hashed, separate per purpose, and resettable.
+- Undo deletes the created item; available from the toast and the item popup until the item is edited.
+- Semesters archive automatically after their end date, plus a manual "Archive now". Archived items still show on the calendar; they leave the Classes page and appear on an Archive page.
+- Per-user timezone, default America/New_York. Weeks start Sunday.
+- ICS: classes and weekly events use RRULE + EXDATE (EXDATE removes completed occurrences).
+- PWA manifest and service worker now; push subscriptions stored; push sending is stubbed to the log until VAPID keys are set.
+
+## Rules
+
+- **$0 only.** Don't add paid services or anything that needs a paid tier.
+- **Multi-user from day one.** Every user-owned row has a `user_id`; every query is scoped to the signed-in user.
+- **Imports never write to the calendar directly.** Canvas and syllabus results go to the review list. Quick adds write immediately and support undo.
+- **Show only filled fields** in popups and pages.
+- **Completion:** completed items render faded and are excluded from the ICS feed. Class completion is per occurrence date.
+- **Classes are stored as recurring patterns**, not one row per meeting.
+- **Time:** store UTC; render in the user's timezone.
+- **Secrets stay server-side:** Canvas tokens (encrypted at rest), quick-add API keys and ICS feed tokens are never sent to the client; ICS and quick-add tokens must be resettable.
+- **Mobile-first:** everything must work in an iPhone Home Screen PWA and a laptop browser.
+- **Stay minimal:** prefer fewer dependencies and fewer screens.
+
+## Not in v1
+
+Share Time, reminders, voice edits/queries, importing outside calendars, reflection, monthly to-do, days off, busy-day hints, cross-user sharing.
