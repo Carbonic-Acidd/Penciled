@@ -39,7 +39,7 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
     const res = await call({ classId: CLASS_ID, path });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ exams: 3, officeHours: 1, contact: true, duplicates: 1, skipped: 0 });
-    const { data: items } = await service.from('review_items').select('kind, payload, is_likely_duplicate, status, duplicate_of_coursework_id').eq('user_id', DEV_USER_ID).eq('source', 'syllabus');
+    const { data: items } = await service.from('review_items').select('kind, payload, is_likely_duplicate, status, duplicate_of_coursework_id').eq('user_id', DEV_USER_ID).eq('class_id', CLASS_ID).eq('source', 'syllabus');
     expect(items!.every((i) => i.status === 'pending')).toBe(true);
     const dupes = items!.filter((i) => i.is_likely_duplicate);
     expect(dupes.map((i) => (i.payload as { title: string }).title)).toEqual(['Midterm 2']);
@@ -48,7 +48,7 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
     const contact = items!.find((i) => i.kind === 'teacher_contact')!.payload;
     expect(contact).toMatchObject({ teacher: 'Dr. Priya Patel', teacher_email: 'p.patel@northeastern.edu' });
     // Nothing reached the calendar.
-    const { data: cw } = await service.from('coursework').select('id').eq('user_id', DEV_USER_ID).eq('source', 'syllabus');
+    const { data: cw } = await service.from('coursework').select('id').eq('user_id', DEV_USER_ID).eq('class_id', CLASS_ID).eq('source', 'syllabus');
     expect(cw).toEqual([]);
   });
 
