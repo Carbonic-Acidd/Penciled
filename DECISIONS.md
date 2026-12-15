@@ -74,3 +74,8 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Push subscriptions are stored now** (`push_subscriptions`, upsert per device endpoint); sending is still the log stub. Local VAPID keys were generated into `.env` (not committed) so the subscribe flow works locally; production needs its own keys (NEEDS_ETHAN).
 - **Headless test browsers can't test push** (Playwright's Chromium context is incognito, which has no Push API), so push is verified only up to the permission/subscribe call.
 - **Vite config env handling:** real environment variables win over `.env`; `.env` values refresh on every config reload; `VITE_` vars are left to Vite. (Before, a stale empty value could stick until the dev server was restarted.)
+
+## Suggested changes (not applied; rule 4)
+- **CLAUDE.md:** mention `npm run check` as the one command to run before committing, and that integration/e2e tests write to the dev user's data (`npm run db:reset` restores the seed).
+- **PRD.md:** the open questions at the bottom were all answered (see "Product decisions" in CLAUDE.md); they could be ticked off.
+- **Project folder in OneDrive:** `node_modules` and Playwright's browser (~150 MB) sync to OneDrive. Consider moving the project out of OneDrive, or excluding `node_modules`.

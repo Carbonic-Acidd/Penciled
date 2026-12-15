@@ -104,19 +104,23 @@ export function ReviewPage() {
   useEffect(() => void load(), [load]);
   useDataChanged(load);
 
-  async function decide(action: 'approve' | 'reject', ids: string[], withEdits = false) {
-    if (!ids.length) return;
+  // Returns the result line; `earlier` keeps a previous line in the status ("Approve all" makes two calls).
+  async function decide(action: 'approve' | 'reject', ids: string[], withEdits = false, earlier = ''): Promise<string> {
+    if (!ids.length) return earlier;
     setBusy(true);
     setMessage('');
     try {
       const edits = withEdits ? Object.fromEntries(ids.filter((id) => editing[id]).map((id) => [id, editing[id]])) : undefined;
       const r = await api<ReviewResult>('/api/review', { action, ids, edits });
-      setMessage([r.approved && `${r.approved} approved`, r.rejected && `${r.rejected} rejected`, r.failed.length && `${r.failed.length} failed: ${r.failed[0].error}`].filter(Boolean).join(', '));
+      const line = [earlier, r.approved && `${r.approved} approved`, r.rejected && `${r.rejected} rejected`, r.failed.length && `${r.failed.length} failed: ${r.failed[0].error}`].filter(Boolean).join(', ');
+      setMessage(line);
       const failed = new Set(r.failed.map((f) => f.id));
       setEditing((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id) || failed.has(id))));
       notifyDataChanged();
+      return line;
     } catch (e) {
       setMessage((e as Error).message);
+      return '';
     } finally {
       setBusy(false);
     }
@@ -127,8 +131,8 @@ export function ReviewPage() {
   const rest = items.filter((i) => !i.is_likely_duplicate).map((i) => i.id);
 
   async function approveAll() {
-    await decide('approve', rest, true);
-    if (dupes.length) await decide('reject', dupes);
+    const approved = await decide('approve', rest, true);
+    if (dupes.length) await decide('reject', dupes, false, approved);
   }
 
   return (

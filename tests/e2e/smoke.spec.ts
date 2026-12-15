@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test';
+import { createClient } from '@supabase/supabase-js';
+
+const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
+const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+
+test.beforeAll(async () => {
+  // Start from "Canvas never synced" for the dev user, without touching the rest of the seed.
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID);
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null);
+  await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
+  await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID); // no auto-sync on open
+});
+
+test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());
+
+  await test.step('sign in to the month view', async () => {
+    await page.goto('/');
+    await page.getByLabel('Email').fill('dev@stayahead.local');
+    await page.getByLabel('Password').fill('password123');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.locator('.month')).toBeVisible();
+  });
+
+  await test.step('quick add keeps "Generate" and can be undone', async () => {
+    await page.getByLabel('Quick add').fill('Generate club meeting Wednesday 7pm in Curry');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.locator('.toast')).toContainText('Added: Generate club meeting · Wed 7pm–8pm · Curry');
+    await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('.toast')).toContainText('Removed.');
+  });
+
+  await test.step('Sync now puts Canvas items in the review list, not the calendar', async () => {
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Synced' })).toContainText('8 new');
+    await page.getByRole('link', { name: /^Review/ }).click();
+    await expect(page.locator('.review-item')).toHaveCount(8);
+  });
+
+  await test.step('approve all puts them on the calendar', async () => {
+    await page.getByRole('button', { name: /Approve all/ }).click();
+    await expect(page.getByText('Nothing waiting.')).toBeVisible();
+    const { data } = await service.from('coursework').select('due_at').eq('user_id', DEV_USER_ID).eq('title', 'Lab 9').single();
+    const date = new Date(data!.due_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    await page.goto(`/?view=day&date=${date}`);
+    await expect(page.locator('.chip', { hasText: 'Lab 9' })).toBeVisible();
+  });
+
+  await test.step('completing an item fades it', async () => {
+    await page.locator('.chip', { hasText: 'Lab 9' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Complete' }).click();
+    await expect(page.locator('.chip.done', { hasText: 'Lab 9' })).toBeVisible();
+  });
+
+  await test.step('the ICS feed leaves out the completed item', async () => {
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'New subscription link' }).click();
+    const link = (await page.locator('#ics .secret').innerText()).trim();
+    const res = await page.request.get(link);
+    expect(res.status()).toBe(200);
+    const ics = (await res.text()).replace(/\r\n /g, '');
+    expect(ics).toContain('Due: Problem Set 11');
+    expect(ics).not.toContain('Lab 9');
+  });
+});

@@ -18,8 +18,10 @@ describe.skipIf(!supabaseUp)('GET /api/ics', () => {
     expect(ics).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,TH;');
     expect(ics).toContain('SUMMARY:Portfolio (ENGW 1111 First-Year Writing)'.replace('Portfolio', 'Due: Portfolio'));
     expect(ics).not.toContain('Other user private event');
-    // Seeded: the oldest "Generate club meeting" is completed, so only two remain.
-    expect(ics.match(/SUMMARY:Generate club meeting/g)).toHaveLength(2);
+    // Completed one-off events are left out; open ones are in (checked by id, whatever else is in the dev DB).
+    const { data: once } = await service.from('events').select('id, is_completed').eq('user_id', DEV_USER_ID).eq('repeat', 'once');
+    expect(once!.some((e) => e.is_completed)).toBe(true);
+    for (const e of once!) expect(ics.includes(`UID:event-${e.id}@stayahead`)).toBe(!e.is_completed);
   });
 
   it('rejects unknown, quick-add and reset tokens', async () => {
