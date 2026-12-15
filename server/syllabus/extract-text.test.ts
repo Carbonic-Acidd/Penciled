@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { makePdf, SAMPLE_SYLLABUS } from '../../tests/fixtures/make-pdf';
-import { pdfText } from './extract-text';
+import { makePdf, SAMPLE_SYLLABUS } from '../../tests/fixtures/make-pdf.js';
+import { pdfText } from './extract-text.js';
 
 describe('pdfText', () => {
   it('reads the lines of a PDF', async () => {

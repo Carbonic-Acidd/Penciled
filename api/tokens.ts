@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { authenticate } from '../server/auth';
-import { handle, json, readJson } from '../server/http';
-import { createServiceClient } from '../server/supabase';
-import { resetToken } from '../server/tokens';
+import { authenticate } from '../server/auth.js';
+import { handle, json, readJson } from '../server/http.js';
+import { createServiceClient } from '../server/supabase.js';
+import { resetToken } from '../server/tokens.js';
 
 // POST { purpose } (session only): issue a new token for that purpose. Shown once; the old one stops working.
 export const POST = handle(async (request) => {

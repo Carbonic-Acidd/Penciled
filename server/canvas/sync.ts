@@ -1,7 +1,7 @@
-import { getPushSender } from '../push/sender';
-import type { Db } from '../supabase';
-import { getCanvasClient, type CanvasAssignment, type CanvasClient } from './client';
-import { diffCanvas } from './diff';
+import { getPushSender } from '../push/sender.js';
+import type { Db } from '../supabase.js';
+import { getCanvasClient, type CanvasAssignment, type CanvasClient } from './client.js';
+import { diffCanvas } from './diff.js';
 
 export type SyncResult =
   | { connected: false }

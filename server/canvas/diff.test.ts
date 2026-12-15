@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CanvasAssignment } from './client';
-import { classify, diffCanvas, fingerprint, isDone, type StoredCoursework, type StoredReview } from './diff';
+import type { CanvasAssignment } from './client.js';
+import { classify, diffCanvas, fingerprint, isDone, type StoredCoursework, type StoredReview } from './diff.js';
 
 const a = (id: number, extra: Partial<CanvasAssignment> = {}): CanvasAssignment => ({
   id, course_id: 1, name: `HW ${id}`, due_at: '2026-12-20T04:59:00Z', html_url: `https://c/${id}`,

@@ -1,5 +1,5 @@
 import * as chrono from 'chrono-node';
-import type { SyllabusExtraction } from '../../shared/syllabus';
+import type { SyllabusExtraction } from '../../shared/syllabus.js';
 
 const DAYS: [RegExp, number][] = [
   [/\bsun(day)?s?\b/i, 0], [/\bmon(day)?s?\b/i, 1], [/\btue(s|sday)?s?\b/i, 2], [/\bwed(nesday)?s?\b/i, 3],

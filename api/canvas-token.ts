@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { authenticate } from '../server/auth';
-import { httpClient } from '../server/canvas/client-http';
-import { encrypt } from '../server/crypto';
-import { handle, HttpError, json, readJson } from '../server/http';
-import { createServiceClient } from '../server/supabase';
+import { authenticate } from '../server/auth.js';
+import { httpClient } from '../server/canvas/client-http.js';
+import { encrypt } from '../server/crypto.js';
+import { handle, HttpError, json, readJson } from '../server/http.js';
+import { createServiceClient } from '../server/supabase.js';
 
 // GET: is Canvas connected? (never returns the token)
 export const GET = handle(async (request) => {

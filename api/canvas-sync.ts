@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { authenticate } from '../server/auth';
-import { syncCanvas } from '../server/canvas/sync';
-import { handle, json, readJson } from '../server/http';
-import { createServiceClient } from '../server/supabase';
+import { authenticate } from '../server/auth.js';
+import { syncCanvas } from '../server/canvas/sync.js';
+import { handle, json, readJson } from '../server/http.js';
+import { createServiceClient } from '../server/supabase.js';
 
 const STALE_MS = 6 * 60 * 60 * 1000;
 

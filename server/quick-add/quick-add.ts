@@ -1,9 +1,9 @@
-import type { QuickAddResult } from '../../shared/quick-add';
-import { todayIn, utcToZoned, zonedToUtc } from '../../shared/time';
-import { getPushSender } from '../push/sender';
-import type { Db } from '../supabase';
-import { learnDefaults } from './learned-defaults';
-import { parseQuickAdd } from './parser';
+import type { QuickAddResult } from '../../shared/quick-add.js';
+import { todayIn, utcToZoned, zonedToUtc } from '../../shared/time.js';
+import { getPushSender } from '../push/sender.js';
+import type { Db } from '../supabase.js';
+import { learnDefaults } from './learned-defaults.js';
+import { parseQuickAdd } from './parser.js';
 
 const GENERIC_WORDS = new Set(['intro', 'introduction', 'first', 'year', 'design', 'object', 'oriented', 'fundamentals', 'principles', 'class', 'course', 'section']);
 

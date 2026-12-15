@@ -1,6 +1,6 @@
-import type { Tables } from '../../shared/database.types';
-import { completedDates, type CompletionRow } from '../../shared/completion';
-import { addDays, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time';
+import type { Tables } from '../../shared/database.types.js';
+import { completedDates, type CompletionRow } from '../../shared/completion.js';
+import { addDays, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 
 // RFC 5545 feed. Recurring items use DTSTART;TZID=<IANA zone> + RRULE so they stay at the same local time
 // across DST; completed occurrences become EXDATEs; completed one-off items are left out.

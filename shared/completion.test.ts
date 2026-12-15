@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completedDates, completionSet, isOccurrenceCompleted } from './completion';
+import { completedDates, completionSet, isOccurrenceCompleted } from './completion.js';
 
 const rows = [
   { class_id: 'c1', event_id: null, occurrence_date: '2026-03-09' },

@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import type { Json, Tables } from '../../shared/database.types';
-import { reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review';
-import type { Db } from '../supabase';
+import type { Json, Tables } from '../../shared/database.types.js';
+import { reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
+import type { Db } from '../supabase.js';
 
 type Payload = Record<string, Json | undefined>;
 

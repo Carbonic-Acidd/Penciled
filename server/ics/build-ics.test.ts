@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildIcs, escapeText, foldLine, type IcsInput } from './build-ics';
+import { buildIcs, escapeText, foldLine, type IcsInput } from './build-ics.js';
 
 const NY = 'America/New_York';
 const now = new Date('2026-03-01T12:00:00Z');

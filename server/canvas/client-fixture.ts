@@ -1,4 +1,4 @@
-import type { CanvasAssignment, CanvasClient } from './client';
+import type { CanvasAssignment, CanvasClient } from './client.js';
 
 // Local-dev Canvas: three courses whose names match the seeded classes, with due dates relative to today.
 const COURSES = [

@@ -1,7 +1,7 @@
-import { decrypt } from '../crypto';
-import type { Db } from '../supabase';
-import { fixtureClient } from './client-fixture';
-import { httpClient } from './client-http';
+import { decrypt } from '../crypto.js';
+import type { Db } from '../supabase.js';
+import { fixtureClient } from './client-fixture.js';
+import { httpClient } from './client-http.js';
 
 export type CanvasCourse = { id: number; name: string; course_code?: string };
 export type CanvasAssignment = {

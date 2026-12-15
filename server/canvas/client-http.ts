@@ -1,4 +1,4 @@
-import type { CanvasAssignment, CanvasClient, CanvasCourse } from './client';
+import type { CanvasAssignment, CanvasClient, CanvasCourse } from './client.js';
 
 /** Canvas REST API with a personal access token. Follows Link-header pagination. */
 export function httpClient(baseUrl: string, token: string): CanvasClient {

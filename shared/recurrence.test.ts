@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classOccurrences, eventOccurrences, type RecurringClass, type RecurringEvent } from './recurrence';
+import { classOccurrences, eventOccurrences, type RecurringClass, type RecurringEvent } from './recurrence.js';
 
 const NY = 'America/New_York';
 const iso = (d: Date) => d.toISOString();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from './time';
+import { addDays, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from './time.js';
 
 const NY = 'America/New_York';
 

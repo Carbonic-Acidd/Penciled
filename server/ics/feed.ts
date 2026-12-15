@@ -1,5 +1,5 @@
-import type { Db } from '../supabase';
-import { buildIcs } from './build-ics';
+import type { Db } from '../supabase.js';
+import { buildIcs } from './build-ics.js';
 
 /** The user's whole calendar as ICS. Service client: every query filters by user_id. */
 export async function icsForUser(service: Db, userId: string, now = new Date()): Promise<string> {

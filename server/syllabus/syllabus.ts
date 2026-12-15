@@ -1,13 +1,13 @@
-import type { Json, TablesInsert } from '../../shared/database.types';
-import type { SyllabusExtraction, SyllabusResult } from '../../shared/syllabus';
-import { utcToZoned, zonedToUtc } from '../../shared/time';
-import { geminiEnabled } from '../gemini';
-import { HttpError } from '../http';
-import { getPushSender } from '../push/sender';
-import type { Db } from '../supabase';
-import { extractGemini } from './extract-gemini';
-import { extractRule } from './extract-rule';
-import { pdfText } from './extract-text';
+import type { Json, TablesInsert } from '../../shared/database.types.js';
+import type { SyllabusExtraction, SyllabusResult } from '../../shared/syllabus.js';
+import { utcToZoned, zonedToUtc } from '../../shared/time.js';
+import { geminiEnabled } from '../gemini.js';
+import { HttpError } from '../http.js';
+import { getPushSender } from '../push/sender.js';
+import type { Db } from '../supabase.js';
+import { extractGemini } from './extract-gemini.js';
+import { extractRule } from './extract-rule.js';
+import { pdfText } from './extract-text.js';
 
 export type ExamCandidate = { date: string; title: string; courseworkId: string | null };
 

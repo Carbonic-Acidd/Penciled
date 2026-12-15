@@ -1,6 +1,6 @@
 import * as chrono from 'chrono-node';
-import { stripTrigger, type QuickAddParse } from '../../shared/quick-add';
-import { utcToZoned } from '../../shared/time';
+import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
+import { utcToZoned } from '../../shared/time.js';
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
 

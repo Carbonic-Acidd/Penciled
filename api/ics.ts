@@ -1,7 +1,7 @@
-import { icsForUser } from '../server/ics/feed';
-import { errorResponse, handle } from '../server/http';
-import { createServiceClient } from '../server/supabase';
-import { userIdForToken } from '../server/tokens';
+import { icsForUser } from '../server/ics/feed.js';
+import { errorResponse, handle } from '../server/http.js';
+import { createServiceClient } from '../server/supabase.js';
+import { userIdForToken } from '../server/tokens.js';
 
 // GET /api/ics?token=… — the private subscription feed. Reset the token in Settings if it leaks.
 export const GET = handle(async (request) => {

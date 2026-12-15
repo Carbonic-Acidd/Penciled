@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { stripTrigger } from '../../shared/quick-add';
-import { parseRule } from './parse-rule';
+import { stripTrigger } from '../../shared/quick-add.js';
+import { parseRule } from './parse-rule.js';
 
 const NY = 'America/New_York';
 const now = new Date('2026-12-15T15:00:00Z'); // Tue Dec 15, 10am in New York

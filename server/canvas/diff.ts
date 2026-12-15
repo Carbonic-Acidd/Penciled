@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { CanvasAssignment } from './client';
+import type { CanvasAssignment } from './client.js';
 
 export type CourseworkKind = 'assignment' | 'quiz' | 'exam';
 

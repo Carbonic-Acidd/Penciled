@@ -1,6 +1,6 @@
-import { quickAddParseSchema, stripTrigger, type QuickAddParse } from '../../shared/quick-add';
-import { utcToZoned } from '../../shared/time';
-import { geminiJson } from '../gemini';
+import { quickAddParseSchema, stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
+import { utcToZoned } from '../../shared/time.js';
+import { geminiJson } from '../gemini.js';
 
 const schema = {
   type: 'OBJECT',

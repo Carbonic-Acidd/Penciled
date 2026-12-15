@@ -1,6 +1,6 @@
-import { hashToken, randomToken } from './crypto';
-import type { TablesInsert } from '../shared/database.types';
-import type { Db } from './supabase';
+import { hashToken, randomToken } from './crypto.js';
+import type { TablesInsert } from '../shared/database.types.js';
+import type { Db } from './supabase.js';
 
 export type TokenPurpose = 'quick_add' | 'ics';
 

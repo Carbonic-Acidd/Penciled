@@ -35,6 +35,8 @@ export default defineConfig(({ mode }) => {
       exclude: ['node_modules', 'tests/e2e/**', 'dist'],
       fileParallelism: false,
       passWithNoTests: true,
+      // Tests always use the rule-based parsers, never the real Gemini API.
+      env: { GEMINI_API_KEY: '' },
     },
   };
 });

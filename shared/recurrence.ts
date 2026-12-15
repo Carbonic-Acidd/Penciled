@@ -1,4 +1,4 @@
-import { addDays, dateRange, utcToZoned, weekdayOf, zonedToUtc } from './time';
+import { addDays, dateRange, utcToZoned, weekdayOf, zonedToUtc } from './time.js';
 
 // Expands recurring classes and events into concrete occurrences for a range of local dates.
 // Patterns are stored as local wall-clock times so 2pm stays 2pm across daylight-saving changes.

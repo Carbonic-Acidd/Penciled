@@ -1,4 +1,4 @@
-import { utcToZoned } from '../../shared/time';
+import { utcToZoned } from '../../shared/time.js';
 
 export type PastEvent = { title: string; starts_at: string; duration_minutes: number; location: string | null; color: string | null };
 export type Learned = { location?: string; durationMinutes?: number; time?: string; color?: string };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_SYLLABUS } from '../../tests/fixtures/make-pdf';
-import { extractRule, timeRange } from './extract-rule';
+import { SAMPLE_SYLLABUS } from '../../tests/fixtures/make-pdf.js';
+import { extractRule, timeRange } from './extract-rule.js';
 
 describe('timeRange', () => {
   it('reads common office-hour formats', () => {

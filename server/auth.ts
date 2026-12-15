@@ -1,6 +1,6 @@
-import { HttpError } from './http';
-import { createServiceClient, createUserClient, type Db } from './supabase';
-import { userIdForToken, type TokenPurpose } from './tokens';
+import { HttpError } from './http.js';
+import { createServiceClient, createUserClient, type Db } from './supabase.js';
+import { userIdForToken, type TokenPurpose } from './tokens.js';
 
 export type Auth = { userId: string; db: Db };
 

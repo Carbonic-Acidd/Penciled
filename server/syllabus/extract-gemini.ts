@@ -1,5 +1,5 @@
-import { syllabusExtractionSchema, type SyllabusExtraction } from '../../shared/syllabus';
-import { geminiJson } from '../gemini';
+import { syllabusExtractionSchema, type SyllabusExtraction } from '../../shared/syllabus.js';
+import { geminiJson } from '../gemini.js';
 
 const nullableString = { type: 'STRING', nullable: true };
 const schema = {

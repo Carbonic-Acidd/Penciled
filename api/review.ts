@@ -1,7 +1,7 @@
-import { authenticate } from '../server/auth';
-import { handle, json, readJson } from '../server/http';
-import { decideReviews } from '../server/review/apply';
-import { reviewRequestSchema } from '../shared/review';
+import { authenticate } from '../server/auth.js';
+import { handle, json, readJson } from '../server/http.js';
+import { decideReviews } from '../server/review/apply.js';
+import { reviewRequestSchema } from '../shared/review.js';
 
 // POST { action: 'approve' | 'reject', ids, edits? } — one item or many at once.
 export const POST = handle(async (request) => {

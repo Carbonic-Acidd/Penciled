@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Database } from '../shared/database.types';
+import type { Database } from '../shared/database.types.js';
 
 export type Db = SupabaseClient<Database>;
 

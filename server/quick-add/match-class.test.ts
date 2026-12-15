@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchClass } from './quick-add';
+import { matchClass } from './quick-add.js';
 
 const classes = [
   { id: 'cs', name: 'CS 3500 Object-Oriented Design' },

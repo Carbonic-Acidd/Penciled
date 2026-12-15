@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decrypt, encrypt, hashToken, randomToken } from './crypto';
+import { decrypt, encrypt, hashToken, randomToken } from './crypto.js';
 
 process.env.TOKEN_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString('base64');
 

@@ -1,7 +1,7 @@
-import { authenticate } from '../server/auth';
-import { handle, json, readJson } from '../server/http';
-import { processSyllabus } from '../server/syllabus/syllabus';
-import { syllabusRequestSchema } from '../shared/syllabus';
+import { authenticate } from '../server/auth.js';
+import { handle, json, readJson } from '../server/http.js';
+import { processSyllabus } from '../server/syllabus/syllabus.js';
+import { syllabusRequestSchema } from '../shared/syllabus.js';
 
 // POST { classId, path } after the browser uploaded the PDF to the private syllabi bucket.
 export const POST = handle(async (request) => {

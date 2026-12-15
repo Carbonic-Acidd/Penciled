@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { learnDefaults } from './learned-defaults';
+import { learnDefaults } from './learned-defaults.js';
 
 const NY = 'America/New_York';
 const ev = (title: string, starts_at: string, duration_minutes = 60, location: string | null = 'Marino', color: string | null = null) => ({ title, starts_at, duration_minutes, location, color });

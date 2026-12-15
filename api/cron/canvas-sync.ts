@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
-import { syncAllUsers } from '../../server/canvas/sync';
-import { errorResponse, handle, json } from '../../server/http';
-import { createServiceClient } from '../../server/supabase';
+import { syncAllUsers } from '../../server/canvas/sync.js';
+import { errorResponse, handle, json } from '../../server/http.js';
+import { createServiceClient } from '../../server/supabase.js';
 
 // Daily Vercel cron (vercel.json). Vercel sends Authorization: Bearer <CRON_SECRET>.
 export const GET = handle(async (request) => {
