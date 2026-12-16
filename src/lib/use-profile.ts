@@ -10,10 +10,19 @@ let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
+/** Light or dark on <html> (styles.css keys off data-theme) and the browser bar, mirrored for index.html's pre-paint script. */
+function applyTheme(theme: string) {
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#252523' : '#FCF8EC');
+  localStorage.setItem('penciled-theme', dark ? 'dark' : 'light');
+}
+
 function load() {
   loading ??= (async () => {
     const { data } = await supabase.from('profiles').select('*').single();
     current = data;
+    if (data?.theme) applyTheme(data.theme); // no column yet (migration not applied): keep the local choice
     emit();
   })();
   return loading;
@@ -21,6 +30,7 @@ function load() {
 
 supabase.auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT' || event === 'SIGNED_IN') {
+    if (event === 'SIGNED_OUT') applyTheme('light');
     current = null;
     loading = null;
     emit();
@@ -41,6 +51,7 @@ export function useProfile(): Profile | null {
 export async function updateProfile(changes: TablesUpdate<'profiles'>): Promise<void> {
   if (!current) await load();
   current = { ...current!, ...changes };
+  if (changes.theme) applyTheme(changes.theme);
   emit();
   const { error } = await supabase.from('profiles').update(changes).eq('user_id', current.user_id);
   if (error) throw error;

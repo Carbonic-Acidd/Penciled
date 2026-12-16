@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { addDays, todayIn, zonedToUtc } from '../../shared/time';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
 const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
@@ -79,7 +80,9 @@ test('add, edit, complete and delete an item', async ({ page }) => {
   await test.step('mark it done', async () => {
     await page.getByRole('button', { name: new RegExp(`${TITLE} edited`) }).first().click();
     await page.getByRole('dialog').getByRole('button', { name: 'Mark done' }).click();
-    await expect(page.locator('.toast')).toContainText('Marked done');
+    // The item turns gray; no toast or Undo for done.
+    await expect(page.getByRole('button', { name: new RegExp(`${TITLE} edited.*done`) }).first()).toBeVisible();
+    await expect(page.locator('.toast')).toHaveCount(0);
     await page.getByRole('button', { name: new RegExp(`${TITLE} edited`) }).first().click();
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Mark not done' })).toBeVisible();
   });
@@ -173,4 +176,101 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     await expect(page.locator('#ics .secret')).toContainText('/api/ics');
     await expect(page.getByLabel('Time zone')).toHaveValue('America/New_York');
   });
+});
+
+const NY = 'America/New_York';
+const WORK = 'E2E due item';
+const firstClassId = async () => (await service.from('classes').select('id').eq('user_id', DEV_USER_ID).order('name').limit(1).single()).data!.id;
+const cleanWork = () => service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${WORK}%`);
+
+test('Due soon drops what you mark done and gets it back when undone', async ({ page }) => {
+  await cleanWork();
+  const tomorrow = addDays(todayIn(NY), 1);
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: zonedToUtc(tomorrow, '23:59', NY).toISOString(), source: 'manual' });
+  try {
+    await signIn(page);
+    const due = page.getByRole('region', { name: 'Due soon' });
+    await due.getByRole('button', { name: new RegExp(WORK) }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Mark done' }).click();
+    await expect(due.getByRole('button', { name: new RegExp(WORK) })).toHaveCount(0);
+
+    // Undone from the calendar, it's back in Due soon.
+    await page.goto(`/?view=day&date=${tomorrow}`);
+    await page.getByRole('button', { name: new RegExp(`${WORK}.*done`) }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Mark not done' }).click();
+    await page.goto(`/?view=month&date=${tomorrow}`);
+    await expect(page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: new RegExp(WORK) })).toBeVisible();
+  } finally {
+    await cleanWork();
+  }
+});
+
+test('week view: 11:59pm work stays on its day, overnight and multi-day events', async ({ page }) => {
+  test.skip(phone(page), 'the hour grid is the laptop week view');
+  await cleanWork();
+  await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  const today = todayIn(NY);
+  const ev = (title: string, date: string, time: string, duration_minutes: number) =>
+    ({ user_id: DEV_USER_ID, title, starts_at: zonedToUtc(date, time, NY).toISOString(), duration_minutes, repeat: 'once' as const, weekdays: [], source: 'manual' as const });
+  await service.from('events').insert([ev(`${TITLE} overnight`, today, '23:59', 60), ev(`${TITLE} trip`, today, '09:00', 3 * 1440)]);
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'exam', title: WORK, due_at: zonedToUtc(today, '23:59', NY).toISOString(), duration_minutes: 120, source: 'manual' });
+  try {
+    await signIn(page);
+    // The day after today may fall in next week; day view on each side keeps this independent of the weekday.
+    await page.goto(`/?view=day&date=${today}`);
+    await expect(page.locator('.hg-block', { hasText: WORK })).toHaveCount(1);
+    await expect(page.locator('.hg-block', { hasText: `${TITLE} overnight` })).toHaveCount(1);
+    await expect(page.locator('.hg-span', { hasText: `${TITLE} trip` })).toHaveCount(1);
+    // The exam ends with its day: its block's bottom is the grid's bottom, not past it.
+    const [block, body] = await Promise.all([page.locator('.hg-block', { hasText: WORK }).boundingBox(), page.locator('.hg-body').boundingBox()]);
+    expect(block!.y + block!.height).toBeLessThanOrEqual(body!.y + body!.height + 1);
+    await page.goto(`/?view=day&date=${addDays(today, 1)}`);
+    await expect(page.locator('.hg-block', { hasText: WORK })).toHaveCount(0);
+    await expect(page.locator('.hg-block.cont-before', { hasText: `${TITLE} overnight` })).toHaveCount(1);
+  } finally {
+    await cleanWork();
+    await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  }
+});
+
+test('class page: details on top, to-do and done work apart', async ({ page }) => {
+  await cleanWork();
+  const classId = await firstClassId();
+  const soon = zonedToUtc(addDays(todayIn(NY), 3), '23:59', NY).toISOString();
+  await service.from('coursework').insert([
+    { user_id: DEV_USER_ID, class_id: classId, kind: 'assignment', title: `${WORK} open`, due_at: soon, source: 'manual', is_completed: false, completed_at: null },
+    { user_id: DEV_USER_ID, class_id: classId, kind: 'quiz', title: `${WORK} finished`, due_at: soon, source: 'manual', is_completed: true, completed_at: new Date().toISOString() },
+  ]);
+  try {
+    await signIn(page);
+    await page.goto(`/classes/${classId}`);
+    const assignments = page.locator('section', { has: page.getByRole('heading', { name: /^Assignments/ }) });
+    const exams = page.locator('section', { has: page.getByRole('heading', { name: /^Exams/ }) });
+    await expect(assignments.getByText(`${WORK} open`)).toBeVisible();
+    await expect(page.getByRole('main').getByText(`${WORK} finished`)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(exams.getByText(`${WORK} finished`)).toBeVisible();
+    await expect(page.getByRole('main').getByText(`${WORK} open`)).toHaveCount(0); // the laptop sidebar's Due soon still lists it
+  } finally {
+    await cleanWork();
+  }
+});
+
+test('light and dark: light by default, the choice follows the account', async ({ page }) => {
+  await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+  try {
+    await signIn(page);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await openAddSheet(page);
+    await expect(page.getByRole('dialog').getByRole('link', { name: 'Class' })).toHaveCount(0); // classes are added on Classes
+    await page.keyboard.press('Escape');
+    await page.getByRole('link', { name: 'Settings' }).first().click();
+    await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect.poll(async () => (await service.from('profiles').select('theme').eq('user_id', DEV_USER_ID).single()).data?.theme).toBe('dark');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  } finally {
+    await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+  }
 });

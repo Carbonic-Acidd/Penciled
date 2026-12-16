@@ -4,7 +4,7 @@ import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
-import { useDataChanged } from '../../lib/data-events';
+import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -35,9 +35,11 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, error, reload } = useCalendarData(from, to, profile?.timezone);
+  const { data, error } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
+  // Done / not done shows on the item itself; screen readers hear it here instead of in a toast.
+  const [said, setSaid] = useState('');
   const openParam = params.get('open');
   // Notification and toast links open an item with ?open=<item key>.
   useEffect(() => setSelectedKey(openParam), [openParam]);
@@ -99,17 +101,18 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     } catch {
       return setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
     }
-    reload();
-    setToast({ text: `${done ? 'Marked done' : 'Marked not done'}: ${item.title}`, undo: () => setCompleted(item, !done) });
+    // Every list (this calendar, Due soon, class pages) reloads, so a done item leaves Due soon and comes back when undone.
+    notifyDataChanged();
+    setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
   }
   async function move(item: CalendarItem, start: Date) {
     try {
       await moveItem(item, start);
     } catch {
-      reload();
+      notifyDataChanged();
       return setToast({ text: `Couldn’t move ${item.title}. Check your connection and try again.` });
     }
-    reload();
+    notifyDataChanged();
     const day = formatDate(utcToZoned(start, tz).date, { weekday: 'short' });
     setToast({ text: `Moved to ${day} ${formatTime(start, tz)}`, undo: () => moveItem(item, item.startsAt, !!(item.event ?? item.coursework)?.is_edited) });
   }
@@ -121,7 +124,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     } catch {
       setToast({ text: `Couldn’t undo. Check your connection and try again.` });
     }
-    reload();
+    notifyDataChanged();
   }
 
   if (!profile) return <Squiggle />;
@@ -181,12 +184,12 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {view === 'month' ? (
         wide ? (
           <>
-            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('day', d)} />
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onDay={(d) => go('day', d)} />
             {start}
           </>
         ) : (
           <>
-            <MonthView compact from={from} to={to} month={anchor.slice(0, 7)} today={today} selected={anchor} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('month', d, true)} />
+            <MonthView compact from={from} to={to} month={anchor.slice(0, 7)} today={today} selected={anchor} byDate={byDate} tz={tz} onOpen={open} onDay={(d) => go('month', d, true)} />
             {start}
             <DueSoon variant="home" />
             <Agenda className="agenda" days={agendaDays} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('day', d)} />
@@ -199,7 +202,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
-          onToggle={complete}
           onMove={move}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
         />
@@ -218,8 +220,9 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
         />
       )}
       {selected && (
-        <ItemPopup item={selected} tz={tz} onClose={() => setSelectedKey(null)} onChanged={reload} onComplete={(done) => complete(selected, done).then(() => setSelectedKey(null))} />
+        <ItemPopup item={selected} tz={tz} onClose={() => setSelectedKey(null)} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(() => setSelectedKey(null))} />
       )}
+      <p className="sr-only" role="status">{said}</p>
       {toast && (
         <Toast onClose={closeToast} ms={6000}>
           <span>{toast.text}</span>

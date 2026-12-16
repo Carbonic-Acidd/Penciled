@@ -1,9 +1,9 @@
 import { useRef, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
-import { addDays } from '../../../shared/time';
-import { CheckRing } from '../../components/check-ring';
+import { addDays, utcToZoned } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import type { CalendarItem } from './build-items';
 
+const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };
 const isMultiDay = (i: CalendarItem) => !!i.endsAt && i.endsAt.getTime() - i.startsAt.getTime() >= 86_400_000;
 const SWIPE_DONE = 80;
 
@@ -47,8 +47,8 @@ function SwipeRow({ className, style, onSwipe, children }: { className: string; 
 
 /**
  * Agenda: each day's items in time order. Used under the phone month grid, for week (stacked on phones,
- * 7 columns on wide screens) and day views. Due items get a ring that marks them done in one tap; any row
- * can be swiped right to mark it done.
+ * 7 columns on wide screens) and day views. Tap a row for its sheet (Mark done is there); swipe a row right to
+ * mark it done or not done.
  */
 export function Agenda(props: {
   days: string[];
@@ -87,22 +87,17 @@ export function Agenda(props: {
               )}
             </h2>
             {items.map((i) => (
-              <SwipeRow key={i.key} className={`agenda-item${i.isMarker ? ' marker' : ''}${i.isCompleted ? ' done' : ''}`} style={{ '--c': i.color } as CSSProperties} onSwipe={() => onToggle(i, !i.isCompleted)}>
-                {i.isMarker ? (
-                  <button type="button" className="ring-btn" aria-label={i.isCompleted ? `Mark ${i.title} not done` : `Mark ${i.title} done`} onClick={() => onToggle(i, !i.isCompleted)}>
-                    <CheckRing done={i.isCompleted} />
-                  </button>
-                ) : (
-                  <span className="edge" />
-                )}
+              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted ? ' done' : ''}`} style={{ '--c': i.color } as CSSProperties} onSwipe={() => onToggle(i, !i.isCompleted)}>
+                <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
-                  {!i.isMarker && <span className="agenda-time">{i.date < date ? 'All day' : formatTime(i.startsAt, tz)}</span>}
+                  {/* The part of an overnight item after midnight starts at 12am; a span of days is all day. */}
+                  <span className="agenda-time">{i.date < date ? (isMultiDay(i) ? 'All day' : '12am') : formatTime(i.startsAt, tz)}</span>
                   <span className="what">
                     <span className="title">{i.title}{i.isCompleted && <span className="sr-only">, done</span>}</span>
                     <span className="meta">
                       {i.isMarker
-                        ? `Due ${formatTime(i.startsAt, tz)}${i.cls ? `, ${i.cls.name}` : ''}`
-                        : [i.endsAt && (isMultiDay(i) ? `until ${formatDateTime(i.endsAt, tz)}` : `until ${formatTime(i.endsAt, tz)}`), i.location].filter(Boolean).join(', ')}
+                        ? `${KIND[i.type]} due${i.cls ? `, ${i.cls.name}` : ''}`
+                        : [i.endsAt && !(i.coursework && utcToZoned(i.endsAt, tz).time === '00:00') && (isMultiDay(i) ? `until ${formatDateTime(i.endsAt, tz)}` : `until ${formatTime(i.endsAt, tz)}`), i.location].filter(Boolean).join(', ')}
                     </span>
                   </span>
                 </button>

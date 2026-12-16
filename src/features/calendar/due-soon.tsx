@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
-import { CheckRing } from '../../components/check-ring';
-import { Toast } from '../../components/toast';
-import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
+import { useDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { setCourseworkCompleted } from './actions';
 import { DEFAULT_COLOR } from './build-items';
 
 type Due = Tables<'coursework'> & { classes: { name: string; color: string } | null };
@@ -17,12 +14,12 @@ const AHEAD_DAYS = 7;
 
 /**
  * What's due: unfinished coursework from the last two weeks (overdue) through the next seven days.
- * Phone home screen above the agenda; laptop sidebar. Hidden when there's nothing due.
+ * Phone home screen above the agenda; laptop sidebar. Tapping a row opens it, where Mark done is; anything marked
+ * done anywhere leaves the list, and comes back if it's marked not done (every change calls notifyDataChanged).
  */
 export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const tz = useProfile()?.timezone;
   const [items, setItems] = useState<Due[] | null>(null);
-  const [undo, setUndo] = useState<Due | null>(null);
 
   const load = useCallback(async () => {
     if (!tz) return;
@@ -38,24 +35,6 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   }, [tz]);
   useEffect(() => void load(), [load]);
   useDataChanged(load);
-  const closeUndo = useCallback(() => setUndo(null), []);
-
-  const [ticked, setTicked] = useState<string | null>(null);
-  const [failed, setFailed] = useState('');
-  const closeFailed = useCallback(() => setFailed(''), []);
-
-  async function toggle(item: Due, done: boolean) {
-    // Let the tick draw before the row leaves the list.
-    setTicked(done ? item.id : null);
-    try {
-      await Promise.all([setCourseworkCompleted(item.id, done), done && new Promise((r) => setTimeout(r, 240))]);
-    } catch {
-      setTicked(null);
-      return setFailed(`Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.`);
-    }
-    setUndo(done ? item : null);
-    notifyDataChanged();
-  }
 
   if (!tz || !items) return null;
   const today = todayIn(tz);
@@ -81,7 +60,6 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
           const day = utcToZoned(due, tz).date;
           return (
             <li key={i.id} style={{ '--c': i.classes?.color ?? DEFAULT_COLOR } as CSSProperties}>
-              <button type="button" className="ring-btn" aria-label={`Mark ${i.title} done`} aria-pressed={ticked === i.id} onClick={() => toggle(i, true)}><CheckRing done={ticked === i.id} /></button>
               <button type="button" className="due-open" onClick={() => openDue(day, i.id)}>
                 <span className="due-name">{i.title}</span>
                 <span className={`due-when${late ? ' late' : ''}`}>{late ? `Overdue, ${formatDate(day, { month: 'short', day: 'numeric' })}` : when(due)}</span>
@@ -90,8 +68,6 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
           );
         })}
       </ul>}
-      {failed && <Toast onClose={closeFailed}><span>{failed}</span></Toast>}
-      {undo && <UndoToast item={undo} onUndo={() => toggle(undo, false)} onClose={closeUndo} />}
     </section>
   );
 }
@@ -100,13 +76,4 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
 function openDue(date: string, id: string) {
   const view = location.pathname === '/' ? new URLSearchParams(location.search).get('view') ?? 'month' : 'month';
   navigate(`/?view=${view}&date=${date}&open=coursework:${id}`);
-}
-
-function UndoToast({ item, onUndo, onClose }: { item: Due; onUndo: () => void; onClose: () => void }) {
-  return (
-    <Toast onClose={onClose} ms={6000}>
-      <span>Marked done: {item.title}</span>
-      <button type="button" className="toast-action" onClick={() => (onUndo(), onClose())}>Undo</button>
-    </Toast>
-  );
 }

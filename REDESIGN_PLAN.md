@@ -188,3 +188,25 @@ pink appears only when something is being erased.
 | Classes + forms | Subagent | `src/features/classes`, `coursework`, `events`, their CSS sections |
 | Settings + login | Subagent | `src/features/settings`, `src/features/auth`, their CSS sections |
 | E2E tests, reviewers, fixes | Orchestrator + subagents | `tests/e2e/*` |
+
+## 4. Round 2 (2026-12-16, branch `redesign-2`)
+
+Ethan's review of the first pass. Same rules as above, except one schema change he chose: the theme is saved on the
+account (`profiles.theme`).
+
+| Concern | Change |
+|---|---|
+| Dark mode only by system setting | Light / Dark switch in Settings, saved to `profiles.theme`, default light. Applied before first paint from a local copy so there is no flash. |
+| Logo looks "overlaid" in dark mode | The mark's outline switched to graphite gray in dark mode. It is charcoal in every theme now, as in the logo. |
+| Due soon keeps items marked done elsewhere | Marking done or not done anywhere tells every list (`notifyDataChanged`), so Due soon drops the item and gets it back. |
+| Undo toast after Mark done is clutter | No toast for done / not done; the gray state is the feedback (screen readers still hear "Marked done"). Undo stays for automatic or easy-to-miss actions: quick add, Inbox decisions, drag to move. |
+| Check rings next to items | Removed everywhere (calendar, agenda, Due soon, class page, item sheet). Mark done from the item sheet, or swipe a row on the phone. Gray + strike-through means done. |
+| 11:59pm work spills into the next day | Coursework never crosses midnight: exams are cut at the end of their day; due items are a block at the bottom of the day. |
+| Time inside titles | Month chips show only the name. Week/day blocks: bold name, time range on its own line (like the reference). |
+| Month chips run into the next day | Chips clip with an ellipsis inside their cell. |
+| Gray default color | Items with no color use pencil yellow; gray means done. |
+| Due items as rings in week/day | Every item is a block: tinted fill, thick left edge in its color, name, then time. Taller hours so a 30-minute block shows both lines. |
+| Red now line | Pencil-yellow line with the charcoal outline. |
+| Overnight / multi-day events squeezed next to the date | Grid shows the full day (opens at the morning / now). An overnight event runs to the bottom of day 1 and continues at the top of day 2. Spans of 24 h or more sit in an "All day" row as one bar across the days. |
+| "Class" in the add sheet | Removed (classes are added on the Classes page). |
+| Class page | Everything about the class in one header card (meetings, location, teacher, office hours, syllabus). Below: Exams (exams and quizzes) and Assignments (everything else), to-do only; a To do / Done switch shows finished work. |

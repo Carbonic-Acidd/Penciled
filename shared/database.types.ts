@@ -145,14 +145,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "created_at": string,"hidden_types": (string)[],"last_canvas_sync_at": string | null,"scratch_pad": string,"timezone": string,"updated_at": string,"user_id": string
+                    "created_at": string,"hidden_types": (string)[],"last_canvas_sync_at": string | null,"scratch_pad": string,"theme": string,"timezone": string,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"hidden_types"?: (string)[],"last_canvas_sync_at"?: string | null,"scratch_pad"?: string,"timezone"?: string,"updated_at"?: string,"user_id": string
+                    "created_at"?: string,"hidden_types"?: (string)[],"last_canvas_sync_at"?: string | null,"scratch_pad"?: string,"theme"?: string,"timezone"?: string,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "created_at"?: string,"hidden_types"?: (string)[],"last_canvas_sync_at"?: string | null,"scratch_pad"?: string,"timezone"?: string,"updated_at"?: string,"user_id"?: string
+                    "created_at"?: string,"hidden_types"?: (string)[],"last_canvas_sync_at"?: string | null,"scratch_pad"?: string,"theme"?: string,"timezone"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     

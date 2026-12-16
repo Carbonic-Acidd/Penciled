@@ -1,8 +1,9 @@
 // The pencil-"p" mark; same art as design/mark.svg (the source for the favicons and PWA icons).
 const body = 'M19.5 45.6L24.2 23.6C25.9 15.8 30.4 8.6 38.4 8.6 45.5 8.6 52 13.5 52 20.4 52 27.5 46.5 31.6 39.5 32.4L22.5 35.4';
 const cone = 'translate(19.5 45.6) rotate(12)';
-// Charcoal on light paper, graphite on dark (charcoal vanishes on graphite paper). Token in styles.css.
-const LINE = 'var(--mark-line, #343434)';
+// Charcoal in every theme: the outline is the logo's identity. On dark paper it melts away and the yellow p
+// stands alone; a lighter line read as a gray halo.
+const LINE = '#343434';
 const line = { fill: LINE };
 
 export function LogoMark({ size = 28 }: { size?: number }) {

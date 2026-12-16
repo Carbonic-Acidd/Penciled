@@ -1,7 +1,7 @@
 import type { Tables } from '../../../shared/database.types';
 import { completionSet, isOccurrenceCompleted } from '../../../shared/completion';
 import { classOccurrences, eventOccurrences } from '../../../shared/recurrence';
-import { addDays, utcToZoned } from '../../../shared/time';
+import { addDays, utcToZoned, zonedToUtc } from '../../../shared/time';
 
 export type ItemType = 'class' | 'event' | 'assignment' | 'quiz' | 'exam' | 'project';
 export const ITEM_TYPES: ItemType[] = ['class', 'assignment', 'quiz', 'exam', 'project', 'event'];
@@ -34,7 +34,8 @@ export type CalendarItem = {
   coursework?: Tables<'coursework'>;
 };
 
-export const DEFAULT_COLOR = '#64748b';
+// Pencil yellow: anything added without a color is ours; gray is kept for done.
+export const DEFAULT_COLOR = '#fcd056';
 
 export function buildItems(data: CalendarData, from: string, to: string, tz: string, hidden: string[] = []): CalendarItem[] {
   const done = completionSet(data.completions);
@@ -85,6 +86,8 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
     if (date < from || date > to) continue;
     const cls = classById.get(cw.class_id);
     const isMarker = cw.kind !== 'exam';
+    // Coursework never runs past midnight: an exam "due" 11:59pm ends with its day.
+    const dayEnd = zonedToUtc(addDays(date, 1), '00:00', tz).getTime();
     items.push({
       key: `coursework:${cw.id}`,
       type: cw.kind as ItemType,
@@ -93,7 +96,7 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
       color: cls?.color ?? DEFAULT_COLOR,
       date,
       startsAt: due,
-      endsAt: isMarker ? null : new Date(due.getTime() + (cw.duration_minutes ?? 60) * 60_000),
+      endsAt: isMarker ? null : new Date(Math.min(due.getTime() + (cw.duration_minutes ?? 60) * 60_000, dayEnd)),
       isMarker,
       isCompleted: cw.is_completed,
       location: null,

@@ -95,6 +95,12 @@ export function SettingsPage() {
   const profile = useProfile();
   const { colors, remove } = useSavedColors();
   const [email, setEmail] = useState('');
+  const [themeError, setThemeError] = useState('');
+  function setTheme(theme: 'light' | 'dark') {
+    setThemeError('');
+    // updateProfile applies it right away; a failed save leaves it on here and says so.
+    updateProfile({ theme }).catch(() => setThemeError('Couldn’t save this to your account, so it only applies here for now. Try again later.'));
+  }
   useEffect(() => void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? '')), []);
   async function removeColor(id: string, row: Element | null) {
     await erase(row);
@@ -158,6 +164,17 @@ export function SettingsPage() {
               {zones.map((z) => <option key={z}>{z}</option>)}
             </optgroup>
           </select>
+        </div>
+      </section>
+      <section className="section">
+        <div className="section-head"><h2 className="section-title">Appearance</h2></div>
+        <div className="card">
+          <div className="seg full" role="group" aria-label="Appearance">
+            {(['light', 'dark'] as const).map((t) => (
+              <button key={t} type="button" aria-pressed={(profile.theme ?? document.documentElement.dataset.theme ?? 'light') === t} onClick={() => setTheme(t)}>{t === 'light' ? 'Light' : 'Dark'}</button>
+            ))}
+          </div>
+          {themeError && <p className="error">{themeError}</p>}
         </div>
       </section>
       <section className="section">

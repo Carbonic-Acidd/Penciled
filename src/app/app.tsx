@@ -18,6 +18,7 @@ import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { SettingsPage } from '../features/settings/settings-page';
 import { Link, matchPath, usePath } from '../lib/router';
+import { useProfile } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
 import { usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
@@ -51,6 +52,12 @@ const tabs: { to: string; label: string; icon: IconName; match: RegExp }[] = [
 // Forms are a focused task with their own Cancel/Save: no tab bar, no add button.
 const FOCUS = /^\/(events|coursework)\/|^\/classes\/(new|[^/]+\/edit)$/;
 
+/** Loads the profile on every signed-in page, so the saved light/dark choice applies (use-profile.ts sets it). */
+function ProfileTheme() {
+  useProfile();
+  return null;
+}
+
 export function App() {
   const session = useSession();
   const path = usePath();
@@ -80,6 +87,7 @@ export function App() {
 
   return (
     <div className={`app${focus ? ' focus' : ''}${showFab ? ' has-fab' : ''}`}>
+      <ProfileTheme />
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={30} /><span className="wordmark display">penciled</span></div>

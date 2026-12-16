@@ -43,6 +43,17 @@ describe('buildItems', () => {
     expect(byDate.has('2026-03-09') && byDate.get('2026-03-09')!.some((i) => i.title === 'Trip')).toBe(false);
   });
 
+  it('keeps an exam due 11:59pm on its own day', () => {
+    const exam = { ...data.coursework[0], id: 'w2', kind: 'exam', due_at: '2026-03-11T03:59:00Z', duration_minutes: 120 };
+    const byDate = groupByDate(buildItems({ ...data, coursework: [exam] }, '2026-03-08', '2026-03-14', NY), '2026-03-08', '2026-03-14', NY);
+    expect(byDate.get('2026-03-10')?.some((i) => i.type === 'exam')).toBe(true);
+    expect(byDate.get('2026-03-11')?.some((i) => i.type === 'exam') ?? false).toBe(false);
+  });
+
+  it('gives an event with no color pencil yellow', () => {
+    expect(items.find((i) => i.title === 'Trip')?.color).toBe('#fcd056');
+  });
+
   it('hides toggled-off types', () => {
     expect(buildItems(data, '2026-03-08', '2026-03-14', NY, ['class', 'event']).map((i) => i.type)).toEqual(['assignment']);
   });

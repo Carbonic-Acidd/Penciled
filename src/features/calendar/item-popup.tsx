@@ -1,5 +1,4 @@
 import { useRef, useState, type CSSProperties } from 'react';
-import { CheckRing } from '../../components/check-ring';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
@@ -61,7 +60,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
 
   const head = (
     <div ref={headRef} className={`item-head${item.isCompleted ? ' done' : ''}`} style={{ '--c': item.color } as CSSProperties}>
-      {item.isMarker ? <CheckRing done={item.isCompleted} /> : <span className="edge" />}
+      <span className="edge" />
       <div>
         <div className="item-kind">{TYPE_LABEL[item.type]}{item.isCompleted && ', done'}</div>
         <h2 className="item-title">{item.title}</h2>

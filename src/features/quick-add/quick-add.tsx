@@ -177,8 +177,6 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           <div className="add-manual">
             <Link to={`/events/new${dateQuery}`} className="btn"><Icon name="calendar" size={18} />Event</Link>
             <Link to={`/coursework/new${dateQuery}`} className="btn"><Icon name="check" size={18} />Coursework</Link>
-            {/* A class needs a semester, which the Classes page sets up. */}
-            <Link to="/classes" className="btn"><Icon name="book" size={18} />Class</Link>
           </div>
         </Modal>
       )}
