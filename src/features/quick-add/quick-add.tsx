@@ -88,15 +88,21 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     if (!sentence.trim()) return;
     setBusy(true);
     setError('');
-    close();
+    setResult(null);
+    // Close the sheet at once so you can move on; the toast follows the request. A failure brings the sentence back.
+    setOpen(false);
+    setText('');
+    setMessage('Adding…');
     try {
       const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
+      setMessage('');
       setResult(r);
-      setText('');
-      setOpen(false);
       notifyDataChanged();
     } catch (e) {
+      setMessage('');
+      setText(sentence);
       setError((e as Error).message);
+      setOpen(true);
     } finally {
       setBusy(false);
     }

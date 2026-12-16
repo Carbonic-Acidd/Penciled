@@ -46,18 +46,28 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const selected = items.find((i) => i.key === selectedKey) ?? null;
 
   const go = (v: View, d: string, replace = false) => navigate(`/?view=${v}&date=${d}`, replace);
-  const touchX = useRef<number | null>(null);
-  const onTouchStart = (e: TouchEvent) => (touchX.current = e.touches[0].clientX);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (e: TouchEvent) => (touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY });
   const onTouchEnd = (e: TouchEvent) => {
-    if (touchX.current === null) return;
-    const dx = e.changedTouches[0].clientX - touchX.current;
-    touchX.current = null;
-    if (Math.abs(dx) > 60) go(view, step(view, anchor, dx < 0 ? 1 : -1));
+    if (!touchStart.current) return;
+    const dx = e.changedTouches[0].clientX - touchStart.current.x;
+    const dy = e.changedTouches[0].clientY - touchStart.current.y;
+    touchStart.current = null;
+    // Mostly sideways only: a slightly slanted scroll must not change the month.
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(view, step(view, anchor, dx < 0 ? 1 : -1));
   };
   const toggle = (type: string) =>
     void updateProfile({ hidden_types: hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type] });
   const open = (i: CalendarItem) => setSelectedKey(i.key);
   const closeToast = useCallback(() => setToast(null), []);
+
+  // Phone week list: bring today into view once per week shown, not on every reload.
+  const scrolledWeek = useRef('');
+  useEffect(() => {
+    if (view !== 'week' || hourGrid || !data || scrolledWeek.current === from) return;
+    scrolledWeek.current = from;
+    document.querySelector('.agenda-day.is-today')?.scrollIntoView({ block: 'center' });
+  }, [view, hourGrid, data, from]);
 
   // Laptop shortcuts: ←/→ change period, T today, M/W/D switch view.
   useEffect(() => {

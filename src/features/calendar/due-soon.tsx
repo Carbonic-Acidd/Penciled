@@ -53,7 +53,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
     notifyDataChanged();
   }
 
-  if (!tz || !items?.length) return undo ? <UndoToast item={undo} onUndo={() => toggle(undo, false)} onClose={closeUndo} /> : null;
+  if (!tz || !items) return null;
   const today = todayIn(tz);
   const now = new Date();
   const when = (due: Date) => {
@@ -69,7 +69,8 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
         Due soon
         {overdue > 0 && <span className="due-overdue">{overdue} overdue</span>}
       </h2>
-      <ul className="due-list">
+      {!items.length && <p className="due-empty">Nothing due in the next 7 days.</p>}
+      {items.length > 0 && <ul className="due-list">
         {items.map((i) => {
           const due = new Date(i.due_at);
           const late = due < now;
@@ -77,17 +78,23 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
           return (
             <li key={i.id} style={{ '--c': i.classes?.color ?? DEFAULT_COLOR } as CSSProperties}>
               <button type="button" className="ring-btn" aria-label={`Mark ${i.title} done`} aria-pressed={ticked === i.id} onClick={() => toggle(i, true)}><CheckRing done={ticked === i.id} /></button>
-              <button type="button" className="due-open" onClick={() => navigate(`/?view=day&date=${day}&open=coursework:${i.id}`)}>
+              <button type="button" className="due-open" onClick={() => openDue(day, i.id)}>
                 <span className="due-name">{i.title}</span>
                 <span className={`due-when${late ? ' late' : ''}`}>{late ? `Overdue, ${formatDate(day, { month: 'short', day: 'numeric' })}` : when(due)}</span>
               </button>
             </li>
           );
         })}
-      </ul>
+      </ul>}
       {undo && <UndoToast item={undo} onUndo={() => toggle(undo, false)} onClose={closeUndo} />}
     </section>
   );
+}
+
+/** Open the item over the view you are in (month from other pages), moved to its date so you keep your place. */
+function openDue(date: string, id: string) {
+  const view = location.pathname === '/' ? new URLSearchParams(location.search).get('view') ?? 'month' : 'month';
+  navigate(`/?view=${view}&date=${date}&open=coursework:${id}`);
 }
 
 function UndoToast({ item, onUndo, onClose }: { item: Due; onUndo: () => void; onClose: () => void }) {
