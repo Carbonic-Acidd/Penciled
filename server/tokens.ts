@@ -17,6 +17,7 @@ export async function resetToken(service: Db, userId: string, purpose: TokenPurp
 export async function userIdForToken(service: Db, purpose: TokenPurpose, token: string): Promise<string | null> {
   if (!token || token.length < 20) return null;
   const column = purpose === 'ics' ? 'ics_token_hash' : 'quick_add_token_hash';
-  const { data } = await service.from('user_secrets').select('user_id').eq(column, hashToken(token)).maybeSingle();
+  const { data, error } = await service.from('user_secrets').select('user_id').eq(column, hashToken(token)).maybeSingle();
+  if (error) throw error; // a DB failure must not look like a wrong token
   return data?.user_id ?? null;
 }
