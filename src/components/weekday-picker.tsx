@@ -1,18 +1,20 @@
-const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/** Seven round toggles, S M T W T F S. */
 export function WeekdayPicker({ value, onChange }: { value: number[]; onChange: (days: number[]) => void }) {
   return (
-    <span className="weekdays">
+    <div className="weekdays" role="group" aria-label="Days">
       {NAMES.map((n, d) => (
-        <label key={d} className="toggle">
-          <input
-            type="checkbox"
-            checked={value.includes(d)}
-            onChange={() => onChange(value.includes(d) ? value.filter((x) => x !== d) : [...value, d].sort())}
-          />
-          {n}
-        </label>
+        <button
+          key={d}
+          type="button"
+          aria-label={n}
+          aria-pressed={value.includes(d)}
+          onClick={() => onChange(value.includes(d) ? value.filter((x) => x !== d) : [...value, d].sort())}
+        >
+          {n[0]}
+        </button>
       ))}
-    </span>
+    </div>
   );
 }

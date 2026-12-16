@@ -1,20 +1,61 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon } from './icon';
 
-export function Modal({ title, onClose, children }: { title?: string; onClose: () => void; children: ReactNode }) {
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Bottom sheet on phones, centered dialog on wider screens. Escape, the backdrop and the close button dismiss it.
+ * Focus moves into the sheet, Tab stays inside it, and focus goes back to whatever opened it.
+ */
+export function Modal({ title, onClose, children, head }: { title?: string; onClose: () => void; children: ReactNode; head?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    close.current = onClose;
   }, [onClose]);
-  return (
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const dialog = ref.current!;
+    // An autoFocus field inside wins; otherwise focus the dialog itself so screen readers start inside it.
+    if (!dialog.contains(document.activeElement)) dialog.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return close.current();
+      if (e.key !== 'Tab') return;
+      const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
+
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-grip" aria-hidden />
         <div className="modal-head">
-          {title && <h2>{title}</h2>}
-          <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
+          {head ?? (title && <h2>{title}</h2>)}
+          <button type="button" className="icon-button close" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

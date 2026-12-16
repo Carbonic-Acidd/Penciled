@@ -4,11 +4,12 @@ import { supabase } from '../../lib/supabase';
 export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mode, setMode] = useState<'in' | 'up'>('in');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function submit(e: FormEvent, mode: 'in' | 'up') {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError('');
@@ -24,20 +25,28 @@ export function LoginPage() {
   }
 
   return (
-    <form className="login" onSubmit={(e) => submit(e, 'in')}>
-      <h1>StayAhead</h1>
-      <label>
-        Email
-        <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      <label>
-        Password
-        <input type="password" autoComplete="current-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
-      </label>
-      {error && <p role="alert" className="error">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      <button type="submit" disabled={busy}>Sign in</button>
-      <button type="button" disabled={busy} onClick={(e) => submit(e, 'up')}>Create account</button>
-    </form>
+    <div className="login-wrap">
+      <form className="login" onSubmit={submit}>
+        <h1 className="wordmark"><span>StayAhead</span></h1>
+        <p className="tagline">Classes, coursework and everything else, on one calendar.</p>
+        <label>
+          Email
+          <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label>
+          Password
+          <input type="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {error && <p role="alert" className="error">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
+        <button type="submit" className="btn primary" disabled={busy}>{mode === 'in' ? 'Sign in' : 'Create account'}</button>
+        <p className="switch muted">
+          {mode === 'in' ? 'New here? ' : 'Have an account? '}
+          <button type="button" className="text-button" onClick={() => (setMode(mode === 'in' ? 'up' : 'in'), setError(''))}>
+            {mode === 'in' ? 'Create an account' : 'Sign in'}
+          </button>
+        </p>
+      </form>
+    </div>
   );
 }

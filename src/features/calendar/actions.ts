@@ -16,9 +16,13 @@ export async function setCompleted(item: CalendarItem, completed: boolean): Prom
     const { error } = await supabase.from('events').update({ is_completed: completed, completed_at }).eq('id', item.itemId);
     if (error) throw error;
   } else {
-    const { error } = await supabase.from('coursework').update({ is_completed: completed, completed_at }).eq('id', item.itemId);
-    if (error) throw error;
+    await setCourseworkCompleted(item.itemId, completed);
   }
+}
+
+export async function setCourseworkCompleted(id: string, completed: boolean): Promise<void> {
+  const { error } = await supabase.from('coursework').update({ is_completed: completed, completed_at: completed ? new Date().toISOString() : null }).eq('id', id);
+  if (error) throw error;
 }
 
 /** Quick-add undo: delete an item that was added by quick add and not edited since. */

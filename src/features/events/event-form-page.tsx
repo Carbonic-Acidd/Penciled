@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
+import { Icon } from '../../components/icon';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
+import { keepLength } from '../../lib/format';
 import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
@@ -14,6 +16,7 @@ type State = {
   startTime: string;
   endDate: string;
   endTime: string;
+  multiDay: boolean;
   repeat: 'once' | 'weekly';
   weekdays: number[];
   repeatUntil: string;
@@ -22,12 +25,15 @@ type State = {
   notes: string;
   link: string;
 };
+type Optional = 'location' | 'notes' | 'link';
+const OPTIONAL: [Optional, string][] = [['location', 'Location'], ['notes', 'Notes'], ['link', 'Link']];
 
 export function EventFormPage({ id }: { id?: string }) {
   const tz = useProfile()?.timezone;
   const params = useSearchParams();
   const { colors, save: saveColor } = useSavedColors();
   const [state, setState] = useState<State | null>(null);
+  const [shown, setShown] = useState<Optional[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const date = params.get('date');
@@ -36,7 +42,7 @@ export function EventFormPage({ id }: { id?: string }) {
     if (!tz) return;
     if (!id) {
       const d = date ?? todayIn(tz);
-      setState({ title: '', startDate: d, startTime: '12:00', endDate: d, endTime: '13:00', repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
+      setState({ title: '', startDate: d, startTime: '12:00', endDate: d, endTime: '13:00', multiDay: false, repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
       return;
     }
     supabase.from('events').select('*').eq('id', id).single().then(({ data, error }) => {
@@ -44,7 +50,7 @@ export function EventFormPage({ id }: { id?: string }) {
       const start = utcToZoned(new Date(data.starts_at), tz);
       const end = utcToZoned(new Date(new Date(data.starts_at).getTime() + data.duration_minutes * 60_000), tz);
       setState({
-        title: data.title, startDate: start.date, startTime: start.time, endDate: end.date, endTime: end.time,
+        title: data.title, startDate: start.date, startTime: start.time, endDate: end.date, endTime: end.time, multiDay: end.date !== start.date,
         repeat: data.repeat as State['repeat'], weekdays: data.weekdays, repeatUntil: data.repeat_until ?? '',
         color: data.color, location: data.location ?? '', notes: data.notes ?? '', link: data.link ?? '',
       });
@@ -53,12 +59,14 @@ export function EventFormPage({ id }: { id?: string }) {
 
   if (!state || !tz) return error ? <p className="error">{error}</p> : null;
   const set = (patch: Partial<State>) => setState({ ...state, ...patch });
+  const visible = (f: Optional) => !!state[f] || shown.includes(f);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state || !tz) return;
+    const endDate = state.multiDay ? state.endDate : state.startDate;
     const startsAt = zonedToUtc(state.startDate, state.startTime, tz);
-    const duration = Math.round((zonedToUtc(state.endDate, state.endTime, tz).getTime() - startsAt.getTime()) / 60_000);
+    const duration = Math.round((zonedToUtc(endDate, state.endTime, tz).getTime() - startsAt.getTime()) / 60_000);
     if (duration <= 0) return setError('The end must be after the start.');
     const weekdays = state.repeat === 'weekly' ? (state.weekdays.length ? state.weekdays : [weekdayOf(state.startDate)]) : [];
     const row = {
@@ -91,41 +99,59 @@ export function EventFormPage({ id }: { id?: string }) {
   }
 
   return (
-    <form className="form" onSubmit={submit}>
-      <h2>{id ? 'Edit event' : 'New event'}</h2>
-      <label>Name<input required value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
-      <div className="row">
-        <label>Date<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
-        <label>Start<input type="time" required value={state.startTime} onChange={(e) => set({ startTime: e.target.value })} /></label>
+    <form className="form page" onSubmit={submit}>
+      <div className="form-bar">
+        <button type="button" className="text-button" onClick={() => history.back()}>Cancel</button>
+        <h1>{id ? 'Edit event' : 'New event'}</h1>
+        <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>
-      <div className="row">
-        <label>End date<input type="date" required value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>
+      <label>Name<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
+      <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
+      {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}
+      <div className="two">
+        <label>Start<input type="time" required value={state.startTime} onChange={(e) => set({ startTime: e.target.value, ...(!state.multiDay && { endTime: keepLength(state.startTime, state.endTime, e.target.value) }) })} /></label>
         <label>End<input type="time" required value={state.endTime} onChange={(e) => set({ endTime: e.target.value })} /></label>
       </div>
-      <label>
-        Repeat
-        <select value={state.repeat} onChange={(e) => set({ repeat: e.target.value as State['repeat'] })}>
-          <option value="once">Once</option>
-          <option value="weekly">Weekly</option>
-        </select>
+      <label className="check-line">
+        <input type="checkbox" checked={state.multiDay} onChange={(e) => set({ multiDay: e.target.checked, endDate: e.target.checked && state.endDate < state.startDate ? state.startDate : state.endDate })} />
+        Multiple days
       </label>
+      <div className="label">
+        Repeat
+        <div className="seg full" role="group" aria-label="Repeat">
+          <button type="button" aria-pressed={state.repeat === 'once'} onClick={() => set({ repeat: 'once' })}>Once</button>
+          <button type="button" aria-pressed={state.repeat === 'weekly'} onClick={() => set({ repeat: 'weekly' })}>Weekly</button>
+        </div>
+      </div>
       {state.repeat === 'weekly' && (
         <>
-          <WeekdayPicker value={state.weekdays} onChange={(weekdays) => set({ weekdays })} />
+          <div className="label">
+            On
+            <WeekdayPicker value={state.weekdays.length ? state.weekdays : [weekdayOf(state.startDate)]} onChange={(weekdays) => set({ weekdays })} />
+          </div>
           <label>Until (optional)<input type="date" value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
         </>
       )}
-      <div>Color</div>
-      <ColorPicker value={state.color} onChange={(color) => set({ color })} saved={colors} onSave={saveColor} allowNone />
-      <label>Location<input value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>
-      <label>Notes<textarea rows={3} value={state.notes} onChange={(e) => set({ notes: e.target.value })} /></label>
-      <label>Link<input type="url" value={state.link} onChange={(e) => set({ link: e.target.value })} /></label>
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="actions">
-        <button type="submit" disabled={busy}>Save</button>
-        <button type="button" onClick={() => history.back()}>Cancel</button>
-        {id && <button type="button" className="danger" onClick={remove}>Delete</button>}
+      <div className="label">
+        Color
+        <ColorPicker value={state.color} onChange={(color) => set({ color })} saved={colors} onSave={saveColor} allowNone />
       </div>
+      {visible('location') && <label>Location<input autoFocus={shown.includes('location')} value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>}
+      {visible('notes') && <label>Notes<textarea autoFocus={shown.includes('notes')} rows={3} value={state.notes} onChange={(e) => set({ notes: e.target.value })} /></label>}
+      {visible('link') && <label>Link<input autoFocus={shown.includes('link')} type="url" value={state.link} onChange={(e) => set({ link: e.target.value })} /></label>}
+      {OPTIONAL.some(([f]) => !visible(f)) && (
+        <div className="add-chips">
+          {OPTIONAL.filter(([f]) => !visible(f)).map(([f, label]) => (
+            <button key={f} type="button" className="add-chip" onClick={() => setShown([...shown, f])}><Icon name="plus" size={16} />{label}</button>
+          ))}
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      {id && (
+        <div className="danger-zone">
+          <button type="button" className="text-button danger" onClick={remove}>Delete event</button>
+        </div>
+      )}
     </form>
   );
 }

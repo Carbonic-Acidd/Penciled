@@ -24,9 +24,10 @@ test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) =>
   });
 
   await test.step('quick add keeps "Generate" and can be undone', async () => {
+    await page.locator('.fab').click();
     await page.getByLabel('Quick add').fill('Generate club meeting Wednesday 7pm in Curry');
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await expect(page.locator('.toast')).toContainText('Added: Generate club meeting · Wed 7pm–8pm · Curry');
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(page.locator('.toast')).toContainText('Added Generate club meeting · Wed 7pm–8pm · Curry');
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
     await expect(page.locator('.toast')).toContainText('Removed.');
   });
@@ -35,28 +36,28 @@ test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) =>
     await page.getByRole('link', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Sync now' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Synced' })).toContainText('8 new');
-    await page.getByRole('link', { name: /^Review/ }).click();
+    await page.getByRole('link', { name: /^Inbox/ }).click();
     await expect(page.locator('.review-item')).toHaveCount(8);
   });
 
   await test.step('approve all puts them on the calendar', async () => {
     await page.getByRole('button', { name: /Approve all/ }).click();
-    await expect(page.getByText('Nothing waiting.')).toBeVisible();
+    await expect(page.getByText('All caught up')).toBeVisible();
     const { data } = await service.from('coursework').select('due_at').eq('user_id', DEV_USER_ID).eq('title', 'Lab 9').single();
     const date = new Date(data!.due_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
     await page.goto(`/?view=day&date=${date}`);
-    await expect(page.locator('.chip', { hasText: 'Lab 9' })).toBeVisible();
+    await expect(page.locator('.agenda-item', { hasText: 'Lab 9' })).toBeVisible();
   });
 
   await test.step('completing an item fades it', async () => {
-    await page.locator('.chip', { hasText: 'Lab 9' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Complete' }).click();
-    await expect(page.locator('.chip.done', { hasText: 'Lab 9' })).toBeVisible();
+    await page.locator('.agenda-item', { hasText: 'Lab 9' }).locator('.agenda-open').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Mark done' }).click();
+    await expect(page.locator('.agenda-item.done', { hasText: 'Lab 9' })).toBeVisible();
   });
 
   await test.step('the ICS feed leaves out the completed item', async () => {
     await page.getByRole('link', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'New subscription link' }).click();
+    await page.getByRole('button', { name: 'Create subscription link' }).click();
     const link = (await page.locator('#ics .secret').innerText()).trim();
     const res = await page.request.get(link);
     expect(res.status()).toBe(200);

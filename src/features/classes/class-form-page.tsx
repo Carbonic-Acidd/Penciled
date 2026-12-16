@@ -1,13 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { ColorPicker } from '../../components/color-picker';
+import { Icon } from '../../components/icon';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
-import { navigate, useSearchParams } from '../../lib/router';
+import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useSavedColors } from '../../lib/use-saved-colors';
 
-type Pattern = { kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string };
+// showRoom is UI-only: the "Different room" field was opened for this pattern.
+type Pattern = { kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string; showRoom?: boolean };
 type State = {
   semesterId: string; name: string; teacher: string; teacherEmail: string; teacherPhone: string; location: string;
   color: string; startDate: string; endDate: string; patterns: Pattern[];
@@ -22,6 +24,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   const [semesters, setSemesters] = useState<Tables<'semesters'>[]>([]);
   const [state, setState] = useState<State | null>(null);
   const [oldPatternIds, setOldPatternIds] = useState<string[]>([]);
+  const [teacherOpen, setTeacherOpen] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -49,10 +52,21 @@ export function ClassFormPage({ id }: { id?: string }) {
     })();
   }, [id, presetSemester]);
 
-  if (!state) return error ? <p className="error">{error}</p> : null;
-  if (!semesters.length) return <p>Add a semester on the <a href="/classes">Classes</a> page first.</p>;
+  if (!state) return error ? <div className="page"><p className="error">{error}</p></div> : null;
+  if (!semesters.length) {
+    return (
+      <div className="page">
+        <Link to="/classes" className="back-link"><Icon name="left" size={18} />Classes</Link>
+        <div className="empty"><strong>No semester yet</strong>Add a semester on the <Link to="/classes">Classes</Link> page first.</div>
+      </div>
+    );
+  }
   const set = (patch: Partial<State>) => setState({ ...state, ...patch });
   const setPattern = (i: number, patch: Partial<Pattern>) => set({ patterns: state.patterns.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  const addPattern = (kind: Pattern['kind']) => set({ patterns: [...state.patterns, emptyPattern(kind)] });
+  const count = (kind: Pattern['kind']) => state.patterns.filter((p) => p.kind === kind).length;
+  const showTeacher = teacherOpen || !!(state.teacher || state.teacherEmail || state.teacherPhone);
+  const showOfficeHours = count('office_hours') > 0;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -95,60 +109,100 @@ export function ClassFormPage({ id }: { id?: string }) {
     navigate('/classes');
   }
 
+  // Meetings keep at least one time; office hours can all be removed (the group then folds back to its chip).
   const patternRows = (kind: Pattern['kind']) =>
     state.patterns.map((p, i) =>
       p.kind !== kind ? null : (
         <div key={i} className="pattern">
           <WeekdayPicker value={p.weekdays} onChange={(weekdays) => setPattern(i, { weekdays })} />
-          <div className="row">
+          <div className="two">
             <label>From<input type="time" required value={p.start_time} onChange={(e) => setPattern(i, { start_time: e.target.value })} /></label>
             <label>To<input type="time" required value={p.end_time} onChange={(e) => setPattern(i, { end_time: e.target.value })} /></label>
           </div>
-          <label>Location (optional)<input value={p.location} onChange={(e) => setPattern(i, { location: e.target.value })} /></label>
-          <button type="button" className="link" onClick={() => set({ patterns: state.patterns.filter((_, j) => j !== i) })}>Remove</button>
+          {(p.showRoom || p.location) && (
+            <label>{kind === 'meeting' ? 'Room' : 'Location'}<input autoFocus={p.showRoom && !p.location} value={p.location} onChange={(e) => setPattern(i, { location: e.target.value })} /></label>
+          )}
+          <div className="add-chips">
+            {!p.showRoom && !p.location && (
+              <button type="button" className="add-chip" onClick={() => setPattern(i, { showRoom: true })}>
+                <Icon name="plus" size={16} />{kind === 'meeting' ? 'Different room' : 'Location'}
+              </button>
+            )}
+            <span className="spacer" />
+            {(kind === 'office_hours' || count('meeting') > 1) && (
+              <button type="button" className="text-button danger" onClick={() => set({ patterns: state.patterns.filter((_, j) => j !== i) })}>{p.kind === 'meeting' ? 'Remove this time' : 'Remove these hours'}</button>
+            )}
+          </div>
         </div>
       ),
     );
 
   return (
-    <form className="form" onSubmit={submit}>
-      <h2>{id ? 'Edit class' : 'New class'}</h2>
-      <label>
-        Semester
-        <select value={state.semesterId} onChange={(e) => set({ semesterId: e.target.value })}>
-          {semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      </label>
-      <label>Name<input required value={state.name} onChange={(e) => set({ name: e.target.value })} /></label>
-      <div className="row">
+    <form className="form page" onSubmit={submit}>
+      <div className="form-bar">
+        <button type="button" className="text-button" onClick={() => history.back()}>Cancel</button>
+        <h1>{id ? 'Edit class' : 'New class'}</h1>
+        <button type="submit" className="btn primary small" disabled={busy}>Save</button>
+      </div>
+      <label>Name<input required autoFocus={!id} placeholder="Biology 101" value={state.name} onChange={(e) => set({ name: e.target.value })} /></label>
+      <div className="label">
+        Color
+        <ColorPicker value={state.color} onChange={(color) => set({ color: color ?? '#2563eb' })} saved={colors} onSave={saveColor} />
+      </div>
+      {semesters.length > 1 && (
+        <label>
+          Semester
+          <select value={state.semesterId} onChange={(e) => set({ semesterId: e.target.value })}>
+            {semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="two">
         <label>First meeting<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value })} /></label>
         <label>Last meeting<input type="date" required value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>
       </div>
-      <label>Location<input value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>
-      <div>Color</div>
-      <ColorPicker value={state.color} onChange={(color) => set({ color: color ?? '#2563eb' })} saved={colors} onSave={saveColor} />
-      <fieldset>
-        <legend>Weekly meetings</legend>
+      <label>Location<input placeholder="Building and room" value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>
+
+      <div className="group">
+        <h2 className="group-title">Weekly meetings</h2>
         {patternRows('meeting')}
-        <button type="button" onClick={() => set({ patterns: [...state.patterns, emptyPattern('meeting')] })}>+ Meeting time</button>
-      </fieldset>
-      <fieldset>
-        <legend>Teacher</legend>
-        <label>Name<input value={state.teacher} onChange={(e) => set({ teacher: e.target.value })} /></label>
-        <label>Email<input type="email" value={state.teacherEmail} onChange={(e) => set({ teacherEmail: e.target.value })} /></label>
-        <label>Phone<input type="tel" value={state.teacherPhone} onChange={(e) => set({ teacherPhone: e.target.value })} /></label>
-      </fieldset>
-      <fieldset>
-        <legend>Office hours</legend>
-        {patternRows('office_hours')}
-        <button type="button" onClick={() => set({ patterns: [...state.patterns, emptyPattern('office_hours')] })}>+ Office hours</button>
-      </fieldset>
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="actions">
-        <button type="submit" disabled={busy}>Save</button>
-        <button type="button" onClick={() => history.back()}>Cancel</button>
-        {id && <button type="button" className="danger" onClick={remove}>Delete class</button>}
+        <div className="add-chips">
+          <button type="button" className="add-chip" onClick={() => addPattern('meeting')}><Icon name="plus" size={16} />Add meeting time</button>
+        </div>
       </div>
+
+      {showTeacher && (
+        <div className="group">
+          <h2 className="group-title">Teacher</h2>
+          <label>Name<input autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => set({ teacher: e.target.value })} /></label>
+          <label>Email<input type="email" value={state.teacherEmail} onChange={(e) => set({ teacherEmail: e.target.value })} /></label>
+          <label>Phone<input type="tel" value={state.teacherPhone} onChange={(e) => set({ teacherPhone: e.target.value })} /></label>
+        </div>
+      )}
+
+      {showOfficeHours && (
+        <div className="group">
+          <h2 className="group-title">Office hours</h2>
+          {patternRows('office_hours')}
+          <div className="add-chips">
+            <button type="button" className="add-chip" onClick={() => addPattern('office_hours')}><Icon name="plus" size={16} />Add office hours</button>
+          </div>
+        </div>
+      )}
+
+      {(!showTeacher || !showOfficeHours) && (
+        <div className="add-chips">
+          {!showTeacher && <button type="button" className="add-chip" onClick={() => setTeacherOpen(true)}><Icon name="plus" size={16} />Teacher</button>}
+          {!showOfficeHours && <button type="button" className="add-chip" onClick={() => addPattern('office_hours')}><Icon name="plus" size={16} />Office hours</button>}
+        </div>
+      )}
+
+      {error && <p className="error" role="alert">{error}</p>}
+      {id && (
+        <div className="danger-zone">
+          <button type="button" className="text-button danger" onClick={remove}>Delete class</button>
+        </div>
+      )}
     </form>
   );
 }

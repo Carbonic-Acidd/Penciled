@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 
-/** One running note, opened from a subtle corner button; saves itself as you type. */
-export function ScratchPad() {
+/** One running note, opened from a quiet button (calendar header on phone, sidebar on laptop); saves itself as you type. */
+export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const profile = useProfile();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -39,11 +40,24 @@ export function ScratchPad() {
 
   return (
     <>
-      <button type="button" className="scratch-button" aria-label="Scratch pad" disabled={!profile} onClick={openPad}>✎</button>
+      {variant === 'icon' ? (
+        <button type="button" className="icon-button scratch-trigger" aria-label="Scratch pad" disabled={!profile} onClick={openPad}><Icon name="note" /></button>
+      ) : (
+        <button type="button" className="side-link" disabled={!profile} onClick={openPad}><Icon name="note" />Scratch pad</button>
+      )}
       {open && (
         <Modal title="Scratch pad" onClose={close}>
-          <textarea className="scratch" rows={10} autoFocus value={text} onChange={(e) => change(e.target.value)} />
-          <p className="muted">{status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved. Check your connection.' : 'Saved'}</p>
+          <textarea
+            className="scratch"
+            aria-label="Scratch pad"
+            placeholder="Anything to remember…"
+            autoFocus
+            // Start typing after the existing note, not before it.
+            onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+            value={text}
+            onChange={(e) => change(e.target.value)}
+          />
+          <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved. Check your connection.' : 'Saved'}</p>
         </Modal>
       )}
     </>

@@ -1,24 +1,31 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Field } from '../../components/field';
+import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate } from '../../lib/router';
 import type { CalendarItem } from './build-items';
-import { canUndoQuickAdd, setCompleted, undoQuickAdd } from './actions';
+import { canUndoQuickAdd, undoQuickAdd } from './actions';
 
 const TYPE_LABEL: Record<string, string> = { class: 'Class', event: 'Event', assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
 
-export function ItemPopup({ item, tz, onClose, onChanged }: { item: CalendarItem; tz: string; onClose: () => void; onChanged: () => void }) {
+/** Item details as a sheet: what and when up top, only the filled fields, then one primary action. */
+export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
+  item: CalendarItem;
+  tz: string;
+  onClose: () => void;
+  onChanged: () => void;
+  onComplete: (done: boolean) => Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function run(action: () => Promise<void>, close = false) {
+  async function run(action: () => Promise<void>, after?: () => void) {
     setBusy(true);
     setError('');
     try {
       await action();
-      onChanged();
-      if (close) onClose();
+      after?.();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -35,11 +42,20 @@ export function ItemPopup({ item, tz, onClose, onChanged }: { item: CalendarItem
       : `${formatDate(item.date)}, ${formatTime(item.startsAt, tz)}${item.endsAt ? ` – ${formatTime(item.endsAt, tz)}` : ''}`;
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
+  const head = (
+    <div className={`item-head${item.isCompleted ? ' done' : ''}`} style={{ '--c': item.color } as CSSProperties}>
+      {item.isMarker ? <span className="ring" /> : <span className="edge" />}
+      <div>
+        <div className="item-kind">{TYPE_LABEL[item.type]}{item.isCompleted && ', done'}</div>
+        <h2 className="item-title">{item.title}</h2>
+        <div className="item-when">{when}</div>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal title={item.title} onClose={onClose}>
-      <div className={item.isCompleted ? 'done' : ''}>
-        <Field label="Type">{TYPE_LABEL[item.type]}{item.isCompleted && ' · completed'}</Field>
-        <Field label="When">{when}</Field>
+    <Modal title={item.title} head={head} onClose={onClose}>
+      <div className={`item-fields${item.isCompleted ? ' done' : ''}`}>
         {ev?.repeat === 'weekly' && (
           <Field label="Repeats">
             Weekly on {ev.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ')}
@@ -53,9 +69,7 @@ export function ItemPopup({ item, tz, onClose, onChanged }: { item: CalendarItem
             <Field label="Email">{item.cls?.teacher_email && <a href={`mailto:${item.cls.teacher_email}`}>{item.cls.teacher_email}</a>}</Field>
           </>
         )}
-        {cw && item.cls && (
-          <Field label="Class"><Link to={`/classes/${item.cls.id}`}>{item.cls.name}</Link></Field>
-        )}
+        {cw && item.cls && <Field label="Class"><Link to={`/classes/${item.cls.id}`}>{item.cls.name}</Link></Field>}
         {cw?.duration_minutes != null && item.type === 'exam' && <Field label="Length">{formatDuration(cw.duration_minutes)}</Field>}
         {cw?.kind === 'project' && cw.progress != null && (
           <Field label="Progress"><progress max={100} value={cw.progress} /> {cw.progress}%</Field>
@@ -63,17 +77,28 @@ export function ItemPopup({ item, tz, onClose, onChanged }: { item: CalendarItem
         <Field label="Details">{cw?.details}</Field>
         <Field label="Notes">{ev?.notes}</Field>
         <Field label="Link">{ev?.link && <a href={ev.link} target="_blank" rel="noreferrer">{ev.link}</a>}</Field>
-        <Field label="Canvas">{cw?.canvas_url && <a href={cw.canvas_url} target="_blank" rel="noreferrer">Open in Canvas</a>}</Field>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="actions">
-        <button type="button" disabled={busy} onClick={() => run(() => setCompleted(item, !item.isCompleted), true)}>
-          {item.isCompleted ? 'Undo complete' : item.type === 'class' ? 'Complete this meeting' : 'Complete'}
-        </button>
-        <button type="button" disabled={busy} onClick={() => navigate(editPath)}>Edit</button>
-        {item.type === 'class' && <button type="button" onClick={() => navigate(`/classes/${item.itemId}`)}>Open class</button>}
+      <div className="sheet-actions">
+        {item.type === 'class' ? (
+          // For a class the usual next step is its page (coursework, syllabus); marking a meeting done is rarer.
+          <button type="button" className="btn block done-btn primary" onClick={() => navigate(`/classes/${item.itemId}`)}><Icon name="book" />Open class</button>
+        ) : (
+          <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={busy} onClick={() => run(() => onComplete(!item.isCompleted))}>
+            <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
+          </button>
+        )}
+        <div className="secondary">
+          {item.type === 'class' && (
+            <button type="button" className="btn" disabled={busy} onClick={() => run(() => onComplete(!item.isCompleted))}>
+              <Icon name="check" size={18} />{item.isCompleted ? 'Not done' : 'Mark done'}
+            </button>
+          )}
+          <button type="button" className="btn" disabled={busy} onClick={() => navigate(editPath)}><Icon name="edit" size={18} />Edit</button>
+          {cw?.canvas_url && <a className="btn" href={cw.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}
+        </div>
         {canUndoQuickAdd(item) && (
-          <button type="button" disabled={busy} onClick={() => run(() => undoQuickAdd(item), true)}>Undo add</button>
+          <button type="button" className="text-button danger" disabled={busy} onClick={() => run(() => undoQuickAdd(item), () => (onChanged(), onClose()))}>Undo add</button>
         )}
       </div>
     </Modal>

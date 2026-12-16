@@ -16,11 +16,11 @@ export function NotificationSettings() {
   async function enable() {
     try {
       const key = import.meta.env.VITE_VAPID_PUBLIC_KEY;
-      if (!key) return setMessage('Push isn’t set up on the server yet (no VAPID key).');
+      if (!key) return setMessage('Notifications aren’t set up on the server yet.');
       if ((await Notification.requestPermission()) !== 'granted') return setMessage('Notifications were not allowed. Turn them on in system settings.');
       const reg = await Promise.race([
         navigator.serviceWorker.ready,
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('The app’s service worker isn’t running; reload and try again.')), 8000)),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('The app isn’t ready yet. Reload the page and try again.')), 8000)),
       ]);
       const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }));
       const json = sub.toJSON();
@@ -36,15 +36,18 @@ export function NotificationSettings() {
   }
 
   return (
-    <section className="card" id="notifications">
-      <h3>Notifications</h3>
-      <p className="muted">Quick-add confirmations (with Undo) and new items in the review list.</p>
-      {!supported ? (
-        <p>{ios && !standalone ? 'On iPhone: Share → Add to Home Screen, open StayAhead from there, then come back here.' : 'This browser doesn’t support push notifications.'}</p>
+    <>
+      <p className="setting-text">Get a notification when a quick add goes through and when something new lands in your Inbox.</p>
+      {supported ? (
+        <button type="button" className="btn" onClick={enable}>Turn on notifications</button>
       ) : (
-        <button type="button" onClick={enable}>Turn on notifications</button>
+        <p className="setting-text">
+          {ios && !standalone
+            ? 'On iPhone, first add StayAhead to your Home Screen (Share, then Add to Home Screen), open it from there and come back here.'
+            : 'This browser doesn’t support notifications.'}
+        </p>
       )}
-      {message && <p role="status">{message}</p>}
-    </section>
+      {message && <p className="setting-text" role="status" style={{ margin: '12px 0 0' }}>{message}</p>}
+    </>
   );
 }

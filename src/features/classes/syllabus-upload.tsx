@@ -1,12 +1,13 @@
 import { useState, type ChangeEvent } from 'react';
 import type { SyllabusResult } from '../../../shared/syllabus';
+import { Icon } from '../../components/icon';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 
 /** Upload a syllabus PDF to the class's private folder, then have the server read it into the review list. */
-export function SyllabusUpload({ classId, onUploaded }: { classId: string; onUploaded: () => void }) {
+export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: string; hasFile?: boolean; onUploaded: () => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -37,12 +38,17 @@ export function SyllabusUpload({ classId, onUploaded }: { classId: string; onUpl
   }
 
   return (
-    <div>
-      <label>
-        Upload syllabus (PDF)
-        <input type="file" accept="application/pdf" disabled={busy} onChange={upload} />
+    <div className="syllabus-upload">
+      <label className="btn small file-button">
+        <Icon name="up" size={16} />
+        {hasFile ? 'Replace syllabus' : 'Upload syllabus'}
+        <input type="file" className="sr-only" accept="application/pdf" disabled={busy} onChange={upload} />
       </label>
-      {message && <p role="status">{message} {message.startsWith('Found') && <Link to="/review">Review</Link>}</p>}
+      {message && (
+        <p role="status" className="small muted">
+          {message} {message.startsWith('Found') && <Link to="/review">Open Inbox</Link>}
+        </p>
+      )}
     </div>
   );
 }

@@ -28,7 +28,9 @@ export function step(view: View, anchor: string, dir: 1 | -1): string {
 
 export function rangeTitle(view: View, anchor: string): string {
   if (view === 'month') return formatDate(`${anchor.slice(0, 7)}-01`, { month: 'long', year: 'numeric' });
-  if (view === 'day') return formatDate(anchor, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+  if (view === 'day') return formatDate(anchor, { weekday: 'short', month: 'short', day: 'numeric' });
+  // Short enough for one line on a phone: "Dec 13 – 19", or "Nov 29 – Dec 5" across months.
   const { from, to } = visibleRange('week', anchor);
-  return `${formatDate(from, { month: 'short', day: 'numeric' })} – ${formatDate(to, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  const end = from.slice(0, 7) === to.slice(0, 7) ? String(Number(to.slice(8))) : formatDate(to, { month: 'short', day: 'numeric' });
+  return `${formatDate(from, { month: 'short', day: 'numeric' })} – ${end}`;
 }

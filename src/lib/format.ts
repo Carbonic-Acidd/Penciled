@@ -1,7 +1,9 @@
-// Display formatting in the user's timezone.
+// Display formatting in the user's timezone. Times read '11:45am' / '2pm' everywhere, like formatWallTime.
+
+const compact = (t: string) => t.replace(':00', '').replace(/\s?([AP]M)/, (_, x: string) => x.toLowerCase());
 
 export function formatTime(instant: Date, tz: string): string {
-  return instant.toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  return compact(instant.toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }));
 }
 
 export function formatDate(date: string, opts: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }): string {
@@ -9,7 +11,7 @@ export function formatDate(date: string, opts: Intl.DateTimeFormatOptions = { we
 }
 
 export function formatDateTime(instant: Date, tz: string): string {
-  return instant.toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return compact(instant.toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
 }
 
 export function formatDuration(minutes: number): string {
@@ -27,4 +29,13 @@ export function formatWallTime(time: string): string {
   const suffix = h >= 12 ? 'pm' : 'am';
   const hour = h % 12 || 12;
   return m ? `${hour}:${String(m).padStart(2, '0')}${suffix}` : `${hour}${suffix}`;
+}
+
+/** Moving the start keeps the event's length (8–9:30pm moved to 7pm becomes 7–8:30pm), capped at 23:59. */
+export function keepLength(oldStart: string, oldEnd: string, newStart: string): string {
+  const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const length = mins(oldEnd) - mins(oldStart);
+  if (!newStart || length <= 0) return oldEnd;
+  const end = Math.min(mins(newStart) + length, 23 * 60 + 59);
+  return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
 }

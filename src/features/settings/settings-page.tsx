@@ -1,18 +1,36 @@
-import { useState } from 'react';
+import { navigate } from '../../lib/router';
+import { useEffect, useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
 import { NotificationSettings } from './notification-settings';
 import { api } from '../../lib/api';
+import { supabase } from '../../lib/supabase';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
 
 const zones = Intl.supportedValuesOf('timeZone');
 
-/** Reset a per-purpose token; the new value is shown once (only its hash is stored). */
+/** A secret value in a box with a Copy button that says "Copied" for a moment. */
+function CopyBlock({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    await navigator.clipboard.writeText(value);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  }
+  return (
+    <div className="copy-block">
+      <span className="secret">{value}</span>
+      <button type="button" className="btn small" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
+/** Create a per-purpose token; the new value is shown once (only its hash is stored). */
 function TokenReset({ purpose, label, help }: { purpose: 'quick_add' | 'ics'; label: string; help: string }) {
   const [issued, setIssued] = useState<{ token: string; url: string } | null>(null);
   const [error, setError] = useState('');
   async function reset() {
-    if (!confirm(`Make a new ${label}? The old one stops working.`)) return;
+    if (!confirm(`Create a new ${label}? Any ${label} you made before stops working.`)) return;
     try {
       setIssued(await api('/api/tokens', { purpose }));
     } catch (e) {
@@ -20,73 +38,102 @@ function TokenReset({ purpose, label, help }: { purpose: 'quick_add' | 'ics'; la
     }
   }
   return (
-    <div>
-      <p className="muted">{help}</p>
-      <button type="button" onClick={reset}>New {label}</button>
-      {error && <p className="error">{error}</p>}
-      {issued && (
-        <div className="card">
-          <p>Copy it now; it won't be shown again.</p>
+    <>
+      <p className="setting-text">{help}</p>
+      {issued ? (
+        <>
+          <p className="setting-text"><strong>Copy it now.</strong> It won’t be shown again.</p>
           {purpose === 'ics' ? (
             <>
-              <p>Subscription link: <span className="secret">{issued.url}</span></p>
-              <p><a href={issued.url.replace(/^https?:/, 'webcal:')}>Subscribe in Apple Calendar</a> · In Google Calendar: Other calendars → + → From URL, paste the link.</p>
+              <CopyBlock value={issued.url} />
+              <p className="setting-text">
+                <a href={issued.url.replace(/^https?:/, 'webcal:')}>Subscribe in Apple Calendar</a>. In Google Calendar, choose Other calendars, then + and From URL, and paste the link.
+              </p>
             </>
           ) : (
             <>
-              <p>Endpoint: <span className="secret">POST {issued.url}</span></p>
-              <p>Token: <span className="secret">{issued.token}</span></p>
+              <p className="setting-text">Use this with the StayAhead shortcut on your iPhone (setup steps in the shortcut guide).</p>
+              <div className="label">Address<CopyBlock value={issued.url} /></div>
+              <div className="label">Key<CopyBlock value={issued.token} /></div>
             </>
           )}
-          <button type="button" onClick={() => navigator.clipboard.writeText(purpose === 'ics' ? issued.url : issued.token)}>Copy</button>
-        </div>
+        </>
+      ) : (
+        <button type="button" className="btn" onClick={reset}>Create {label}</button>
       )}
-    </div>
+      {error && <p className="error">{error}</p>}
+    </>
   );
 }
 
 export function SettingsPage() {
   const profile = useProfile();
   const { colors, remove } = useSavedColors();
+  const [email, setEmail] = useState('');
+  useEffect(() => void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? '')), []);
   if (!profile) return null;
   return (
-    <div className="form">
-      <h2>Settings</h2>
-      <NotificationSettings />
-      <section className="card">
-        <h3>Timezone</h3>
-        <select value={profile.timezone} onChange={(e) => void updateProfile({ timezone: e.target.value })}>
-          {zones.map((z) => <option key={z}>{z}</option>)}
-        </select>
+    <div className="page">
+      <div className="page-head"><h1 className="page-title">Settings</h1></div>
+      <section className="section" id="canvas">
+        <div className="section-head"><h2 className="section-title">Canvas</h2></div>
+        <div className="card"><CanvasSettings /></div>
       </section>
-      <CanvasSettings />
-      <section className="card" id="ics">
-        <h3>Calendar subscription link</h3>
-        <TokenReset
-          purpose="ics"
-          label="subscription link"
-          help="A private link Apple Calendar, Google Calendar and others can subscribe to. It has classes, coursework and events, and leaves out completed items. Make a new one if it leaks; the old link stops working."
-        />
+      <section className="section" id="ics">
+        <div className="section-head"><h2 className="section-title">Calendar subscription</h2></div>
+        <div className="card">
+          <TokenReset
+            purpose="ics"
+            label="subscription link"
+            help="A private link that Apple Calendar, Google Calendar and others can subscribe to. It has your classes, coursework and events, and leaves out finished items. If it ever leaks, create a new one."
+          />
+        </div>
       </section>
-      <section className="card" id="quick-add">
-        <h3>Quick add from anywhere</h3>
-        <TokenReset
-          purpose="quick_add"
-          label="quick-add token"
-          help="Lets an iOS Shortcut (action button) or any script add items. Send JSON {&quot;text&quot;: &quot;…&quot;} with the header Authorization: Bearer <token>. Setup steps: docs/ios-shortcut.md."
-        />
+      <section className="section" id="quick-add">
+        <div className="section-head"><h2 className="section-title">Quick add from your phone</h2></div>
+        <div className="card">
+          <TokenReset purpose="quick_add" label="quick-add key" help="Add things by typing or speaking a sentence on your iPhone, without opening the app." />
+        </div>
       </section>
-      <section className="card">
-        <h3>Saved colors</h3>
-        <ul className="plain">
-          {colors.map((c) => (
-            <li key={c.id}>
-              <span className="color-dot" style={{ background: c.hex }} />{c.name}{' '}
-              <button type="button" className="link" onClick={() => remove(c.id)}>Remove</button>
-            </li>
-          ))}
-          {!colors.length && <li className="muted">Save colors from any color picker.</li>}
-        </ul>
+      <section className="section" id="notifications">
+        <div className="section-head"><h2 className="section-title">Notifications</h2></div>
+        <div className="card"><NotificationSettings /></div>
+      </section>
+      <section className="section">
+        <div className="section-head"><h2 className="section-title">Saved colors</h2></div>
+        {colors.length ? (
+          <ul className="list">
+            {colors.map((c) => (
+              <li key={c.id} className="row">
+                <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
+                <span className="row-main row-title">{c.name}</span>
+                <button type="button" className="text-button danger" onClick={() => remove(c.id)}>Remove</button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="card"><p className="setting-text" style={{ margin: 0 }}>Save a color from any color picker with “Save this color…”.</p></div>
+        )}
+      </section>
+      <section className="section">
+        <div className="section-head"><h2 className="section-title">Time zone</h2></div>
+        <div className="card">
+          <select aria-label="Time zone" value={profile.timezone} onChange={(e) => void updateProfile({ timezone: e.target.value })}>
+            {zones.map((z) => <option key={z}>{z}</option>)}
+          </select>
+        </div>
+      </section>
+      <section className="section">
+        <div className="section-head"><h2 className="section-title">Account</h2></div>
+        <div className="list">
+          <div className="row">
+            <span className="row-main">
+              <span className="row-sub">Signed in as</span>
+              <span className="row-title">{email}</span>
+            </span>
+            <button type="button" className="btn" onClick={() => (navigate('/', true), void supabase.auth.signOut())}>Sign out</button>
+          </div>
+        </div>
       </section>
     </div>
   );
