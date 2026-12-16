@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
+import { Squiggle } from '../../components/squiggle';
 import { notifyDataChanged } from '../../lib/data-events';
 import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -44,7 +45,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
     })();
   }, [id, tz, presetClass, presetDate]);
 
-  if (!state || !tz) return error ? <p className="error">{error}</p> : null;
+  if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const set = (patch: Partial<State>) => setState({ ...state, ...patch });
   const exam = state.kind === 'exam';
 
@@ -80,7 +81,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
     <form className="form page" onSubmit={submit}>
       <div className="form-bar">
         <button type="button" className="text-button" onClick={() => history.back()}>Cancel</button>
-        <h1>{id ? 'Edit coursework' : 'New coursework'}</h1>
+        <h1 className="display">{id ? 'Edit coursework' : 'New coursework'}</h1>
         <button type="submit" className="btn primary small">Save</button>
       </div>
       <label>
@@ -119,7 +120,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
       {error && <p className="error" role="alert">{error}</p>}
       {id && (
         <div className="danger-zone">
-          <button type="button" className="text-button danger" onClick={remove}>Delete {state.kind}</button>
+          <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete {state.kind}</button>
         </div>
       )}
     </form>

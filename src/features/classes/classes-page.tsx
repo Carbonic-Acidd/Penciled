@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } 
 import type { Tables } from '../../../shared/database.types';
 import { todayIn } from '../../../shared/time';
 import { Icon } from '../../components/icon';
-import { Menu } from '../../components/menu';
-import { formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
-import { Link, navigate } from '../../lib/router';
+import { Squiggle } from '../../components/squiggle';
+import { formatDate, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
+import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { isArchived } from './semesters';
@@ -18,6 +18,10 @@ export type Semester = Tables<'semesters'> & { classes: ClassSummary[] };
 
 export const ARCHIVE_CONFIRM = 'Archive this semester? Its classes move to Past semesters and stay on the calendar.';
 
+/** "Sep 2 – Dec 18, 2026" */
+export const semesterDates = (s: Pick<Tables<'semesters'>, 'start_date' | 'end_date'>) =>
+  `${formatDate(s.start_date, { month: 'short', day: 'numeric' })} – ${formatDate(s.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+
 /** Weekly meetings as "Mon, Wed · 10:30am; Fri · 2pm". */
 function meetingSummary(patterns: ClassSummary['class_patterns']): string {
   return patterns
@@ -29,16 +33,17 @@ function meetingSummary(patterns: ClassSummary['class_patterns']): string {
 
 export function ClassList({ classes }: { classes: ClassSummary[] }) {
   return (
-    <ul className="list">
+    <ul className="list class-list">
       {[...classes].sort((a, b) => a.name.localeCompare(b.name)).map((c) => {
-        const sub = [meetingSummary(c.class_patterns), c.teacher].filter(Boolean).join(' · ');
+        const meets = meetingSummary(c.class_patterns);
         return (
           <li key={c.id}>
             <Link to={`/classes/${c.id}`} className="row" style={{ '--c': c.color } as CSSProperties}>
               <span className="row-edge" />
               <span className="row-main">
                 <span className="row-title">{c.name}</span>
-                {sub && <span className="row-sub">{sub}</span>}
+                {meets && <span className="row-sub">{meets}</span>}
+                {c.teacher && <span className="row-sub">{c.teacher}</span>}
               </span>
               <span className="row-end"><Icon name="right" size={18} /></span>
             </Link>
@@ -63,7 +68,7 @@ export function ClassesPage() {
   }, []);
   useEffect(() => void load(), [load]);
 
-  if (!tz || !semesters) return null;
+  if (!tz || !semesters) return <Squiggle />;
   const today = todayIn(tz);
   const current = semesters.filter((s) => !isArchived(s, today));
   const pastCount = semesters.length - current.length;
@@ -77,22 +82,14 @@ export function ClassesPage() {
     void load();
   }
 
-  async function archive(id: string) {
-    if (!confirm(ARCHIVE_CONFIRM)) return;
-    await supabase.from('semesters').update({ is_archived: true }).eq('id', id);
-    void load();
-  }
-
-  const addButton = (
-    <button type="button" className="text-button" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Semester</button>
-  );
-
   return (
     <div className="page">
       <div className="page-head">
-        <h1 className="page-title">Classes</h1>
+        <h1 className="page-title display">Classes</h1>
         <span className="spacer" />
-        {!adding && current.length > 0 && addButton}
+        {!adding && current.length > 0 && (
+          <button type="button" className="text-button" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Semester</button>
+        )}
       </div>
       {adding && (
         <form className="form group" onSubmit={addSemester}>
@@ -102,8 +99,8 @@ export function ClassesPage() {
             <label>Starts<input type="date" required value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></label>
             <label>Ends<input type="date" required value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></label>
           </div>
-          {error && <p className="error">{error}</p>}
-          <div className="actions" style={{ margin: '0 0 14px' }}>
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="actions group-actions">
             <button type="submit" className="btn primary">Add semester</button>
             <button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button>
           </div>
@@ -111,33 +108,22 @@ export function ClassesPage() {
       )}
       {current.map((s) => (
         <section key={s.id} className="section">
-          <div className="section-head">
-            <h2 className="section-title">{s.name}</h2>
-            <span className="spacer" />
+          <div className="section-head semester-head">
+            {/* The name opens the semester page, which has Edit, Archive now and Unarchive. */}
+            <Link to={`/semesters/${s.id}`} className="semester-link">
+              <h2 className="section-title display">{s.name}<Icon name="right" size={18} /></h2>
+              <span className="semester-dates">{semesterDates(s)}</span>
+            </Link>
             <Link to={`/classes/new?semester=${s.id}`} className="btn small"><Icon name="plus" size={16} />Class</Link>
-            <Menu label="Semester options" button={<Icon name="more" />}>
-              {(close) => (
-                <>
-                  <button type="button" className="menu-item" onClick={() => { close(); navigate(`/semesters/${s.id}`); }}>
-                    Edit semester
-                  </button>
-                  <button type="button" className="menu-item" onClick={() => { close(); void archive(s.id); }}>
-                    Archive now
-                  </button>
-                </>
-              )}
-            </Menu>
           </div>
           <ClassList classes={s.classes} />
         </section>
       ))}
       {!current.length && !adding && (
-        <div className="empty">
-          <strong>No current semester</strong>
-          Add a semester, then add your classes to it.
-          <div className="actions" style={{ justifyContent: 'center' }}>
-            <button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Semester</button>
-          </div>
+        <div className="empty classes-empty">
+          <strong className="display">Start with your semester</strong>
+          <p>Add its name and dates, then add each class with its meeting times.</p>
+          <button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add semester</button>
         </div>
       )}
       {pastCount > 0 && (

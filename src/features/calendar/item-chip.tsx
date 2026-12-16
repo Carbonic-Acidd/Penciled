@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { CheckRing } from '../../components/check-ring';
 import { formatTime } from '../../lib/format';
 import type { CalendarItem } from './build-items';
 
@@ -18,7 +19,7 @@ export function ItemChip({ item, tz, onOpen, onToggle }: {
     return (
       <div className={`chip marker${item.isCompleted ? ' done' : ''}`} style={style}>
         <button type="button" className="chip-ring" aria-label={item.isCompleted ? `Mark ${item.title} not done` : `Mark ${item.title} done`} aria-pressed={item.isCompleted} onClick={() => onToggle(item, !item.isCompleted)}>
-          <span className="ring" />
+          <CheckRing done={item.isCompleted} />
         </button>
         <button type="button" className="chip-open" title={item.title} onClick={() => onOpen(item)}>
           <span className="chip-text">{item.title}</span>

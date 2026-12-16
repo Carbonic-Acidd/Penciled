@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { ColorPicker, PRESETS } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
+import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link, navigate, useSearchParams } from '../../lib/router';
@@ -55,7 +56,7 @@ export function ClassFormPage({ id }: { id?: string }) {
     })();
   }, [id, presetSemester]);
 
-  if (!state) return error ? <div className="page"><p className="error">{error}</p></div> : null;
+  if (!state) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   if (!semesters.length) {
     return (
       <div className="page">
@@ -144,7 +145,7 @@ export function ClassFormPage({ id }: { id?: string }) {
     <form className="form page" onSubmit={submit}>
       <div className="form-bar">
         <button type="button" className="text-button" onClick={() => history.back()}>Cancel</button>
-        <h1>{id ? 'Edit class' : 'New class'}</h1>
+        <h1 className="display">{id ? 'Edit class' : 'New class'}</h1>
         <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>
       <label>Name<input required autoFocus={!id} placeholder="Biology 101" value={state.name} onChange={(e) => set({ name: e.target.value })} /></label>
@@ -178,7 +179,7 @@ export function ClassFormPage({ id }: { id?: string }) {
         <div className="group">
           <h2 className="group-title">Teacher</h2>
           <label>Name<input autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => set({ teacher: e.target.value })} /></label>
-          <label>Email<input type="email" value={state.teacherEmail} onChange={(e) => set({ teacherEmail: e.target.value })} /></label>
+          <label>Email<input type="email" spellCheck={false} value={state.teacherEmail} onChange={(e) => set({ teacherEmail: e.target.value })} /></label>
           <label>Phone<input type="tel" value={state.teacherPhone} onChange={(e) => set({ teacherPhone: e.target.value })} /></label>
         </div>
       )}
@@ -203,7 +204,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       {error && <p className="error" role="alert">{error}</p>}
       {id && (
         <div className="danger-zone">
-          <button type="button" className="text-button danger" onClick={remove}>Delete class</button>
+          <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete class</button>
         </div>
       )}
     </form>

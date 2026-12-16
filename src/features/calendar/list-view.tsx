@@ -1,5 +1,6 @@
 import { useRef, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import { addDays } from '../../../shared/time';
+import { CheckRing } from '../../components/check-ring';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import type { CalendarItem } from './build-items';
 
@@ -89,7 +90,7 @@ export function Agenda(props: {
               <SwipeRow key={i.key} className={`agenda-item${i.isMarker ? ' marker' : ''}${i.isCompleted ? ' done' : ''}`} style={{ '--c': i.color } as CSSProperties} onSwipe={() => onToggle(i, !i.isCompleted)}>
                 {i.isMarker ? (
                   <button type="button" className="ring-btn" aria-label={i.isCompleted ? `Mark ${i.title} not done` : `Mark ${i.title} done`} aria-pressed={i.isCompleted} onClick={() => onToggle(i, !i.isCompleted)}>
-                    <span className="ring" />
+                    <CheckRing done={i.isCompleted} />
                   </button>
                 ) : (
                   <span className="edge" />

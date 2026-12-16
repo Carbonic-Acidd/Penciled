@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
+import { CheckRing } from '../../components/check-ring';
 import { formatDate, formatTime } from '../../lib/format';
 import type { CalendarItem } from './build-items';
 
@@ -195,7 +196,7 @@ export function HourGrid(props: {
                 return item.isMarker ? (
                   <div key={item.key} className={`hg-marker${cls}`} style={style}>
                     <button type="button" className="chip-ring" aria-label={item.isCompleted ? `Mark ${item.title} not done` : `Mark ${item.title} done`} aria-pressed={item.isCompleted} onClick={() => onToggle(item, !item.isCompleted)}>
-                      <span className="ring" />
+                      <CheckRing done={item.isCompleted} />
                     </button>
                     <button type="button" className="hg-open" {...handlers}>
                       <span className="hg-title">{item.title}</span>

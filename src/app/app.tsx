@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
+import { LogoMark } from '../components/logo-mark';
+import { Squiggle } from '../components/squiggle';
 import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
@@ -52,7 +54,7 @@ export function App() {
   const path = usePath();
   useSyncOnOpen(!!session);
   const pending = usePendingReviewCount(!!session);
-  if (session === undefined) return null;
+  if (session === undefined) return <Squiggle />;
   if (!session) return <LoginPage />;
 
   let page: ReactNode = (
@@ -73,28 +75,35 @@ export function App() {
 
   return (
     <div className={`app${focus ? ' focus' : ''}${showFab ? ' has-fab' : ''}`}>
+      <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">Penciled</span></div>
+        <div className="brand"><LogoMark size={30} /><span className="wordmark display">penciled</span></div>
         <QuickAdd variant="sidebar" />
         <nav aria-label="Main">
-          {tabs.map((t) => (
-            <Link key={t.to} to={t.to} className="side-link" aria-current={t.match.test(path) ? 'page' : undefined} aria-label={label(t)}>
-              <Icon name={t.icon} />{t.label}{t.to === '/review' && badge(pending)}
-            </Link>
-          ))}
+          {tabs.map((t) => {
+            const on = t.match.test(path);
+            return (
+              <Link key={t.to} to={t.to} className="side-link" aria-current={on ? 'page' : undefined} aria-label={label(t)}>
+                <Icon name={t.icon} /><span className={on ? 'pencil-line' : undefined}>{t.label}</span>{t.to === '/review' && badge(pending)}
+              </Link>
+            );
+          })}
         </nav>
         <DueSoon variant="side" />
         <div className="side-foot"><ScratchPad variant="side" /></div>
       </aside>
-      <main className="main">{page}</main>
+      <main className="main" id="main" tabIndex={-1}>{page}</main>
       {!focus && (
         <nav className="tabbar" aria-label="Main">
-          {tabs.map((t) => (
-            <Link key={t.to} to={t.to} className="tab" aria-current={t.match.test(path) ? 'page' : undefined} aria-label={label(t)}>
-              <span className="icon-wrap"><Icon name={t.icon} size={22} />{t.to === '/review' && badge(pending)}</span>
-              {t.label}
-            </Link>
-          ))}
+          {tabs.map((t) => {
+            const on = t.match.test(path);
+            return (
+              <Link key={t.to} to={t.to} className="tab" aria-current={on ? 'page' : undefined} aria-label={label(t)}>
+                <span className="icon-wrap"><Icon name={t.icon} size={22} />{t.to === '/review' && badge(pending)}</span>
+                <span className={on ? 'pencil-line' : undefined}>{t.label}</span>
+              </Link>
+            );
+          })}
         </nav>
       )}
       <QuickAdd variant="fab" hidden={!showFab} />

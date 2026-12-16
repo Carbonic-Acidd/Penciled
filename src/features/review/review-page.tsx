@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import type { ReviewResult } from '../../../shared/review';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
-import { Menu } from '../../components/menu';
+import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
+import { erase } from '../../lib/erase';
 import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { supabase } from '../../lib/supabase';
@@ -37,7 +38,7 @@ function Summary({ item, tz }: { item: Item; tz: string }) {
             {prev && prev.title !== p.title && <span className="was"> was “{String(prev.title)}”</span>}
           </span>
           <span className="review-when">
-            {kindLabel(p.kind)} · {p.kind === 'exam' ? '' : 'due '}<strong>{due(p.due_at)}</strong>
+            {kindLabel(p.kind)}, {p.kind === 'exam' ? '' : 'due '}<strong>{due(p.due_at)}</strong>
             {prev && prev.due_at !== p.due_at && <span className="was"> was {due(prev.due_at)}</span>}
           </span>
         </>
@@ -46,11 +47,11 @@ function Summary({ item, tz }: { item: Item; tz: string }) {
       return (
         <span className="review-when">
           <strong>{(p.weekdays as number[]).map((d) => WEEKDAY_NAMES[d]).join(', ')} {formatWallTime(String(p.start_time))}–{formatWallTime(String(p.end_time))}</strong>
-          {p.location ? ` · ${String(p.location)}` : ''}
+          {p.location ? `, ${String(p.location)}` : ''}
         </span>
       );
     default:
-      return <span className="review-title">{[p.teacher, p.teacher_email, p.teacher_phone].filter(Boolean).map(String).join(' · ')}</span>;
+      return <span className="review-title">{[p.teacher, p.teacher_email, p.teacher_phone].filter(Boolean).map(String).join(', ')}</span>;
   }
 }
 
@@ -117,6 +118,10 @@ export function ReviewPage() {
   const [editing, setEditing] = useState<Record<string, P>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [syncMessage, setSyncMessage] = useState('');
+  // True when the list empties while the page is open, so the empty-state check draws itself only then.
+  const [cleared, setCleared] = useState(false);
+  const count = useRef<number | null>(null);
   const [toast, setToast] = useState<Step | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
 
@@ -125,7 +130,10 @@ export function ReviewPage() {
       supabase.from('review_items').select('*, classes(name, color)').eq('status', 'pending').order('created_at'),
       supabase.from('classes').select('id, name').order('name'),
     ]);
-    setItems((r.data ?? []) as Item[]);
+    const rows = (r.data ?? []) as Item[];
+    setCleared(!!count.current && !rows.length);
+    count.current = rows.length;
+    setItems(rows);
     setClasses(c.data ?? []);
   }, []);
   useEffect(() => void load(), [load]);
@@ -171,19 +179,19 @@ export function ReviewPage() {
 
   async function checkCanvas() {
     setBusy(true);
-    setMessage('');
+    setSyncMessage('');
     try {
       const r = await api<SyncResult>('/api/canvas-sync', {});
       notifyDataChanged();
-      setMessage(!r.connected ? 'Canvas is not connected. Add your Calendar Feed link in Settings.' : `Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
+      setSyncMessage(!r.connected ? 'Canvas is not connected. Add your Calendar Feed link in Settings.' : `Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
     } catch (e) {
-      setMessage((e as Error).message);
+      setSyncMessage((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
-  if (!items || !tz) return null;
+  if (!items || !tz) return <Squiggle />;
   const dupes = items.filter((i) => i.is_likely_duplicate).map((i) => i.id);
   const rest = items.filter((i) => !i.is_likely_duplicate).map((i) => i.id);
 
@@ -195,6 +203,22 @@ export function ReviewPage() {
     if (!items || !confirm(`Reject all ${items.length} item${items.length === 1 ? '' : 's'}?`)) return;
     void decide('reject', items.map((i) => i.id));
   }
+
+  // The card is erased first, then rejected; if the reject fails it comes back.
+  async function rejectOne(e: MouseEvent<HTMLButtonElement>, id: string) {
+    const card = e.currentTarget.closest('.review-item');
+    await erase(card);
+    card?.setAttribute('hidden', '');
+    const step = await decide('reject', [id]);
+    if (!step.ids.includes(id)) {
+      card?.classList.remove('erasing');
+      card?.removeAttribute('hidden');
+    }
+  }
+
+  const checkButton = (
+    <button type="button" className="text-button" disabled={busy} onClick={checkCanvas}><Icon name="sync" size={16} />Check Canvas now</button>
+  );
 
   // One section per class, "Other" (no class) last.
   const groups = new Map<string, { name: string; color?: string; items: Item[] }>();
@@ -210,35 +234,32 @@ export function ReviewPage() {
       <div className="page-head">
         <h1 className="page-title">Inbox</h1>
         {items.length > 0 && <span className="badge">{items.length}</span>}
-        <span className="spacer" />
-        {items.length > 0 && (
-          <button type="button" className="btn primary small" disabled={busy} onClick={approveAll}>
+      </div>
+      {items.length > 0 && (
+        <div className="inbox-bar">
+          <button type="button" className="btn primary" disabled={busy} onClick={approveAll}>
             <Icon name="check" size={18} />Approve all ({rest.length})
           </button>
-        )}
-        <Menu label="More actions" button={<Icon name="more" />}>
-          {(close) => (
-            <>
-              <button type="button" className="menu-item" disabled={busy} onClick={() => (close(), void checkCanvas())}>
-                <Icon name="sync" />Check Canvas now
-              </button>
-              {items.length > 0 && (
-                <button type="button" className="menu-item danger" disabled={busy} onClick={() => (close(), rejectAll())}>
-                  <Icon name="close" />Reject all
-                </button>
-              )}
-            </>
+          <button type="button" className="text-button" disabled={busy} onClick={rejectAll}>Reject all</button>
+          {dupes.length > 0 && (
+            <p className="inbox-note">
+              {dupes.length} likely duplicate{dupes.length === 1 ? '' : 's'} of Canvas items will be rejected by Approve all.
+            </p>
           )}
-        </Menu>
-      </div>
-      {dupes.length > 0 && (
-        <p className="page-sub">
-          {dupes.length} likely duplicate{dupes.length === 1 ? '' : 's'} of Canvas items will be rejected by Approve all.
-        </p>
+        </div>
       )}
-      {message && <p className="setting-text" role="status">{message}</p>}
+      <p className="inbox-message" role="status">{message}</p>
       {!items.length && (
-        <div className="empty"><strong>All caught up</strong>New and changed Canvas items and syllabus findings show up here.</div>
+        <div className="inbox-empty">
+          <svg className={`inbox-check${cleared ? ' drawn' : ''}`} viewBox="0 0 64 64" aria-hidden>
+            <path className="blob" d="M32 6c14 0 25 9.5 25 25.5S46.5 58 31 58 7 48 7 32.5 18 6 32 6z" />
+            <path className="mark" d="M20 33.5l8.5 8.5L45 23" pathLength={40} />
+          </svg>
+          <strong className="display">All caught up</strong>
+          <span>New and changed Canvas items and syllabus findings show up here.</span>
+          {checkButton}
+          <span className="inbox-message" role="status">{syncMessage}</span>
+        </div>
       )}
       {sections.map(([key, group]) => (
         <section key={key || 'other'} className="section">
@@ -252,13 +273,15 @@ export function ReviewPage() {
               const pastDue = item.kind === 'coursework_new' && !!(edit ?? (item.payload as P)).is_completed && 'Past due, added as done';
               const tags = [item.source === 'syllabus' && 'From syllabus', KIND_TAG[item.kind], pastDue].filter(Boolean) as string[];
               const approve = () => decide('approve', [item.id], true);
-              const reject = () => decide('reject', [item.id]);
+              const reject = (e: MouseEvent<HTMLButtonElement>) => rejectOne(e, item.id);
               return (
-                <li key={item.id} className="card review-item">
-                  {(tags.length > 0 || item.is_likely_duplicate) && (
+                <li key={item.id} className={`card review-item${item.is_likely_duplicate ? ' dupe' : ''}`}>
+                  {item.is_likely_duplicate && (
+                    <p className="review-dupe"><strong>Likely duplicate</strong> of “{String((item.payload as P).duplicate_title ?? 'a Canvas item')}”</p>
+                  )}
+                  {tags.length > 0 && (
                     <div className="review-meta">
                       {tags.map((t) => <span key={t} className="tag">{t}</span>)}
-                      {item.is_likely_duplicate && <span className="tag warn">Likely duplicate of “{String((item.payload as P).duplicate_title ?? 'a Canvas item')}”</span>}
                     </div>
                   )}
                   <div className="review-summary"><Summary item={{ ...item, payload: (edit ?? item.payload) as Item['payload'] }} tz={tz} /></div>
@@ -266,13 +289,13 @@ export function ReviewPage() {
                   <div className="actions">
                     {item.is_likely_duplicate ? (
                       <>
-                        <button type="button" className="btn small primary" disabled={busy} onClick={reject}><Icon name="close" size={18} />Reject</button>
+                        <button type="button" className="btn small strong" disabled={busy} onClick={reject}><Icon name="eraser" size={18} />Reject</button>
                         <button type="button" className="btn small" disabled={busy} onClick={approve}><Icon name="check" size={18} />Approve anyway</button>
                       </>
                     ) : (
                       <>
-                        <button type="button" className="btn small primary" disabled={busy} onClick={approve}><Icon name="check" size={18} />{edit ? 'Approve with changes' : 'Approve'}</button>
-                        <button type="button" className="btn small" disabled={busy} onClick={reject}><Icon name="close" size={18} />Reject</button>
+                        <button type="button" className="btn small strong" disabled={busy} onClick={approve}><Icon name="check" size={18} />{edit ? 'Approve with changes' : 'Approve'}</button>
+                        <button type="button" className="btn small" disabled={busy} onClick={reject}><Icon name="eraser" size={18} />Reject</button>
                       </>
                     )}
                     <span className="spacer" />
@@ -288,6 +311,12 @@ export function ReviewPage() {
           </ul>
         </section>
       ))}
+      {items.length > 0 && (
+        <div className="inbox-foot">
+          {checkButton}
+          <span className="inbox-message" role="status">{syncMessage}</span>
+        </div>
+      )}
       {toast && (
         <Toast key={toast.ids.join()} onClose={closeToast} ms={8000}>
           <span>{[toast.approved && `${toast.approved} approved`, toast.rejected && `${toast.rejected} rejected`].filter(Boolean).join(', ')}</span>

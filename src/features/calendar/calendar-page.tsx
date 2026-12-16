@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import { addDays, todayIn, utcToZoned } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
+import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
 import { formatDate, formatTime } from '../../lib/format';
 import { navigate, useSearchParams } from '../../lib/router';
@@ -92,7 +93,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     reload();
   }
 
-  if (!profile) return null;
+  if (!profile) return <Squiggle />;
   const showsToday = today >= from && today <= to && (view !== 'month' || today.slice(0, 7) === anchor.slice(0, 7));
   const monthName = formatDate(`${anchor.slice(0, 7)}-01`, { month: 'long' });
   const title = view === 'month'
@@ -103,7 +104,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   return (
     <div className="page wide" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <header className="cal-head">
-        <h1 className="cal-h1"><button type="button" className="cal-title" title="Go to today" onClick={() => go(view, today)}>{title}</button></h1>
+        <h1 className="cal-h1 display">{title}</h1>
         <div className="cal-nav">
           <div className="seg" role="group" aria-label="View">
             {(['month', 'week', 'day'] as View[]).map((v) => (

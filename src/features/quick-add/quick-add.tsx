@@ -17,7 +17,7 @@ const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpe
 function previewChips(p: QuickAddPlan): { text: string; filled: boolean }[] {
   const mins = Number(p.time.slice(0, 2)) * 60 + Number(p.time.slice(3, 5)) + (p.durationMinutes ?? 0);
   const end = p.durationMinutes ? `–${formatWallTime(`${Math.floor(mins / 60) % 24}:${mins % 60}`)}` : '';
-  const when = `${p.type === 'coursework' && p.kind !== 'exam' ? 'due ' : ''}${formatDate(p.date)} · ${formatWallTime(p.time)}${end}`;
+  const when = `${p.type === 'coursework' && p.kind !== 'exam' ? 'due ' : ''}${formatDate(p.date)}, ${formatWallTime(p.time)}${end}`;
   return [
     { text: p.kind[0].toUpperCase() + p.kind.slice(1), filled: false },
     p.class && { text: p.class.name.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0] ?? p.class.name, filled: false },
@@ -36,6 +36,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  // The pencil underline draws under the sentence while it has focus.
+  const [focused, setFocused] = useState(false);
   const [result, setResult] = useState<QuickAddResult | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -134,7 +136,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         )}
       {open && (
         <Modal title="Add" onClose={closeSheet}>
-          <form className="add-form" onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
+          <form className={`add-form${focused ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
             <input
               className="add-input"
               aria-label="Quick add"
@@ -144,6 +146,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               autoComplete="off"
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
               disabled={busy}
             />
             <div className="in-field">

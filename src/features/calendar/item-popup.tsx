@@ -1,7 +1,9 @@
-import { useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
+import { CheckRing } from '../../components/check-ring';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
+import { erase } from '../../lib/erase';
 import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate } from '../../lib/router';
 import type { CalendarItem } from './build-items';
@@ -19,6 +21,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const headRef = useRef<HTMLDivElement>(null);
 
   async function run(action: () => Promise<void>, after?: () => void) {
     setBusy(true);
@@ -33,6 +36,20 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
     }
   }
 
+  // The whole sheet is rubbed out, then the item is deleted; if that fails the sheet comes back with the error.
+  const undoAdd = () => {
+    const sheet = headRef.current?.closest('.modal');
+    return run(async () => {
+      await erase(sheet);
+      try {
+        await undoQuickAdd(item);
+      } catch (e) {
+        sheet?.classList.remove('erasing');
+        throw e;
+      }
+    }, () => (onChanged(), onClose()));
+  };
+
   const ev = item.event;
   const cw = item.coursework;
   const when = item.isMarker
@@ -43,8 +60,8 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
   const head = (
-    <div className={`item-head${item.isCompleted ? ' done' : ''}`} style={{ '--c': item.color } as CSSProperties}>
-      {item.isMarker ? <span className="ring" /> : <span className="edge" />}
+    <div ref={headRef} className={`item-head${item.isCompleted ? ' done' : ''}`} style={{ '--c': item.color } as CSSProperties}>
+      {item.isMarker ? <CheckRing done={item.isCompleted} /> : <span className="edge" />}
       <div>
         <div className="item-kind">{TYPE_LABEL[item.type]}{item.isCompleted && ', done'}</div>
         <h2 className="item-title">{item.title}</h2>
@@ -98,7 +115,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
           {cw?.canvas_url && <a className="btn" href={cw.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}
         </div>
         {canUndoQuickAdd(item) && (
-          <button type="button" className="text-button danger" disabled={busy} onClick={() => run(() => undoQuickAdd(item), () => (onChanged(), onClose()))}>Undo add</button>
+          <button type="button" className="text-button danger undo-add" disabled={busy} onClick={undoAdd}><Icon name="eraser" size={18} />Undo add</button>
         )}
       </div>
     </Modal>

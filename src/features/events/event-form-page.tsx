@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
+import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
 import { keepLength } from '../../lib/format';
@@ -57,7 +58,7 @@ export function EventFormPage({ id }: { id?: string }) {
     });
   }, [id, tz, date]);
 
-  if (!state || !tz) return error ? <p className="error">{error}</p> : null;
+  if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const set = (patch: Partial<State>) => setState({ ...state, ...patch });
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
 
@@ -102,10 +103,10 @@ export function EventFormPage({ id }: { id?: string }) {
     <form className="form page" onSubmit={submit}>
       <div className="form-bar">
         <button type="button" className="text-button" onClick={() => history.back()}>Cancel</button>
-        <h1>{id ? 'Edit event' : 'New event'}</h1>
+        <h1 className="display">{id ? 'Edit event' : 'New event'}</h1>
         <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>
-      <label>Name<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
+      <label>Title<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
       <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
       {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}
       <div className="two">
@@ -149,7 +150,7 @@ export function EventFormPage({ id }: { id?: string }) {
       {error && <p className="error" role="alert">{error}</p>}
       {id && (
         <div className="danger-zone">
-          <button type="button" className="text-button danger" onClick={remove}>Delete event</button>
+          <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete event</button>
         </div>
       )}
     </form>

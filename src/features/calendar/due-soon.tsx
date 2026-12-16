@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { CheckRing } from '../../components/check-ring';
 import { Toast } from '../../components/toast';
 import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
@@ -39,8 +40,15 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   useDataChanged(load);
   const closeUndo = useCallback(() => setUndo(null), []);
 
+  const [ticked, setTicked] = useState<string | null>(null);
+
   async function toggle(item: Due, done: boolean) {
-    await setCourseworkCompleted(item.id, done);
+    // Let the tick draw before the row leaves the list.
+    setTicked(done ? item.id : null);
+    await Promise.all([setCourseworkCompleted(item.id, done), done && new Promise((r) => setTimeout(r, 240))]).catch((e) => {
+      setTicked(null);
+      throw e;
+    });
     setUndo(done ? item : null);
     notifyDataChanged();
   }
@@ -68,7 +76,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
           const day = utcToZoned(due, tz).date;
           return (
             <li key={i.id} style={{ '--c': i.classes?.color ?? DEFAULT_COLOR } as CSSProperties}>
-              <button type="button" className="ring-btn" aria-label={`Mark ${i.title} done`} onClick={() => toggle(i, true)}><span className="ring" /></button>
+              <button type="button" className="ring-btn" aria-label={`Mark ${i.title} done`} aria-pressed={ticked === i.id} onClick={() => toggle(i, true)}><CheckRing done={ticked === i.id} /></button>
               <button type="button" className="due-open" onClick={() => navigate(`/?view=day&date=${day}&open=coursework:${i.id}`)}>
                 <span className="due-name">{i.title}</span>
                 <span className={`due-when${late ? ' late' : ''}`}>{late ? `Overdue, ${formatDate(day, { month: 'short', day: 'numeric' })}` : when(due)}</span>

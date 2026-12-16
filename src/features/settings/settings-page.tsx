@@ -2,7 +2,9 @@ import { navigate } from '../../lib/router';
 import { useEffect, useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
 import { NotificationSettings } from './notification-settings';
+import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
+import { erase } from '../../lib/erase';
 import { supabase } from '../../lib/supabase';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -12,15 +14,28 @@ const zones = Intl.supportedValuesOf('timeZone');
 /** A secret value in a box with a Copy button that says "Copied" for a moment. */
 function CopyBlock({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
-  async function copy() {
-    await navigator.clipboard.writeText(value);
+  async function copy(button: HTMLButtonElement) {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      // Clipboard blocked: select the text so a long-press or Ctrl+C still works.
+      getSelection()?.selectAllChildren(button.previousElementSibling!);
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   }
   return (
     <div className="copy-block">
-      <span className="secret">{value}</span>
-      <button type="button" className="btn small" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      <span className="secret" translate="no">{value}</span>
+      <button type="button" className={`btn small copy-button${copied ? ' copied' : ''}`} onClick={(e) => void copy(e.currentTarget)}>
+        {copied && (
+          <svg className="copy-tick" viewBox="0 0 24 24" aria-hidden>
+            <path d="M5 13.5l4.2 4.3L20 5.5" pathLength={30} />
+          </svg>
+        )}
+        <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+      </button>
     </div>
   );
 }
@@ -71,9 +86,16 @@ export function SettingsPage() {
   const { colors, remove } = useSavedColors();
   const [email, setEmail] = useState('');
   useEffect(() => void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? '')), []);
-  if (!profile) return null;
+  async function removeColor(id: string, row: Element | null) {
+    await erase(row);
+    // remove() reloads the list but doesn't throw; if the delete failed the row is still mounted, so bring it back
+    // (on the next frame, after React has unmounted it on success).
+    await remove(id).finally(() => requestAnimationFrame(() => row?.isConnected && row.classList.remove('erasing')));
+  }
+
+  if (!profile) return <Squiggle />;
   return (
-    <div className="page">
+    <div className="page settings">
       <div className="page-head"><h1 className="page-title">Settings</h1></div>
       <section className="section" id="canvas">
         <div className="section-head"><h2 className="section-title">Canvas</h2></div>
@@ -107,7 +129,7 @@ export function SettingsPage() {
               <li key={c.id} className="row">
                 <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
                 <span className="row-main row-title">{c.name}</span>
-                <button type="button" className="text-button danger" onClick={() => remove(c.id)}>Remove</button>
+                <button type="button" className="text-button danger" onClick={(e) => void removeColor(c.id, e.currentTarget.closest('li'))}>Remove</button>
               </li>
             ))}
           </ul>

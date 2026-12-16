@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { Icon } from '../../components/icon';
+import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
@@ -54,37 +55,43 @@ export function CanvasSettings() {
     }
   }
 
+  async function sync(): Promise<string> {
+    const r = await api<SyncResult>('/api/canvas-sync', {});
+    notifyDataChanged();
+    if (!r.connected) return 'Canvas is not connected.';
+    return `Synced: ${r.newItems} new, ${r.changedItems} changed.${r.unmatchedCourses ? ` ${r.unmatchedCourses} course${r.unmatchedCourses === 1 ? ' needs' : 's need'} a class below.` : ''}`;
+  }
+
+  // Saving the link syncs right away, so there's no separate "now press Sync now" step.
   const save = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
       await api('/api/canvas-feed', { url: feedUrl });
       setFeedUrl('');
-      return 'Canvas connected. Press Sync now to check for assignments.';
+      try {
+        return `Canvas connected. ${await sync()}`;
+      } catch (err) {
+        return `Canvas connected, but the first sync failed: ${(err as Error).message} Try Sync now.`;
+      }
     });
   };
 
-  const syncNow = () =>
-    run(async () => {
-      const r = await api<SyncResult>('/api/canvas-sync', {});
-      notifyDataChanged();
-      if (!r.connected) return 'Canvas is not connected.';
-      return `Synced: ${r.newItems} new, ${r.changedItems} changed.${r.unmatchedCourses ? ` ${r.unmatchedCourses} course${r.unmatchedCourses === 1 ? ' needs' : 's need'} a class below.` : ''}`;
-    });
+  const syncNow = () => run(sync);
 
   async function match(courseId: string, classId: string) {
     await supabase.from('canvas_courses').update({ class_id: classId || null }).eq('id', courseId);
     void load();
   }
 
-  if (status === undefined) return null;
+  if (status === undefined) return <Squiggle />;
   const connected = !!status?.connected;
   return (
     <>
       <div className="status-line">
-        <span className={`status-dot${connected ? ' on' : ''}`} />
+        <span className={`status-dot${connected ? ' on' : ''}`} aria-hidden />
         <span>{connected ? 'Connected' : 'Not connected'}</span>
         <span className="spacer" />
-        <button type="button" className="btn small" disabled={busy} onClick={syncNow}><Icon name="sync" size={16} />Sync now</button>
+        <button type="button" className="text-button sync-button" disabled={busy} onClick={syncNow}><Icon name="sync" size={18} />Sync now</button>
       </div>
       {(profile?.last_canvas_sync_at || (!connected && status?.usingFixtures)) && (
         <p className="setting-text small">
@@ -93,8 +100,8 @@ export function CanvasSettings() {
         </p>
       )}
       {message && (
-        <p className="setting-text" role="status">
-          {message} {message.startsWith('Synced') && <Link to="/review">Open Inbox</Link>}
+        <p className="setting-text sync-note" role="status">
+          {message} {message.includes('Synced') && <Link to="/review">Open Inbox</Link>}
         </p>
       )}
       <details className="how-to" open={!connected}>
@@ -107,10 +114,10 @@ export function CanvasSettings() {
       <form className="form" onSubmit={save}>
         <label>
           Calendar Feed link
-          <input type="password" autoComplete="off" placeholder={connected ? 'Saved. Paste a new one to replace it.' : 'https://….instructure.com/feeds/calendars/user_….ics'} value={feedUrl} onChange={(e) => setFeedUrl(e.target.value)} />
+          <input type="password" name="canvas-feed" autoComplete="off" spellCheck={false}placeholder={connected ? 'Saved. Paste a new one to replace it.' : 'https://….instructure.com/feeds/calendars/user_….ics'} value={feedUrl} onChange={(e) => setFeedUrl(e.target.value)} />
         </label>
         <div className="actions">
-          <button type="submit" className="btn small" disabled={busy || feedUrl.trim().length < 20}>Save link</button>
+          <button type="submit" className="btn primary small" disabled={busy || feedUrl.trim().length < 20}>Save link</button>
           {connected && (
             <button type="button" className="text-button danger" disabled={busy} onClick={() => run(async () => (await api('/api/canvas-feed', { url: null }), 'Disconnected.'))}>Disconnect</button>
           )}
