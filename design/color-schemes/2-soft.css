@@ -1,0 +1,8 @@
+/* Scheme 2, "Soft pencil": greyer paper, dusty yellow, warm grey ink. */
+:root {
+  --paper: #f5f2ea; --sheet: #fbfaf6; --sheet-2: #eeeae0;
+  --ink: #3d3c38; --ink-soft: #66645e; --ink-faint: #75736c; --rule: #e3ded2;
+  --accent: #e9c46a; --accent-soft: #f3e3b8; --on-accent: #3d3c38; --outline: #3d3c38;
+  --action: #73571a; --eraser: #e0a59c; --eraser-soft: #f5e1dc; --tint: 13%;
+  --drop: 0 1px 0 var(--outline); --line: 1.5px;
+}
