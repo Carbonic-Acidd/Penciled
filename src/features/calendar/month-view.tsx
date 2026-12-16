@@ -75,10 +75,10 @@ export function MonthView(props: {
               {Number(date.slice(8))}
             </button>
             {items.slice(0, MAX_PER_DAY).map((i) => (
-              <ItemChip key={i.key} item={i} tz={tz} onOpen={onOpen} onToggle={onToggle} />
+              <ItemChip key={i.key} item={i} date={date} tz={tz} onOpen={onOpen} onToggle={onToggle} />
             ))}
             {items.length > MAX_PER_DAY && (
-              <button type="button" className="more" onClick={() => onDay(date)}>+{items.length - MAX_PER_DAY} more</button>
+              <button type="button" className="more" aria-label={`${items.length - MAX_PER_DAY} more on ${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}`} onClick={() => onDay(date)}>+{items.length - MAX_PER_DAY} more</button>
             )}
           </div>
         );

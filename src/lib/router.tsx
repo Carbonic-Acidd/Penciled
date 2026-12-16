@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
+import { useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 
 // Minimal pathname router: usePath() + navigate() + <Link>. Vercel rewrites every non-/api path to index.html.
 function subscribe(callback: () => void) {
@@ -6,7 +6,39 @@ function subscribe(callback: () => void) {
   return () => window.removeEventListener('popstate', callback);
 }
 
+// A form with unsaved changes asks before in-app navigation, Cancel, reload or closing the tab drops them.
+let leaveGuard: (() => boolean) | null = null;
+
+/** True when it's fine to leave the current page (asking first if a form has unsaved changes). */
+export function canLeave(): boolean {
+  if (leaveGuard && !leaveGuard()) return false;
+  leaveGuard = null;
+  return true;
+}
+
+/** After a save or delete: the changes are no longer unsaved. */
+export function allowLeave() {
+  leaveGuard = null;
+}
+
+export function useLeaveGuard(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return;
+    const ask = () => confirm('Leave without saving? Your changes will be lost.');
+    leaveGuard = ask;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (leaveGuard === ask) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      if (leaveGuard === ask) leaveGuard = null;
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [dirty]);
+}
+
 export function navigate(to: string, replace = false) {
+  if (!canLeave()) return;
   if (replace) history.replaceState(null, '', to);
   else history.pushState(null, '', to);
   window.dispatchEvent(new PopStateEvent('popstate'));

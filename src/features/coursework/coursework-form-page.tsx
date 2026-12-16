@@ -5,7 +5,7 @@ import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { notifyDataChanged } from '../../lib/data-events';
-import { navigate, useSearchParams } from '../../lib/router';
+import { allowLeave, canLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
@@ -18,6 +18,9 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   const params = useSearchParams();
   const [classes, setClasses] = useState<Pick<Tables<'classes'>, 'id' | 'name'>[]>([]);
   const [state, setState] = useState<State | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty);
   const [showDetails, setShowDetails] = useState(false);
   const [error, setError] = useState('');
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -48,7 +51,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   }, [id, tz, presetClass, presetDate]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
-  const set = (patch: Partial<State>) => setState({ ...state, ...patch });
+  const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const exam = state.kind === 'exam';
 
   // The message sits at the bottom of the form: focus it and bring it to the middle of the screen.
@@ -71,30 +74,35 @@ export function CourseworkFormPage({ id }: { id?: string }) {
       details: state.details.trim() || null,
       progress: state.kind === 'project' && state.progress !== '' ? Math.max(0, Math.min(100, Number(state.progress))) : null,
     };
+    setBusy(true);
     const { error } = id
       ? await supabase.from('coursework').update({ ...row, is_edited: true }).eq('id', id)
       : await supabase.from('coursework').insert(row);
+    setBusy(false);
     if (error) {
       console.error(error);
       return fail('Couldn’t save it. Check your connection and try again.');
     }
     notifyDataChanged();
+    allowLeave();
     navigate(`/?date=${state.date}`);
   }
 
   async function remove() {
     if (!id || !confirm('Delete this item?')) return;
-    await supabase.from('coursework').delete().eq('id', id);
+    const { error } = await supabase.from('coursework').delete().eq('id', id);
+    if (error) return fail('Couldn’t delete it. Check your connection and try again.');
     notifyDataChanged();
+    allowLeave();
     navigate('/');
   }
 
   return (
     <form className="form page" onSubmit={submit}>
       <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => history.back()}>Cancel</button>
+        <button type="button" className="text-button" onClick={() => canLeave() && history.back()}>Cancel</button>
         <h1 className="display">{id ? 'Edit coursework' : 'New coursework'}</h1>
-        <button type="submit" className="btn primary small">Save</button>
+        <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>
       <label>
         Class

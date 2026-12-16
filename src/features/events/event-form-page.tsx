@@ -7,7 +7,7 @@ import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
 import { keepLength } from '../../lib/format';
-import { navigate, useSearchParams } from '../../lib/router';
+import { allowLeave, canLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -40,6 +40,8 @@ export function EventFormPage({ id }: { id?: string }) {
   const [error, setError] = useState('');
   const errorRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty);
   const date = params.get('date');
 
   useEffect(() => {
@@ -62,7 +64,7 @@ export function EventFormPage({ id }: { id?: string }) {
   }, [id, tz, date]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
-  const set = (patch: Partial<State>) => setState({ ...state, ...patch });
+  const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
 
   const endDate = state.multiDay ? state.endDate : state.startDate;
@@ -104,20 +106,23 @@ export function EventFormPage({ id }: { id?: string }) {
       return fail('Couldn’t save the event. Check your connection and try again.');
     }
     notifyDataChanged();
+    allowLeave();
     navigate(`/?date=${state.startDate}`);
   }
 
   async function remove() {
     if (!id || !confirm(state?.repeat === 'weekly' ? 'Delete this event? It repeats weekly, so every week is removed. This can’t be undone.' : 'Delete this event? This can’t be undone.')) return;
-    await supabase.from('events').delete().eq('id', id);
+    const { error } = await supabase.from('events').delete().eq('id', id);
+    if (error) return fail('Couldn’t delete the event. Check your connection and try again.');
     notifyDataChanged();
+    allowLeave();
     navigate('/');
   }
 
   return (
     <form className="form page" onSubmit={submit}>
       <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => history.back()}>Cancel</button>
+        <button type="button" className="text-button" onClick={() => canLeave() && history.back()}>Cancel</button>
         <h1 className="display">{id ? 'Edit event' : 'New event'}</h1>
         <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>

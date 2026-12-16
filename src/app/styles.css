@@ -305,11 +305,11 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 @media (min-width: 760px) {
   .app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
   .tabbar, .fab { display: none; }
-  .main { padding: 24px 32px 40px; width: 100%; }
+  .main { padding: 24px max(32px, env(safe-area-inset-right)) 40px 32px; width: 100%; }
   .sidebar {
     display: flex; flex-direction: column; gap: 4px;
     position: sticky; top: 0; height: 100dvh;
-    padding: 22px 14px; border-right: 1px solid var(--rule); background: var(--sheet);
+    padding: 22px 14px 22px max(14px, env(safe-area-inset-left)); border-right: 1px solid var(--rule); background: var(--sheet);
   }
   .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 20px; }
   .brand .wordmark { font-size: 1.625rem; line-height: 1; color: var(--ink); }

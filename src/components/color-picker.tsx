@@ -42,7 +42,7 @@ export function ColorPicker(props: {
       {onSave && value && !saved.some((c) => c.hex === value) && (
         naming ? (
           <span className="save-color">
-            <input autoFocus placeholder="Name, e.g. Parties" value={name} onChange={(e) => setName(e.target.value)} />
+            <input autoFocus aria-label="Color name" placeholder="Name, e.g. Parties…" value={name} onChange={(e) => setName(e.target.value)} />
             <button type="button" className="btn small" disabled={!name.trim()} onClick={() => onSave(name.trim(), value).then(() => (setName(''), setNaming(false)))}>Save</button>
           </span>
         ) : (

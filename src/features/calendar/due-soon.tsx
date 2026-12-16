@@ -41,14 +41,18 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const closeUndo = useCallback(() => setUndo(null), []);
 
   const [ticked, setTicked] = useState<string | null>(null);
+  const [failed, setFailed] = useState('');
+  const closeFailed = useCallback(() => setFailed(''), []);
 
   async function toggle(item: Due, done: boolean) {
     // Let the tick draw before the row leaves the list.
     setTicked(done ? item.id : null);
-    await Promise.all([setCourseworkCompleted(item.id, done), done && new Promise((r) => setTimeout(r, 240))]).catch((e) => {
+    try {
+      await Promise.all([setCourseworkCompleted(item.id, done), done && new Promise((r) => setTimeout(r, 240))]);
+    } catch {
       setTicked(null);
-      throw e;
-    });
+      return setFailed(`Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.`);
+    }
     setUndo(done ? item : null);
     notifyDataChanged();
   }
@@ -86,6 +90,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
           );
         })}
       </ul>}
+      {failed && <Toast onClose={closeFailed}><span>{failed}</span></Toast>}
       {undo && <UndoToast item={undo} onUndo={() => toggle(undo, false)} onClose={closeUndo} />}
     </section>
   );

@@ -84,8 +84,25 @@ test('add, edit, complete and delete an item', async ({ page }) => {
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Mark not done' })).toBeVisible();
   });
 
-  await test.step('delete it', async () => {
+  await test.step('Cancel asks before dropping unsaved changes', async () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Edit' }).click();
+    await page.getByLabel('Title').fill(`${TITLE} not saved`);
+    page.removeAllListeners('dialog');
+    let asked = '';
+    page.once('dialog', (d) => ((asked = d.message()), void d.dismiss()));
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => asked).toContain('without saving');
+    await expect(page).toHaveURL(/\/events\//);
+    page.once('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page).not.toHaveURL(/\/events\//);
+    page.on('dialog', (d) => d.accept());
+  });
+
+  await test.step('delete it', async () => {
+    const popup = page.getByRole('dialog');
+    if (!(await popup.isVisible())) await page.getByRole('button', { name: new RegExp(`${TITLE} edited`) }).first().click();
+    await popup.getByRole('button', { name: 'Edit' }).click();
     await page.getByRole('button', { name: /Delete event/ }).click();
     // The form navigates back only after the delete went through.
     await expect(page).not.toHaveURL(/\/events\//);

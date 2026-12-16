@@ -37,7 +37,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const { from, to } = visibleRange(view, anchor);
   const { data, error, reload } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ text: string; undo: () => Promise<void> } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   const openParam = params.get('open');
   // Notification and toast links open an item with ?open=<item key>.
   useEffect(() => setSelectedKey(openParam), [openParam]);
@@ -94,20 +94,33 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   }, [view, anchor, today]);
 
   async function complete(item: CalendarItem, done: boolean) {
-    await setCompleted(item, done);
+    try {
+      await setCompleted(item, done);
+    } catch {
+      return setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
+    }
     reload();
     setToast({ text: `${done ? 'Marked done' : 'Marked not done'}: ${item.title}`, undo: () => setCompleted(item, !done) });
   }
   async function move(item: CalendarItem, start: Date) {
-    await moveItem(item, start);
+    try {
+      await moveItem(item, start);
+    } catch {
+      reload();
+      return setToast({ text: `Couldn’t move ${item.title}. Check your connection and try again.` });
+    }
     reload();
     const day = formatDate(utcToZoned(start, tz).date, { weekday: 'short' });
     setToast({ text: `Moved to ${day} ${formatTime(start, tz)}`, undo: () => moveItem(item, item.startsAt, !!(item.event ?? item.coursework)?.is_edited) });
   }
   async function undoToast() {
-    if (!toast) return;
+    if (!toast?.undo) return;
     setToast(null);
-    await toast.undo();
+    try {
+      await toast.undo();
+    } catch {
+      setToast({ text: `Couldn’t undo. Check your connection and try again.` });
+    }
     reload();
   }
 
@@ -210,7 +223,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {toast && (
         <Toast onClose={closeToast} ms={6000}>
           <span>{toast.text}</span>
-          <button type="button" className="toast-action" onClick={undoToast}>Undo</button>
+          {toast.undo && <button type="button" className="toast-action" onClick={undoToast}>Undo</button>}
         </Toast>
       )}
     </div>

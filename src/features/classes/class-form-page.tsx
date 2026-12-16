@@ -6,7 +6,7 @@ import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
-import { Link, navigate, useSearchParams } from '../../lib/router';
+import { allowLeave, canLeave, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useSavedColors } from '../../lib/use-saved-colors';
 
@@ -33,6 +33,8 @@ export function ClassFormPage({ id }: { id?: string }) {
   const [badPattern, setBadPattern] = useState(-1);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty);
 
   useEffect(() => {
     (async () => {
@@ -70,7 +72,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       </div>
     );
   }
-  const set = (patch: Partial<State>) => setState({ ...state, ...patch });
+  const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const setPattern = (i: number, patch: Partial<Pattern>) => set({ patterns: state.patterns.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   const addPattern = (kind: Pattern['kind']) => set({ patterns: [...state.patterns, emptyPattern(kind)] });
   const count = (kind: Pattern['kind']) => state.patterns.filter((p) => p.kind === kind).length;
@@ -118,13 +120,16 @@ export function ClassFormPage({ id }: { id?: string }) {
     if (oldPatternIds.length) await supabase.from('class_patterns').delete().in('id', oldPatternIds);
     setBusy(false);
     notifyDataChanged();
+    allowLeave();
     navigate(`/classes/${classId}`);
   }
 
   async function remove() {
     if (!id || !confirm('Delete this class and all its coursework?')) return;
-    await supabase.from('classes').delete().eq('id', id);
+    const { error } = await supabase.from('classes').delete().eq('id', id);
+    if (error) return fail('Couldn’t delete the class. Check your connection and try again.');
     notifyDataChanged();
+    allowLeave();
     navigate('/classes');
   }
 
@@ -168,7 +173,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   return (
     <form className="form page" onSubmit={submit}>
       <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => history.back()}>Cancel</button>
+        <button type="button" className="text-button" onClick={() => canLeave() && history.back()}>Cancel</button>
         <h1 className="display">{id ? 'Edit class' : 'New class'}</h1>
         <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>
