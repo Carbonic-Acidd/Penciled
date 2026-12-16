@@ -78,10 +78,12 @@ export function CanvasSettings() {
 
   const syncNow = () => run(sync);
 
-  async function match(courseId: string, classId: string) {
-    await supabase.from('canvas_courses').update({ class_id: classId || null }).eq('id', courseId);
-    void load();
-  }
+  // Matching a course imports its work right away, so it shows up in the Inbox without a separate Sync now.
+  const match = (courseId: string, classId: string) => run(async () => {
+    const { error } = await supabase.from('canvas_courses').update({ class_id: classId || null }).eq('id', courseId);
+    if (error) throw error;
+    return classId ? sync() : 'Saved. This course won’t be imported.';
+  });
 
   if (status === undefined) return <Squiggle />;
   const connected = !!status?.connected;

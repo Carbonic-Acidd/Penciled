@@ -18,6 +18,7 @@ import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { SettingsPage } from '../features/settings/settings-page';
 import { Link, matchPath, usePath } from '../lib/router';
+import { useMediaQuery, WIDE } from '../lib/use-media-query';
 import { usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
 
@@ -56,6 +57,8 @@ export function App() {
   useSyncOnOpen(!!session);
   usePageFocus();
   const pending = usePendingReviewCount(!!session);
+  // The sidebar is hidden on phones; not mounting its add sheet keeps a second N shortcut and toast out of the way.
+  const wide = useMediaQuery(WIDE);
   if (session === undefined) return <Squiggle />;
   if (!session) return <LoginPage />;
 
@@ -80,7 +83,7 @@ export function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={30} /><span className="wordmark display">penciled</span></div>
-        <QuickAdd variant="sidebar" />
+        {wide && <QuickAdd variant="sidebar" />}
         <nav aria-label="Main">
           {tabs.map((t) => {
             const on = t.match.test(path);
@@ -91,7 +94,7 @@ export function App() {
             );
           })}
         </nav>
-        <DueSoon variant="side" />
+        {wide && <DueSoon variant="side" />}
         <div className="side-foot"><ScratchPad variant="side" /></div>
       </aside>
       <main className="main" id="main" tabIndex={-1}>{page}</main>

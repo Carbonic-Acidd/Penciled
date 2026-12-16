@@ -34,7 +34,6 @@ function previewChips(p: QuickAddPlan): { text: string; filled: boolean }[] {
 export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sidebar'; hidden?: boolean }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   // The pencil underline draws under the sentence while it has focus.
   const [focused, setFocused] = useState(false);
@@ -55,8 +54,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setOpen(false);
     setError('');
   }, []);
-  // Going to another page (a manual form link, Back) closes the sheet. The links can't close it on click:
-  // an onClick replaces Link's own and reloads the page, and closing on capture unmounts the link first.
+  // Going to another page (a manual form link, Back) closes the sheet.
   useEffect(closeSheet, [path, closeSheet]);
 
   // Live preview (rule parser, writes nothing) after a short pause in typing; a stale answer is dropped.
@@ -89,10 +87,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   async function add(sentence: string) {
     if (!sentence.trim()) return;
-    setBusy(true);
     setError('');
     setResult(null);
-    // Close the sheet at once so you can move on; the toast follows the request. A failure brings the sentence back.
+    // Close the sheet at once so you can move on (the field stays usable for the next sentence); the toast follows the request. A failure brings the sentence back.
     setOpen(false);
     setText('');
     setMessage('Adding…');
@@ -106,8 +103,6 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setText(sentence);
       setError((e as Error).message);
       setOpen(true);
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -157,22 +152,21 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               onChange={(e) => setText(e.target.value)}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
-              disabled={busy}
             />
             <div className="in-field">
               {Speech && (
-                <button type="button" className={`icon-button${listening ? ' listening' : ''}`} aria-label="Speak" disabled={busy || listening} onClick={listen}>
+                <button type="button" className={`icon-button${listening ? ' listening' : ''}`} aria-label="Speak" disabled={listening} onClick={listen}>
                   <Icon name="mic" />
                 </button>
               )}
-              <button type="submit" className="icon-button go" aria-label="Add" disabled={busy || !text.trim()}><Icon name="up" /></button>
+              <button type="submit" className="icon-button go" aria-label="Add" disabled={!text.trim()}><Icon name="up" /></button>
             </div>
           </form>
           {/* The error comes with a freshly opened sheet, so it's an alert; the hint/preview region stays mounted so changes are announced. */}
           {error && <p className="add-hint error" role="alert">{error}</p>}
           <div aria-live="polite">
-            {error ? null : busy || !preview ? (
-              <p className="add-hint">{busy ? 'Adding…' : 'Say it how you’d text it. Missing details come from similar past events.'}</p>
+            {error ? null : !preview ? (
+              <p className="add-hint">Say it how you’d text it. Missing details come from similar past events.</p>
             ) : (
               <p className="add-hint add-preview">
                 {previewChips(preview).map((c, i) => <span key={i} className={`tag${c.filled ? ' filled' : ''}`}>{c.text}</span>)}
