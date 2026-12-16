@@ -8,3 +8,6 @@ playwright-report
 supabase/.temp
 supabase/.branches
 *.tsbuildinfo
+
+# Claude Code local files (skills, scheduled-task lock)
+.claude/
