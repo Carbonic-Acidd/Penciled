@@ -91,6 +91,11 @@ export function CanvasSettings() {
         <>
           <h4>Courses → classes</h4>
           <p className="muted">Each Canvas course is matched once so its items get the class color. Unmatched courses are skipped.</p>
+          {classes.length === 0 && (
+            <p>
+              To import a course, first add its class: go to <Link to="/classes">Classes</Link>, add a semester, then <strong>+ Class</strong>. Your classes will then show up in these lists.
+            </p>
+          )}
           {courses.map((c) => (
             <label key={c.id}>
               {c.name}
