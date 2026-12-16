@@ -2,6 +2,7 @@ import { utcToZoned } from '../../shared/time.js';
 
 export type PastEvent = { title: string; starts_at: string; duration_minutes: number; location: string | null; color: string | null };
 export type Learned = { location?: string; durationMinutes?: number; time?: string; color?: string };
+export type ColorChoice = { label: string; hex: string };
 
 export function normalizeTitle(title: string): string {
   return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -14,6 +15,21 @@ function mostCommon<T>(values: T[]): T | undefined {
   let bestCount = 0;
   for (const [v, c] of counts) if (c > bestCount) [best, bestCount] = [v, c];
   return best;
+}
+
+/** Colors Gemini may pick from: saved colors by name, then up to 30 recent distinct event names that have a color. */
+export function colorChoices(saved: { name: string; hex: string }[], past: PastEvent[]): ColorChoice[] {
+  const seen = new Set<string>();
+  const events = past.filter((e) => {
+    const key = normalizeTitle(e.title);
+    if (!e.color || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [
+    ...saved.map((c) => ({ label: `Saved color "${c.name}"`, hex: c.hex.toLowerCase() })),
+    ...events.slice(0, 30).map((e) => ({ label: `Past event "${e.title}"`, hex: e.color!.toLowerCase() })),
+  ];
 }
 
 /**

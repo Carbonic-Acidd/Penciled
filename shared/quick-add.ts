@@ -10,6 +10,8 @@ export const quickAddParseSchema = z.object({
   time: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
   durationMinutes: z.number().int().positive().nullable(),
   location: z.string().min(1).nullable(),
+  /** Only Gemini sets this, choosing from the user's saved colors and past event colors. */
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
 });
 export type QuickAddParse = z.infer<typeof quickAddParseSchema>;
 

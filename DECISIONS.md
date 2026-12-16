@@ -37,10 +37,13 @@ Why things work the way they do. Newest at the bottom of each section.
 
 ## Quick add
 - **Parsers return local date + time strings**; the server converts them with the user's timezone. chrono gets a reference date whose machine-local fields equal the user's wall time, so it works on a UTC server.
+- **Gemini also tidies the title and location**: fixes obvious (dictation) spelling mistakes, sentence-case titles, capitalized place names, course codes in capitals. It doesn't add words or "correct" unfamiliar names. Learned defaults still match because titles are compared lowercased. The rule parser keeps the text as typed.
 - **Gemini failures fall back to the rule parser** (bad key, quota, network, malformed output), so quick add never breaks because of AI.
 - **Gemini is called with plain `fetch`** and a JSON response schema; default model `gemini-3.5-flash-lite`, override with `GEMINI_MODEL`.
 - **Missing pieces:** no date → today; no time → learned time if consistent, else the next full hour; no duration → learned, else 60 min. Coursework with no time is due 23:59 (exams 09:00).
 - **Learned defaults also copy the color** of the matching past events (cheap, and keeps "Parties" purple). Listed in the "filled" note so a wrong guess is visible.
+- **Gemini picks a color when no same-name event has one**: it gets the saved colors (by name) and up to 30 recent colored event names, and may choose one only when the item clearly fits ("Frat party" → Parties, "Barkada" → "Barkada practice"'s color); otherwise none. The answer is limited to the offered colors. Without Gemini, color comes only from exact name matches.
+- **One past event with the same name is enough** to fill every missing field, start time included (Ethan, 2026-12-16).
 - **Coursework needs a coursework word and a class match** (course code like "CS 3500"/"cs3500", or a distinctive name word of 5+ letters, ignoring generic words like "design"). Otherwise the item is an event.
 - **The quick-add endpoint accepts either a session JWT (in-app bar) or the quick-add token**. Token requests use the service client, so server code always filters by `user_id` explicitly.
 - **Laptop voice input** uses the browser's Web Speech API when available (mic button); iPhone voice goes through the Shortcut's dictation.

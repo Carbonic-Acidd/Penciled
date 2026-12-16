@@ -2,7 +2,7 @@ import type { QuickAddResult } from '../../shared/quick-add.js';
 import { todayIn, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
-import { learnDefaults } from './learned-defaults.js';
+import { colorChoices, learnDefaults } from './learned-defaults.js';
 import { parseQuickAdd } from './parser.js';
 
 const GENERIC_WORDS = new Set(['intro', 'introduction', 'first', 'year', 'design', 'object', 'oriented', 'fundamentals', 'principles', 'class', 'course', 'section']);
@@ -34,10 +34,14 @@ function summaryTime(start: Date, end: Date | null, tz: string): string {
  * `push` sends the confirmation notification; the in-app bar turns it off since it shows a toast.
  */
 export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true } = {}): Promise<QuickAddResult> {
-  const { data: profile } = await db.from('profiles').select('timezone').eq('user_id', userId).single();
+  const [{ data: profile }, { data: past }, { data: saved }] = await Promise.all([
+    db.from('profiles').select('timezone').eq('user_id', userId).single(),
+    db.from('events').select('title, starts_at, duration_minutes, location, color').eq('user_id', userId).order('starts_at', { ascending: false }).limit(300),
+    db.from('saved_colors').select('name, hex').eq('user_id', userId).order('created_at'),
+  ]);
   const tz = profile?.timezone ?? 'America/New_York';
   const today = todayIn(tz, now);
-  const parsed = await parseQuickAdd(text, now, tz);
+  const parsed = await parseQuickAdd(text, now, tz, colorChoices(saved ?? [], past ?? []));
 
   if (parsed.kind !== 'event') {
     const { data: classes } = await db.from('classes').select('id, name').eq('user_id', userId).gte('end_date', today);
@@ -60,12 +64,6 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
     }
   }
 
-  const { data: past } = await db
-    .from('events')
-    .select('title, starts_at, duration_minutes, location, color')
-    .eq('user_id', userId)
-    .order('starts_at', { ascending: false })
-    .limit(300);
   const learned = learnDefaults(parsed.title, past ?? [], tz);
   const filled: string[] = [];
   const pick = <T>(given: T | null, guess: T | undefined, field: string, fallback: T): T => {
@@ -82,14 +80,16 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
   const time = pick(parsed.time, learned.time, 'time', nextHour);
   const duration = pick(parsed.durationMinutes, learned.durationMinutes, 'duration', 60);
   const location = pick(parsed.location, learned.location, 'location', null);
-  if (learned.color) filled.push('color');
+  // An exact same-name match wins; otherwise Gemini's pick from saved colors and similar past events.
+  const color = learned.color ?? parsed.color ?? null;
+  if (color) filled.push('color');
   const start = zonedToUtc(date, time, tz);
 
   const { data, error } = await db
     .from('events')
     .insert({
       user_id: userId, title: parsed.title, starts_at: start.toISOString(), duration_minutes: duration,
-      location, color: learned.color ?? null, source: 'quick_add',
+      location, color, source: 'quick_add',
     })
     .select('id')
     .single();
