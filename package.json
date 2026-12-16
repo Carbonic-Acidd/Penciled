@@ -16,7 +16,8 @@
     "db:reset": "supabase db reset",
     "db:types": "supabase gen types typescript --local > shared/database.types.ts",
     "e2e:install": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('npx playwright install chromium',{stdio:'inherit'})\"",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "icons": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('node scripts/make-icons.mjs',{stdio:'inherit'})\"",
+    "check":"npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

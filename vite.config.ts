@@ -19,14 +19,20 @@ export default defineConfig(({ mode }) => {
         // Push + notification-click handlers live in plain JS next to the generated worker.
         workbox: { importScripts: ['/push-sw.js'], navigateFallbackDenylist: [/^\/api\//] },
         devOptions: { enabled: true },
+        includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png'],
         manifest: {
           name: 'Penciled',
           short_name: 'Penciled',
+          description: 'Classes, coursework and everything else on one calendar.',
           start_url: '/',
           display: 'standalone',
-          background_color: '#eef1f5',
-          theme_color: '#eef1f5',
-          icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+          background_color: '#FCF8EC',
+          theme_color: '#FCF8EC',
+          icons: [
+            { src: '/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
         },
       }),
     ],
