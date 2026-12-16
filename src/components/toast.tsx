@@ -11,6 +11,14 @@ live.className = 'sr-only';
 live.setAttribute('aria-live', 'polite');
 document.body.append(live);
 
+// Clear, then fill: the same words twice in a row are announced twice.
+let pending: ReturnType<typeof setTimeout> | undefined;
+function announce(text: string) {
+  clearTimeout(pending);
+  live.textContent = '';
+  pending = setTimeout(() => (live.textContent = text), 100);
+}
+
 const UNDO_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Command Z' : 'Control Z';
 
 /**
@@ -20,6 +28,8 @@ const UNDO_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Command Z' : 'Co
 export function Toast({ children, onClose, ms = 10_000 }: { children: ReactNode; onClose: () => void; ms?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const said = useRef('');
+  const undone = useRef(false);
   useEffect(() => {
     close.current = onClose;
   }, [onClose]);
@@ -40,6 +50,8 @@ export function Toast({ children, onClose, ms = 10_000 }: { children: ReactNode;
     return () => {
       window.removeEventListener('keydown', onKey);
       if (closeCurrent === mine) closeCurrent = null;
+      // An Undo that closes the toast still says so.
+      if (undone.current) announce('Undone.');
     };
   }, []);
 
@@ -72,11 +84,14 @@ export function Toast({ children, onClose, ms = 10_000 }: { children: ReactNode;
     copy.querySelectorAll('button:not(.link)').forEach((b) => b.remove());
     const hasAction = !!ref.current!.querySelector('.toast-action');
     const text = `${copy.textContent?.trim() ?? ''}${hasAction ? `. Press ${UNDO_KEY} to undo.` : ''}`;
-    if (live.textContent !== text) live.textContent = text;
+    if (said.current === text) return;
+    said.current = text;
+    undone.current = false; // the caller said what happened itself
+    announce(text);
   });
 
   return createPortal(
-    <div className="toast" ref={ref}>
+    <div className="toast" ref={ref} onClickCapture={(e) => { if ((e.target as Element).closest('.toast-action')) undone.current = true; }}>
       {children}
       <button type="button" className="close" aria-label="Dismiss" onClick={onClose}><Icon name="close" size={18} /></button>
     </div>,

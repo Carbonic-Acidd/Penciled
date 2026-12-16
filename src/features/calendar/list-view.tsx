@@ -73,8 +73,7 @@ export function Agenda(props: {
         const label = name(date);
         const heading = (
           <>
-            <span className="day-name">{label ?? formatDate(date, { weekday: 'long' })}</span>
-            <span className="sr-only">, </span>
+            <span className="day-name">{label ?? formatDate(date, { weekday: 'long' })}<span className="sr-only">,</span></span>
             <span className="when">{formatDate(date, { month: 'short', day: 'numeric' })}</span>
           </>
         );
@@ -99,7 +98,7 @@ export function Agenda(props: {
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
                   {!i.isMarker && <span className="agenda-time">{i.date < date ? 'All day' : formatTime(i.startsAt, tz)}</span>}
                   <span className="what">
-                    <span className="title">{i.title}</span>
+                    <span className="title">{i.title}{i.isCompleted && <span className="sr-only">, done</span>}</span>
                     <span className="meta">
                       {i.isMarker
                         ? `Due ${formatTime(i.startsAt, tz)}${i.cls ? `, ${i.cls.name}` : ''}`

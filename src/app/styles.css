@@ -108,6 +108,8 @@
 /* === section: base === */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* A focused row scrolls clear of the phone tab bar and the + button. */
+@media (max-width: 759px) { html { scroll-padding-bottom: calc(var(--tabbar-h) + 80px + env(safe-area-inset-bottom)); } }
 body {
   margin: 0;
   font-family: var(--font);
@@ -133,7 +135,8 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 .small { font-size: var(--text-sm); }
 .error { color: var(--danger); }
 .spacer { flex: 1; }
-.done { opacity: 0.6; }
+/* Done fades through colour, not opacity, so the text keeps AA contrast; strike-through and the drawn check carry the rest. */
+.done { color: var(--ink-soft); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .display { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.02em; }
 
@@ -591,7 +594,8 @@ body:has(.modal-backdrop) .toast { visibility: hidden; }
 .chip.done .chip-text, .agenda-item.done .title, .hg-block.done .hg-title, .hg-marker.done .hg-title, .item-head.done .item-title {
   text-decoration: line-through; text-decoration-color: var(--graphite); text-decoration-thickness: 2px;
 }
-.chip.done { opacity: 0.55; }
+.chip.done, .hg-marker.done .hg-open, .hg-block.done { color: var(--ink-soft); }
+.chip.block.done, .hg-block.done { background: var(--sheet); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--c) 45%, var(--sheet)); }
 
 /* Today: a hand-shaped yellow blob with the charcoal outline, behind the date. */
 .today .day-num, .is-today > .day-name { position: relative; isolation: isolate; color: var(--on-accent); }
@@ -662,7 +666,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-item .what { flex: 1; min-width: 0; }
 .agenda-item .title { font-weight: 600; display: block; overflow-wrap: anywhere; }
 .agenda-item .meta { display: block; color: var(--ink-soft); font-size: var(--text-sm); margin-top: 1px; }
-.agenda-item.done .agenda-open { opacity: 0.55; }
+.agenda-item.done .agenda-open { color: var(--ink-soft); }
+.agenda-item.done .meta { color: var(--ink-faint); }
 .agenda-item.done .edge { opacity: 0.4; }
 /* Swipe right to mark done: the row slides off a pencil-yellow strip; the drawn check appears once it will count. */
 .agenda-item.swiping { overflow: hidden; background: var(--accent-soft); }
@@ -772,7 +777,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .hg-marker .chip-ring { margin: 0; }
 .hg-open { flex: 1; min-width: 0; align-self: stretch; padding: 3px 0 0 2px; border: none; background: none; text-align: left; font: inherit; color: var(--ink); overflow: hidden; }
 .hg-open .hg-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hg-block.done, .hg-marker.done { opacity: 0.55; }
 .hg-block, .hg-open { cursor: default; }
 .hg-block.draggable, .hg-marker.draggable .hg-open { cursor: grab; }
 .hg-block.moving, .hg-marker.moving { opacity: 0.35; }

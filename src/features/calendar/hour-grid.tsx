@@ -151,8 +151,7 @@ export function HourGrid(props: {
         {days.map((date, c) => {
           const heading = (
             <>
-              <span className="day-name">{date === today ? 'Today' : formatDate(date, { weekday: days.length > 1 ? 'short' : 'long' })}</span>
-              <span className="sr-only">, </span>
+              <span className="day-name">{date === today ? 'Today' : formatDate(date, { weekday: days.length > 1 ? 'short' : 'long' })}<span className="sr-only">,</span></span>
               <span className="when">{formatDate(date, { month: 'short', day: 'numeric' })}</span>
             </>
           );
@@ -165,7 +164,7 @@ export function HourGrid(props: {
               )}
               {strip[c].map((i) => (
                 <button key={i.key} type="button" className={`chip block${i.isCompleted ? ' done' : ''}`} style={{ '--c': i.color } as CSSProperties} title={i.title} onClick={() => onOpen(i)}>
-                  <span className="chip-text">{i.title}</span>
+                  <span className="chip-text">{i.title}</span>{i.isCompleted && <span className="sr-only">, done</span>}
                 </button>
               ))}
             </div>
@@ -195,8 +194,8 @@ export function HourGrid(props: {
                 // Week columns say which day; a due item says if it's overdue.
                 const day = days.length > 1 ? (date === today ? 'Today' : formatDate(date, { weekday: 'short' })) : '';
                 const label = item.isMarker
-                  ? `${item.title}, due ${day ? `${day} ` : ''}${formatTime(item.startsAt, tz)}${!item.isCompleted && item.startsAt < new Date() ? ', overdue' : ''}`
-                  : [day, `${formatTime(item.startsAt, tz)}${item.endsAt ? ` to ${formatTime(item.endsAt, tz)}` : ''}`, item.title].filter(Boolean).join(', ');
+                  ? `${item.title}, due ${day ? `${day} ` : ''}${formatTime(item.startsAt, tz)}${item.isCompleted ? ', done' : item.startsAt < new Date() ? ', overdue' : ''}`
+                  : [day, `${formatTime(item.startsAt, tz)}${item.endsAt ? ` to ${formatTime(item.endsAt, tz)}` : ''}`, item.title, item.isCompleted && 'done'].filter(Boolean).join(', ');
                 const handlers = { onPointerDown: (e: PointerEvent) => down(e, p, c), onClick: () => click(item), 'aria-label': label };
                 return item.isMarker ? (
                   <div key={item.key} className={`hg-marker${cls}`} style={style}>

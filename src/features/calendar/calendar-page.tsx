@@ -80,7 +80,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable], [role=dialog]')) return;
+      // defaultPrevented: the phone month grid already used the arrow to move the day.
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable], [role=dialog]')) return;
       const k = e.key.toLowerCase();
       const to = k === 'arrowleft' ? [view, step(view, anchor, -1)] : k === 'arrowright' ? [view, step(view, anchor, 1)]
         : k === 't' ? [view, today] : k === 'm' ? ['month', anchor] : k === 'w' ? ['week', anchor] : k === 'd' ? ['day', anchor] : null;

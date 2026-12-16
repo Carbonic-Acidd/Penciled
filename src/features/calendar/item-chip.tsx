@@ -22,14 +22,14 @@ export function ItemChip({ item, tz, onOpen, onToggle }: {
         <button type="button" className="chip-ring" aria-label={item.isCompleted ? `Mark ${item.title} not done` : `Mark ${item.title} done`} onClick={() => onToggle(item, !item.isCompleted)}>
           <CheckRing done={item.isCompleted} />
         </button>
-        <button type="button" className="chip-open" title={item.title} aria-label={`${item.title}, due ${time}${!item.isCompleted && item.startsAt < new Date() ? ', overdue' : ''}`} onClick={() => onOpen(item)}>
+        <button type="button" className="chip-open" title={item.title} aria-label={`${item.title}, due ${time}${item.isCompleted ? ', done' : item.startsAt < new Date() ? ', overdue' : ''}`} onClick={() => onOpen(item)}>
           <span className="chip-text">{item.title}</span>
         </button>
       </div>
     );
   }
   return (
-    <button type="button" className={`chip block${item.isCompleted ? ' done' : ''}`} style={style} onClick={() => onOpen(item)} title={item.title} aria-label={`${time} ${item.title}`}>
+    <button type="button" className={`chip block${item.isCompleted ? ' done' : ''}`} style={style} onClick={() => onOpen(item)} title={item.title} aria-label={`${time} ${item.title}${item.isCompleted ? ', done' : ''}`}>
       <span className="chip-text"><span className="chip-time">{time}</span>{title}</span>
     </button>
   );

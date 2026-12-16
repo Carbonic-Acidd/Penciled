@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { dateRange } from '../../../shared/time';
 import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
 import type { CalendarItem } from './build-items';
@@ -6,6 +6,7 @@ import { ItemChip } from './item-chip';
 
 const MAX_PER_DAY = 4;
 const MAX_BARS = 3;
+const STEP: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
 // Deadlines first, so weekly classes never push them into "+N more"; then by time.
 const dueFirst = (a: CalendarItem, b: CalendarItem) => Number(b.isMarker) - Number(a.isMarker) || a.startsAt.getTime() - b.startsAt.getTime();
@@ -29,12 +30,23 @@ export function MonthView(props: {
   onDay: (date: string) => void;
 }) {
   const { from, to, month, today, selected, compact, byDate, tz, onOpen, onToggle, onDay } = props;
+  const dates = dateRange(from, to);
+  // Phone: one Tab stop for the whole grid (the selected day, else today, else the 1st); arrow keys move the day.
+  const stop = [selected, today, `${month}-01`].find((d) => d && dates.includes(d));
+  const move = (e: KeyboardEvent<HTMLButtonElement>, date: string) => {
+    const next = dates[dates.indexOf(date) + (STEP[e.key] ?? NaN)];
+    if (!next) return;
+    e.preventDefault();
+    const grid = e.currentTarget.parentElement;
+    onDay(next);
+    requestAnimationFrame(() => grid?.querySelector<HTMLElement>(`[data-date="${next}"]`)?.focus());
+  };
   return (
     <div className={`month${compact ? ' compact' : ''}`}>
       {WEEKDAY_NAMES.map((d) => (
         <div key={d} className="month-head" aria-hidden>{compact ? d[0] : d}</div>
       ))}
-      {dateRange(from, to).map((date) => {
+      {dates.map((date) => {
         const items = [...(byDate.get(date) ?? [])].sort(dueFirst);
         const cls = `month-cell${date.slice(0, 7) !== month ? ' other-month' : ''}${date === today ? ' today' : ''}${date === selected ? ' selected' : ''}`;
         if (compact) {
@@ -42,7 +54,7 @@ export function MonthView(props: {
           const blocks = items.filter((i) => !i.isMarker);
           const label = `${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ', today' : ''}${items.length ? `, ${items.length} item${items.length === 1 ? '' : 's'}` : ''}`;
           return (
-            <button key={date} type="button" className={cls} aria-label={label} aria-pressed={date === selected} aria-current={date === today ? 'date' : undefined} onClick={() => onDay(date)}>
+            <button key={date} type="button" className={cls} aria-label={label} aria-pressed={date === selected} aria-current={date === today ? 'date' : undefined} data-date={date} tabIndex={date === stop ? 0 : -1} onKeyDown={(e) => move(e, date)} onClick={() => onDay(date)}>
               <span className="day-num">{Number(date.slice(8))}</span>
               <span className="marks" aria-hidden>
                 {due.length > 0 && (
