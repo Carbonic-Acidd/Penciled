@@ -1,4 +1,4 @@
--- StayAhead initial schema. Every user-owned table has user_id and RLS scoped to auth.uid().
+-- Penciled initial schema. Every user-owned table has user_id and RLS scoped to auth.uid().
 -- Child tables use composite foreign keys (parent_id, user_id) so a row can never point at another user's row.
 
 create function public.set_updated_at() returns trigger language plpgsql as $$

@@ -57,7 +57,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('accepts a session JWT and writes only for that user', async () => {
-    const other = await signIn('other@stayahead.local');
+    const other = await signIn('other@penciled.local');
     const res = await call(await accessToken(other), 'Coffee chat tomorrow 3pm at Tatte');
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -67,7 +67,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('validates the body', async () => {
-    const other = await signIn('other@stayahead.local');
+    const other = await signIn('other@penciled.local');
     expect((await call(await accessToken(other), '')).status).toBe(400);
   });
 });

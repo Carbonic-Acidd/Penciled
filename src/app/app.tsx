@@ -74,7 +74,7 @@ export function App() {
   return (
     <div className={`app${focus ? ' focus' : ''}${showFab ? ' has-fab' : ''}`}>
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">StayAhead</span></div>
+        <div className="brand"><span className="brand-mark">Penciled</span></div>
         <QuickAdd variant="sidebar" />
         <nav aria-label="Main">
           {tabs.map((t) => (

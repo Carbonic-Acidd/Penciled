@@ -1,8 +1,8 @@
-# StayAhead
+# Penciled
 
 Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments, quizzes, exams, projects) and events in month/week/day views, with Canvas sync, syllabus reading, voice/text quick add, and an ICS subscription feed. Full requirements: `PRD.md` — read it before building a feature. How it runs, local setup and production: `README.md`. Past design choices: `DECISIONS.md`.
 
-Live at https://stayahead-two.vercel.app (Vercel builds every push to `main`).
+Live at https://penciledd.vercel.app (Vercel builds every push to `main`).
 
 ## Stack (decided)
 
@@ -11,7 +11,7 @@ Live at https://stayahead-two.vercel.app (Vercel builds every push to `main`).
 - **Backend:** Vercel Functions in root `api/`, one file per endpoint, web-standard handlers (`export GET/POST(request: Request)` returning `Response`). Handlers stay thin; real logic lives in root `server/` so it can be unit tested. Local dev: a dev-only Vite middleware routes `/api/*` to the same handlers (no `vercel dev`, no Vercel login). Daily cron in `vercel.json`.
 - **Database, auth, file storage:** Supabase (free plan). Locally the full stack runs with `npx supabase start` (Docker; no account or keys). Production is a hosted Supabase project; apply new migrations there with `npx supabase db push --remote` (never `--include-seed`).
 - **Data access:** no ORM. supabase-js with types from `supabase gen types typescript --local` into `shared/database.types.ts`. Schema changes only via `supabase migration new <name>`. Row-level security on every table, scoped to `auth.uid()`. Grant table privileges explicitly in migrations, `service_role` included: hosted Supabase doesn't add them automatically. The service-role key is used only in `server/` code for the cron and token-authenticated endpoints, never in the browser.
-- **Login:** email/password. Sign-ups are open to anyone, with email confirmation off. Local dev uses the seeded test users (`dev@stayahead.local` / `password123`).
+- **Login:** email/password. Sign-ups are open to anyone, with email confirmation off. Local dev uses the seeded test users (`dev@penciled.local` / `password123`).
 - **File storage:** syllabus PDFs in a private Supabase Storage bucket, one folder per user.
 - **AI:** Gemini API, free tier — the only AI provider in v1 (quick-add parsing, syllabus extraction). Used only when `GEMINI_API_KEY` is set; otherwise quick add falls back to chrono-node (also the parser used in tests).
 - **Libraries:** unpdf (syllabus text), chrono-node (fallback date parsing), Zod (shared schemas). Recurrence and ICS output are hand-written.
@@ -32,7 +32,7 @@ Live at https://stayahead-two.vercel.app (Vercel builds every push to `main`).
 
 ## Product decisions
 
-- Name "StayAhead" is a placeholder; no logo yet.
+- Name: "Penciled" (renamed from StayAhead on 2026-12-16). No logo yet; the icon is a "P" placeholder.
 - Assignments and quizzes (due-time items) render as small markers; classes, exams and events render as time blocks.
 - Event detail fields: location, notes, link. Project progress is a 0–100 percentage.
 - A class can have several weekly meeting patterns, each with its own days, times and optional location.

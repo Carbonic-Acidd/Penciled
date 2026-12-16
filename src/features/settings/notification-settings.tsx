@@ -43,7 +43,7 @@ export function NotificationSettings() {
       ) : (
         <p className="setting-text">
           {ios && !standalone
-            ? 'On iPhone, first add StayAhead to your Home Screen (Share, then Add to Home Screen), open it from there and come back here.'
+            ? 'On iPhone, first add Penciled to your Home Screen (Share, then Add to Home Screen), open it from there and come back here.'
             : 'This browser doesn’t support notifications.'}
         </p>
       )}

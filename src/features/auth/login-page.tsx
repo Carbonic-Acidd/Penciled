@@ -27,7 +27,7 @@ export function LoginPage() {
   return (
     <div className="login-wrap">
       <form className="login" onSubmit={submit}>
-        <h1 className="wordmark"><span>StayAhead</span></h1>
+        <h1 className="wordmark"><span>Penciled</span></h1>
         <p className="tagline">Classes, coursework and everything else, on one calendar.</p>
         <label>
           Email

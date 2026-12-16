@@ -19,7 +19,7 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
     service = createServiceClient();
     await service.from('semesters').upsert({ id: SEMESTER_ID, user_id: DEV_USER_ID, name: 'Syllabus test term', start_date: '2027-01-07', end_date: '2027-04-30' });
     await service.from('classes').upsert({ id: CLASS_ID, user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: 'PHYS 1151 Physics', start_date: '2027-01-07', end_date: '2027-04-30' });
-    const user = await signIn('dev@stayahead.local');
+    const user = await signIn('dev@penciled.local');
     jwt = await accessToken(user);
     // Upload as the user (storage RLS), and put Canvas items on the Midterm 2 and Quiz 2 dates.
     const up = await user.storage.from('syllabi').upload(path, new Blob([makePdf(SAMPLE_SYLLABUS) as BlobPart], { type: 'application/pdf' }), { upsert: true });
@@ -67,7 +67,7 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
   });
 
   it('another user cannot read this user’s syllabus', async () => {
-    const other = await accessToken(await signIn('other@stayahead.local'));
+    const other = await accessToken(await signIn('other@penciled.local'));
     const res = await call({ classId: CLASS_ID, path }, other);
     expect(res.status).toBe(400); // path isn't in the caller's folder
   });

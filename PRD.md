@@ -1,10 +1,10 @@
-# StayAhead — Product Requirements (v1)
+# Penciled — Product Requirements (v1)
 
 _Last updated: 2026-12-15 · Owner: Ethan Torres_
 
 ## Overview
 
-StayAhead is a minimal calendar for students that understands school, tracks what is done, and takes almost no effort to add to. It is a rebuild of the current Base44 app as a web app Ethan owns end to end, used daily on phone and laptop. "StayAhead" is a working name; the name and logo will be chosen before any design work.
+Penciled is a minimal calendar for students that understands school, tracks what is done, and takes almost no effort to add to. It is a rebuild of the current Base44 app as a web app Ethan owns end to end, used daily on phone and laptop. "Penciled" is a working name; the name and logo will be chosen before any design work.
 
 Three things set it apart from Google Calendar, Notion and similar tools:
 

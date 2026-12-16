@@ -21,7 +21,7 @@ describe.skipIf(!supabaseUp)('GET /api/ics', () => {
     // Completed one-off events are left out; open ones are in (checked by id, whatever else is in the dev DB).
     const { data: once } = await service.from('events').select('id, is_completed').eq('user_id', DEV_USER_ID).eq('repeat', 'once');
     expect(once!.some((e) => e.is_completed)).toBe(true);
-    for (const e of once!) expect(ics.includes(`UID:event-${e.id}@stayahead`)).toBe(!e.is_completed);
+    for (const e of once!) expect(ics.includes(`UID:event-${e.id}@penciled`)).toBe(!e.is_completed);
   });
 
   it('rejects unknown, quick-add and reset tokens', async () => {

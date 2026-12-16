@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 // Features don't import each other; when one changes calendar data it announces it here.
-const EVENT = 'stayahead:data-changed';
+const EVENT = 'penciled:data-changed';
 
 export function notifyDataChanged(): void {
   window.dispatchEvent(new Event(EVENT));

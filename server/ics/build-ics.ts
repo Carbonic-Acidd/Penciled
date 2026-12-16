@@ -62,8 +62,8 @@ export function buildIcs(input: IcsInput): string {
   const { tz, now = new Date() } = input;
   const stamp = utcStamp(now);
   const lines: string[] = [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//StayAhead//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-    'X-WR-CALNAME:StayAhead', `X-WR-TIMEZONE:${tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Penciled//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'X-WR-CALNAME:Penciled', `X-WR-TIMEZONE:${tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H',
   ];
 
   for (const cls of input.classes) {
@@ -75,7 +75,7 @@ export function buildIcs(input: IcsInput): string {
       const exdates = done.filter((d) => d >= first && d <= cls.end_date && p.weekdays.includes(weekdayOf(d)));
       const minutes = (Date.parse(`1970-01-01T${p.end_time}Z`) - Date.parse(`1970-01-01T${p.start_time}Z`)) / 60_000;
       lines.push(...vevent([
-        ['UID', `class-${p.id}@stayahead`],
+        ['UID', `class-${p.id}@penciled`],
         ['DTSTAMP', stamp],
         ['SUMMARY', escapeText(cls.name)],
         ['LOCATION', escapeText(p.location || cls.location || '')],
@@ -91,7 +91,7 @@ export function buildIcs(input: IcsInput): string {
   for (const ev of input.events) {
     const start = new Date(ev.starts_at);
     const common: [string, string | null][] = [
-      ['UID', `event-${ev.id}@stayahead`], ['DTSTAMP', stamp], ['SUMMARY', escapeText(ev.title)],
+      ['UID', `event-${ev.id}@penciled`], ['DTSTAMP', stamp], ['SUMMARY', escapeText(ev.title)],
       ['LOCATION', ev.location ? escapeText(ev.location) : null],
       ['DESCRIPTION', [ev.notes, ev.link].filter(Boolean).map((s) => escapeText(s!)).join('\\n') || null],
       ['URL', ev.link], ['DURATION', duration(ev.duration_minutes)],
@@ -118,7 +118,7 @@ export function buildIcs(input: IcsInput): string {
     const isExam = cw.kind === 'exam';
     const label = isExam ? cw.title : `Due: ${cw.title}`;
     lines.push(...vevent([
-      ['UID', `coursework-${cw.id}@stayahead`], ['DTSTAMP', stamp],
+      ['UID', `coursework-${cw.id}@penciled`], ['DTSTAMP', stamp],
       ['SUMMARY', escapeText(cw.className ? `${label} (${cw.className})` : label)],
       ['DTSTART', utcStamp(new Date(cw.due_at))],
       ['DURATION', duration(isExam ? (cw.duration_minutes ?? 60) : MARKER_MINUTES)],

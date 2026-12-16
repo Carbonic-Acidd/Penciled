@@ -20,8 +20,8 @@ export default defineConfig(({ mode }) => {
         workbox: { importScripts: ['/push-sw.js'], navigateFallbackDenylist: [/^\/api\//] },
         devOptions: { enabled: true },
         manifest: {
-          name: 'StayAhead',
-          short_name: 'StayAhead',
+          name: 'Penciled',
+          short_name: 'Penciled',
           start_url: '/',
           display: 'standalone',
           background_color: '#eef1f5',

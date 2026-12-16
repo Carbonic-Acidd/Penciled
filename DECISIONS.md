@@ -9,6 +9,7 @@ Why things work the way they do. Newest at the bottom of each section.
 - **PWA uses vite-plugin-pwa `generateSW`** (precaches the app shell) plus `public/push-sw.js` imported into the worker for push + notification clicks. No custom TypeScript service worker.
 - **Server-side relative imports in `api/`, `server/`, `shared/` end in `.js`** (e.g. `'../server/http.js'` for `http.ts`). Vercel runs functions with Node's ESM loader, which needs the extension; without it every endpoint crashed on the first deploy. Vite, Vitest and TypeScript map `.js` to the `.ts` file. Browser code in `src/` is bundled by Vite and stays extensionless.
 - **Tests always use the rule-based parsers**, even when `GEMINI_API_KEY` is set (`env` in the Vitest config), so they never call Gemini.
+- **Renamed StayAhead → Penciled (2026-12-16).** ICS event UIDs changed from `@stayahead` to `@penciled`, so subscribed calendars drop and re-add every event once on their next refresh. Seed users are now `dev@penciled.local` / `other@penciled.local`.
 
 ## Data model
 - **Recurring patterns store local wall-clock `time` + weekdays**, not UTC instants, and are expanded in the user's timezone. Storing UTC for a weekly 2pm class would shift it by an hour at every DST change. One-off instants (event starts, due dates) are `timestamptz` (UTC) as CLAUDE.md requires; date-only fields (semester/class ranges, `repeat_until`, completion dates) are `date`.

@@ -1,4 +1,4 @@
-# StayAhead
+# Penciled
 
 A minimal student calendar for phone and laptop. It holds classes, coursework (assignments, quizzes, exams, projects) and events in month, week and day views, plus:
 
@@ -7,7 +7,7 @@ A minimal student calendar for phone and laptop. It holds classes, coursework (a
 - voice or text quick add;
 - a subscription link for Apple and Google Calendar.
 
-Live at **https://stayahead-two.vercel.app**. It installs to the iPhone Home Screen as a PWA.
+Live at **https://penciledd.vercel.app**. It installs to the iPhone Home Screen as a PWA.
 
 Where to find the rest:
 
@@ -47,7 +47,7 @@ npm install
 npm run db:start      # local Supabase in Docker
 cp .env.example .env  # fill the keys from `npx supabase status`, plus TOKEN_ENCRYPTION_KEY and CRON_SECRET
 npm run db:reset      # apply migrations + seed data
-npm run dev           # http://localhost:5173, sign in as dev@stayahead.local / password123
+npm run dev           # http://localhost:5173, sign in as dev@penciled.local / password123
 ```
 
 Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a real feed link is saved.
@@ -60,7 +60,7 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
 
 ## Production
 
-- **Vercel** builds every push to `main` on GitHub (Carbonic-Acidd/StayAhead). Environment variables are set in Vercel → Settings → Environment Variables; the full list is in `.env.example`. In production:
+- **Vercel** builds every push to `main` on GitHub (Carbonic-Acidd/Penciled). Environment variables are set in Vercel → Settings → Environment Variables; the full list is in `.env.example`. In production:
   - `APP_URL` is the live URL;
   - `CANVAS_USE_FIXTURES` is `false`;
   - `TOKEN_ENCRYPTION_KEY` and `CRON_SECRET` are separate from the local ones.

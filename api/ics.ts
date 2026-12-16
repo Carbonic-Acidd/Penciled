@@ -12,7 +12,7 @@ export const GET = handle(async (request) => {
   return new Response(await icsForUser(service, userId), {
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
-      'Content-Disposition': 'inline; filename="stayahead.ics"',
+      'Content-Disposition': 'inline; filename="penciled.ics"',
       'Cache-Control': 'private, max-age=300',
     },
   });

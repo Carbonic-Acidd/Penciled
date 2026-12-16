@@ -1,6 +1,6 @@
 # Frontend layout
 
-How StayAhead's screens are organized and why. Visual tokens are at the end. Research behind it: NN/g (navigation, bottom sheets, confirmation dialogs, skeletons), Apple HIG and Material 3 (tab bars, sheets, targets), WCAG 2.2, and how Apple Calendar, Fantastical, Google Calendar, Notion Calendar, Todoist, Things, Superhuman, MyStudyLife and Power Planner lay out the same jobs.
+How Penciled's screens are organized and why. Visual tokens are at the end. Research behind it: NN/g (navigation, bottom sheets, confirmation dialogs, skeletons), Apple HIG and Material 3 (tab bars, sheets, targets), WCAG 2.2, and how Apple Calendar, Fantastical, Google Calendar, Notion Calendar, Todoist, Things, Superhuman, MyStudyLife and Power Planner lay out the same jobs.
 
 ## Principles
 

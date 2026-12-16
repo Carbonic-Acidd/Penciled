@@ -15,8 +15,8 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
   const filePath = `${DEV_USER_ID}/rls-test/syllabus.txt`;
 
   beforeAll(async () => {
-    a = (await signIn('dev@stayahead.local')) as unknown as Db;
-    b = (await signIn('other@stayahead.local')) as unknown as Db;
+    a = (await signIn('dev@penciled.local')) as unknown as Db;
+    b = (await signIn('other@penciled.local')) as unknown as Db;
 
     const one = async (table: Table, row: Record<string, unknown>) => {
       const { data, error } = await a.from(table).insert(row).select('id').single();

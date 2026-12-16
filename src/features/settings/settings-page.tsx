@@ -52,7 +52,7 @@ function TokenReset({ purpose, label, help }: { purpose: 'quick_add' | 'ics'; la
             </>
           ) : (
             <>
-              <p className="setting-text">Use this with the StayAhead shortcut on your iPhone (setup steps in the shortcut guide).</p>
+              <p className="setting-text">Use this with the Penciled shortcut on your iPhone (setup steps in the shortcut guide).</p>
               <div className="label">Address<CopyBlock value={issued.url} /></div>
               <div className="label">Key<CopyBlock value={issued.token} /></div>
             </>

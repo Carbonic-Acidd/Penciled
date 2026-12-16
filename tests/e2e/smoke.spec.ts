@@ -17,7 +17,7 @@ test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) =>
 
   await test.step('sign in to the month view', async () => {
     await page.goto('/');
-    await page.getByLabel('Email').fill('dev@stayahead.local');
+    await page.getByLabel('Email').fill('dev@penciled.local');
     await page.getByLabel('Password').fill('password123');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.locator('.month')).toBeVisible();

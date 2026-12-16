@@ -20,7 +20,7 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   beforeAll(async () => {
     service = createServiceClient();
     await clean(service);
-    user = createUserClient(await accessToken(await signIn('dev@stayahead.local')));
+    user = createUserClient(await accessToken(await signIn('dev@penciled.local')));
   });
   afterAll(async () => service && clean(service));
 

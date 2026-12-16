@@ -5,7 +5,7 @@ import type { Plugin } from 'vite';
 // Dev-only: route /api/* to the same api/*.ts web-standard handlers Vercel runs in production.
 export function devApi(): Plugin {
   return {
-    name: 'stayahead-dev-api',
+    name: 'penciled-dev-api',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
