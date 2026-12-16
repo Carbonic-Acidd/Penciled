@@ -1,18 +1,13 @@
 import { createHash } from 'node:crypto';
-import type { CanvasAssignment } from './client.js';
+import type { CanvasAssignment } from './feed.js';
 
 export type CourseworkKind = 'assignment' | 'quiz' | 'exam';
 
-/** exam/midterm/final in the name → exam (even if given as a Canvas quiz); online quiz → quiz; else assignment. */
-export function classify(a: Pick<CanvasAssignment, 'name' | 'submission_types' | 'is_quiz_assignment'>): CourseworkKind {
+/** The feed has no assignment type, so classify by name: exam/midterm/final → exam; quiz → quiz; else assignment. */
+export function classify(a: Pick<CanvasAssignment, 'name'>): CourseworkKind {
   if (/\b(exam|midterm|final)\b/i.test(a.name)) return 'exam';
-  if (a.is_quiz_assignment || a.submission_types.includes('online_quiz')) return 'quiz';
+  if (/\bquiz/i.test(a.name)) return 'quiz';
   return 'assignment';
-}
-
-export function isDone(a: Pick<CanvasAssignment, 'submission'>): boolean {
-  const s = a.submission;
-  return !!s && (!!s.submitted_at || ['submitted', 'graded', 'pending_review', 'complete'].includes(s.workflow_state));
 }
 
 export function fingerprint(a: CanvasAssignment): string {
@@ -27,10 +22,9 @@ export type CanvasPayload = {
   class_id: string;
   canvas_assignment_id: number;
   canvas_url: string;
-  is_completed: boolean;
 };
 
-export type StoredCoursework = { id: string; canvas_assignment_id: number | null; canvas_fingerprint: string | null; is_completed: boolean; title: string; due_at: string; kind: string };
+export type StoredCoursework = { id: string; canvas_assignment_id: number | null; canvas_fingerprint: string | null; title: string; due_at: string; kind: string };
 export type StoredReview = { id: string; external_key: string | null; fingerprint: string | null; status: string; created_at: string };
 
 export type NewReview = {
@@ -43,12 +37,12 @@ export type NewReview = {
   previous: { title: string; due_at: string; kind: string } | null;
 };
 
-export type SyncPlan = { reviews: NewReview[]; completeIds: string[]; supersededReviewIds: string[] };
+export type SyncPlan = { reviews: NewReview[]; supersededReviewIds: string[] };
 
 /**
  * Compare Canvas's current list with what's stored. Only new or changed items become review items;
  * a fingerprint already pending, rejected or approved is never re-queued (rejected stays hidden until
- * Canvas changes it). Submitted items that are already on the calendar are completed directly.
+ * Canvas changes it). Completion is the user's to mark: the feed carries no submission status.
  * `classByCourse` holds only matched courses; assignments of unmatched courses wait.
  */
 export function diffCanvas(
@@ -57,7 +51,7 @@ export function diffCanvas(
   coursework: StoredCoursework[],
   reviews: StoredReview[],
 ): SyncPlan {
-  const plan: SyncPlan = { reviews: [], completeIds: [], supersededReviewIds: [] };
+  const plan: SyncPlan = { reviews: [], supersededReviewIds: [] };
   const cwByCanvasId = new Map(coursework.filter((c) => c.canvas_assignment_id != null).map((c) => [c.canvas_assignment_id!, c]));
   const reviewsByKey = new Map<string, StoredReview[]>();
   for (const r of [...reviews].sort((a, b) => b.created_at.localeCompare(a.created_at))) {
@@ -68,13 +62,12 @@ export function diffCanvas(
 
   for (const a of assignments) {
     const classId = classByCourse.get(a.course_id);
-    if (!a.due_at || !classId) continue;
+    if (!classId) continue;
     const key = `canvas:${a.id}`;
     const fp = fingerprint(a);
     const cw = cwByCanvasId.get(a.id);
     const history = reviewsByKey.get(key) ?? [];
 
-    if (cw && isDone(a) && !cw.is_completed) plan.completeIds.push(cw.id);
     if (cw?.canvas_fingerprint === fp) continue;
     if (history.some((r) => r.fingerprint === fp)) continue;
 
@@ -86,7 +79,7 @@ export function diffCanvas(
       coursework_id: cw?.id ?? null,
       external_key: key,
       fingerprint: fp,
-      payload: { title: a.name, kind: classify(a), due_at: a.due_at, class_id: classId, canvas_assignment_id: a.id, canvas_url: a.html_url, is_completed: isDone(a) },
+      payload: { title: a.name, kind: classify(a), due_at: a.due_at, class_id: classId, canvas_assignment_id: a.id, canvas_url: a.html_url },
       previous: cw ? { title: cw.title, due_at: cw.due_at, kind: cw.kind } : null,
     });
   }

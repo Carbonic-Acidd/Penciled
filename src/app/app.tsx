@@ -6,6 +6,7 @@ import { ArchivePage } from '../features/classes/archive-page';
 import { ClassFormPage } from '../features/classes/class-form-page';
 import { ClassPage } from '../features/classes/class-page';
 import { ClassesPage } from '../features/classes/classes-page';
+import { SemesterPage } from '../features/classes/semester-page';
 import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
 import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAddBar } from '../features/quick-add/quick-add-bar';
@@ -26,6 +27,7 @@ const routes: Route[] = [
   ['/classes/:id', (p) => <ClassPage key={p.id} id={p.id} />],
   ['/classes/:id/edit', (p) => <ClassFormPage key={p.id} id={p.id} />],
   ['/archive', () => <ArchivePage />],
+  ['/semesters/:id', (p) => <SemesterPage key={p.id} id={p.id} />],
   ['/events/new', () => <EventFormPage />],
   ['/events/:id', (p) => <EventFormPage key={p.id} id={p.id} />],
   ['/coursework/new', () => <CourseworkFormPage />],

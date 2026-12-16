@@ -17,7 +17,7 @@
 
 **Stubbed or local-only:**
 - **Web push sending:** logs to the server console. Subscriptions are stored, though.
-- **Canvas:** built-in fixtures until a real token is saved in Settings. The real client is written but untested against Northeastern.
+- **Canvas:** reads each user's Canvas Calendar Feed link (switched from tokens on 2026-12-15). Built-in fixture feed locally until a link is saved. Semesters (current or archived) open on their own page to edit, archive or unarchive.
 - **AI:** chrono and rule-based parsing until `GEMINI_API_KEY` is set. The Gemini path is written but untested without a key.
 - **Hosting:** everything runs on local Supabase.
 

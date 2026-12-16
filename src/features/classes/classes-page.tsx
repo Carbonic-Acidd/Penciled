@@ -50,7 +50,7 @@ export function ClassesPage() {
       {current.map((s) => (
         <section key={s.id} className="card">
           <div className="cal-bar">
-            <strong>{s.name}</strong>
+            <strong><Link to={`/semesters/${s.id}`}>{s.name}</Link></strong>
             <span className="spacer" />
             <Link to={`/classes/new?semester=${s.id}`}>+ Class</Link>
             <button type="button" className="link" onClick={() => archive(s.id)}>Archive now</button>

@@ -32,7 +32,7 @@ export function ArchivePage() {
       {archived.map((s) => (
         <section key={s.id} className="card">
           <div className="cal-bar">
-            <strong>{s.name}</strong>
+            <strong><Link to={`/semesters/${s.id}`}>{s.name}</Link></strong>
             <span className="muted">{formatDate(s.start_date)} – {formatDate(s.end_date)}</span>
             <span className="spacer" />
             {s.is_archived && s.end_date >= todayIn(tz) && <button type="button" className="link" onClick={() => restore(s.id)}>Unarchive</button>}

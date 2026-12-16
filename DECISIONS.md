@@ -42,6 +42,9 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Notification/toast links open the item** with `/?view=day&date=…&open=<item key>`.
 
 ## Canvas + review
+- **Canvas connects through the Calendar Feed link, not a token** (Ethan, 2026-12-15): Northeastern tokens expire every 30 days; the feed link doesn't. Costs: no submission status (no completion from Canvas), type guessed from the name, and only what Canvas's feed holds (past 30 days to a year ahead, up to 1,000 items). The link is stored encrypted like the token was. The server only fetches https `/feeds/calendars/user_….ics` links on a named host, with redirects refused.
+- **Canvas item links point at the assignment** (`/courses/<c>/assignments/<a>`), built from the feed's ids, because the feed's own URL changes with the due month.
+- **Course names in Settings are Canvas course codes**: the feed only carries the code in brackets after each title.
 - **No `api/canvas-courses` endpoint** (it was in the plan): the course list lives in `canvas_courses`, which the browser reads and updates (matching) directly under RLS. One less endpoint.
 - **Courses are auto-matched once by course code** ("CS 3500" ↔ a class named "CS 3500 …") on first sight; anything else waits as "Don't import" until matched in Settings. Assignments of unmatched courses are skipped, not queued.
 - **Exam names beat quiz type**: a Canvas quiz named "Midterm" is classified as an exam.
@@ -51,7 +54,7 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **"Approve all" approves everything except likely duplicates, which it rejects** ("reject pre-selected"); each duplicate row also shows Reject first with "Approve anyway".
 - **Edits before approval are validated per kind** with Zod (`shared/review.ts`). IDs are validated as GUIDs, not strict RFC UUIDs, because the seed uses readable fixed IDs.
 - **Sync always runs with the service client** (it needs the encrypted token); every query filters by `user_id`.
-- **The daily cron syncs users with a saved token**; with `CANVAS_USE_FIXTURES=true` it syncs everyone (local dev).
+- **The daily cron syncs users with a saved feed link**; with `CANVAS_USE_FIXTURES=true` it syncs everyone (local dev).
 
 ## Syllabus
 - **The browser uploads the PDF straight to the private bucket** (`<user_id>/<class_id>/<file>`, storage RLS), then calls `POST /api/syllabus`, which downloads it with the user's JWT. The server refuses paths outside that class's folder.

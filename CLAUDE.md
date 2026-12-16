@@ -16,7 +16,7 @@ Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments,
 - **Tests:** Vitest for logic, one Playwright smoke test. Must include: user B can't read or change user A's rows; recurrence and ICS output across a daylight-saving change.
 - **Package manager:** npm.
 - **Notifications:** Web Push from the PWA (iOS requires Home Screen install)
-- **Canvas:** per-user personal access token; default base URL `https://northeastern.instructure.com`, configurable per user.
+- **Canvas:** per-user Canvas Calendar Feed link (Canvas → Calendar → Calendar Feed; never expires), encrypted at rest. No personal access token (Northeastern tokens expire every 30 days).
 - **Scheduled jobs:** one daily Vercel cron (Canvas sync); Hobby crons run at most once per day
 
 ## Layout and naming
@@ -34,9 +34,9 @@ Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments,
 - A class can have several weekly meeting patterns, each with its own days, times and optional location.
 - Office hours are stored as weekly patterns on the class and shown on the class page only, not on the calendar.
 - Canvas wins over syllabus: a syllabus exam on the same class and date is tagged "likely duplicate" in the review list with reject pre-selected.
-- Canvas completion (submitted/graded) of an already-approved item marks it complete directly; new and changed items go through review. Rejected Canvas items stay hidden unless Canvas changes them again.
+- The Canvas feed has no submission status, so completion is marked in the app only. New and changed Canvas items go through review. Rejected Canvas items stay hidden unless Canvas changes them again.
 - Sync on app open only if the last check was more than 6 hours ago.
-- Canvas classification: online quiz → quiz; name contains exam/midterm/final → exam; anything else with a due date → assignment.
+- Canvas classification (by name, since the feed has no type): exam/midterm/final → exam; quiz → quiz; anything else → assignment. Only feed assignments are imported, not Canvas calendar events.
 - Editing a recurring class or event edits the whole series; completion is the only per-date exception (classes and weekly events). Weekly events have an optional "until" date.
 - Quick add: strip only a leading "add", "create" or "schedule" — never "generate" ("Generate" is a club name). Result is an event unless the sentence names a coursework type plus a matching class.
 - Learned defaults: from past events with the same normalized name, fill location and duration from the most common value, and time only if every past event used the same time.

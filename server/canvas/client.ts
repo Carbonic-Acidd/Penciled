@@ -1,35 +1,48 @@
 import { decrypt } from '../crypto.js';
+import { HttpError } from '../http.js';
 import type { Db } from '../supabase.js';
-import { fixtureClient } from './client-fixture.js';
-import { httpClient } from './client-http.js';
+import { fixtureFeed } from './client-fixture.js';
 
-export type CanvasCourse = { id: number; name: string; course_code?: string };
-export type CanvasAssignment = {
-  id: number;
-  course_id: number;
-  name: string;
-  due_at: string | null;
-  html_url: string;
-  submission_types: string[];
-  is_quiz_assignment?: boolean;
-  submission?: { workflow_state: string; submitted_at: string | null } | null;
-};
+const FEED_PATH = /^\/feeds\/calendars\/user_[A-Za-z0-9]+\.ics$/;
+const RELINK = 'copy it again from Canvas → Calendar → Calendar Feed and paste it in Settings → Canvas.';
 
-export interface CanvasClient {
-  listCourses(): Promise<CanvasCourse[]>;
-  listAssignments(courseId: number): Promise<CanvasAssignment[]>;
+/** Accepts only an https Canvas Calendar Feed link on a named host (the server fetches it, so no IPs or localhost). */
+export function checkFeedUrl(raw: string): string {
+  let url: URL | null = null;
+  try {
+    url = new URL(raw.trim());
+  } catch { /* handled below */ }
+  const host = url?.hostname ?? '';
+  if (!url || url.protocol !== 'https:' || url.username || url.port || !FEED_PATH.test(url.pathname) || !host.includes('.') || /^[\d.]+$|^\[|localhost$/i.test(host)) {
+    throw new HttpError(400, "That doesn't look like a Canvas Calendar Feed link. It should look like https://<school>.instructure.com/feeds/calendars/user_….ics");
+  }
+  return url.toString();
+}
+
+// shortcut: redirects are refused so a link can't bounce the server to another host; allow same-host redirects if a school needs them.
+export async function fetchFeed(url: string): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(checkFeedUrl(url), { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, `Couldn't reach Canvas with that feed link. Check it, or ${RELINK}`);
+  }
+  if (res.status >= 400 && res.status < 500) throw new HttpError(400, `Canvas doesn't accept that feed link: ${RELINK}`); // Canvas answers 400 for an unknown feed
+  if (!res.ok) throw new Error(`Canvas feed returned ${res.status}`);
+  const text = await res.text();
+  if (!text.startsWith('BEGIN:VCALENDAR')) throw new HttpError(400, `That link didn't return a calendar: ${RELINK}`);
+  return text;
 }
 
 /**
- * The user's Canvas: the real API when they saved a token, built-in fixtures when
+ * The user's Canvas feed (ICS text): their saved feed link, built-in fixtures when
  * CANVAS_USE_FIXTURES=true (local dev), otherwise null (not connected).
  */
-export async function getCanvasClient(service: Db, userId: string): Promise<CanvasClient | null> {
-  const [{ data: secrets }, { data: profile }] = await Promise.all([
-    service.from('user_secrets').select('canvas_token_encrypted').eq('user_id', userId).maybeSingle(),
-    service.from('profiles').select('canvas_base_url').eq('user_id', userId).single(),
-  ]);
-  if (secrets?.canvas_token_encrypted) return httpClient(profile!.canvas_base_url, decrypt(secrets.canvas_token_encrypted));
-  if (process.env.CANVAS_USE_FIXTURES === 'true') return fixtureClient();
+export async function getCanvasFeed(service: Db, userId: string): Promise<string | null> {
+  const { data, error } = await service.from('user_secrets').select('canvas_feed_url_encrypted').eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  if (data?.canvas_feed_url_encrypted) return fetchFeed(decrypt(data.canvas_feed_url_encrypted));
+  if (process.env.CANVAS_USE_FIXTURES === 'true') return fixtureFeed();
   return null;
 }

@@ -1,12 +1,8 @@
-import type { CanvasAssignment, CanvasClient } from './client.js';
+// Local-dev Canvas Calendar Feed in Canvas's own format: three courses whose codes match the seeded
+// classes plus one unmatched course, with due dates relative to today.
 
-// Local-dev Canvas: three courses whose names match the seeded classes, with due dates relative to today.
-const COURSES = [
-  { id: 9101, name: 'CS 3500 Object-Oriented Design (Fall)', course_code: 'CS 3500' },
-  { id: 9102, name: 'MATH 2331 Linear Algebra SEC 04', course_code: 'MATH 2331' },
-  { id: 9103, name: 'ENGW 1111 First-Year Writing', course_code: 'ENGW 1111' },
-  { id: 9104, name: 'Northeastern Student Orientation', course_code: 'ORIENT' },
-];
+type FixtureItem = { id: number; course: number; name: string; due: string };
+const CODES: Record<number, string> = { 9101: 'CS 3500', 9102: 'MATH 2331', 9103: 'ENGW 1111', 9104: 'ORIENT' };
 
 function dueIn(days: number, hourUtc = 4, minute = 59): string {
   const d = new Date();
@@ -15,30 +11,38 @@ function dueIn(days: number, hourUtc = 4, minute = 59): string {
   return d.toISOString();
 }
 
-function assignment(id: number, course_id: number, name: string, due_at: string | null, extra: Partial<CanvasAssignment> = {}): CanvasAssignment {
-  return {
-    id, course_id, name, due_at, html_url: `https://northeastern.instructure.com/courses/${course_id}/assignments/${id}`,
-    submission_types: ['online_upload'], submission: { workflow_state: 'unsubmitted', submitted_at: null }, ...extra,
-  };
+export function fixtureItems(): FixtureItem[] {
+  return [
+    { id: 70001, course: 9101, name: 'Homework 7: Model-View-Controller', due: dueIn(2) },
+    { id: 70002, course: 9101, name: 'Lab 9', due: dueIn(4) },
+    { id: 70003, course: 9101, name: 'Quiz 5', due: dueIn(6) },
+    { id: 70004, course: 9101, name: 'Final Exam', due: dueIn(18, 17, 0) },
+    { id: 70005, course: 9101, name: 'Homework 6', due: dueIn(-3) },
+    { id: 70101, course: 9102, name: 'Problem Set 11', due: dueIn(3) },
+    { id: 70102, course: 9102, name: 'Problem Set 12', due: dueIn(10) },
+    { id: 70201, course: 9103, name: 'Portfolio draft', due: dueIn(5) },
+    { id: 70301, course: 9104, name: 'Orientation survey', due: dueIn(1) },
+  ];
 }
 
-const submitted = { submission: { workflow_state: 'submitted', submitted_at: new Date().toISOString() } };
+const icsTime = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
-export function fixtureClient(): CanvasClient {
-  const assignments: CanvasAssignment[] = [
-    assignment(70001, 9101, 'Homework 7: Model-View-Controller', dueIn(2)),
-    assignment(70002, 9101, 'Lab 9', dueIn(4)),
-    assignment(70003, 9101, 'Quiz 5', dueIn(6), { submission_types: ['online_quiz'], is_quiz_assignment: true }),
-    assignment(70004, 9101, 'Final Exam', dueIn(18, 17, 0)),
-    assignment(70005, 9101, 'Homework 6', dueIn(-3), submitted),
-    assignment(70006, 9101, 'Participation', null),
-    assignment(70101, 9102, 'Problem Set 11', dueIn(3)),
-    assignment(70102, 9102, 'Problem Set 12', dueIn(10)),
-    assignment(70201, 9103, 'Portfolio draft', dueIn(5)),
-    assignment(70301, 9104, 'Orientation survey', dueIn(1)),
-  ];
-  return {
-    listCourses: async () => COURSES,
-    listAssignments: async (courseId) => assignments.filter((a) => a.course_id === courseId),
-  };
+/** Builds the feed; `overrides` changes items by id (to simulate Canvas edits in tests). */
+export function fixtureFeed(overrides: Record<number, Partial<FixtureItem>> = {}): string {
+  const host = 'https://northeastern.instructure.com';
+  const events = fixtureItems().map((base) => {
+    const a = { ...base, ...overrides[base.id] };
+    return [
+      'BEGIN:VEVENT',
+      `DTSTART;TZID=UTC:${icsTime(a.due).replace('Z', '')}`,
+      `SUMMARY:${a.name} [${CODES[a.course]}]`,
+      `URL;VALUE=URI:${host}/calendar?include_contexts=course_${a.course}&month=01&year=2027#assignment_${a.id}`,
+      `UID:event-assignment-${a.id}`,
+      'END:VEVENT',
+    ].join('\r\n');
+  });
+  // A course calendar event (not an assignment): sync must skip it.
+  events.push(['BEGIN:VEVENT', `DTSTART:${icsTime(dueIn(1, 15, 0))}`, 'SUMMARY:Review session [CS 3500]',
+    `URL;VALUE=URI:${host}/calendar?include_contexts=course_9101&month=01&year=2027#calendar_event_501`, 'UID:event-calendar-event-501', 'END:VEVENT'].join('\r\n'));
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Instructure//Canvas//EN', ...events, 'END:VCALENDAR', ''].join('\r\n');
 }

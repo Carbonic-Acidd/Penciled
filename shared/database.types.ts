@@ -145,14 +145,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "canvas_base_url": string,"created_at": string,"hidden_types": (string)[],"last_canvas_sync_at": string | null,"scratch_pad": string,"timezone": string,"updated_at": string,"user_id": string
+                    "created_at": string,"hidden_types": (string)[],"last_canvas_sync_at": string | null,"scratch_pad": string,"timezone": string,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canvas_base_url"?: string,"created_at"?: string,"hidden_types"?: (string)[],"last_canvas_sync_at"?: string | null,"scratch_pad"?: string,"timezone"?: string,"updated_at"?: string,"user_id": string
+                    "created_at"?: string,"hidden_types"?: (string)[],"last_canvas_sync_at"?: string | null,"scratch_pad"?: string,"timezone"?: string,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "canvas_base_url"?: string,"created_at"?: string,"hidden_types"?: (string)[],"last_canvas_sync_at"?: string | null,"scratch_pad"?: string,"timezone"?: string,"updated_at"?: string,"user_id"?: string
+                    "created_at"?: string,"hidden_types"?: (string)[],"last_canvas_sync_at"?: string | null,"scratch_pad"?: string,"timezone"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -233,14 +233,14 @@ isOneToOne: false
                   ]
                 },"user_secrets": {
                   Row: {
-                    "canvas_token_encrypted": string | null,"created_at": string,"ics_token_hash": string | null,"quick_add_token_hash": string | null,"updated_at": string,"user_id": string
+                    "canvas_feed_url_encrypted": string | null,"created_at": string,"ics_token_hash": string | null,"quick_add_token_hash": string | null,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canvas_token_encrypted"?: string | null,"created_at"?: string,"ics_token_hash"?: string | null,"quick_add_token_hash"?: string | null,"updated_at"?: string,"user_id": string
+                    "canvas_feed_url_encrypted"?: string | null,"created_at"?: string,"ics_token_hash"?: string | null,"quick_add_token_hash"?: string | null,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "canvas_token_encrypted"?: string | null,"created_at"?: string,"ics_token_hash"?: string | null,"quick_add_token_hash"?: string | null,"updated_at"?: string,"user_id"?: string
+                    "canvas_feed_url_encrypted"?: string | null,"created_at"?: string,"ics_token_hash"?: string | null,"quick_add_token_hash"?: string | null,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     

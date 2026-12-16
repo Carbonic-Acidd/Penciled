@@ -7,13 +7,12 @@ import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
 type Status = { connected: boolean; usingFixtures: boolean };
-type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; completed: number; unmatchedCourses: number };
+type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
 
 export function CanvasSettings() {
   const profile = useProfile();
   const [status, setStatus] = useState<Status | null>(null);
-  const [baseUrl, setBaseUrl] = useState('');
-  const [token, setToken] = useState('');
+  const [feedUrl, setFeedUrl] = useState('');
   const [courses, setCourses] = useState<Tables<'canvas_courses'>[]>([]);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
   const [message, setMessage] = useState('');
@@ -21,7 +20,7 @@ export function CanvasSettings() {
 
   const load = useCallback(async () => {
     const [s, c, k] = await Promise.all([
-      api<Status>('/api/canvas-token').catch(() => null),
+      api<Status>('/api/canvas-feed').catch(() => null),
       supabase.from('canvas_courses').select('*').order('name'),
       supabase.from('classes').select('id, name').order('name'),
     ]);
@@ -30,7 +29,6 @@ export function CanvasSettings() {
     setClasses(k.data ?? []);
   }, []);
   useEffect(() => void load(), [load]);
-  useEffect(() => setBaseUrl(profile?.canvas_base_url ?? ''), [profile?.canvas_base_url]);
 
   async function run(fn: () => Promise<string>) {
     setBusy(true);
@@ -48,9 +46,9 @@ export function CanvasSettings() {
   const save = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      await api('/api/canvas-token', { baseUrl, token });
-      setToken('');
-      return 'Canvas connected.';
+      await api('/api/canvas-feed', { url: feedUrl });
+      setFeedUrl('');
+      return 'Canvas connected. Press Sync now to check for assignments.';
     });
   };
 
@@ -59,7 +57,7 @@ export function CanvasSettings() {
       const r = await api<SyncResult>('/api/canvas-sync', {});
       notifyDataChanged();
       if (!r.connected) return 'Canvas is not connected.';
-      return `Synced: ${r.newItems} new, ${r.changedItems} changed (in the review list), ${r.completed} completed.${r.unmatchedCourses ? ` ${r.unmatchedCourses} course(s) need a class below.` : ''}`;
+      return `Synced: ${r.newItems} new, ${r.changedItems} changed (in the review list).${r.unmatchedCourses ? ` ${r.unmatchedCourses} course(s) need a class below.` : ''}`;
     });
 
   async function match(courseId: string, classId: string) {
@@ -74,15 +72,15 @@ export function CanvasSettings() {
         {status?.connected ? 'Connected.' : status?.usingFixtures ? 'Not connected: using built-in sample data (local dev).' : 'Not connected.'}
         {profile?.last_canvas_sync_at && <span className="muted"> Last sync {new Date(profile.last_canvas_sync_at).toLocaleString()}.</span>}
       </p>
+      <p className="muted">In Canvas, open <strong>Calendar</strong>, click <strong>Calendar Feed</strong> (bottom of the page) and copy the link. It doesn't expire. Keep it private: anyone with it can see your Canvas calendar. Mark work done here; the feed doesn't say what you've submitted.</p>
       <form onSubmit={save}>
-        <label>Canvas address<input type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} /></label>
         <label>
-          Personal access token
-          <input type="password" autoComplete="off" placeholder={status?.connected ? 'Saved (hidden). Paste a new one to replace it.' : 'Canvas → Account → Settings → + New Access Token'} value={token} onChange={(e) => setToken(e.target.value)} />
+          Calendar Feed link
+          <input type="password" autoComplete="off" placeholder={status?.connected ? 'Saved (hidden). Paste a new one to replace it.' : 'https://….instructure.com/feeds/calendars/user_….ics'} value={feedUrl} onChange={(e) => setFeedUrl(e.target.value)} />
         </label>
         <div className="actions">
-          <button type="submit" disabled={busy || token.trim().length < 10}>Save token</button>
-          {status?.connected && <button type="button" disabled={busy} onClick={() => run(async () => (await api('/api/canvas-token', { token: null }), 'Disconnected.'))}>Disconnect</button>}
+          <button type="submit" disabled={busy || feedUrl.trim().length < 20}>Save link</button>
+          {status?.connected && <button type="button" disabled={busy} onClick={() => run(async () => (await api('/api/canvas-feed', { url: null }), 'Disconnected.'))}>Disconnect</button>}
           <button type="button" disabled={busy} onClick={syncNow}>Sync now</button>
         </div>
       </form>
