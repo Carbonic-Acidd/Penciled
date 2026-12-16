@@ -1,13 +1,14 @@
 # Decisions
 
-Choices made while building autonomously (rule 1). Newest at the bottom of each section.
+Why things work the way they do. Newest at the bottom of each section.
 
 ## Setup
 - **Supabase config is `supabase/config.jsonc`** (current CLI default, not `config.toml`). Realtime, edge runtime and analytics are turned off locally since nothing uses them; this makes `supabase start` lighter. Studio and Mailpit stay on.
 - **Did not switch to the CLI's "experimental local stack"** that `supabase init` advertises; it's opt-in and the stable stack works.
 - **`npm audit` shows 4 moderate warnings** in workbox-build's minimatch (pulled in by vite-plugin-pwa 2). Build-time only, not shipped to users; the only "fix" downgrades vite-plugin-pwa a major version, so left as is.
 - **PWA uses vite-plugin-pwa `generateSW`** (precaches the app shell) plus `public/push-sw.js` imported into the worker for push + notification clicks. No custom TypeScript service worker.
-- **Server-side relative imports in `api/`, `server/`, `shared/` are extensionless** (moduleResolution `bundler`). Vite, Vitest and Vercel's function bundler all resolve them; see NEEDS_ETHAN if a deploy ever complains.
+- **Server-side relative imports in `api/`, `server/`, `shared/` end in `.js`** (e.g. `'../server/http.js'` for `http.ts`). Vercel runs functions with Node's ESM loader, which needs the extension; without it every endpoint crashed on the first deploy. Vite, Vitest and TypeScript map `.js` to the `.ts` file. Browser code in `src/` is bundled by Vite and stays extensionless.
+- **Tests always use the rule-based parsers**, even when `GEMINI_API_KEY` is set (`env` in the Vitest config), so they never call Gemini.
 
 ## Data model
 - **Recurring patterns store local wall-clock `time` + weekdays**, not UTC instants, and are expanded in the user's timezone. Storing UTC for a weekly 2pm class would shift it by an hour at every DST change. One-off instants (event starts, due dates) are `timestamptz` (UTC) as CLAUDE.md requires; date-only fields (semester/class ranges, `repeat_until`, completion dates) are `date`.
@@ -16,6 +17,8 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Weekly event occurrences** fall on the chosen weekdays on or after the event's first date (`starts_at`), at the same local time.
 - **DST edge cases:** a wall time skipped by spring-forward (02:30) resolves to the later side (03:30); a repeated fall-back time resolves to its first occurrence.
 - **Seed data is relative to "now"** so the calendar always has current content after `npm run db:reset`.
+- **Table grants are explicit, including for `service_role`** (migration `grant_service_role`). The hosted project doesn't grant table access automatically the way local Supabase does, so server code couldn't read or write until this was added. The same migration backfilled profiles for accounts created before the schema existed (a missing profile left the calendar blank).
+- **Sign-ups are open, with "Confirm email" off** (Ethan, 2026-12-15). Anyone can make an account. Supabase's free email sender allows only a few emails an hour, which blocked sign-ups while confirmation was on. If fake sign-ups become a problem, turn confirmation back on with a free custom SMTP sender.
 
 ## UI
 - **Week and day views are time-ordered lists per day** (7 columns on laptop, stacked on phone), not an hour grid. Plain and readable now; an hour grid is design work for later.
@@ -29,6 +32,8 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Editing a quick-added item sets `is_edited`**, which removes its Undo (CLAUDE.md: undo available until edited).
 - **Lint rule `react-hooks/set-state-in-effect` is off**: pages load data with fetch-in-`useEffect` since there's no query library, and that rule flags the pattern.
 - **Cross-feature imports are blocked by ESLint** (`no-restricted-imports` on `src/features/**`).
+- **Every semester, current or archived, has its own page** (`/semesters/:id`, opened from its name on Classes or Archive). It lists the semester's classes and lets you edit the name and dates, add a class, archive, or unarchive. A semester archived because it ended comes back when its end date moves to today or later.
+- **"Create account" shows a "check your email" message** when Supabase holds the session until the email is confirmed (only matters if confirmation is turned back on).
 
 ## Quick add
 - **Parsers return local date + time strings**; the server converts them with the user's timezone. chrono gets a reference date whose machine-local fields equal the user's wall time, so it works on a UTC server.
@@ -47,13 +52,13 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 - **Course names in Settings are Canvas course codes**: the feed only carries the code in brackets after each title.
 - **No `api/canvas-courses` endpoint** (it was in the plan): the course list lives in `canvas_courses`, which the browser reads and updates (matching) directly under RLS. One less endpoint.
 - **Courses are auto-matched once by course code** ("CS 3500" ↔ a class named "CS 3500 …") on first sight; anything else waits as "Don't import" until matched in Settings. Assignments of unmatched courses are skipped, not queued.
-- **Exam names beat quiz type**: a Canvas quiz named "Midterm" is classified as an exam.
-- **Change detection uses a fingerprint** of title, due date, kind and URL. Submission state is not part of it, so submitting doesn't create a review item; it completes the stored item directly (and a brand-new already-submitted item arrives pre-completed when approved).
+- **Exam words win over "quiz"**: "Final Exam Quiz" is an exam.
+- **Change detection uses a fingerprint** of title, due date, kind and Canvas link.
 - **A fingerprint already pending, rejected or approved is never re-queued.** This keeps rejected items hidden until Canvas changes them, and also means an approved item you later delete doesn't come back unless Canvas changes it.
 - **A newer Canvas version replaces an older one still pending** in the review list.
 - **"Approve all" approves everything except likely duplicates, which it rejects** ("reject pre-selected"); each duplicate row also shows Reject first with "Approve anyway".
 - **Edits before approval are validated per kind** with Zod (`shared/review.ts`). IDs are validated as GUIDs, not strict RFC UUIDs, because the seed uses readable fixed IDs.
-- **Sync always runs with the service client** (it needs the encrypted token); every query filters by `user_id`.
+- **Sync always runs with the service client** (it needs the encrypted feed link); every query filters by `user_id`.
 - **The daily cron syncs users with a saved feed link**; with `CANVAS_USE_FIXTURES=true` it syncs everyone (local dev).
 
 ## Syllabus
@@ -74,11 +79,6 @@ Choices made while building autonomously (rule 1). Newest at the bottom of each 
 
 ## Scratch pad + PWA
 - **The scratch pad lives in `profiles.scratch_pad`** (one note per user), saved 600 ms after typing stops and flushed on close. The button is disabled until the profile has loaded, so an empty pad can never overwrite the saved note.
-- **Push subscriptions are stored now** (`push_subscriptions`, upsert per device endpoint); sending is still the log stub. Local VAPID keys were generated into `.env` (not committed) so the subscribe flow works locally; production needs its own keys (NEEDS_ETHAN).
+- **Push subscriptions are stored now** (`push_subscriptions`, upsert per device endpoint); sending is still the log stub. "Turn on notifications" needs `VITE_VAPID_PUBLIC_KEY` set; production needs its own keys (see README → To do).
 - **Headless test browsers can't test push** (Playwright's Chromium context is incognito, which has no Push API), so push is verified only up to the permission/subscribe call.
 - **Vite config env handling:** real environment variables win over `.env`; `.env` values refresh on every config reload; `VITE_` vars are left to Vite. (Before, a stale empty value could stick until the dev server was restarted.)
-
-## Suggested changes (not applied; rule 4)
-- **CLAUDE.md:** mention `npm run check` as the one command to run before committing, and that integration/e2e tests write to the dev user's data (`npm run db:reset` restores the seed).
-- **PRD.md:** the open questions at the bottom were all answered (see "Product decisions" in CLAUDE.md); they could be ticked off.
-- **Project folder in OneDrive:** `node_modules` and Playwright's browser (~150 MB) sync to OneDrive. Consider moving the project out of OneDrive, or excluding `node_modules`.

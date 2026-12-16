@@ -1,15 +1,17 @@
 # StayAhead
 
-Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments, quizzes, exams, projects) and events in month/week/day views, with Canvas sync, syllabus reading, voice/text quick add, and an ICS subscription feed. Full requirements: `PRD.md` — read it before building a feature.
+Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments, quizzes, exams, projects) and events in month/week/day views, with Canvas sync, syllabus reading, voice/text quick add, and an ICS subscription feed. Full requirements: `PRD.md` — read it before building a feature. How it runs, local setup and production: `README.md`. Past design choices: `DECISIONS.md`.
+
+Live at https://stayahead-two.vercel.app (Vercel builds every push to `main`).
 
 ## Stack (decided)
 
 - **Hosting, frontend + backend:** Vercel, Hobby (free) plan
 - **Frontend:** Vite + React + TypeScript, PWA via vite-plugin-pwa. UI: plain React and one CSS file, no UI library.
 - **Backend:** Vercel Functions in root `api/`, one file per endpoint, web-standard handlers (`export GET/POST(request: Request)` returning `Response`). Handlers stay thin; real logic lives in root `server/` so it can be unit tested. Local dev: a dev-only Vite middleware routes `/api/*` to the same handlers (no `vercel dev`, no Vercel login). Daily cron in `vercel.json`.
-- **Database, auth, file storage:** Supabase (free plan). Locally the full stack runs with `npx supabase start` (Docker; no account or keys).
-- **Data access:** no ORM. supabase-js with types from `supabase gen types typescript --local` into `shared/database.types.ts`. Schema changes only via `supabase migration new <name>`. Row-level security on every table, scoped to `auth.uid()`. The service-role key is used only in `server/` code for the cron and token-authenticated endpoints, never in the browser.
-- **Login (prototype phase):** bare email/password screen against local Supabase plus a seeded test user, so RLS is exercised from day one.
+- **Database, auth, file storage:** Supabase (free plan). Locally the full stack runs with `npx supabase start` (Docker; no account or keys). Production is a hosted Supabase project; apply new migrations there with `npx supabase db push --remote` (never `--include-seed`).
+- **Data access:** no ORM. supabase-js with types from `supabase gen types typescript --local` into `shared/database.types.ts`. Schema changes only via `supabase migration new <name>`. Row-level security on every table, scoped to `auth.uid()`. Grant table privileges explicitly in migrations, `service_role` included: hosted Supabase doesn't add them automatically. The service-role key is used only in `server/` code for the cron and token-authenticated endpoints, never in the browser.
+- **Login:** email/password. Sign-ups are open to anyone, with email confirmation off. Local dev uses the seeded test users (`dev@stayahead.local` / `password123`).
 - **File storage:** syllabus PDFs in a private Supabase Storage bucket, one folder per user.
 - **AI:** Gemini API, free tier — the only AI provider in v1 (quick-add parsing, syllabus extraction). Used only when `GEMINI_API_KEY` is set; otherwise quick add falls back to chrono-node (also the parser used in tests).
 - **Libraries:** unpdf (syllabus text), chrono-node (fallback date parsing), Zod (shared schemas). Recurrence and ICS output are hand-written.
@@ -24,7 +26,9 @@ Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments,
 - **Folders:** `api/`, `server/`, `shared/` (Zod schemas + generated types), `src/app`, `src/features/<feature>` (features never import from each other), `src/components` (generic only), `src/lib`, `supabase/migrations`, `supabase/seed.sql`, `tests/e2e`.
 - **Database:** snake_case, plural table names, singular columns, foreign keys `<singular>_id`, `timestamptz` for every stored time (UTC), booleans start with `is_`/`has_`.
 - **Code:** kebab-case file names, PascalCase components and types, camelCase functions and variables, hooks start with `use`.
+- **Imports:** relative imports in `api/`, `server/` and `shared/` end in `.js` (`'../server/http.js'`), because Vercel runs them with Node's ESM loader. Browser code in `src/` stays extensionless.
 - **Env:** only `VITE_`-prefixed vars reach the browser, so secrets never get that prefix. Keep `.env.example` up to date.
+- **Before committing:** run `npm run check` (typecheck, lint, unit and integration tests). Tests write to the dev user's data; `npm run db:reset` restores the seed.
 
 ## Product decisions
 
@@ -42,7 +46,7 @@ Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments,
 - Learned defaults: from past events with the same normalized name, fill location and duration from the most common value, and time only if every past event used the same time.
 - Quick-add endpoint `POST /api/quick-add` with a per-user bearer token. Quick-add and ICS tokens are stored hashed, separate per purpose, and resettable.
 - Undo deletes the created item; available from the toast and the item popup until the item is edited.
-- Semesters archive automatically after their end date, plus a manual "Archive now". Archived items still show on the calendar; they leave the Classes page and appear on an Archive page.
+- Semesters archive automatically after their end date, plus a manual "Archive now". Archived items still show on the calendar; they leave the Classes page and appear on an Archive page. Every semester, current or archived, opens on its own page to edit, archive or unarchive.
 - Per-user timezone, default America/New_York. Weeks start Sunday.
 - ICS: classes and weekly events use RRULE + EXDATE (EXDATE removes completed occurrences).
 - PWA manifest and service worker now; push subscriptions stored; push sending is stubbed to the log until VAPID keys are set.
@@ -56,7 +60,7 @@ Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments,
 - **Completion:** completed items render faded and are excluded from the ICS feed. Class completion is per occurrence date.
 - **Classes are stored as recurring patterns**, not one row per meeting.
 - **Time:** store UTC; render in the user's timezone.
-- **Secrets stay server-side:** Canvas tokens (encrypted at rest), quick-add API keys and ICS feed tokens are never sent to the client; ICS and quick-add tokens must be resettable.
+- **Secrets stay server-side:** Canvas feed links (encrypted at rest), quick-add API keys and ICS feed tokens are never sent to the client; ICS and quick-add tokens must be resettable.
 - **Mobile-first:** everything must work in an iPhone Home Screen PWA and a laptop browser.
 - **Stay minimal:** prefer fewer dependencies and fewer screens.
 

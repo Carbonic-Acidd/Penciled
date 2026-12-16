@@ -19,7 +19,7 @@ Three things set it apart from Google Calendar, Notion and similar tools:
 - One place for classes, coursework and personal events, readable at a glance in month, week and day views.
 - At the start of a semester, connect Canvas and upload syllabi, and have the whole semester built after one review pass.
 - Add an event by voice in a few seconds without opening the app.
-- Keep the calendar honest: completing work in Canvas or in the app shows on the calendar.
+- Keep the calendar honest: completing work in the app shows on the calendar and in the subscription feed.
 - Feed the schedule into other calendar apps through a subscription link.
 - Stay minimal: no feature ships unless it is used weekly.
 - Cost $0 to run.
@@ -104,12 +104,12 @@ v1 has these item types: **classes**, **coursework** (assignments, quizzes, exam
 
 ### Canvas sync
 
-- Connects to the user's Canvas account with a personal access token.
-- Imports anything with a due date (assignments, quizzes) plus exams.
+- Connects through the user's Canvas Calendar Feed link (Canvas → Calendar → Calendar Feed). No token is needed and the link doesn't expire.
+- Imports every assignment with a due date from the feed. Exams, quizzes and assignments are told apart by name.
 - Checks for changes once a day and when the app is opened (if the last check was not recent), in the background without slowing the app; there is also a "Sync now" button.
 - Each check compares Canvas's current list to what is stored; only new or changed items are processed.
 - New or changed items go to the review list, never straight to the calendar.
-- Submitting or completing an item in Canvas marks it complete in the app.
+- The feed doesn't report submissions, so work is marked done in the app.
 - Each Canvas course is matched once to a class so imported items get the right color.
 
 ### Syllabus reading
@@ -144,10 +144,11 @@ v1 has these item types: **classes**, **coursework** (assignments, quizzes, exam
 
 - When a semester ends, its classes and coursework move to an archive.
 - Archived semesters stay viewable but leave the main pages uncluttered.
+- Any semester, current or archived, can be opened to see its classes and edit its name and dates, or to archive or unarchive it.
 
 ### Accounts
 
-- Each person signs in to their own account with separate data.
+- Anyone can create an account; each person signs in to their own account with separate data.
 - Each account connects its own Canvas and gets its own subscription link and quick-add shortcut.
 
 ## Key flows
@@ -155,7 +156,7 @@ v1 has these item types: **classes**, **coursework** (assignments, quizzes, exam
 ### Semester setup
 
 1. Create the semester and add each class: name, teacher, location, dates, weekly pattern, color.
-2. Connect Canvas once and match each Canvas course to a class.
+2. Paste the Canvas Calendar Feed link once and match each Canvas course to a class.
 3. Upload each syllabus to its class page.
 4. Open the review list: all Canvas assignments, quizzes and exams, plus syllabus exam dates and office hours.
 5. Approve in bulk, fix anything wrong, reject duplicates.
@@ -197,16 +198,16 @@ v1 has these item types: **classes**, **coursework** (assignments, quizzes, exam
 - **$0 to run:** every service stays on a free plan; the design avoids features that would need paid tiers.
 - **Installable web app:** works in a phone and laptop browser and installs to the iPhone Home Screen; no App Store.
 - **One AI provider in v1:** Gemini, for both quick add and syllabus reading. Its free tier may use submitted text to improve Google's products.
-- **Canvas access:** depends on Northeastern allowing students to create personal access tokens. Friends' accounts may need a simpler Canvas connection.
+- **Canvas access:** through each user's Canvas Calendar Feed link, which works at any school and doesn't expire, but carries no submission status. (Personal access tokens at Northeastern expire every 30 days.)
 - **Small scale:** built for one main user and a handful of friends.
 
 ## Open questions
 
 - [ ] Name and logo.
-- [ ] Does Northeastern Canvas show a "+ New Access Token" button under Account → Settings?
-- [ ] Should due-time items (assignments, quizzes) look different from time blocks, for example as a small marker instead of a block?
-- [ ] Which optional detail fields come preset for events? Proposed: location, notes, link.
-- [ ] How is project progress measured: a percentage, or a checklist of steps?
-- [ ] Can a class have more than one weekly pattern, for example a lecture and a lab at different times?
-- [ ] Do office hours appear on the calendar, or only on the class page?
-- [ ] When Canvas and a syllabus list the same exam, which one wins in the review list?
+- [x] Does Northeastern Canvas show a "+ New Access Token" button under Account → Settings? Yes, but tokens expire every 30 days, so Canvas uses the Calendar Feed link instead.
+- [x] Should due-time items (assignments, quizzes) look different from time blocks? Yes: they show as small markers.
+- [x] Which optional detail fields come preset for events? Location, notes, link.
+- [x] How is project progress measured? A percentage.
+- [x] Can a class have more than one weekly pattern? Yes, each with its own days, times and location.
+- [x] Do office hours appear on the calendar? No, only on the class page.
+- [x] When Canvas and a syllabus list the same exam, which one wins? Canvas; the syllabus copy is tagged "likely duplicate" with Reject pre-selected.

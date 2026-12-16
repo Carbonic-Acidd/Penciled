@@ -6,7 +6,7 @@ Adds an item by voice without opening StayAhead.
 2. On the iPhone, open **Shortcuts → +** and add these actions:
    1. **Dictate Text** (Stop Listening: After Pause).
    2. **Get Contents of URL**
-      - URL: `https://<your app>/api/quick-add`
+      - URL: `https://stayahead-two.vercel.app/api/quick-add`
       - Method: **POST**
       - Headers: `Authorization` = `Bearer <your token>`
       - Request Body: **JSON**, one field `text` = *Dictated Text*
@@ -19,7 +19,7 @@ Hold the action button and say "Generate club meeting Wednesday 7pm for an hour 
 From a laptop or anywhere else, the same call works:
 
 ```sh
-curl -X POST https://<your app>/api/quick-add \
+curl -X POST https://stayahead-two.vercel.app/api/quick-add \
   -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
   -d '{"text":"Dentist Friday 3pm for 30 minutes"}'
 ```
