@@ -10,11 +10,10 @@ Adds an item by voice without opening StayAhead.
       - Method: **POST**
       - Headers: `Authorization` = `Bearer <your token>`
       - Request Body: **JSON**, one field `text` = *Dictated Text*
-   3. **Get Dictionary Value** for key `summary` from *Contents of URL*.
-   4. **Show Notification**: `Added: ` + *Dictionary Value*.
+   3. Only if notifications are off in StayAhead: **Get Dictionary Value** for key `summary` from *Contents of URL*, then **Show Notification**: `Added: ` + *Dictionary Value*.
 3. Name it "StayAhead", then **Settings → Action Button → Shortcut → StayAhead**.
 
-Hold the action button and say "Generate club meeting Wednesday 7pm for an hour in Curry". The item is created right away. The app's own push notification ("Added: …", tap to open with Undo) arrives too once push is set up.
+Hold the action button and say "Generate club meeting Wednesday 7pm for an hour in Curry". The item is created right away. With notifications on (Settings → Turn on notifications), StayAhead's push ("Added: …") arrives; tap it to open the item with Undo.
 
 From a laptop or anywhere else, the same call works:
 

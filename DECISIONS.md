@@ -38,7 +38,7 @@ Why things work the way they do. Newest at the bottom of each section.
 ## Quick add
 - **Parsers return local date + time strings**; the server converts them with the user's timezone. chrono gets a reference date whose machine-local fields equal the user's wall time, so it works on a UTC server.
 - **Gemini failures fall back to the rule parser** (bad key, quota, network, malformed output), so quick add never breaks because of AI.
-- **Gemini is called with plain `fetch`** and a JSON response schema; default model `gemini-2.5-flash`, override with `GEMINI_MODEL`.
+- **Gemini is called with plain `fetch`** and a JSON response schema; default model `gemini-3.5-flash-lite`, override with `GEMINI_MODEL`.
 - **Missing pieces:** no date → today; no time → learned time if consistent, else the next full hour; no duration → learned, else 60 min. Coursework with no time is due 23:59 (exams 09:00).
 - **Learned defaults also copy the color** of the matching past events (cheap, and keeps "Parties" purple). Listed in the "filled" note so a wrong guess is visible.
 - **Coursework needs a coursework word and a class match** (course code like "CS 3500"/"cs3500", or a distinctive name word of 5+ letters, ignoring generic words like "design"). Otherwise the item is an event.
@@ -79,6 +79,8 @@ Why things work the way they do. Newest at the bottom of each section.
 
 ## Scratch pad + PWA
 - **The scratch pad lives in `profiles.scratch_pad`** (one note per user), saved 600 ms after typing stops and flushed on close. The button is disabled until the profile has loaded, so an empty pad can never overwrite the saved note.
-- **Push subscriptions are stored now** (`push_subscriptions`, upsert per device endpoint); sending is still the log stub. "Turn on notifications" needs `VITE_VAPID_PUBLIC_KEY` set; production needs its own keys (see README → To do).
+- **Push subscriptions are stored now** (`push_subscriptions`, upsert per device endpoint). "Turn on notifications" needs `VITE_VAPID_PUBLIC_KEY` set; production needs its own keys (see README → To do).
+- **Push sends with the `web-push` package** once `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` are set; otherwise it logs. The server derives the public key from the private one, because `VITE_` vars aren't in `process.env` during local dev. A device the push service reports gone (404/410) is deleted; any other push error is logged and swallowed so it never fails the quick add, sync or upload behind it.
+- **No push for the in-app quick-add bar**: it already shows a toast with Undo. Token requests (Shortcut, laptop) get the push.
 - **Headless test browsers can't test push** (Playwright's Chromium context is incognito, which has no Push API), so push is verified only up to the permission/subscribe call.
 - **Vite config env handling:** real environment variables win over `.env`; `.env` values refresh on every config reload; `VITE_` vars are left to Vite. (Before, a stale empty value could stick until the dev server was restarted.)

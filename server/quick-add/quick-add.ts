@@ -31,8 +31,9 @@ function summaryTime(start: Date, end: Date | null, tz: string): string {
 /**
  * Turn one sentence into a calendar item for `userId` and write it immediately (quick adds skip review).
  * `db` may be a service client (token auth), so every query filters by user_id.
+ * `push` sends the confirmation notification; the in-app bar turns it off since it shows a toast.
  */
-export async function quickAdd(db: Db, userId: string, text: string, now = new Date()): Promise<QuickAddResult> {
+export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true } = {}): Promise<QuickAddResult> {
   const { data: profile } = await db.from('profiles').select('timezone').eq('user_id', userId).single();
   const tz = profile?.timezone ?? 'America/New_York';
   const today = todayIn(tz, now);
@@ -55,7 +56,7 @@ export async function quickAdd(db: Db, userId: string, text: string, now = new D
         .single();
       if (error) throw error;
       const summary = `${parsed.title} · ${cls.name} · ${parsed.kind === 'exam' ? '' : 'due '}${summaryTime(due, null, tz)}`;
-      return finish(userId, { type: 'coursework', id: data.id, title: parsed.title, date, summary, filled: [], url: `/?view=day&date=${date}&open=coursework:${data.id}` });
+      return finish(userId, push, { type: 'coursework', id: data.id, title: parsed.title, date, summary, filled: [], url: `/?view=day&date=${date}&open=coursework:${data.id}` });
     }
   }
 
@@ -94,10 +95,11 @@ export async function quickAdd(db: Db, userId: string, text: string, now = new D
     .single();
   if (error) throw error;
   const summary = [parsed.title, summaryTime(start, new Date(start.getTime() + duration * 60_000), tz), location].filter(Boolean).join(' · ');
-  return finish(userId, { type: 'event', id: data.id, title: parsed.title, date, summary, filled, url: `/?view=day&date=${date}&open=event:${data.id}:${date}` });
+  return finish(userId, push, { type: 'event', id: data.id, title: parsed.title, date, summary, filled, url: `/?view=day&date=${date}&open=event:${data.id}:${date}` });
 }
 
-async function finish(userId: string, result: QuickAddResult): Promise<QuickAddResult> {
+async function finish(userId: string, push: boolean, result: QuickAddResult): Promise<QuickAddResult> {
+  if (!push) return result;
   const body = result.filled.length ? `Filled from past events: ${result.filled.join(', ')}. Tap to view or undo.` : 'Tap to view or undo.';
   await getPushSender().send(userId, { title: `Added: ${result.summary}`, body, url: result.url });
   return result;

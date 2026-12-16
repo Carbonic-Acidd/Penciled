@@ -2,7 +2,7 @@ import { HttpError } from './http.js';
 import { createServiceClient, createUserClient, type Db } from './supabase.js';
 import { userIdForToken, type TokenPurpose } from './tokens.js';
 
-export type Auth = { userId: string; db: Db };
+export type Auth = { userId: string; db: Db; viaToken: boolean };
 
 function bearer(request: Request): string {
   const header = request.headers.get('authorization') ?? '';
@@ -21,12 +21,12 @@ export async function authenticate(request: Request, tokenPurpose?: TokenPurpose
     const db = createUserClient(token);
     const { data, error } = await db.auth.getUser(token);
     if (error || !data.user) throw new HttpError(401, 'Invalid session');
-    return { userId: data.user.id, db };
+    return { userId: data.user.id, db, viaToken: false };
   }
   if (tokenPurpose) {
     const service = createServiceClient();
     const userId = await userIdForToken(service, tokenPurpose, token);
-    if (userId) return { userId, db: service };
+    if (userId) return { userId, db: service, viaToken: true };
   }
   throw new HttpError(401, 'Invalid token');
 }

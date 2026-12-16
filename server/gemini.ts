@@ -11,7 +11,7 @@ export function geminiEnabled(): boolean {
 export async function geminiJson(prompt: string, responseSchema: object, pdf?: Uint8Array): Promise<unknown> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const parts: object[] = [{ text: prompt }];
   if (pdf) parts.push({ inline_data: { mime_type: 'application/pdf', data: Buffer.from(pdf).toString('base64') } });
   try {
@@ -30,6 +30,7 @@ export async function geminiJson(prompt: string, responseSchema: object, pdf?: U
     }
     const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
     const text = body.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (process.env.GEMINI_LOG === 'true') console.log(`[gemini] ${model} in:\n${prompt}${pdf ? `\n+ PDF (${pdf.length} bytes)` : ''}\n[gemini] out:\n${text}`);
     return text ? JSON.parse(text) : null;
   } catch (err) {
     console.error('[gemini] request failed', err);

@@ -29,5 +29,6 @@ export async function parseGemini(input: string, now: Date, tz: string): Promise
   ].join('\n');
   const raw = await geminiJson(prompt, schema);
   const parsed = quickAddParseSchema.safeParse(raw);
+  if (raw && !parsed.success) console.error('[gemini] quick-add output didn’t match the schema; using the rule parser', parsed.error.issues);
   return parsed.success ? parsed.data : null;
 }

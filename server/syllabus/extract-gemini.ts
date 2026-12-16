@@ -47,5 +47,6 @@ export async function extractGemini(pdf: Uint8Array, className: string, termStar
   ].join(' ');
   const raw = await geminiJson(prompt, schema, pdf);
   const parsed = syllabusExtractionSchema.safeParse(raw);
+  if (raw && !parsed.success) console.error('[gemini] syllabus output didn’t match the schema; using the rule parser', parsed.error.issues);
   return parsed.success ? parsed.data : null;
 }
