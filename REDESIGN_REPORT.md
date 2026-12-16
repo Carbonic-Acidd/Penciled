@@ -233,3 +233,115 @@ The guidelines lows are listed under "Remaining low-priority issues".
 - **Canvas.** With your real Calendar Feed: save the link, match a course, and confirm items arrive in the Inbox.
 - **Local data.** Run `npm run db:reset`. Reviewer runs left a few test rows and a second test account in the local
   database.
+
+---
+
+# Round 2 (2026-12-16, branch `redesign-2`)
+
+Your review of the first pass, done with the same method: plan (`REDESIGN_PLAN.md` section 4), two subagents in
+parallel (theme and logo; class page) while I did the calendar, then three reviewer agents and a web-design-guidelines
+pass, then fixes. Nothing is pushed or merged.
+
+## What changed
+
+- **Light / Dark switch** in Settings → Appearance. It defaults to light and is saved to your account, so it follows
+  you between phone and laptop. A local copy is applied before the page paints, so there is no flash.
+- **Logo in dark mode.** The "overlay" was the mark's outline switching to graphite gray in dark mode. It is charcoal
+  in every theme now, as in the logo; on dark paper the outline fades and the yellow "p" stands on its own.
+- **Due soon follows done.** Marking something done anywhere (sheet, swipe, any view) removes it from Due soon, and
+  marking it not done puts it back. Before, the calendar only reloaded itself.
+- **No undo after Mark done.** Gray + strike-through is the feedback; screen readers still hear "Marked done".
+  Undo stays for quick add, Inbox decisions and drag-to-move.
+- **No check rings** anywhere: calendar, agenda, Due soon, class page, item sheet. Mark done is in the item's sheet,
+  or swipe a row on the phone. Done items turn gray (their class color goes).
+- **11:59pm never spills over.** Coursework is cut at midnight: an assignment is a block at the bottom of its day
+  ("Essay draft · Due 11:59pm"), and an exam due 11:59pm ends with its day. This was the "Final Exam" stuck above the
+  next day.
+- **Week / day blocks** look like your reference: tinted card, thick edge in the item's color, bold name, then the time
+  on its own line, then the location. Hours are taller (64 px), and the shortest block is 45 minutes tall, so name and
+  time both fit.
+- **Overnight and multi-day events.** The grid shows the whole day, opening at now (or 8am).
+  - An event from 11:59pm to 12:59am runs to the bottom of the first day and continues at the top of the next, with
+    flat edges where it crosses midnight.
+  - Events of 24 hours or more (a vacation) are one bar in an "All day" row across the days they cover, instead of
+    being squeezed next to the date.
+- **Month view:** chips show only the name, in the item's color, cut off with "…" inside their day. The bug was a
+  missing `min-width: 0`, so long names pushed into the next day.
+- **Yellow is the default color** for anything added without one; gray now only means done. The now line in week/day
+  is pencil yellow with the charcoal outline.
+- **Add sheet:** no Class link (classes are added on the Classes page).
+- **Class page:** everything about the class sits in one top card: meeting times, location, teacher, email, phone,
+  office hours, syllabus link and upload. Below are **Assignments** (assignments, projects), then **Exams** (exams and
+  quizzes), each with a count. A **To do / Done** switch shows unfinished work by default, overdue included. Done work
+  only shows when you pick Done, and the choice survives Back.
+
+## Buttons removed or automated
+
+| Before | After |
+|---|---|
+| Check ring next to every due item | Gone; Mark done in the item sheet, or swipe; done = gray |
+| "Marked done" toast with Undo | Gone; gray is the feedback (announced to screen readers) |
+| Class link in the add sheet | Gone |
+| Due soon ring | Row opens the item; done items leave the list on their own |
+
+## Decisions I made
+
+- **Theme storage:** you chose "synced to account", which needs one migration,
+  `supabase/migrations/20261216232307_profile_theme.sql` (`profiles.theme`, `'light' | 'dark'`, default light).
+  Until it's pushed to production, the switch still works on that device and says it couldn't save to the account.
+- **Class page order:** Assignments first, then Exams, the order you wrote them. Quizzes count as exams.
+- **No "Upcoming" tab:** To do / Done already splits finished from unfinished; a third list would repeat To do.
+- **Drag-to-move keeps its Undo**, since a drag is easy to do by accident.
+- **The phone month grid** uses solid dots for due items (hollow ones looked like rings) and bars for blocks; both
+  turn gray when done.
+- **Overnight event in the agenda:** the after-midnight part shows "12am" in the time column.
+- **The phone quick-add toast** is capped at two lines beside the + button; screen readers still hear all of it.
+- **Users whose phone is set to dark** now start in light until they switch, because you asked for light by default.
+
+## Tests and review
+
+- `npm run check`: typecheck, lint and 124 unit/integration tests pass (2 new: an 11:59pm exam stays on its day,
+  and no color means yellow).
+- Playwright: 16 pass at 390 px and 1280 px, and 1 is skipped by design (the hour grid is laptop-only). New tests:
+  - Due soon drops a done item and gets it back
+  - week/day placement: the 11:59pm exam stays inside its day, the overnight event continues, the trip is one
+    All day bar
+  - class page To do / Done, including `?show=done` for Back
+  - light/dark default, switching, saving and reload
+  - no Class link in the add sheet
+  - Mark done shows no toast
+- Reviewers (first-time user, busy phone student, keyboard/screen reader) plus the guidelines pass found **no high
+  issues**. Every medium is fixed:
+  - Short 11:59pm blocks had their name run into the time. They now get a one-line name.
+  - A real bug: the block's `due` class collided with the Due soon section's margin, which pushed due items 24 px past
+    the bottom of the day. Fixed.
+  - The after-midnight part of an overnight event now says which day it started ("from Tue") to screen readers.
+  - Month chips on later days of a span say "all day" instead of repeating the start time.
+  - The Appearance save error is announced (`role="alert"`).
+  - Blocks scroll clear of the sticky headings when focused.
+  - The phone quick-add toast no longer wraps to 5 lines.
+- One reviewer flagged that focus might fall to the page after Mark done from Due soon. It's already handled:
+  `usePageFocus` moves focus to the page heading when the focused row disappears.
+- **Reviews were cut short at your request.** Each reviewer stopped after a partial pass, so these weren't covered:
+  phone week/day, 360 px width, dark-mode screenshots by reviewers, and visible focus on the class page. I checked
+  dark mode for the calendar and Settings myself.
+
+## Remaining low-priority issues
+
+- When the week view opens at now, blocks that started earlier are cut at the top, behind the headings.
+- Narrow week blocks cut the end time with "…" (for example "10:30am–11:35…").
+- Day view of a span's last day still shows it in the All day row even if it ends in the morning.
+- Quick add keeps a course code in the title ("CS 3500 assignment") as well as setting the class. That's server-side
+  parsing, so I didn't touch it.
+- Nothing hints that agenda rows can be swiped.
+- The Due soon heading reads "Due soon 1 overdue" without a pause, and its rows don't name the class.
+- Week-view day headings don't say they open the day view.
+- An empty class no longer suggests uploading the syllabus to find due dates.
+- On dark paper, the logo's small graphite tip and eraser holder are faint at sidebar size.
+
+## Check by hand
+
+- **Production database:** run `npx supabase db push --remote` for the theme column before deploying this.
+- On your phone, check the logo and Light / Dark switching, and that the 11:59pm assignment sits at the bottom of its
+  day.
+- The local database is clean: all test rows were removed and the dev user is back on light.

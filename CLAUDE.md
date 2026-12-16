@@ -33,7 +33,7 @@ Live at https://penciledd.vercel.app (Vercel builds every push to `main`).
 ## Product decisions
 
 - Name: "Penciled" (renamed from StayAhead on 2026-12-16). Logo: the pencil bent into a "p" (`design/Polished Penciled Logo on Cream.png`); the mark is `design/mark.svg` and the icons are generated from it with `npm run icons`. The UI is built around it: see `REDESIGN_PLAN.md`.
-- Assignments and quizzes (due-time items) render as small markers; classes, exams and events render as time blocks.
+- Assignments, quizzes and projects (due-time items) have no length: in week/day they are a short block at their due time ("Due 11:59pm"), in month just the name. Classes, exams and events are time blocks. Coursework never crosses midnight. No check rings: mark done from the item sheet (or swipe on phone); done items are gray.
 - Event detail fields: location, notes, link. Project progress is a 0–100 percentage.
 - A class can have several weekly meeting patterns, each with its own days, times and optional location.
 - Office hours are stored as weekly patterns on the class and shown on the class page only, not on the calendar.

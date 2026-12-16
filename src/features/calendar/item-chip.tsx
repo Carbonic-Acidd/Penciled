@@ -19,7 +19,7 @@ export function ItemChip({ item, date, tz, onOpen }: {
   // The time isn't shown, but a screen reader still hears it.
   const label = item.isMarker
     ? `${item.title}, due ${day} ${time}${item.isCompleted ? ', done' : item.startsAt < new Date() ? ', overdue' : ''}`
-    : `${item.title}, ${day} ${time}${item.isCompleted ? ', done' : ''}`;
+    : `${item.title}, ${day} ${item.date < date ? 'all day' : time}${item.isCompleted ? ', done' : ''}`; // later days of a span don't repeat its start time
   return (
     <button type="button" className={`chip${item.isCompleted ? ' done' : ''}`} style={{ '--c': item.color } as CSSProperties} onClick={() => onOpen(item)} title={item.title} aria-label={label}>
       <span className="chip-text">{title}</span>

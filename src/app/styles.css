@@ -522,6 +522,8 @@ body:has(.app.has-fab) .toast { right: calc(max(16px, env(safe-area-inset-right)
 body:has(.modal-backdrop) .toast { visibility: hidden; }
 @media (min-width: 760px) { .toast, body:has(.app.has-fab) .toast { bottom: 24px; left: var(--sidebar-w); right: 0; margin: 0 auto; max-width: min(560px, calc(100vw - var(--sidebar-w) - 24px)); } }
 .toast .link { border: none; background: none; padding: 0; color: inherit; text-align: left; font-weight: 600; text-decoration: none; }
+/* Phone: the toast sits beside the + button, so its message stops at two lines (screen readers still hear all of it). */
+@media (max-width: 759px) { .toast .link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } }
 .toast .muted { color: color-mix(in srgb, var(--sheet) 70%, transparent); font-size: 0.875rem; }
 .toast .toast-action { border: var(--line) solid var(--outline); border-radius: 9px; background: var(--accent); color: var(--on-accent); font-weight: 800; min-height: 44px; padding: 0 14px; }
 .toast .close { border: none; background: none; color: inherit; width: 44px; height: 44px; display: grid; place-items: center; opacity: 0.7; }
@@ -757,6 +759,11 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .hg-block.cont-after { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .hg-block.cont-before { border-top-left-radius: 0; border-top-right-radius: 0; }
 .hg-title { font-weight: 700; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Lines keep their height (the block clips at its bottom) instead of squeezing into each other; short blocks get a one-line name. */
+.hg-block > * { flex: none; }
+.hg-block.short .hg-title { -webkit-line-clamp: 1; }
+/* Focus scrolls a block clear of the sticky day headings and All day row. */
+.hg-block { scroll-margin-top: 140px; }
 .hg-time { color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hg-meta { color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hg-block.done .hg-time, .hg-block.done .hg-meta { color: var(--ink-soft); }

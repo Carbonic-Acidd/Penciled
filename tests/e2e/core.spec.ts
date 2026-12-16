@@ -249,6 +249,7 @@ test('class page: details on top, to-do and done work apart', async ({ page }) =
     await expect(assignments.getByText(`${WORK} open`)).toBeVisible();
     await expect(page.getByRole('main').getByText(`${WORK} finished`)).toHaveCount(0);
     await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page).toHaveURL(/show=done/); // Back from an item returns to Done
     await expect(exams.getByText(`${WORK} finished`)).toBeVisible();
     await expect(page.getByRole('main').getByText(`${WORK} open`)).toHaveCount(0); // the laptop sidebar's Due soon still lists it
   } finally {

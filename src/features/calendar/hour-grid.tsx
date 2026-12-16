@@ -206,7 +206,7 @@ export function HourGrid(props: {
               {layout(timed[c], date, tz).map((p) => {
                 const { item } = p;
                 const drags = canDrag(item) && !p.before;
-                const cls = `hg-block${item.isMarker ? ' due' : ''}${item.isCompleted ? ' done' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}`;
+                const cls = `hg-block${item.isCompleted ? ' done' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}`;
                 const style = {
                   '--c': item.color,
                   top: y(p.top),
@@ -216,7 +216,9 @@ export function HourGrid(props: {
                 } as CSSProperties;
                 // Week columns say which day; a due item says if it's overdue.
                 const day = days.length > 1 ? (date === today ? 'Today' : formatDate(date, { weekday: 'short' })) : '';
-                const label = [item.title, day, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
+                // The after-midnight part of an overnight event names the day it started on.
+                const from = p.before ? `from ${formatDate(item.date, { weekday: 'short' })}` : '';
+                const label = [item.title, day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
                   <button key={item.key} type="button" className={cls} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>

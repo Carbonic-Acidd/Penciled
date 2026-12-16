@@ -174,7 +174,7 @@ export function SettingsPage() {
               <button key={t} type="button" aria-pressed={(profile.theme ?? document.documentElement.dataset.theme ?? 'light') === t} onClick={() => setTheme(t)}>{t === 'light' ? 'Light' : 'Dark'}</button>
             ))}
           </div>
-          {themeError && <p className="error">{themeError}</p>}
+          {themeError && <p className="error" role="alert">{themeError}</p>}
         </div>
       </section>
       <section className="section">

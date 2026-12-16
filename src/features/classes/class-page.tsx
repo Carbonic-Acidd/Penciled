@@ -5,7 +5,7 @@ import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { useDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
-import { Link } from '../../lib/router';
+import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { SyllabusUpload } from './syllabus-upload';
@@ -25,7 +25,9 @@ export function ClassPage({ id }: { id: string }) {
   const [cls, setCls] = useState<ClassRow | null>(null);
   const [coursework, setCoursework] = useState<Tables<'coursework'>[]>([]);
   const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);
-  const [showDone, setShowDone] = useState(false);
+  // In the URL, so Back from a coursework item returns to the same list.
+  const showDone = useSearchParams().get('show') === 'done';
+  const setShowDone = (done: boolean) => navigate(`/classes/${id}${done ? '?show=done' : ''}`, true);
   const [now, setNow] = useState(0); // when coursework was loaded, for "Overdue"
   const [error, setError] = useState('');
 

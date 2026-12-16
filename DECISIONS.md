@@ -41,7 +41,7 @@ Why things work the way they do. Newest at the bottom of each section.
 - **Quick-add preview** (`POST /api/quick-add` with `preview: true`) plans the add with the rule parser only and writes nothing, so typing never spends Gemini quota.
 - **After tester feedback (2026-12-16):** a "Due soon" list (overdue plus the next 7 days) under the phone month grid and in the laptop sidebar; the "+" button only on Calendar; one-tap rings to complete due items in the month grid, each with an Undo toast; "Open class" is the primary action in a class's sheet; laptop keyboard shortcuts (← → T M W D); short times ("2pm").
 - **Font is self-hosted** (`public/fonts/`, Atkinson Hyperlegible Next, OFL): works offline in the PWA and makes no third-party request. One family, chosen for legibility at a glance.
-- **Dark mode follows the system** (`prefers-color-scheme`); every color is a CSS variable in `styles.css`. Class colors are shown as tints with a solid edge, so text stays readable whatever color is picked.
+- **Light or dark is a choice in Settings, saved to `profiles.theme`** (Ethan, 2026-12-16; default light). `index.html` applies a local copy before first paint so there is no flash. Every color is a CSS variable in `styles.css` (dark block on `:root[data-theme="dark"]`). Class colors are shown as tints with a solid edge, so text stays readable whatever color is picked.
 
 ## Quick add
 - **Parsers return local date + time strings**; the server converts them with the user's timezone. chrono gets a reference date whose machine-local fields equal the user's wall time, so it works on a UTC server.
@@ -100,3 +100,12 @@ Why things work the way they do. Newest at the bottom of each section.
 - **No push for the in-app quick-add bar**: it already shows a toast with Undo. Token requests (Shortcut, laptop) get the push.
 - **Headless test browsers can't test push** (Playwright's Chromium context is incognito, which has no Push API), so push is verified only up to the permission/subscribe call.
 - **Vite config env handling:** real environment variables win over `.env`; `.env` values refresh on every config reload; `VITE_` vars are left to Vite. (Before, a stale empty value could stick until the dev server was restarted.)
+
+## Round 2 UI (2026-12-16, Ethan's review)
+- **No check rings and no "Marked done" toast.** Done shows as gray + strike-through; mark done is in the item sheet or a swipe on the phone agenda. Screen readers hear "Marked done: …" from a hidden status line. Undo stays where the app acted for you or a slip is easy: quick add, Inbox decisions, drag to move.
+- **Every done/not-done change calls `notifyDataChanged`**, so Due soon and class pages update with the calendar.
+- **Coursework is cut at midnight for display**: an exam due 11:59pm ends with its day; due items take a 45-minute-tall block ending at the bottom of the day. Nothing about the stored due time changes.
+- **Hour grid shows all 24 hours** (64 px per hour), scrolled to now on today's period or to 8am / the first item. Overnight events under 24 h continue at the top of the next day (flat edges where they cross midnight). Events of 24 h or more are one bar in an "All day" row across the columns they cover.
+- **Items with no color are pencil yellow** (`DEFAULT_COLOR`); gray is reserved for done.
+- **Class page**: details in one top card; Assignments (assignments, projects) then Exams (exams, quizzes); a To do / Done switch, To do by default. All the class's coursework is loaded, so overdue and past work show.
+- **The add sheet has no Class link**: classes need a semester and are added on the Classes page.
