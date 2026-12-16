@@ -40,9 +40,11 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
     const items = await pending();
     const hw7 = items.find((i) => (i.payload as { title: string }).title.startsWith('Homework 7'))!;
     const res = await decideReviews(user, DEV_USER_ID, 'approve', items.map((i) => i.id), { [hw7.id]: { title: 'HW7 MVC', class_id: 'c0000000-0000-0000-0000-000000000002' } });
-    expect(res).toEqual({ approved: 8, rejected: 0, failed: [] });
+    expect(res).toEqual({ approved: 8, rejected: 0, undone: 0, failed: [] });
     const cw = await canvasCoursework();
     expect(cw).toHaveLength(8);
+    expect(cw.find((c) => c.canvas_assignment_id === 70005)!.is_completed).toBe(true); // already past due
+    expect(cw.find((c) => c.canvas_assignment_id === 70002)!.is_completed).toBe(false);
     expect(cw.find((c) => c.canvas_assignment_id === 70001)).toMatchObject({ title: 'HW7 MVC', class_id: 'c0000000-0000-0000-0000-000000000002' });
     expect(cw.find((c) => c.canvas_assignment_id === 70002)!.canvas_url).toBe('https://northeastern.instructure.com/courses/9101/assignments/70002');
     expect(cw.find((c) => c.canvas_assignment_id === 70003)!.kind).toBe('quiz');
@@ -64,5 +66,25 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
     await decideReviews(user, DEV_USER_ID, 'approve', [change.id]);
     const lab = (await canvasCoursework()).find((c) => c.canvas_assignment_id === 70002)!;
     expect(lab.due_at).toBe('2027-01-06T04:59:00+00:00');
+  });
+
+  it('undo reverses approvals and rejections and puts the items back in the list', async () => {
+    const { data: decided } = await service.from('review_items').select('*').eq('user_id', DEV_USER_ID).eq('source', 'canvas').in('status', ['approved', 'rejected']);
+    const added = decided!.find((i) => i.kind === 'coursework_new' && i.external_key === 'canvas:70001')!;
+    const rejected = decided!.find((i) => i.status === 'rejected')!;
+    const changed = decided!.find((i) => i.kind === 'coursework_change' && i.status === 'approved')!;
+    const ids = [added.id, rejected.id, changed.id];
+
+    expect(await decideReviews(user, DEV_USER_ID, 'undo', ids)).toEqual({ approved: 0, rejected: 0, undone: 3, failed: [] });
+    const cw = await canvasCoursework();
+    expect(cw.find((c) => c.canvas_assignment_id === 70001)).toBeUndefined();
+    const lab = cw.find((c) => c.canvas_assignment_id === 70002)!;
+    expect(new Date(lab.due_at).getTime()).toBe(new Date((changed.previous as { due_at: string }).due_at).getTime());
+    const back = (await pending()).filter((i) => ids.includes(i.id));
+    expect(back).toHaveLength(3);
+    expect(back.every((i) => i.decided_at === null && !('undo' in (i.payload as object)))).toBe(true);
+
+    // Undoing again does nothing: the items are pending now.
+    expect(await decideReviews(user, DEV_USER_ID, 'undo', ids)).toMatchObject({ undone: 0, failed: [] });
   });
 });

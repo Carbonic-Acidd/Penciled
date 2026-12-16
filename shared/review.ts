@@ -6,7 +6,7 @@ const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
 export const reviewEditSchemas = {
   coursework_new: z.object({
     title: z.string().trim().min(1), kind: z.enum(['assignment', 'quiz', 'exam', 'project']), due_at: z.iso.datetime({ offset: true }),
-    class_id: z.guid(), duration_minutes: z.number().int().positive().nullable(), details: z.string().nullable(),
+    class_id: z.guid(), duration_minutes: z.number().int().positive().nullable(), details: z.string().nullable(), is_completed: z.boolean(),
   }).partial(),
   coursework_change: z.object({
     title: z.string().trim().min(1), kind: z.enum(['assignment', 'quiz', 'exam', 'project']), due_at: z.iso.datetime({ offset: true }),
@@ -22,9 +22,9 @@ export const reviewEditSchemas = {
 export type ReviewKind = keyof typeof reviewEditSchemas;
 
 export const reviewRequestSchema = z.object({
-  action: z.enum(['approve', 'reject']),
+  action: z.enum(['approve', 'reject', 'undo']),
   ids: z.array(z.guid()).min(1).max(500),
   edits: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 
-export type ReviewResult = { approved: number; rejected: number; failed: { id: string; error: string }[] };
+export type ReviewResult = { approved: number; rejected: number; undone: number; failed: { id: string; error: string }[] };

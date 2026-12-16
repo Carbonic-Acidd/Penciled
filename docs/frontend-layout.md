@@ -37,9 +37,11 @@ Archive and semester pages live under Classes. Class pages are full pages (deep,
 
 **Times** are written short: "2pm", "11:45am".
 
-**Week / day:** time-ordered agenda per day (stacked on phone, 7 columns on laptop week). Empty days collapse to one quiet line. Due items have a ring you tap to mark them done in one step; every completion shows a "Marked done · Undo" toast.
+**Week / day, phone:** time-ordered agenda per day. Empty days collapse to one quiet line. Due items have a ring you tap to mark them done in one step, and any row can be swiped right to mark it done; every completion shows a "Marked done · Undo" toast.
 
-**Swipe** left/right changes period on phone; the arrows stay visible (gestures are never the only path).
+**Week / day, laptop (≥ 1000 px):** an hour grid (Google/Notion Calendar). Classes and events are blocks; due items are a ring plus title at their due time; multi-day events sit in a strip under the day headers; a "now" line runs through today. Drag a one-off event or coursework to a new time or day (15-minute snaps, "Moved to … · Undo"). Classes and weekly events don't drag, since moving one would change the whole series.
+
+**Swipe** left/right changes period on phone; the arrows stay visible (gestures are never the only path). A right swipe that starts on an agenda row marks it done instead.
 
 ## Item details
 
@@ -47,7 +49,7 @@ Tapping an item opens a **bottom sheet** on phone and a centered dialog on lapto
 
 ## Add sheet
 
-Large sentence field with the mic inside it, and an example placeholder. Submit adds immediately and shows the toast ("Added … · Undo"); the sheet closes. Below the field: **Event** and **Coursework** for manual entry, which open with the calendar's selected date pre-filled. Classes are added from the Classes tab (they need a semester and happen once a term).
+Large sentence field with the mic inside it, and an example placeholder. While you type, a line of chips shows what will be added (type, class, when, place; dashed chips come from past events). The preview uses the free rule parser, never Gemini, so the real add can tidy the title. Submit adds immediately and shows the toast ("Added … · Undo"); the sheet closes. Below the field: **Event** and **Coursework** for manual entry, which open with the calendar's selected date pre-filled. Classes are added from the Classes tab (they need a semester and happen once a term).
 
 ## Forms (event, coursework, class)
 
@@ -61,7 +63,7 @@ A list per current semester: color edge, class name, meeting summary ("Mon, Wed,
 
 ## Inbox (review list)
 
-Renamed from "Review" in the navigation (it's where things wait for you). Header with the count and **Approve all**. Each card: class color and name, source and kind as small tags, the summary, and **Approve** (primary) / **Reject** / **Edit**. Likely duplicates show a warning tag and pre-select Reject. Empty state: "All caught up".
+Renamed from "Review" in the navigation (it's where things wait for you). Header with the count and **Approve all**. Each card: class color and name, source and kind as small tags, the summary, and **Approve** (primary) / **Reject** / **Edit**. Likely duplicates show a warning tag and pre-select Reject. Canvas items already past due are tagged "Past due, added as done" (Edit has an "Already done" box). Every approve or reject shows a toast with Undo. Empty state: "All caught up".
 
 ## Settings
 
@@ -72,7 +74,7 @@ Grouped sections in the order a new student needs them: Canvas (status, link, Sy
 - **Removed from screen:** the always-visible quick-add bar, the six visibility checkboxes, "+ Event / + Coursework" links, Sign out in the nav, the Archive link in the Classes header, the floating scratch-pad circle. Popover menus close on an outside tap without also triggering whatever was under the tap.
 - **Moved:** visibility → filter menu; quick add → add sheet; Sign out → Settings; Archive → bottom of Classes; semester actions → "…" menu; Sync now stays in Settings only (sync is automatic).
 - **Kept:** month as home, URL-based view/date, swipe, undo toasts, only-filled-fields popups, per-date class completion.
-- **Later (needs server work):** live parse preview while typing (Fantastical/Todoist), swipe-to-complete on agenda rows, swipe approve/reject in the Inbox, an hour grid for week/day on laptop.
+- **Later:** swipe approve/reject in the Inbox, dragging on touch screens, resizing blocks in the hour grid.
 
 ## Visual system
 

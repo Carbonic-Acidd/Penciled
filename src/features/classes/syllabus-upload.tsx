@@ -27,7 +27,7 @@ export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: stri
       onUploaded();
       setMessage('Reading the syllabus…');
       const r = await api<SyllabusResult>('/api/syllabus', { classId, path });
-      const parts = [`${r.exams} exam${r.exams === 1 ? '' : 's'}`, `${r.officeHours} office-hours time${r.officeHours === 1 ? '' : 's'}`, r.contact ? 'teacher contact' : null].filter(Boolean);
+      const parts = [`${r.exams} exam${r.exams === 1 ? '' : 's'}`, `${r.coursework} other due date${r.coursework === 1 ? '' : 's'}`, `${r.officeHours} office-hours time${r.officeHours === 1 ? '' : 's'}`, r.contact ? 'teacher contact' : null].filter(Boolean);
       setMessage(`Found ${parts.join(', ')}.${r.duplicates ? ` ${r.duplicates} look like Canvas duplicates.` : ''}${r.skipped ? ` ${r.skipped} were already in review.` : ''}`);
       notifyDataChanged();
     } catch (err) {

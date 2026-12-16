@@ -25,6 +25,15 @@ export async function setCourseworkCompleted(id: string, completed: boolean): Pr
   if (error) throw error;
 }
 
+/** Reschedule a one-off event (its duration is kept) or a coursework item to start/be due at `start`. */
+/** `edited` is false only when Undo puts an unedited item back, so quick-add Undo stays available. */
+export async function moveItem(item: CalendarItem, start: Date, edited = true): Promise<void> {
+  const { error } = item.type === 'event'
+    ? await supabase.from('events').update({ starts_at: start.toISOString(), is_edited: edited }).eq('id', item.itemId)
+    : await supabase.from('coursework').update({ due_at: start.toISOString(), is_edited: edited }).eq('id', item.itemId);
+  if (error) throw error;
+}
+
 /** Quick-add undo: delete an item that was added by quick add and not edited since. */
 export async function undoQuickAdd(item: CalendarItem): Promise<void> {
   const table = item.type === 'event' ? 'events' : 'coursework';

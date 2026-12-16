@@ -4,8 +4,8 @@ import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { accessToken, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
-const call = (auth: string, text: string) =>
-  POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }));
+const call = (auth: string, text: string, preview?: boolean) =>
+  POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, preview }) }));
 
 describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   const service = supabaseUp ? createServiceClient() : null!;
@@ -25,6 +25,23 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     expect(body.summary).toMatch(/Generate club meeting · \w{3} 7pm–8pm · Curry Student Center/);
     const { data } = await service.from('events').select('user_id, source, location, duration_minutes').eq('id', body.id).single();
     expect(data).toEqual({ user_id: DEV_USER_ID, source: 'quick_add', location: 'Curry Student Center', duration_minutes: 60 });
+  });
+
+  it('preview returns the plan and writes nothing', async () => {
+    const count = async (table: 'events' | 'coursework') =>
+      (await service.from(table).select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID)).count;
+    const before = [await count('events'), await count('coursework')];
+    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+
+    const event = await (await call(token, 'Generate club meeting', true)).json();
+    expect(event).toMatchObject({ type: 'event', kind: 'event', title: 'Generate club meeting', time: '19:00', durationMinutes: 60, location: 'Curry Student Center', class: null });
+    expect(event.filled).toEqual(expect.arrayContaining(['time', 'duration', 'location']));
+    expect(event.id).toBeUndefined();
+
+    const hw = await (await call(token, 'CS 3500 assignment due friday', true)).json();
+    expect(hw).toMatchObject({ type: 'coursework', kind: 'assignment', time: '23:59', class: { name: 'CS 3500 Object-Oriented Design' } });
+
+    expect([await count('events'), await count('coursework')]).toEqual(before);
   });
 
   it('rejects a wrong or reset token', async () => {

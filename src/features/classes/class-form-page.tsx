@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
-import { ColorPicker } from '../../components/color-picker';
+import { ColorPicker, PRESETS } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
@@ -34,8 +34,11 @@ export function ClassFormPage({ id }: { id?: string }) {
       setSemesters(sems ?? []);
       if (!id) {
         const sem = sems?.find((s) => s.id === presetSemester) ?? sems?.[0];
+        // Start each new class on a color the current classes don't use yet.
+        const { data: current } = await supabase.from('classes').select('color').gte('end_date', new Date().toISOString().slice(0, 10));
+        const used = new Set((current ?? []).map((c) => c.color.toLowerCase()));
         return setState({
-          semesterId: sem?.id ?? '', name: '', teacher: '', teacherEmail: '', teacherPhone: '', location: '', color: '#2563eb',
+          semesterId: sem?.id ?? '', name: '', teacher: '', teacherEmail: '', teacherPhone: '', location: '', color: PRESETS.find((p) => !used.has(p)) ?? PRESETS[0],
           startDate: sem?.start_date ?? '', endDate: sem?.end_date ?? '', patterns: [emptyPattern('meeting')],
         });
       }

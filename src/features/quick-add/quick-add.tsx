@@ -1,16 +1,30 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { QuickAddResult } from '../../../shared/quick-add';
+import type { QuickAddPlan, QuickAddResult } from '../../../shared/quick-add';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { Toast } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
+import { formatDate, formatWallTime } from '../../lib/format';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 
 type SpeechCtor = new () => { lang: string; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onend: () => void; start: () => void };
 const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
+
+/** Chips for what a quick add would create: type, class, when, place. Filled-from-past fields are dashed. */
+function previewChips(p: QuickAddPlan): { text: string; filled: boolean }[] {
+  const mins = Number(p.time.slice(0, 2)) * 60 + Number(p.time.slice(3, 5)) + (p.durationMinutes ?? 0);
+  const end = p.durationMinutes ? `–${formatWallTime(`${Math.floor(mins / 60) % 24}:${mins % 60}`)}` : '';
+  const when = `${p.type === 'coursework' && p.kind !== 'exam' ? 'due ' : ''}${formatDate(p.date)} · ${formatWallTime(p.time)}${end}`;
+  return [
+    { text: p.kind[0].toUpperCase() + p.kind.slice(1), filled: false },
+    p.class && { text: p.class.name.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0] ?? p.class.name, filled: false },
+    { text: when, filled: p.filled.includes('time') || p.filled.includes('duration') },
+    p.location && { text: p.location, filled: p.filled.includes('location') },
+  ].filter((c) => !!c);
+}
 
 /**
  * The one way to add: a sheet with a sentence field (typed or spoken) and links to the manual forms.
@@ -25,6 +39,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [result, setResult] = useState<QuickAddResult | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState<QuickAddPlan | null>(null);
   const path = usePath();
   const params = useSearchParams();
   // Manual forms start on the calendar's selected day.
@@ -38,6 +53,22 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setOpen(false);
     setError('');
   }, []);
+
+  // Live preview (rule parser, writes nothing) after a short pause in typing; a stale answer is dropped.
+  useEffect(() => {
+    const sentence = text.trim();
+    if (sentence.length < 3) return setPreview(null);
+    let stale = false;
+    const timer = setTimeout(() => {
+      api<QuickAddPlan>('/api/quick-add', { text: sentence, preview: true })
+        .then((p) => !stale && setPreview(p))
+        .catch(() => !stale && setPreview(null));
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [text]);
 
   useEffect(() => {
     if (variant !== 'sidebar') return;
@@ -124,8 +155,13 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               <button type="submit" className="icon-button go" aria-label="Add" disabled={busy || !text.trim()}><Icon name="up" /></button>
             </div>
           </form>
-          {error ? <p className="add-hint error" role="alert">{error}</p> : (
+          {error ? <p className="add-hint error" role="alert">{error}</p> : busy || !preview ? (
             <p className="add-hint">{busy ? 'Adding…' : 'Say it how you’d text it. Missing details come from similar past events.'}</p>
+          ) : (
+            <p className="add-hint add-preview" aria-live="polite">
+              {previewChips(preview).map((c, i) => <span key={i} className={`tag${c.filled ? ' filled' : ''}`}>{c.text}</span>)}
+              {preview.filled.some((f) => f !== 'color') && <span className="small">Dashed ones are filled in from past events</span>}
+            </p>
           )}
           <div className="add-manual">
             <Link to={`/events/new${dateQuery}`} className="btn" onClick={closeSheet}><Icon name="calendar" size={18} />Event</Link>

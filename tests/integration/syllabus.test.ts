@@ -21,12 +21,14 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
     await service.from('classes').upsert({ id: CLASS_ID, user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: 'PHYS 1151 Physics', start_date: '2027-01-07', end_date: '2027-04-30' });
     const user = await signIn('dev@stayahead.local');
     jwt = await accessToken(user);
-    // Upload as the user (storage RLS), and put a Canvas exam on the Midterm 2 date.
+    // Upload as the user (storage RLS), and put Canvas items on the Midterm 2 and Quiz 2 dates.
     const up = await user.storage.from('syllabi').upload(path, new Blob([makePdf(SAMPLE_SYLLABUS) as BlobPart], { type: 'application/pdf' }), { upsert: true });
     if (up.error) throw up.error;
-    await service.from('coursework').insert({
-      user_id: DEV_USER_ID, class_id: CLASS_ID, kind: 'exam', title: 'Midterm Exam 2', due_at: '2027-03-25T22:00:00Z', source: 'canvas', canvas_assignment_id: 880001,
-    });
+    const { error } = await service.from('coursework').insert([
+      { user_id: DEV_USER_ID, class_id: CLASS_ID, kind: 'exam', title: 'Midterm Exam 2', due_at: '2027-03-25T22:00:00Z', source: 'canvas', canvas_assignment_id: 880001 },
+      { user_id: DEV_USER_ID, class_id: CLASS_ID, kind: 'quiz', title: 'Quiz 2 (Canvas)', due_at: '2027-03-04T14:00:00Z', source: 'canvas', canvas_assignment_id: 880002 },
+    ]);
+    if (error) throw error;
   });
 
   afterAll(async () => {
@@ -35,16 +37,18 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
     await service.storage.from('syllabi').remove([path]);
   });
 
-  it('queues exams, office hours and contact for review, tagging the Canvas duplicate', async () => {
+  it('queues exams, other coursework, office hours and contact for review, tagging Canvas duplicates', async () => {
     const res = await call({ classId: CLASS_ID, path });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ exams: 3, officeHours: 1, contact: true, duplicates: 1, skipped: 0 });
+    expect(await res.json()).toEqual({ exams: 3, coursework: 3, officeHours: 1, contact: true, duplicates: 2, skipped: 0 });
     const { data: items } = await service.from('review_items').select('kind, payload, is_likely_duplicate, status, duplicate_of_coursework_id').eq('user_id', DEV_USER_ID).eq('class_id', CLASS_ID).eq('source', 'syllabus');
     expect(items!.every((i) => i.status === 'pending')).toBe(true);
     const dupes = items!.filter((i) => i.is_likely_duplicate);
-    expect(dupes.map((i) => (i.payload as { title: string }).title)).toEqual(['Midterm 2']);
-    expect(dupes[0].duplicate_of_coursework_id).not.toBeNull();
-    expect(items!.map((i) => i.kind).sort()).toEqual(['coursework_new', 'coursework_new', 'coursework_new', 'office_hours', 'teacher_contact']);
+    expect(dupes.map((i) => (i.payload as { title: string }).title).sort()).toEqual(['Midterm 2', 'Quiz 2']);
+    expect(dupes.every((i) => i.duplicate_of_coursework_id)).toBe(true);
+    expect(items!.map((i) => i.kind).sort()).toEqual([...Array(6).fill('coursework_new'), 'office_hours', 'teacher_contact']);
+    const homework = items!.find((i) => (i.payload as { title: string }).title === 'Homework 3')!.payload;
+    expect(homework).toMatchObject({ kind: 'assignment', due_at: '2027-02-06T04:59:00.000Z' });
     const contact = items!.find((i) => i.kind === 'teacher_contact')!.payload;
     expect(contact).toMatchObject({ teacher: 'Dr. Priya Patel', teacher_email: 'p.patel@northeastern.edu' });
     // Nothing reached the calendar.
@@ -54,7 +58,7 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
 
   it('does not queue the same findings twice', async () => {
     const res = await call({ classId: CLASS_ID, path });
-    expect(await res.json()).toMatchObject({ skipped: 5 });
+    expect(await res.json()).toMatchObject({ skipped: 8 });
   });
 
   it('refuses a path outside the class folder', async () => {
@@ -70,10 +74,11 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
 });
 
 describe('syllabus duplicate tagging', () => {
-  it('flags only the exam on the Canvas exam’s date', async () => {
+  it('flags only an item of the same kind on a Canvas item’s date', async () => {
     const { findDuplicate } = await import('../../server/syllabus/syllabus');
-    const canvas = [{ date: '2027-03-25', title: 'Midterm Exam 2', courseworkId: 'cw' }];
-    expect(findDuplicate('2027-03-25', canvas)?.courseworkId).toBe('cw');
-    expect(findDuplicate('2027-02-18', canvas)).toBeUndefined();
+    const canvas = [{ date: '2027-03-25', kind: 'exam', title: 'Midterm Exam 2', courseworkId: 'cw' }];
+    expect(findDuplicate({ date: '2027-03-25', kind: 'exam' }, canvas)?.courseworkId).toBe('cw');
+    expect(findDuplicate({ date: '2027-03-25', kind: 'quiz' }, canvas)).toBeUndefined();
+    expect(findDuplicate({ date: '2027-02-18', kind: 'exam' }, canvas)).toBeUndefined();
   });
 });

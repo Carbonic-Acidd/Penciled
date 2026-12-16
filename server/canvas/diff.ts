@@ -22,6 +22,7 @@ export type CanvasPayload = {
   class_id: string;
   canvas_assignment_id: number;
   canvas_url: string;
+  is_completed?: boolean;
 };
 
 export type StoredCoursework = { id: string; canvas_assignment_id: number | null; canvas_fingerprint: string | null; title: string; due_at: string; kind: string };
@@ -42,7 +43,8 @@ export type SyncPlan = { reviews: NewReview[]; supersededReviewIds: string[] };
 /**
  * Compare Canvas's current list with what's stored. Only new or changed items become review items;
  * a fingerprint already pending, rejected or approved is never re-queued (rejected stays hidden until
- * Canvas changes it). Completion is the user's to mark: the feed carries no submission status.
+ * Canvas changes it). Completion is the user's to mark: the feed carries no submission status, so a
+ * new item already past due is proposed as done (the user can untick it in review).
  * `classByCourse` holds only matched courses; assignments of unmatched courses wait.
  */
 export function diffCanvas(
@@ -50,6 +52,7 @@ export function diffCanvas(
   classByCourse: Map<number, string>,
   coursework: StoredCoursework[],
   reviews: StoredReview[],
+  now = new Date(),
 ): SyncPlan {
   const plan: SyncPlan = { reviews: [], supersededReviewIds: [] };
   const cwByCanvasId = new Map(coursework.filter((c) => c.canvas_assignment_id != null).map((c) => [c.canvas_assignment_id!, c]));
@@ -79,7 +82,10 @@ export function diffCanvas(
       coursework_id: cw?.id ?? null,
       external_key: key,
       fingerprint: fp,
-      payload: { title: a.name, kind: classify(a), due_at: a.due_at, class_id: classId, canvas_assignment_id: a.id, canvas_url: a.html_url },
+      payload: {
+        title: a.name, kind: classify(a), due_at: a.due_at, class_id: classId, canvas_assignment_id: a.id, canvas_url: a.html_url,
+        ...(!cw && new Date(a.due_at) < now && { is_completed: true }),
+      },
       previous: cw ? { title: cw.title, due_at: cw.due_at, kind: cw.kind } : null,
     });
   }

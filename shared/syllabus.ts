@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const hhmm = z.string().regex(/^\d{2}:\d{2}$/);
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 /** What syllabus reading finds. Dates/times are local wall time. */
 export const syllabusExtractionSchema = z.object({
@@ -8,10 +9,11 @@ export const syllabusExtractionSchema = z.object({
   teacherEmail: z.string().nullable(),
   teacherPhone: z.string().nullable(),
   officeHours: z.array(z.object({ weekdays: z.array(z.number().int().min(0).max(6)).min(1), startTime: hhmm, endTime: hhmm, location: z.string().nullable() })),
-  exams: z.array(z.object({ title: z.string().min(1), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: hhmm.nullable(), durationMinutes: z.number().int().positive().nullable() })),
+  exams: z.array(z.object({ title: z.string().min(1), date: ymd, time: hhmm.nullable(), durationMinutes: z.number().int().positive().nullable() })),
+  coursework: z.array(z.object({ title: z.string().min(1), kind: z.enum(['assignment', 'quiz', 'project']), date: ymd, time: hhmm.nullable() })),
 });
 export type SyllabusExtraction = z.infer<typeof syllabusExtractionSchema>;
 
 export const syllabusRequestSchema = z.object({ classId: z.guid(), path: z.string().min(3).max(500) });
 
-export type SyllabusResult = { exams: number; officeHours: number; contact: boolean; duplicates: number; skipped: number };
+export type SyllabusResult = { exams: number; coursework: number; officeHours: number; contact: boolean; duplicates: number; skipped: number };

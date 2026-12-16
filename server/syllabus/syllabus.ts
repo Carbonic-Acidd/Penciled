@@ -6,15 +6,17 @@ import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
 import { extractGemini } from './extract-gemini.js';
-import { extractRule } from './extract-rule.js';
+import { extractRule, mergeOfficeHours } from './extract-rule.js';
 import { pdfText } from './extract-text.js';
 
-export type ExamCandidate = { date: string; title: string; courseworkId: string | null };
+export type CourseworkCandidate = { date: string; kind: string; title: string; courseworkId: string | null };
 
-/** Canvas wins: a syllabus exam on the same date as a Canvas exam (stored or still in review) is a likely duplicate. */
-export function findDuplicate(examDate: string, canvasExams: ExamCandidate[]): ExamCandidate | undefined {
-  return canvasExams.find((c) => c.date === examDate);
+/** Canvas wins: a syllabus item on the same local date and of the same kind as Canvas coursework (stored or still in review) is a likely duplicate. */
+export function findDuplicate(item: { date: string; kind: string }, canvas: CourseworkCandidate[]): CourseworkCandidate | undefined {
+  return canvas.find((c) => c.date === item.date && c.kind === item.kind);
 }
+
+const DEFAULT_TIME = { exam: '09:00', quiz: '09:00', assignment: '23:59', project: '23:59' } as const;
 
 /** Read an uploaded syllabus and queue everything found in the review list. Re-uploads don't re-queue items. */
 export async function processSyllabus(db: Db, userId: string, classId: string, path: string): Promise<SyllabusResult> {
@@ -41,22 +43,23 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
     found = extractRule(text, cls.start_date);
   }
 
-  const [{ data: existing }, { data: canvasCw }, { data: canvasPending }] = await Promise.all([
+  const [{ data: existing }, { data: canvasCw }, { data: canvasPending }, { data: patterns }] = await Promise.all([
     db.from('review_items').select('external_key').eq('user_id', userId).eq('source', 'syllabus').eq('class_id', classId),
-    db.from('coursework').select('id, title, due_at').eq('user_id', userId).eq('class_id', classId).eq('source', 'canvas').eq('kind', 'exam'),
+    db.from('coursework').select('id, kind, title, due_at').eq('user_id', userId).eq('class_id', classId).eq('source', 'canvas'),
     db.from('review_items').select('payload').eq('user_id', userId).eq('class_id', classId).eq('source', 'canvas').eq('status', 'pending'),
+    db.from('class_patterns').select('weekdays, start_time').eq('user_id', userId).eq('class_id', classId).eq('kind', 'office_hours'),
   ]);
   const seen = new Set((existing ?? []).map((r) => r.external_key));
-  const canvasExams: ExamCandidate[] = [
-    ...(canvasCw ?? []).map((c) => ({ date: utcToZoned(new Date(c.due_at), tz).date, title: c.title, courseworkId: c.id })),
+  const canvas: CourseworkCandidate[] = [
+    ...(canvasCw ?? []).map((c) => ({ date: utcToZoned(new Date(c.due_at), tz).date, kind: c.kind, title: c.title, courseworkId: c.id })),
     ...(canvasPending ?? [])
       .map((r) => r.payload as { kind?: string; due_at?: string; title?: string })
-      .filter((p) => p.kind === 'exam' && p.due_at)
-      .map((p) => ({ date: utcToZoned(new Date(p.due_at!), tz).date, title: p.title ?? '', courseworkId: null })),
+      .filter((p) => p.kind && p.due_at)
+      .map((p) => ({ date: utcToZoned(new Date(p.due_at!), tz).date, kind: p.kind!, title: p.title ?? '', courseworkId: null })),
   ];
 
   const rows: TablesInsert<'review_items'>[] = [];
-  const result: SyllabusResult = { exams: 0, officeHours: 0, contact: false, duplicates: 0, skipped: 0 };
+  const result: SyllabusResult = { exams: 0, coursework: 0, officeHours: 0, contact: false, duplicates: 0, skipped: 0 };
   type Row = { kind: string; payload: NonNullable<Json>; is_likely_duplicate?: boolean; duplicate_of_coursework_id?: string | null };
   const add = (key: string, row: Row) => {
     if (seen.has(key)) return void result.skipped++;
@@ -65,21 +68,26 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
     rows.push({ is_likely_duplicate: false, duplicate_of_coursework_id: null, ...row, user_id: userId, source: 'syllabus', class_id: classId, external_key: key, fingerprint: key });
   };
 
-  for (const exam of found.exams) {
-    const dup = findDuplicate(exam.date, canvasExams);
-    add(`syllabus:${classId}:exam:${exam.date}:${exam.title.toLowerCase()}`, {
+  const items = [
+    ...found.exams.map((e) => ({ ...e, kind: 'exam' as const })),
+    ...found.coursework.map((c) => ({ ...c, durationMinutes: null })),
+  ];
+  for (const item of items) {
+    const dup = findDuplicate(item, canvas);
+    add(`syllabus:${classId}:${item.kind}:${item.date}:${item.title.toLowerCase()}`, {
       kind: 'coursework_new',
       payload: {
-        title: exam.title, kind: 'exam', class_id: classId, due_at: zonedToUtc(exam.date, exam.time ?? '09:00', tz).toISOString(),
-        duration_minutes: exam.durationMinutes, ...(dup && { duplicate_title: dup.title }),
+        title: item.title, kind: item.kind, class_id: classId, due_at: zonedToUtc(item.date, item.time ?? DEFAULT_TIME[item.kind], tz).toISOString(),
+        duration_minutes: item.durationMinutes, ...(dup && { duplicate_title: dup.title }),
       },
       is_likely_duplicate: !!dup,
       duplicate_of_coursework_id: dup?.courseworkId ?? null,
     });
-    result.exams++;
+    if (item.kind === 'exam') result.exams++;
+    else result.coursework++;
     if (dup) result.duplicates++;
   }
-  for (const oh of found.officeHours) {
+  for (const oh of mergeOfficeHours(found.officeHours, patterns ?? [])) {
     add(`syllabus:${classId}:office_hours:${oh.weekdays.join('')}:${oh.startTime}`, {
       kind: 'office_hours',
       payload: { weekdays: oh.weekdays, start_time: oh.startTime, end_time: oh.endTime, location: oh.location },

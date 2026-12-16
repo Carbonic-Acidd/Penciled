@@ -15,7 +15,26 @@ export const quickAddParseSchema = z.object({
 });
 export type QuickAddParse = z.infer<typeof quickAddParseSchema>;
 
-export const quickAddRequestSchema = z.object({ text: z.string().trim().min(1).max(500) });
+/** `preview: true` returns the plan without writing (rule parser only, so typing never spends Gemini quota). */
+export const quickAddRequestSchema = z.object({ text: z.string().trim().min(1).max(500), preview: z.boolean().optional() });
+
+/** Exactly what a quick add would write. Date/time are local to the user's timezone; startsAt is UTC. */
+export type QuickAddPlan = {
+  type: 'event' | 'coursework';
+  title: string;
+  kind: QuickAddParse['kind'];
+  date: string;
+  time: string;
+  startsAt: string;
+  /** Events and exams only. */
+  durationMinutes: number | null;
+  location: string | null;
+  color: string | null;
+  class: { id: string; name: string } | null;
+  /** Fields filled from past events rather than the sentence. */
+  filled: string[];
+  summary: string;
+};
 
 export type QuickAddResult = {
   type: 'event' | 'coursework';

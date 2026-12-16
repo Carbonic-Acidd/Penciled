@@ -31,4 +31,8 @@ export const SAMPLE_SYLLABUS = [
   'Midterm 1: Thursday, February 18 at 6:00pm (90 minutes)',
   'Midterm 2: March 25, 6-7:30pm',
   'Final Exam: April 27, 2027 10:30am - 12:30pm',
+  'Homework 3: due Friday, February 5 at 11:59pm',
+  'Quiz 2: March 4',
+  'Project proposal: due April 9',
+  'Reminder: office hours are Mondays and Wednesdays 2:00-3:30pm in Dana 210',
 ];

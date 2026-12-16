@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from 'react';
-import { addDays, todayIn } from '../../../shared/time';
+import { addDays, todayIn, utcToZoned } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Toast } from '../../components/toast';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatTime } from '../../lib/format';
 import { navigate, useSearchParams } from '../../lib/router';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
-import { setCompleted } from './actions';
+import { moveItem, setCompleted } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
 import { DueSoon } from './due-soon';
+import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
 import { MonthView } from './month-view';
@@ -25,13 +26,15 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const tz = profile?.timezone ?? 'America/New_York';
   const params = useSearchParams();
   const wide = useMediaQuery(WIDE);
+  // Same width where the week agenda used to become 7 columns.
+  const hourGrid = useMediaQuery('(min-width: 1000px)');
   const today = todayIn(tz);
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
   const { data, error, reload } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ item: CalendarItem; completed: boolean } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo: () => Promise<void> } | null>(null);
   const openParam = params.get('open');
   // Notification and toast links open an item with ?open=<item key>.
   useEffect(() => setSelectedKey(openParam), [openParam]);
@@ -74,12 +77,18 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   async function complete(item: CalendarItem, done: boolean) {
     await setCompleted(item, done);
     reload();
-    setToast({ item, completed: done });
+    setToast({ text: `${done ? 'Marked done' : 'Marked not done'}: ${item.title}`, undo: () => setCompleted(item, !done) });
   }
-  async function undoComplete() {
+  async function move(item: CalendarItem, start: Date) {
+    await moveItem(item, start);
+    reload();
+    const day = formatDate(utcToZoned(start, tz).date, { weekday: 'short' });
+    setToast({ text: `Moved to ${day} ${formatTime(start, tz)}`, undo: () => moveItem(item, item.startsAt, !!(item.event ?? item.coursework)?.is_edited) });
+  }
+  async function undoToast() {
     if (!toast) return;
     setToast(null);
-    await setCompleted(toast.item, !toast.completed);
+    await toast.undo();
     reload();
   }
 
@@ -140,6 +149,17 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
             <Agenda className="agenda" days={agendaDays} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('day', d)} />
           </>
         )
+      ) : hourGrid ? (
+        <HourGrid
+          days={view === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(from, i)) : [anchor]}
+          today={today}
+          byDate={byDate}
+          tz={tz}
+          onOpen={open}
+          onToggle={complete}
+          onMove={move}
+          onDay={view === 'week' ? (d) => go('day', d) : undefined}
+        />
       ) : (
         <Agenda
           className={view === 'week' ? 'week' : 'day-view'}
@@ -159,8 +179,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       )}
       {toast && (
         <Toast onClose={closeToast} ms={6000}>
-          <span>{toast.completed ? 'Marked done' : 'Marked not done'}: {toast.item.title}</span>
-          <button type="button" className="toast-action" onClick={undoComplete}>Undo</button>
+          <span>{toast.text}</span>
+          <button type="button" className="toast-action" onClick={undoToast}>Undo</button>
         </Toast>
       )}
     </div>

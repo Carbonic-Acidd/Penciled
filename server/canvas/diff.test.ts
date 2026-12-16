@@ -30,6 +30,15 @@ describe('diffCanvas', () => {
     expect(plan.reviews.map((r) => [r.kind, r.external_key, r.payload.class_id])).toEqual([['coursework_new', 'canvas:1', 'class-1']]);
   });
 
+  it('proposes new items already past due as done, but never changes', () => {
+    const now = new Date('2026-12-21T00:00:00Z');
+    const plan = diffCanvas([a(1), a(2, { due_at: '2026-12-22T04:59:00Z' })], classes, [], [], now);
+    expect(plan.reviews.map((r) => r.payload.is_completed)).toEqual([true, undefined]);
+    const x = a(3);
+    const change = diffCanvas([a(3, { name: 'HW 3 v2' })], classes, [cw(x)], [], now);
+    expect(change.reviews[0].payload.is_completed).toBeUndefined();
+  });
+
   it('does nothing for unchanged items', () => {
     const x = a(1);
     expect(diffCanvas([x], classes, [cw(x)], [review(x, 'approved')])).toEqual({ reviews: [], supersededReviewIds: [] });

@@ -35,7 +35,9 @@ Why things work the way they do. Newest at the bottom of each section.
 - **Every semester, current or archived, has its own page** (`/semesters/:id`, opened from its name on Classes or Archive). It lists the semester's classes and lets you edit the name and dates, add a class, archive, or unarchive. A semester archived because it ended comes back when its end date moves to today or later.
 - **"Create account" shows a "check your email" message** when Supabase holds the session until the email is confirmed (only matters if confirmation is turned back on).
 - **Frontend layout redesign (2026-12-16)**, full rationale in `docs/frontend-layout.md`: bottom tab bar on phone (Calendar, Classes, Inbox, Settings) and a sidebar from 760 px; one add sheet behind a highlighter "+" (the always-on quick-add bar is gone); type toggles behind a filter menu; phone month view shows bars and rings with the selected day's agenda below instead of truncated chips; item details in a bottom sheet with one primary "Mark done"; forms with a sticky Cancel/Save bar and optional fields behind "+" chips; sign out moved into Settings. "Review" is called "Inbox" in navigation (route stays `/review`).
-- **Week and day views stay agendas**, now with a one-tap ring for due items and an Undo toast for every completion. An hour grid for laptop week view is still later work.
+- **Week and day views are agendas on phone** (one-tap ring, swipe right to mark done) and an **hour grid from 1000 px** with drag to reschedule. Only one-off events and coursework drag: classes and weekly events are series, and moving one occurrence would move them all. A move sets `is_edited`; its Undo restores the old time and flag.
+- **New classes start on an unused preset color** (the first one no current class has).
+- **Quick-add preview** (`POST /api/quick-add` with `preview: true`) plans the add with the rule parser only and writes nothing, so typing never spends Gemini quota.
 - **After tester feedback (2026-12-16):** a "Due soon" list (overdue plus the next 7 days) under the phone month grid and in the laptop sidebar; the "+" button only on Calendar; one-tap rings to complete due items in the month grid, each with an Undo toast; "Open class" is the primary action in a class's sheet; laptop keyboard shortcuts (← → T M W D); short times ("2pm").
 - **Font is self-hosted** (`public/fonts/`, Atkinson Hyperlegible Next, OFL): works offline in the PWA and makes no third-party request. One family, chosen for legibility at a glance.
 - **Dark mode follows the system** (`prefers-color-scheme`); every color is a CSS variable in `styles.css`. Class colors are shown as tints with a solid edge, so text stays readable whatever color is picked.
@@ -69,11 +71,16 @@ Why things work the way they do. Newest at the bottom of each section.
 - **Sync always runs with the service client** (it needs the encrypted feed link); every query filters by `user_id`.
 - **The daily cron syncs users with a saved feed link**; with `CANVAS_USE_FIXTURES=true` it syncs everyone (local dev).
 
+- **Canvas items already past due arrive marked done** (the feed has no submission status); the user can untick "Already done" before approving.
+- **Inbox decisions can be undone** (`action: 'undo'`): approving stores what it created or replaced in `payload.undo`, and undo reverses it and puts the item back to pending. Items approved before this have no undo info and are refused.
+
 ## Syllabus
 - **The browser uploads the PDF straight to the private bucket** (`<user_id>/<class_id>/<file>`, storage RLS), then calls `POST /api/syllabus`, which downloads it with the user's JWT. The server refuses paths outside that class's folder.
 - **Gemini reads the PDF itself** (inline PDF part) when a key is set; otherwise unpdf extracts text and line-based rules find: instructor line, first email/phone, "office hours" lines (days + time range + "in <place>"), and exam/midterm/final/test lines with a chrono-parsable date (lines with "%" are skipped as grading tables). Years are inferred from the class start date.
 - **Exams with no stated time default to 09:00** for the review item (editable before approving).
-- **Duplicates:** a syllabus exam on the same local date as a Canvas exam of the same class (already on the calendar, or still pending in review) is tagged. Only exams are compared.
+- **Other dated coursework is read too** (homework, papers, quizzes, projects): assignments and projects default to 23:59, quizzes to 09:00.
+- **Office hours are merged and deduped:** findings with the same times and place become one pattern with several days, and days the class already has at that start time are dropped.
+- **Duplicates:** a syllabus item on the same local date and of the same kind as Canvas coursework of the same class (already on the calendar, or still pending in review) is tagged.
 - **Re-uploading a syllabus doesn't re-queue** findings already in the review list (any status), keyed by class + kind + date/title.
 - **Approving teacher contact fills only the fields found**; it never blanks out what's already on the class.
 

@@ -4,6 +4,7 @@ import type { ReviewResult } from '../../../shared/review';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
+import { Toast } from '../../components/toast';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
 import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
@@ -14,6 +15,9 @@ import { useProfile } from '../../lib/use-profile';
 type Item = Tables<'review_items'> & { classes: { name: string; color: string } | null };
 type P = Record<string, unknown>;
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
+// One user action's decisions, so the toast can undo all of them.
+type Step = { approved: number; rejected: number; ids: string[] };
+const NO_STEP: Step = { approved: 0, rejected: 0, ids: [] };
 // "Canvas" and "New" are the default, so they get no tag.
 const KIND_TAG: Record<string, string> = { coursework_change: 'Changed', office_hours: 'Office hours', teacher_contact: 'Teacher contact' };
 const COURSEWORK_KINDS: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
@@ -35,7 +39,6 @@ function Summary({ item, tz }: { item: Item; tz: string }) {
           <span className="review-when">
             {kindLabel(p.kind)} · {p.kind === 'exam' ? '' : 'due '}<strong>{due(p.due_at)}</strong>
             {prev && prev.due_at !== p.due_at && <span className="was"> was {due(prev.due_at)}</span>}
-            {p.is_completed ? ' · already submitted' : ''}
           </span>
         </>
       );
@@ -77,6 +80,12 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
           <label>Date<input type="date" value={local.date} onChange={(e) => setDue(e.target.value, local.time)} /></label>
           <label>Time<input type="time" value={local.time} onChange={(e) => setDue(local.date, e.target.value)} /></label>
         </div>
+        {item.kind === 'coursework_new' && (
+          <label className="check-line">
+            <input type="checkbox" checked={!!value.is_completed} onChange={(e) => set({ is_completed: e.target.checked })} />
+            Already done
+          </label>
+        )}
       </div>
     );
   }
@@ -108,6 +117,8 @@ export function ReviewPage() {
   const [editing, setEditing] = useState<Record<string, P>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [toast, setToast] = useState<Step | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
 
   const load = useCallback(async () => {
     const [r, c] = await Promise.all([
@@ -120,23 +131,39 @@ export function ReviewPage() {
   useEffect(() => void load(), [load]);
   useDataChanged(load);
 
-  // Returns the result line; `earlier` keeps a previous line in the status ("Approve all" makes two calls).
-  async function decide(action: 'approve' | 'reject', ids: string[], withEdits = false, earlier = ''): Promise<string> {
-    if (!ids.length) return earlier;
+  // Shows the result in an Undo toast; `prev` merges an earlier step in ("Approve all" makes two calls).
+  async function decide(action: 'approve' | 'reject', ids: string[], withEdits = false, prev: Step = NO_STEP): Promise<Step> {
+    if (!ids.length) return prev;
     setBusy(true);
-    setMessage('');
+    if (prev === NO_STEP) setMessage('');
     try {
       const edits = withEdits ? Object.fromEntries(ids.filter((id) => editing[id]).map((id) => [id, editing[id]])) : undefined;
       const r = await api<ReviewResult>('/api/review', { action, ids, edits });
-      const line = [earlier, r.approved && `${r.approved} approved`, r.rejected && `${r.rejected} rejected`, r.failed.length && `${r.failed.length} failed: ${r.failed[0].error}`].filter(Boolean).join(', ');
-      setMessage(line);
       const failed = new Set(r.failed.map((f) => f.id));
+      const step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))] };
+      if (r.failed.length) setMessage(`${r.failed.length} failed: ${r.failed[0].error}`);
+      if (step.approved + step.rejected) setToast(step);
       setEditing((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id) || failed.has(id))));
       notifyDataChanged();
-      return line;
+      return step;
     } catch (e) {
       setMessage((e as Error).message);
-      return '';
+      return prev;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undo() {
+    if (!toast) return;
+    setToast(null);
+    setBusy(true);
+    try {
+      const r = await api<ReviewResult>('/api/review', { action: 'undo', ids: toast.ids });
+      setMessage(r.failed.length ? `Couldn't undo ${r.failed.length}: ${r.failed[0].error}` : '');
+      notifyDataChanged();
+    } catch (e) {
+      setMessage((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -161,8 +188,7 @@ export function ReviewPage() {
   const rest = items.filter((i) => !i.is_likely_duplicate).map((i) => i.id);
 
   async function approveAll() {
-    const approved = await decide('approve', rest, true);
-    if (dupes.length) await decide('reject', dupes, false, approved);
+    await decide('reject', dupes, false, await decide('approve', rest, true));
   }
 
   function rejectAll() {
@@ -223,7 +249,8 @@ export function ReviewPage() {
           <ul className="review-list">
             {group.items.map((item) => {
               const edit = editing[item.id];
-              const tags = [item.source === 'syllabus' && 'From syllabus', KIND_TAG[item.kind]].filter(Boolean) as string[];
+              const pastDue = item.kind === 'coursework_new' && !!(edit ?? (item.payload as P)).is_completed && 'Past due, added as done';
+              const tags = [item.source === 'syllabus' && 'From syllabus', KIND_TAG[item.kind], pastDue].filter(Boolean) as string[];
               const approve = () => decide('approve', [item.id], true);
               const reject = () => decide('reject', [item.id]);
               return (
@@ -261,6 +288,12 @@ export function ReviewPage() {
           </ul>
         </section>
       ))}
+      {toast && (
+        <Toast key={toast.ids.join()} onClose={closeToast} ms={8000}>
+          <span>{[toast.approved && `${toast.approved} approved`, toast.rejected && `${toast.rejected} rejected`].filter(Boolean).join(', ')}</span>
+          <button type="button" className="toast-action" onClick={undo}>Undo</button>
+        </Toast>
+      )}
     </div>
   );
 }
