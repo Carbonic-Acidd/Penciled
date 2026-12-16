@@ -152,6 +152,7 @@ export function HourGrid(props: {
           const heading = (
             <>
               <span className="day-name">{date === today ? 'Today' : formatDate(date, { weekday: days.length > 1 ? 'short' : 'long' })}</span>
+              <span className="sr-only">, </span>
               <span className="when">{formatDate(date, { month: 'short', day: 'numeric' })}</span>
             </>
           );
@@ -191,11 +192,15 @@ export function HourGrid(props: {
                   width: `calc(${100 / p.lanes}% - 4px)`,
                 } as CSSProperties;
                 const cls = `${item.isCompleted ? ' done' : ''}${canDrag(item) ? ' draggable' : ''}${isDragged ? ' moving' : ''}`;
-                const label = `${item.title}, ${item.isMarker ? 'due ' : ''}${formatTime(item.startsAt, tz)}${!item.isMarker && item.endsAt ? ` to ${formatTime(item.endsAt, tz)}` : ''}`;
+                // Week columns say which day; a due item says if it's overdue.
+                const day = days.length > 1 ? (date === today ? 'Today' : formatDate(date, { weekday: 'short' })) : '';
+                const label = item.isMarker
+                  ? `${item.title}, due ${day ? `${day} ` : ''}${formatTime(item.startsAt, tz)}${!item.isCompleted && item.startsAt < new Date() ? ', overdue' : ''}`
+                  : [day, `${formatTime(item.startsAt, tz)}${item.endsAt ? ` to ${formatTime(item.endsAt, tz)}` : ''}`, item.title].filter(Boolean).join(', ');
                 const handlers = { onPointerDown: (e: PointerEvent) => down(e, p, c), onClick: () => click(item), 'aria-label': label };
                 return item.isMarker ? (
                   <div key={item.key} className={`hg-marker${cls}`} style={style}>
-                    <button type="button" className="chip-ring" aria-label={item.isCompleted ? `Mark ${item.title} not done` : `Mark ${item.title} done`} aria-pressed={item.isCompleted} onClick={() => onToggle(item, !item.isCompleted)}>
+                    <button type="button" className="chip-ring" aria-label={item.isCompleted ? `Mark ${item.title} not done` : `Mark ${item.title} done`} onClick={() => onToggle(item, !item.isCompleted)}>
                       <CheckRing done={item.isCompleted} />
                     </button>
                     <button type="button" className="hg-open" {...handlers}>

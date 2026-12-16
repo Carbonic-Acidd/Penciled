@@ -55,6 +55,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setOpen(false);
     setError('');
   }, []);
+  // Going to another page (a manual form link, Back) closes the sheet. The links can't close it on click:
+  // an onClick replaces Link's own and reloads the page, and closing on capture unmounts the link first.
+  useEffect(closeSheet, [path, closeSheet]);
 
   // Live preview (rule parser, writes nothing) after a short pause in typing; a stale answer is dropped.
   useEffect(() => {
@@ -165,17 +168,23 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               <button type="submit" className="icon-button go" aria-label="Add" disabled={busy || !text.trim()}><Icon name="up" /></button>
             </div>
           </form>
-          {error ? <p className="add-hint error" role="alert">{error}</p> : busy || !preview ? (
-            <p className="add-hint">{busy ? 'Adding…' : 'Say it how you’d text it. Missing details come from similar past events.'}</p>
-          ) : (
-            <p className="add-hint add-preview" aria-live="polite">
-              {previewChips(preview).map((c, i) => <span key={i} className={`tag${c.filled ? ' filled' : ''}`}>{c.text}</span>)}
-              {preview.filled.some((f) => f !== 'color') && <span className="small">Dashed ones are filled in from past events</span>}
-            </p>
-          )}
+          {/* The error comes with a freshly opened sheet, so it's an alert; the hint/preview region stays mounted so changes are announced. */}
+          {error && <p className="add-hint error" role="alert">{error}</p>}
+          <div aria-live="polite">
+            {error ? null : busy || !preview ? (
+              <p className="add-hint">{busy ? 'Adding…' : 'Say it how you’d text it. Missing details come from similar past events.'}</p>
+            ) : (
+              <p className="add-hint add-preview">
+                {previewChips(preview).map((c, i) => <span key={i} className={`tag${c.filled ? ' filled' : ''}`}>{c.text}</span>)}
+                {preview.filled.some((f) => f !== 'color') && <span className="small">Dashed ones are filled in from past events</span>}
+              </p>
+            )}
+          </div>
           <div className="add-manual">
-            <Link to={`/events/new${dateQuery}`} className="btn" onClick={closeSheet}><Icon name="calendar" size={18} />Event</Link>
-            <Link to={`/coursework/new${dateQuery}`} className="btn" onClick={closeSheet}><Icon name="check" size={18} />Coursework</Link>
+            <Link to={`/events/new${dateQuery}`} className="btn"><Icon name="calendar" size={18} />Event</Link>
+            <Link to={`/coursework/new${dateQuery}`} className="btn"><Icon name="check" size={18} />Coursework</Link>
+            {/* A class needs a semester, which the Classes page sets up. */}
+            <Link to="/classes" className="btn"><Icon name="book" size={18} />Class</Link>
           </div>
         </Modal>
       )}

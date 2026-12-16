@@ -74,6 +74,7 @@ export function Agenda(props: {
         const heading = (
           <>
             <span className="day-name">{label ?? formatDate(date, { weekday: 'long' })}</span>
+            <span className="sr-only">, </span>
             <span className="when">{formatDate(date, { month: 'short', day: 'numeric' })}</span>
           </>
         );
@@ -89,7 +90,7 @@ export function Agenda(props: {
             {items.map((i) => (
               <SwipeRow key={i.key} className={`agenda-item${i.isMarker ? ' marker' : ''}${i.isCompleted ? ' done' : ''}`} style={{ '--c': i.color } as CSSProperties} onSwipe={() => onToggle(i, !i.isCompleted)}>
                 {i.isMarker ? (
-                  <button type="button" className="ring-btn" aria-label={i.isCompleted ? `Mark ${i.title} not done` : `Mark ${i.title} done`} aria-pressed={i.isCompleted} onClick={() => onToggle(i, !i.isCompleted)}>
+                  <button type="button" className="ring-btn" aria-label={i.isCompleted ? `Mark ${i.title} not done` : `Mark ${i.title} done`} onClick={() => onToggle(i, !i.isCompleted)}>
                     <CheckRing done={i.isCompleted} />
                   </button>
                 ) : (

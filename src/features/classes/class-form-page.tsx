@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Tables } from '../../../shared/database.types';
 import { ColorPicker, PRESETS } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
@@ -17,6 +18,8 @@ type State = {
 };
 
 const emptyPattern = (kind: Pattern['kind']): Pattern => ({ kind, weekdays: [], start_time: '10:00', end_time: '11:00', location: '' });
+// Office hours opened and left as they came are ignored on save, so they never block saving.
+const isBlank = (p: Pattern) => p.kind === 'office_hours' && !p.weekdays.length && !p.location.trim() && p.start_time === '10:00' && p.end_time === '11:00';
 
 export function ClassFormPage({ id }: { id?: string }) {
   const params = useSearchParams();
@@ -27,6 +30,8 @@ export function ClassFormPage({ id }: { id?: string }) {
   const [oldPatternIds, setOldPatternIds] = useState<string[]>([]);
   const [teacherOpen, setTeacherOpen] = useState(false);
   const [error, setError] = useState('');
+  const [badPattern, setBadPattern] = useState(-1);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -72,13 +77,23 @@ export function ClassFormPage({ id }: { id?: string }) {
   const showTeacher = teacherOpen || !!(state.teacher || state.teacherEmail || state.teacherPhone);
   const showOfficeHours = count('office_hours') > 0;
 
+  // Show the error where the eye is (next to the faulty time when there is one): render it, then focus and center it.
+  function fail(message: string, pattern = -1) {
+    setBusy(false);
+    flushSync(() => (setError(message), setBadPattern(pattern)));
+    errorRef.current?.focus({ preventScroll: true });
+    errorRef.current?.scrollIntoView({ block: 'center' });
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state) return;
-    const bad = state.patterns.find((p) => !p.weekdays.length || p.end_time <= p.start_time);
-    if (bad) return setError('Each meeting or office-hours time needs at least one day and an end after its start.');
+    const bad = state.patterns.findIndex((p) => !isBlank(p) && (!p.weekdays.length || p.end_time <= p.start_time));
+    if (bad >= 0) return fail(state.patterns[bad].weekdays.length ? 'The end time has to be after the start time.' : 'Pick at least one day.', bad);
+    if (state.endDate < state.startDate) return fail('The last meeting can’t be before the first meeting.');
     setBusy(true);
     setError('');
+    setBadPattern(-1);
     const row = {
       semester_id: state.semesterId, name: state.name.trim(), teacher: state.teacher.trim() || null, teacher_email: state.teacherEmail.trim() || null,
       teacher_phone: state.teacherPhone.trim() || null, location: state.location.trim() || null, color: state.color,
@@ -88,17 +103,17 @@ export function ClassFormPage({ id }: { id?: string }) {
       ? await supabase.from('classes').update(row).eq('id', id).select('id').single()
       : await supabase.from('classes').insert(row).select('id').single();
     if (saved.error) {
-      setBusy(false);
-      return setError(saved.error.message);
+      console.error(saved.error);
+      return fail('Couldn’t save the class. Check your connection and try again.');
     }
     const classId = saved.data.id;
     // Insert the new patterns before deleting the old ones, so a failure never leaves the class without its schedule.
     const inserted = await supabase.from('class_patterns').insert(
-      state.patterns.map((p) => ({ class_id: classId, kind: p.kind, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location.trim() || null })),
+      state.patterns.filter((p) => !isBlank(p)).map((p) => ({ class_id: classId, kind: p.kind, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location.trim() || null })),
     );
     if (inserted.error) {
-      setBusy(false);
-      return setError(inserted.error.message);
+      console.error(inserted.error);
+      return fail('Couldn’t save the meeting times. Check your connection and try again.');
     }
     if (oldPatternIds.length) await supabase.from('class_patterns').delete().in('id', oldPatternIds);
     setBusy(false);
@@ -113,33 +128,42 @@ export function ClassFormPage({ id }: { id?: string }) {
     navigate('/classes');
   }
 
+  const errorText = <p ref={errorRef} id="class-form-error" className="error" role="alert" tabIndex={-1}>{error}</p>;
+
   // Meetings keep at least one time; office hours can all be removed (the group then folds back to its chip).
   const patternRows = (kind: Pattern['kind']) =>
-    state.patterns.map((p, i) =>
-      p.kind !== kind ? null : (
-        <div key={i} className="pattern">
+    state.patterns.map((p, i) => {
+      if (p.kind !== kind) return null;
+      const title = `${kind === 'meeting' ? 'Meeting' : 'Office hours'} ${state.patterns.slice(0, i + 1).filter((q) => q.kind === kind).length}`;
+      // The message goes away once this time is fixed.
+      const bad = !!error && badPattern === i && (!p.weekdays.length || p.end_time <= p.start_time);
+      const badTime = bad && p.end_time <= p.start_time;
+      return (
+        <div key={i} className={`pattern${bad && !p.weekdays.length ? ' no-days' : ''}`} role="group" aria-label={title} aria-describedby={bad ? 'class-form-error' : undefined}>
+          {count(kind) > 1 && <h3 className="pattern-title">{title}</h3>}
           <WeekdayPicker value={p.weekdays} onChange={(weekdays) => setPattern(i, { weekdays })} />
           <div className="two">
             <label>From<input type="time" required value={p.start_time} onChange={(e) => setPattern(i, { start_time: e.target.value })} /></label>
-            <label>To<input type="time" required value={p.end_time} onChange={(e) => setPattern(i, { end_time: e.target.value })} /></label>
+            <label>To<input type="time" required value={p.end_time} aria-invalid={badTime || undefined} aria-describedby={badTime ? 'class-form-error' : undefined} onChange={(e) => setPattern(i, { end_time: e.target.value })} /></label>
           </div>
+          {bad && errorText}
           {(p.showRoom || p.location) && (
             <label>{kind === 'meeting' ? 'Room' : 'Location'}<input autoFocus={p.showRoom && !p.location} value={p.location} onChange={(e) => setPattern(i, { location: e.target.value })} /></label>
           )}
           <div className="add-chips">
             {!p.showRoom && !p.location && (
               <button type="button" className="add-chip" onClick={() => setPattern(i, { showRoom: true })}>
-                <Icon name="plus" size={16} />{kind === 'meeting' ? 'Different room' : 'Location'}
+                <Icon name="plus" size={16} /><span className="sr-only">Add </span>{kind === 'meeting' ? 'Different room' : 'Location'}
               </button>
             )}
             <span className="spacer" />
             {(kind === 'office_hours' || count('meeting') > 1) && (
-              <button type="button" className="text-button danger" onClick={() => set({ patterns: state.patterns.filter((_, j) => j !== i) })}>{p.kind === 'meeting' ? 'Remove this time' : 'Remove these hours'}</button>
+              <button type="button" className="text-button danger" onClick={() => (set({ patterns: state.patterns.filter((_, j) => j !== i) }), setError(''))}>{p.kind === 'meeting' ? 'Remove this time' : 'Remove these hours'}</button>
             )}
           </div>
         </div>
-      ),
-    );
+      );
+    });
 
   return (
     <form className="form page" onSubmit={submit}>
@@ -163,7 +187,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       )}
       <div className="two">
         <label>First meeting<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value })} /></label>
-        <label>Last meeting<input type="date" required value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>
+        <label>Last meeting<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>
       </div>
       <label>Location<input placeholder="Building and room" value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>
 
@@ -178,7 +202,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       {showTeacher && (
         <div className="group">
           <h2 className="group-title">Teacher</h2>
-          <label>Name<input autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => set({ teacher: e.target.value })} /></label>
+          <label>Name<input aria-label="Teacher’s name" autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => set({ teacher: e.target.value })} /></label>
           <label>Email<input type="email" spellCheck={false} value={state.teacherEmail} onChange={(e) => set({ teacherEmail: e.target.value })} /></label>
           <label>Phone<input type="tel" value={state.teacherPhone} onChange={(e) => set({ teacherPhone: e.target.value })} /></label>
         </div>
@@ -196,12 +220,12 @@ export function ClassFormPage({ id }: { id?: string }) {
 
       {(!showTeacher || !showOfficeHours) && (
         <div className="add-chips">
-          {!showTeacher && <button type="button" className="add-chip" onClick={() => setTeacherOpen(true)}><Icon name="plus" size={16} />Teacher</button>}
-          {!showOfficeHours && <button type="button" className="add-chip" onClick={() => addPattern('office_hours')}><Icon name="plus" size={16} />Office hours</button>}
+          {!showTeacher && <button type="button" className="add-chip" onClick={() => setTeacherOpen(true)}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Teacher</button>}
+          {!showOfficeHours && <button type="button" className="add-chip" onClick={() => addPattern('office_hours')}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Office hours</button>}
         </div>
       )}
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && badPattern < 0 && errorText}
       {id && (
         <div className="danger-zone">
           <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete class</button>

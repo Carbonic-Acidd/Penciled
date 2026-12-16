@@ -58,7 +58,8 @@ export function MonthView(props: {
         }
         return (
           <div key={date} className={cls}>
-            <button type="button" className="day-num" aria-label={`${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ', today' : ''}`} aria-current={date === today ? 'date' : undefined} onClick={() => onDay(date)}>
+            {/* Out of the Tab order (about 35 stops): D opens day view and the chips stay focusable. */}
+            <button type="button" className="day-num" tabIndex={-1} aria-label={`${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ', today' : ''}`} aria-current={date === today ? 'date' : undefined} onClick={() => onDay(date)}>
               {Number(date.slice(8))}
             </button>
             {items.slice(0, MAX_PER_DAY).map((i) => (

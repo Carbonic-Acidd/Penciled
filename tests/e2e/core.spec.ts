@@ -72,7 +72,7 @@ test('add, edit, complete and delete an item', async ({ page }) => {
     await expect(sheet).toContainText(TITLE);
     await sheet.getByRole('button', { name: 'Edit' }).click();
     await page.getByLabel('Title').fill(`${TITLE} edited`);
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('button', { name: new RegExp(`${TITLE} edited`) }).first()).toBeVisible();
   });
 

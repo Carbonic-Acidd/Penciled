@@ -4,6 +4,7 @@ type Named = { id: string; name: string; hex: string };
 
 // A few preset colors so a class or event never has to start from the system picker.
 export const PRESETS = ['#2563eb', '#16a34a', '#db2777', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#64748b'];
+const PRESET_NAMES = ['Blue', 'Green', 'Pink', 'Orange', 'Purple', 'Teal', 'Mustard', 'Slate'];
 
 /** Saved colors first, then presets and any one-off color; optionally save the current color with a name. */
 export function ColorPicker(props: {
@@ -19,7 +20,7 @@ export function ColorPicker(props: {
   const presets = PRESETS.filter((p) => !saved.some((c) => c.hex === p));
   const custom = !!value && !saved.some((c) => c.hex === value) && !PRESETS.includes(value);
   return (
-    <div className="color-picker">
+    <div className="color-picker" role="group" aria-label="Color">
       {allowNone && (
         <button type="button" className="swatch" aria-pressed={!value} onClick={() => onChange(null)}>
           <span className="color-dot" style={{ background: 'none', border: '1.5px dashed var(--ink-faint)' }} />None
@@ -31,7 +32,7 @@ export function ColorPicker(props: {
         </button>
       ))}
       {presets.map((hex) => (
-        <button key={hex} type="button" className="swatch" style={{ padding: '0 8px' }} aria-label={`Color ${hex}`} aria-pressed={value === hex} onClick={() => onChange(hex)}>
+        <button key={hex} type="button" className="swatch" aria-label={PRESET_NAMES[PRESETS.indexOf(hex)]} aria-pressed={value === hex} onClick={() => onChange(hex)}>
           <span className="color-dot" style={{ background: hex }} />
         </button>
       ))}

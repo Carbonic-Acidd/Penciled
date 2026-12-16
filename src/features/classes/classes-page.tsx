@@ -18,9 +18,13 @@ export type Semester = Tables<'semesters'> & { classes: ClassSummary[] };
 
 export const ARCHIVE_CONFIRM = 'Archive this semester? Its classes move to Past semesters and stay on the calendar.';
 
-/** "Sep 2 – Dec 18, 2026" */
+/** "Sep 2 – Dec 18, 2026"; "Dec 1, 2026 – Apr 30, 2027" when the years differ. */
 export const semesterDates = (s: Pick<Tables<'semesters'>, 'start_date' | 'end_date'>) =>
-  `${formatDate(s.start_date, { month: 'short', day: 'numeric' })} – ${formatDate(s.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  `${formatDate(s.start_date, { month: 'short', day: 'numeric', ...(s.start_date.slice(0, 4) !== s.end_date.slice(0, 4) && { year: 'numeric' }) })} – ${formatDate(s.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+
+export const SEMESTER_DATES_ERROR = 'The end date has to be on or after the start date.';
+/** Never show raw database text; say what to do next. */
+export const SEMESTER_SAVE_ERROR = 'Couldn’t save the semester. Check your connection and try again.';
 
 /** Weekly meetings as "Mon, Wed · 10:30am; Fri · 2pm". */
 function meetingSummary(patterns: ClassSummary['class_patterns']): string {
@@ -75,8 +79,9 @@ export function ClassesPage() {
 
   async function addSemester(e: FormEvent) {
     e.preventDefault();
+    if (form.end < form.start) return setError(SEMESTER_DATES_ERROR);
     const { error } = await supabase.from('semesters').insert({ name: form.name.trim(), start_date: form.start, end_date: form.end });
-    if (error) return setError(error.message);
+    if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
     setAdding(false);
     setForm({ name: '', start: '', end: '' });
     void load();
@@ -97,7 +102,7 @@ export function ClassesPage() {
           <label>Name<input required autoFocus placeholder="Spring 2027" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <div className="two">
             <label>Starts<input type="date" required value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></label>
-            <label>Ends<input type="date" required value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></label>
+            <label>Ends<input type="date" required min={form.start} value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></label>
           </div>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions group-actions">

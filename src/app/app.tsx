@@ -19,6 +19,7 @@ import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { SettingsPage } from '../features/settings/settings-page';
 import { Link, matchPath, usePath } from '../lib/router';
 import { usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
+import { usePageFocus } from './use-page-focus';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
 
@@ -53,6 +54,7 @@ export function App() {
   const session = useSession();
   const path = usePath();
   useSyncOnOpen(!!session);
+  usePageFocus();
   const pending = usePendingReviewCount(!!session);
   if (session === undefined) return <Squiggle />;
   if (!session) return <LoginPage />;

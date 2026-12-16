@@ -4,8 +4,10 @@ import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
+import { useDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
-import { navigate, useSearchParams } from '../../lib/router';
+import { Link, navigate, useSearchParams } from '../../lib/router';
+import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { moveItem, setCompleted } from './actions';
@@ -40,6 +42,11 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   // Notification and toast links open an item with ?open=<item key>.
   useEffect(() => setSelectedKey(openParam), [openParam]);
   const hidden = useMemo(() => profile?.hidden_types ?? [], [profile?.hidden_types]);
+  // First run: no classes at all (any semester), so the calendar points to the Classes page.
+  const [classCount, setClassCount] = useState<number | null>(null);
+  const countClasses = useCallback(() => void supabase.from('classes').select('id', { count: 'exact', head: true }).then(({ count }) => setClassCount(count)), []);
+  useEffect(countClasses, [countClasses]);
+  useDataChanged(countClasses);
 
   const items = useMemo(() => (data ? buildItems(data, from, to, tz, hidden) : []), [data, from, to, tz, hidden]);
   const byDate = useMemo(() => groupByDate(items, from, to, tz), [items, from, to, tz]);
@@ -110,11 +117,18 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     ? <>{monthName} <span className="year">{anchor.slice(0, 4)}</span></>
     : rangeTitle(view, anchor);
   const agendaDays = Array.from({ length: AGENDA_DAYS }, (_, i) => addDays(anchor, i)).filter((d) => d <= to);
+  const start = classCount === 0 && (
+    <section className="card cal-start" aria-labelledby="cal-start-title">
+      <h2 id="cal-start-title">Start with your classes</h2>
+      <p>Add your semester and its classes once, and every meeting fills in here.</p>
+      <Link to="/classes" className="btn primary">Add your semester</Link>
+    </section>
+  );
 
   return (
     <div className="page wide" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <header className="cal-head">
-        <h1 className="cal-h1 display">{title}</h1>
+        <h1 className="cal-h1 display" aria-live="polite">{title}</h1>
         <div className="cal-nav">
           <div className="seg" role="group" aria-label="View">
             {(['month', 'week', 'day'] as View[]).map((v) => (
@@ -152,10 +166,14 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {error && <p className="error">{error}</p>}
       {view === 'month' ? (
         wide ? (
-          <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('day', d)} />
+          <>
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('day', d)} />
+            {start}
+          </>
         ) : (
           <>
             <MonthView compact from={from} to={to} month={anchor.slice(0, 7)} today={today} selected={anchor} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('month', d, true)} />
+            {start}
             <DueSoon variant="home" />
             <Agenda className="agenda" days={agendaDays} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('day', d)} />
           </>

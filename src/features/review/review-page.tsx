@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Tables } from '../../../shared/database.types';
 import type { ReviewResult } from '../../../shared/review';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
@@ -10,19 +11,31 @@ import { api } from '../../lib/api';
 import { erase } from '../../lib/erase';
 import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
+import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
 type Item = Tables<'review_items'> & { classes: { name: string; color: string } | null };
 type P = Record<string, unknown>;
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
-// One user action's decisions, so the toast can undo all of them.
-type Step = { approved: number; rejected: number; ids: string[] };
+// One user action's decisions, so the toast can undo all of them; `title` names a single decided item.
+type Step = { approved: number; rejected: number; ids: string[]; title?: string };
 const NO_STEP: Step = { approved: 0, rejected: 0, ids: [] };
 // "Canvas" and "New" are the default, so they get no tag.
 const KIND_TAG: Record<string, string> = { coursework_change: 'Changed', office_hours: 'Office hours', teacher_contact: 'Teacher contact' };
 const COURSEWORK_KINDS: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
 const kindLabel = (k: unknown) => COURSEWORK_KINDS[String(k)] ?? String(k);
+const itemName = (i: Item) => String((i.payload as P).title ?? `${KIND_TAG[i.kind]}${i.classes ? `, ${i.classes.name}` : ''}`);
+
+/** Canvas courses default to "Don't import", so a new account's check finds nothing; say why. */
+function UnmatchedNote({ n }: { n: number }) {
+  return (
+    <span className="inbox-unmatched">
+      {n} Canvas course{n === 1 ? ' isn’t' : 's aren’t'} matched to a class yet, so {n === 1 ? 'its' : 'their'} work isn’t imported.{' '}
+      <Link to="/settings#canvas">Match {n === 1 ? 'it' : 'them'} in Settings</Link>
+    </span>
+  );
+}
 
 function Summary({ item, tz }: { item: Item; tz: string }) {
   const p = item.payload as P;
@@ -121,15 +134,18 @@ export function ReviewPage() {
   const [syncMessage, setSyncMessage] = useState('');
   // True when the list empties while the page is open, so the empty-state check draws itself only then.
   const [cleared, setCleared] = useState(false);
+  const [unmatched, setUnmatched] = useState(0);
   const count = useRef<number | null>(null);
   const [toast, setToast] = useState<Step | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
 
   const load = useCallback(async () => {
-    const [r, c] = await Promise.all([
+    const [r, c, u] = await Promise.all([
       supabase.from('review_items').select('*, classes(name, color)').eq('status', 'pending').order('created_at'),
       supabase.from('classes').select('id, name').order('name'),
+      supabase.from('canvas_courses').select('id', { count: 'exact', head: true }).is('class_id', null),
     ]);
+    setUnmatched(u.count ?? 0);
     const rows = (r.data ?? []) as Item[];
     setCleared(!!count.current && !rows.length);
     count.current = rows.length;
@@ -148,7 +164,9 @@ export function ReviewPage() {
       const edits = withEdits ? Object.fromEntries(ids.filter((id) => editing[id]).map((id) => [id, editing[id]])) : undefined;
       const r = await api<ReviewResult>('/api/review', { action, ids, edits });
       const failed = new Set(r.failed.map((f) => f.id));
-      const step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))] };
+      const step: Step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))] };
+      const one = step.ids.length === 1 && items?.find((i) => i.id === step.ids[0]);
+      if (one) step.title = itemName(one);
       if (r.failed.length) setMessage(`${r.failed.length} failed: ${r.failed[0].error}`);
       if (step.approved + step.rejected) setToast(step);
       setEditing((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id) || failed.has(id))));
@@ -183,6 +201,7 @@ export function ReviewPage() {
     try {
       const r = await api<SyncResult>('/api/canvas-sync', {});
       notifyDataChanged();
+      if (r.connected) setUnmatched(r.unmatchedCourses);
       setSyncMessage(!r.connected ? 'Canvas is not connected. Add your Calendar Feed link in Settings.' : `Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
     } catch (e) {
       setSyncMessage((e as Error).message);
@@ -216,6 +235,17 @@ export function ReviewPage() {
     }
   }
 
+  // flushSync so focus moves before the page's focus recovery sees the old button gone.
+  function startEdit(e: MouseEvent<HTMLButtonElement>, item: Item) {
+    const card = e.currentTarget.closest('.review-item');
+    flushSync(() => setEditing({ ...editing, [item.id]: { ...(item.payload as P) } }));
+    card?.querySelector<HTMLElement>('.review-editor :is(input, select, button)')?.focus();
+  }
+  function cancelEdit(id: string) {
+    flushSync(() => setEditing(Object.fromEntries(Object.entries(editing).filter(([k]) => k !== id))));
+    document.getElementById(`edit-${id}`)?.focus();
+  }
+
   const checkButton = (
     <button type="button" className="text-button" disabled={busy} onClick={checkCanvas}><Icon name="sync" size={16} />Check Canvas now</button>
   );
@@ -233,7 +263,7 @@ export function ReviewPage() {
     <div className="page">
       <div className="page-head">
         <h1 className="page-title">Inbox</h1>
-        {items.length > 0 && <span className="badge">{items.length}</span>}
+        {items.length > 0 && <span className="badge">{items.length}<span className="sr-only"> waiting</span></span>}
       </div>
       {items.length > 0 && (
         <div className="inbox-bar">
@@ -258,7 +288,7 @@ export function ReviewPage() {
           <strong className="display">All caught up</strong>
           <span>New and changed Canvas items and syllabus findings show up here.</span>
           {checkButton}
-          <span className="inbox-message" role="status">{syncMessage}</span>
+          <span className="inbox-message" role="status">{syncMessage}{unmatched > 0 && <> <UnmatchedNote n={unmatched} /></>}</span>
         </div>
       )}
       {sections.map(([key, group]) => (
@@ -270,12 +300,19 @@ export function ReviewPage() {
           <ul className="review-list">
             {group.items.map((item) => {
               const edit = editing[item.id];
-              const pastDue = item.kind === 'coursework_new' && !!(edit ?? (item.payload as P)).is_completed && 'Past due, added as done';
+              const pastDue = item.kind === 'coursework_new' && !!(edit ?? (item.payload as P)).is_completed && 'Past due, will be added as done';
               const tags = [item.source === 'syllabus' && 'From syllabus', KIND_TAG[item.kind], pastDue].filter(Boolean) as string[];
               const approve = () => decide('approve', [item.id], true);
               const reject = (e: MouseEvent<HTMLButtonElement>) => rejectOne(e, item.id);
+              // Card buttons repeat on every card; this names the item they act on.
+              const desc = `review-${item.id}`;
+              const onKeyDown = (e: KeyboardEvent) => {
+                if (e.key !== 'Escape' || !edit || !(e.target as Element).closest('.review-editor')) return;
+                e.preventDefault();
+                cancelEdit(item.id);
+              };
               return (
-                <li key={item.id} className={`card review-item${item.is_likely_duplicate ? ' dupe' : ''}`}>
+                <li key={item.id} className={`card review-item${item.is_likely_duplicate ? ' dupe' : ''}`} onKeyDown={onKeyDown}>
                   {item.is_likely_duplicate && (
                     <p className="review-dupe"><strong>Likely duplicate</strong> of “{String((item.payload as P).duplicate_title ?? 'a Canvas item')}”</p>
                   )}
@@ -284,25 +321,25 @@ export function ReviewPage() {
                       {tags.map((t) => <span key={t} className="tag">{t}</span>)}
                     </div>
                   )}
-                  <div className="review-summary"><Summary item={{ ...item, payload: (edit ?? item.payload) as Item['payload'] }} tz={tz} /></div>
+                  <div className="review-summary" id={desc}><Summary item={{ ...item, payload: (edit ?? item.payload) as Item['payload'] }} tz={tz} /></div>
                   {edit && <Editor item={item} tz={tz} classes={classes} value={edit} onChange={(v) => setEditing({ ...editing, [item.id]: v })} />}
                   <div className="actions">
                     {item.is_likely_duplicate ? (
                       <>
-                        <button type="button" className="btn small strong" disabled={busy} onClick={reject}><Icon name="eraser" size={18} />Reject</button>
-                        <button type="button" className="btn small" disabled={busy} onClick={approve}><Icon name="check" size={18} />Approve anyway</button>
+                        <button type="button" className="btn small strong" aria-describedby={desc} disabled={busy} onClick={reject}><Icon name="eraser" size={18} />Reject</button>
+                        <button type="button" className="btn small" aria-describedby={desc} disabled={busy} onClick={approve}><Icon name="check" size={18} />Approve anyway</button>
                       </>
                     ) : (
                       <>
-                        <button type="button" className="btn small strong" disabled={busy} onClick={approve}><Icon name="check" size={18} />{edit ? 'Approve with changes' : 'Approve'}</button>
-                        <button type="button" className="btn small" disabled={busy} onClick={reject}><Icon name="eraser" size={18} />Reject</button>
+                        <button type="button" className="btn small strong" aria-describedby={desc} disabled={busy} onClick={approve}><Icon name="check" size={18} />{edit ? 'Approve with changes' : 'Approve'}</button>
+                        <button type="button" className="btn small" aria-describedby={desc} disabled={busy} onClick={reject}><Icon name="eraser" size={18} />Reject</button>
                       </>
                     )}
                     <span className="spacer" />
                     {edit ? (
-                      <button type="button" className="text-button" onClick={() => setEditing(Object.fromEntries(Object.entries(editing).filter(([id]) => id !== item.id)))}>Cancel edit</button>
+                      <button type="button" className="text-button" aria-describedby={desc} onClick={() => cancelEdit(item.id)}>Cancel edit</button>
                     ) : (
-                      <button type="button" className="text-button" onClick={() => setEditing({ ...editing, [item.id]: { ...(item.payload as P) } })}><Icon name="edit" size={16} />Edit</button>
+                      <button type="button" className="text-button" id={`edit-${item.id}`} aria-describedby={desc} onClick={(e) => startEdit(e, item)}><Icon name="edit" size={16} />Edit</button>
                     )}
                   </div>
                 </li>
@@ -314,12 +351,16 @@ export function ReviewPage() {
       {items.length > 0 && (
         <div className="inbox-foot">
           {checkButton}
-          <span className="inbox-message" role="status">{syncMessage}</span>
+          <span className="inbox-message" role="status">{syncMessage}{unmatched > 0 && syncMessage && <> <UnmatchedNote n={unmatched} /></>}</span>
         </div>
       )}
       {toast && (
         <Toast key={toast.ids.join()} onClose={closeToast} ms={8000}>
-          <span>{[toast.approved && `${toast.approved} approved`, toast.rejected && `${toast.rejected} rejected`].filter(Boolean).join(', ')}</span>
+          <span>
+            {toast.title
+              ? `${toast.approved ? 'Approved' : 'Rejected'}: ${toast.title}`
+              : [toast.approved && `${toast.approved} approved`, toast.rejected && `${toast.rejected} rejected`].filter(Boolean).join(', ')}
+          </span>
           <button type="button" className="toast-action" onClick={undo}>Undo</button>
         </Toast>
       )}

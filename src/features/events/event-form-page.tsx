@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
@@ -10,6 +11,7 @@ import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
+import { withScheme } from './with-scheme';
 
 type State = {
   title: string;
@@ -36,6 +38,7 @@ export function EventFormPage({ id }: { id?: string }) {
   const [state, setState] = useState<State | null>(null);
   const [shown, setShown] = useState<Optional[]>([]);
   const [error, setError] = useState('');
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
   const date = params.get('date');
 
@@ -62,13 +65,22 @@ export function EventFormPage({ id }: { id?: string }) {
   const set = (patch: Partial<State>) => setState({ ...state, ...patch });
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
 
+  const endDate = state.multiDay ? state.endDate : state.startDate;
+  const startsAt = zonedToUtc(state.startDate, state.startTime, tz);
+  const duration = Math.round((zonedToUtc(endDate, state.endTime, tz).getTime() - startsAt.getTime()) / 60_000);
+  const badEnd = !!error && duration <= 0;
+
+  // The message sits at the bottom of the form: focus it and bring it to the middle of the screen.
+  function fail(message: string) {
+    flushSync(() => setError(message));
+    errorRef.current?.focus({ preventScroll: true });
+    errorRef.current?.scrollIntoView({ block: 'center' });
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state || !tz) return;
-    const endDate = state.multiDay ? state.endDate : state.startDate;
-    const startsAt = zonedToUtc(state.startDate, state.startTime, tz);
-    const duration = Math.round((zonedToUtc(endDate, state.endTime, tz).getTime() - startsAt.getTime()) / 60_000);
-    if (duration <= 0) return setError('The end must be after the start.');
+    if (duration <= 0) return fail('The end must be after the start.');
     const weekdays = state.repeat === 'weekly' ? (state.weekdays.length ? state.weekdays : [weekdayOf(state.startDate)]) : [];
     const row = {
       title: state.title.trim(),
@@ -80,14 +92,17 @@ export function EventFormPage({ id }: { id?: string }) {
       color: state.color,
       location: state.location.trim() || null,
       notes: state.notes.trim() || null,
-      link: state.link.trim() || null,
+      link: withScheme(state.link.trim()) || null,
     };
     setBusy(true);
     const { error } = id
       ? await supabase.from('events').update({ ...row, is_edited: true }).eq('id', id)
       : await supabase.from('events').insert(row);
     setBusy(false);
-    if (error) return setError(error.message);
+    if (error) {
+      console.error(error);
+      return fail('Couldn’t save the event. Check your connection and try again.');
+    }
     notifyDataChanged();
     navigate(`/?date=${state.startDate}`);
   }
@@ -111,7 +126,7 @@ export function EventFormPage({ id }: { id?: string }) {
       {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}
       <div className="two">
         <label>Start<input type="time" required value={state.startTime} onChange={(e) => set({ startTime: e.target.value, ...(!state.multiDay && { endTime: keepLength(state.startTime, state.endTime, e.target.value) }) })} /></label>
-        <label>End<input type="time" required value={state.endTime} onChange={(e) => set({ endTime: e.target.value })} /></label>
+        <label>End<input type="time" required aria-invalid={badEnd || undefined} aria-describedby={badEnd ? 'event-form-error' : undefined} value={state.endTime} onChange={(e) => set({ endTime: e.target.value })} /></label>
       </div>
       <label className="check-line">
         <input type="checkbox" checked={state.multiDay} onChange={(e) => set({ multiDay: e.target.checked, endDate: e.target.checked && state.endDate < state.startDate ? state.startDate : state.endDate })} />
@@ -139,15 +154,15 @@ export function EventFormPage({ id }: { id?: string }) {
       </div>
       {visible('location') && <label>Location<input autoFocus={shown.includes('location')} value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>}
       {visible('notes') && <label>Notes<textarea autoFocus={shown.includes('notes')} rows={3} value={state.notes} onChange={(e) => set({ notes: e.target.value })} /></label>}
-      {visible('link') && <label>Link<input autoFocus={shown.includes('link')} type="url" value={state.link} onChange={(e) => set({ link: e.target.value })} /></label>}
+      {visible('link') && <label>Link<input autoFocus={shown.includes('link')} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} value={state.link} onChange={(e) => set({ link: e.target.value })} /></label>}
       {OPTIONAL.some(([f]) => !visible(f)) && (
         <div className="add-chips">
           {OPTIONAL.filter(([f]) => !visible(f)).map(([f, label]) => (
-            <button key={f} type="button" className="add-chip" onClick={() => setShown([...shown, f])}><Icon name="plus" size={16} />{label}</button>
+            <button key={f} type="button" className="add-chip" onClick={() => setShown([...shown, f])}><Icon name="plus" size={16} /><span className="sr-only">Add </span>{label}</button>
           ))}
         </div>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p ref={errorRef} id="event-form-error" className="error" role="alert" tabIndex={-1}>{error}</p>}
       {id && (
         <div className="danger-zone">
           <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete event</button>

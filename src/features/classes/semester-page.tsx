@@ -6,7 +6,7 @@ import { Squiggle } from '../../components/squiggle';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassList, semesterDates, type Semester } from './classes-page';
+import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassList, SEMESTER_DATES_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
 import { isArchived } from './semesters';
 
 /** One semester, current or archived: edit its name and dates, archive or bring it back, open its classes. */
@@ -19,7 +19,7 @@ export function SemesterPage({ id }: { id: string }) {
   const [semester, setSemester] = useState<Semester | null>(null);
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).eq('id', id).single();
-    if (error) return setError(error.message);
+    if (error) return (console.error(error), setError('Couldn’t open this semester. Go back to Classes and try again.'));
     setSemester(data);
     setForm({ name: data.name, start: data.start_date, end: data.end_date });
   }, [id]);
@@ -34,14 +34,14 @@ export function SemesterPage({ id }: { id: string }) {
     setError('');
     setMessage('');
     const { error } = await supabase.from('semesters').update(patch).eq('id', id);
-    if (error) return setError(error.message);
+    if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
     setMessage(done);
     void load();
   }
 
   const save = (e: FormEvent) => {
     e.preventDefault();
-    if (form.end < form.start) return setError('The end date is before the start date.');
+    if (form.end < form.start) return (setMessage(''), setError(SEMESTER_DATES_ERROR));
     void update({ name: form.name.trim(), start_date: form.start, end_date: form.end }, 'Saved.');
   };
 
@@ -71,7 +71,7 @@ export function SemesterPage({ id }: { id: string }) {
           <label>Name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <div className="two">
             <label>Starts<input type="date" required value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></label>
-            <label>Ends<input type="date" required value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></label>
+            <label>Ends<input type="date" required min={form.start} value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></label>
           </div>
           {error && <p className="error" role="alert">{error}</p>}
           {message && <p role="status" className="form-status">{message}</p>}

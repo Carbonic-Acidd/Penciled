@@ -84,7 +84,7 @@
     --sheet-2: #373733;
     --ink: #f3eee1;
     --ink-soft: #bdb8ab;
-    --ink-faint: #a29d90;
+    --ink-faint: #aba699; /* 4.6:1 on dark paper */
     --rule: #42413d;
     --graphite: #8a8a86;
     --accent-soft: #4a4230;
@@ -397,11 +397,12 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 input:not([type='checkbox'], [type='radio'], [type='color'], [type='file']), select, textarea {
   display: block; width: 100%; min-height: 48px; padding: 11px 13px;
   font-size: var(--text-base); font-weight: 400; color: var(--ink);
-  background: var(--sheet); border: 1.5px solid var(--rule); border-radius: var(--r-control);
+  /* The edge is at least 3:1 against --paper and --sheet (WCAG 1.4.11): light 3.6/3.7:1, dark 5.4/4.8:1. */
+  background: var(--sheet); border: 1.5px solid color-mix(in srgb, var(--graphite) 85%, var(--ink)); border-radius: var(--r-control);
   -webkit-appearance: none; appearance: none;
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
-@media (hover: hover) { input:not([type='checkbox'], [type='radio'], [type='color'], [type='file']):hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--graphite) 55%, var(--rule)); } }
+@media (hover: hover) { input:not([type='checkbox'], [type='radio'], [type='color'], [type='file']):hover, select:hover, textarea:hover { border-color: var(--ink-soft); } }
 select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%), linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%); background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
 textarea { min-height: 96px; resize: vertical; line-height: 1.45; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: -1.5px; border-color: transparent; box-shadow: 0 0 0 4px var(--accent-soft); }
@@ -423,9 +424,13 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
 }
 .add-chip .icon { color: var(--ink); }
 @media (hover: hover) { .add-chip:hover { border-style: solid; border-color: var(--ink); color: var(--ink); background: var(--sheet); } }
-.pattern { border-top: 1px dashed var(--rule); padding: 14px 0 2px; }
+.pattern { border-top: 1.5px solid var(--rule); padding: 16px 0 2px; }
 .pattern:first-of-type { border-top: none; padding-top: 0; }
 .pattern .add-chips { margin-bottom: 14px; }
+.pattern-title { font-size: var(--text-sm); font-weight: 800; color: var(--ink); margin: 0 0 4px; }
+/* Errors: the field or days at fault get a red edge; the message sits next to them and gets focus. */
+.form [aria-invalid='true'], .pattern.no-days .weekdays button { border-color: var(--danger); }
+.form .error { margin: 0 0 14px; font-weight: 600; font-size: var(--text-md); scroll-margin: 88px; }
 .danger-zone { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .danger-zone .text-button { gap: 8px; min-height: 44px; padding: 6px 10px 6px 6px; margin-left: -6px; border-radius: var(--r-control); }
 @media (hover: hover) { .danger-zone .text-button:hover:not(:disabled) { background: var(--eraser-soft); text-decoration: none; } }
@@ -481,6 +486,7 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
   box-shadow: var(--shadow);
   animation: rise var(--dur-slow) var(--ease);
 }
+.modal:focus { outline: none; } /* the sheet itself takes focus on open; it is not a control */
 .modal-grip { width: 38px; height: 5px; border-radius: 3px; background: var(--rule); margin: 4px auto 6px; }
 .modal-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
 .modal-head > :first-child:not(.close) { flex: 1; min-width: 0; }
@@ -680,6 +686,10 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-day.quiet .agenda-date:not(.is-today) .day-name { color: var(--ink-soft); font-weight: 600; }
 .agenda-day.quiet .agenda-date .when::after { content: 'Nothing planned'; margin-left: 10px; color: var(--ink-faint); font-weight: 400; }
 .week, .day-view { max-width: 640px; }
+/* First run (no classes yet): one calm card that points to the Classes page. */
+.cal-start { margin-top: 16px; padding: 18px 18px 20px; max-width: 560px; }
+.cal-start h2 { font-size: var(--text-lg); font-weight: 800; }
+.cal-start p { margin: 4px 0 14px; color: var(--ink-soft); }
 
 /* Item sheet */
 .item-head { display: flex; gap: 12px; padding-top: 2px; }
@@ -799,8 +809,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .add-form .go:disabled { background: none; border-color: var(--rule); box-shadow: none; color: var(--ink-faint); opacity: 1; }
 .add-form .listening { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0 0 var(--line) var(--outline); }
 .add-hint { margin: 12px 2px 0; min-height: 28px; color: var(--ink-soft); font-size: var(--text-sm); }
-.add-manual { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 22px; }
-.add-manual .btn { justify-content: flex-start; gap: 10px; font-weight: 600; background: var(--paper); }
+.add-manual { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.add-manual .btn { flex: 1 1 auto; justify-content: flex-start; gap: 8px; padding: 0 12px; font-weight: 600; background: var(--paper); }
 .add-manual .btn .icon { color: var(--ink-soft); }
 /* Quick add preview: what the sentence will become. Dashed chips were filled in from past events. */
 .add-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -842,6 +852,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .inbox-empty strong { margin-top: 10px; font-size: var(--text-xl); color: var(--ink); }
 .inbox-empty .text-button { margin-top: 12px; }
 .inbox-empty .inbox-message { margin: 0; font-size: var(--text-sm); }
+.inbox-unmatched { display: block; margin-top: 4px; }
+.inbox-unmatched a { color: var(--action); font-weight: 600; text-underline-offset: 3px; }
 .inbox-check { width: 72px; height: 72px; overflow: visible; }
 .inbox-check .blob { fill: var(--accent); stroke: var(--outline); stroke-width: 2.5; }
 .inbox-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -865,6 +877,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .review-editor { margin-top: 12px; padding: 14px 14px 0; background: var(--sheet-2); border-radius: 12px; }
 .review-editor label { display: block; margin: 0 0 12px; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); }
 .review-editor label > input, .review-editor label > select { margin-top: 4px; }
+/* Half-width at 390px: tighter sides so the date isn't cut off under the picker icon. */
+.review-editor .two input:is([type='date'], [type='time']) { padding-inline: 8px; }
 .review-title { display: block; font-size: var(--text-lg); font-weight: 700; overflow-wrap: anywhere; }
 .review-when { display: block; color: var(--ink-soft); font-size: 0.9375rem; margin-top: 2px; }
 .review-when strong { color: var(--ink); font-weight: 700; }

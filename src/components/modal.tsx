@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icon';
 
@@ -11,12 +11,13 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
 export function Modal({ title, onClose, children, head }: { title?: string; onClose: () => void; children: ReactNode; head?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  // Read during the first render: by the time effects run, an autoFocus field inside already has focus.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
     close.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     const dialog = ref.current!;
     // An autoFocus field inside wins; otherwise focus the dialog itself so screen readers start inside it.
     if (!dialog.contains(document.activeElement)) dialog.focus();
@@ -41,9 +42,10 @@ export function Modal({ title, onClose, children, head }: { title?: string; onCl
     return () => {
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = overflow;
-      if (opener?.isConnected) opener.focus();
+      // Only on a real close (the dialog is already out of the page); StrictMode's rehearsal unmount keeps it in.
+      if (!dialog.isConnected && opener?.isConnected) opener.focus();
     };
-  }, []);
+  }, [opener]);
 
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>

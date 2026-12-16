@@ -10,6 +10,16 @@ import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
 
 const zones = Intl.supportedValuesOf('timeZone');
+const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** "America/New_York (Eastern Time)"; only for the few suggested zones, so the long list stays fast. */
+function zoneLabel(zone: string) {
+  try {
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts().find((p) => p.type === 'timeZoneName')?.value;
+    return name && name !== zone ? `${zone} (${name})` : zone;
+  } catch {
+    return zone;
+  }
+}
 
 /** A secret value in a box with a Copy button that says "Copied" for a moment. */
 function CopyBlock({ value }: { value: string }) {
@@ -129,7 +139,7 @@ export function SettingsPage() {
               <li key={c.id} className="row">
                 <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
                 <span className="row-main row-title">{c.name}</span>
-                <button type="button" className="text-button danger" onClick={(e) => void removeColor(c.id, e.currentTarget.closest('li'))}>Remove</button>
+                <button type="button" className="text-button danger" aria-label={`Remove ${c.name}`} onClick={(e) => void removeColor(c.id, e.currentTarget.closest('li'))}>Remove</button>
               </li>
             ))}
           </ul>
@@ -141,7 +151,12 @@ export function SettingsPage() {
         <div className="section-head"><h2 className="section-title">Time zone</h2></div>
         <div className="card">
           <select aria-label="Time zone" value={profile.timezone} onChange={(e) => void updateProfile({ timezone: e.target.value })}>
-            {zones.map((z) => <option key={z}>{z}</option>)}
+            <optgroup label="Suggested">
+              {[...new Set([profile.timezone, deviceZone])].map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
+            </optgroup>
+            <optgroup label="All time zones">
+              {zones.map((z) => <option key={z}>{z}</option>)}
+            </optgroup>
           </select>
         </div>
       </section>

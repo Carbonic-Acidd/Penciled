@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Tables } from '../../../shared/database.types';
 import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
@@ -19,6 +20,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   const [state, setState] = useState<State | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [error, setError] = useState('');
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const presetClass = params.get('class');
   const presetDate = params.get('date');
 
@@ -49,10 +51,17 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   const set = (patch: Partial<State>) => setState({ ...state, ...patch });
   const exam = state.kind === 'exam';
 
+  // The message sits at the bottom of the form: focus it and bring it to the middle of the screen.
+  function fail(message: string) {
+    flushSync(() => setError(message));
+    errorRef.current?.focus({ preventScroll: true });
+    errorRef.current?.scrollIntoView({ block: 'center' });
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state || !tz) return;
-    if (!state.classId) return setError(classes.length ? 'Choose a class.' : 'Add a class first: coursework belongs to a class.');
+    if (!state.classId) return fail(classes.length ? 'Choose a class.' : 'Add a class first: coursework belongs to a class.');
     const row = {
       class_id: state.classId,
       kind: state.kind,
@@ -65,7 +74,10 @@ export function CourseworkFormPage({ id }: { id?: string }) {
     const { error } = id
       ? await supabase.from('coursework').update({ ...row, is_edited: true }).eq('id', id)
       : await supabase.from('coursework').insert(row);
-    if (error) return setError(error.message);
+    if (error) {
+      console.error(error);
+      return fail('Couldn’t save it. Check your connection and try again.');
+    }
     notifyDataChanged();
     navigate(`/?date=${state.date}`);
   }
@@ -114,10 +126,10 @@ export function CourseworkFormPage({ id }: { id?: string }) {
         <label>Details<textarea autoFocus={showDetails} rows={3} value={state.details} onChange={(e) => set({ details: e.target.value })} /></label>
       ) : (
         <div className="add-chips">
-          <button type="button" className="add-chip" onClick={() => setShowDetails(true)}><Icon name="plus" size={16} />Details</button>
+          <button type="button" className="add-chip" onClick={() => setShowDetails(true)}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Details</button>
         </div>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p ref={errorRef} className="error" role="alert" tabIndex={-1}>{error}</p>}
       {id && (
         <div className="danger-zone">
           <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete {state.kind}</button>

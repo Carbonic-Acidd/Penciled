@@ -27,7 +27,7 @@ Archive and semester pages live under Classes. Class pages are full pages (deep,
 
 ## Calendar
 
-**Header:** month title (large; tapping it returns to today) · ‹ › · a Today pill that appears only when you've navigated away · Month/Week/Day segmented control · filter button · scratch pad (phone).
+**Header:** month title (large, a plain heading) · ‹ › · a Today pill that appears only when you've navigated away (the one way back, plus T) · Month/Week/Day segmented control · filter button · scratch pad (phone).
 
 **Month, phone:** the grid shows thin color bars for blocks and rings for due items, never truncated text (Apple Calendar list mode, Fantastical). Due items always come first in a day, so weekly classes can't push a deadline into "+N more" (found in usability testing). Tapping a day selects it; the agenda for the selected day and the six days after it sits under the grid. Today's date has a highlighter mark; the selected day has an ink ring.
 
@@ -57,7 +57,7 @@ Full pages with a sticky top bar: **Cancel** · title · **Save**. Single column
 
 ## Classes
 
-A list per current semester: color edge, class name, meeting summary ("Mon, Wed, Thu · 10:30am"), teacher. The semester heading has a "…" menu (Edit semester, Archive now) and a "+ Class" button. "+ Semester" and "Past semesters" (the archive) sit at the bottom.
+A list per current semester: color edge, class name, meeting summary ("Mon, Wed, Thu · 10:30am"), teacher. The semester name links to its page (edit, Archive now, Unarchive) and has a "+ Class" button beside it. "+ Semester" and "Past semesters" (the archive) sit at the bottom.
 
 **Class page** is the class's hub (Power Planner, MyStudyLife): header with color and name, when it meets, upcoming coursework (ring markers, tap to edit), then details (location, teacher, office hours, syllabus with upload).
 
@@ -72,26 +72,16 @@ Grouped sections in the order a new student needs them: Canvas (status, link, Sy
 ## Kept, moved, removed
 
 - **Removed from screen:** the always-visible quick-add bar, the six visibility checkboxes, "+ Event / + Coursework" links, Sign out in the nav, the Archive link in the Classes header, the floating scratch-pad circle. Popover menus close on an outside tap without also triggering whatever was under the tap.
-- **Moved:** visibility → filter menu; quick add → add sheet; Sign out → Settings; Archive → bottom of Classes; semester actions → "…" menu; Sync now stays in Settings only (sync is automatic).
+- **Moved:** visibility → filter menu; quick add → add sheet; Sign out → Settings; Archive → bottom of Classes; semester actions → the semester page (tap its name); Inbox "Reject all" and "Check Canvas now" → quiet buttons on the page (no menu); saving the Canvas link syncs right away.
 - **Kept:** month as home, URL-based view/date, swipe, undo toasts, only-filled-fields popups, per-date class completion.
 - **Later:** swipe approve/reject in the Inbox, dragging on touch screens, resizing blocks in the hour grid.
 
 ## Visual system
 
-**Idea: a student's planner.** Cool paper, navy ink, and one highlighter. The highlighter yellow is the only loud color and it always means "this, now": today's date, the add button, the active tab, the Inbox badge. Class colors (chosen by the user) carry everything else, as tints so text always stays readable.
+**Idea: a friendly pencil on good paper**, built from the logo (redesign of 2026-12-16; the full token table, motion rules and the color-scheme comparison are in `REDESIGN_PLAN.md` and `design/color-schemes/`). Cream paper, charcoal ink, and one pencil yellow that only fills things: the add button, primary buttons, today's date, the badge. Yellow against cream is 1.4 : 1, so yellow things carry the logo's charcoal outline, and active states also change weight or ink. Pink appears only when something is erased. Class colors (chosen by the user) carry everything else, as tints so text stays readable. Dark mode is graphite paper (`#252523`), not black.
 
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `--paper` | `#EEF1F5` | `#0F1320` | page background |
-| `--sheet` | `#FFFFFF` | `#181D2C` | surfaces, sheets, cells |
-| `--ink` | `#16203A` | `#E6EAF3` | text, primary buttons |
-| `--ink-soft` | `#5A6378` | `#98A1B5` | secondary text |
-| `--rule` | `#DCE1EA` | `#2A3144` | dividers, cell borders |
-| `--highlight` | `#FFE14A` | `#F2D544` | today, add, active tab, badge |
-| `--focus` | `#3448D6` | `#8C9BFF` | focus ring, links |
+**Type:** Atkinson Hyperlegible Next for everything you read (its digits and 1/l/I, 0/O are designed to be told apart). Headings and the wordmark use `ui-rounded` (SF Pro Rounded on Apple devices, echoing the rounded wordmark) and fall back to Atkinson 800 elsewhere. Sizes 12, 13, 15, 16, 17, 22 and 30 px; weights 400, 600 and 800.
 
-**Type:** Atkinson Hyperlegible Next (Braille Institute; free, self-hosted), chosen because a calendar is read at a glance and its digits and similar letters (1/l/I, 0/O) are designed to be told apart. One family, four sizes (13, 15, 17, 30 px), three weights (400, 600, 800). The month title is the one big typographic moment.
+**Shape:** radius follows hierarchy: 6 px chips, 10 px controls and inputs, 14 px cards, 22 px sheet tops.
 
-**Shape:** radius follows hierarchy: 6 px chips, 10 px controls and inputs, 14 px cards, 22 px sheet tops, a rounded-square "+" button.
-
-**Motion:** sheets slide up and the backdrop fades (fade only with reduced motion); nothing animates on its own.
+**Motion** (all under 300 ms, only in answer to a tap, none with reduced motion): a hand-drawn pencil underline draws under the active view and tab; rings get a drawn charcoal tick when done; removed rows are wiped by a pink eraser band; a graphite squiggle draws itself while data loads (only after 300 ms); sheets slide up.
