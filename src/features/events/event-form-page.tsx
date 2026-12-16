@@ -108,7 +108,7 @@ export function EventFormPage({ id }: { id?: string }) {
   }
 
   async function remove() {
-    if (!id || !confirm('Delete this event?')) return;
+    if (!id || !confirm(state?.repeat === 'weekly' ? 'Delete this event? It repeats weekly, so every week is removed. This can’t be undone.' : 'Delete this event? This can’t be undone.')) return;
     await supabase.from('events').delete().eq('id', id);
     notifyDataChanged();
     navigate('/');
