@@ -56,6 +56,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // The added item's color: the Undo button is filled with it.
   const [color, setColor] = useState('');
   const [error, setError] = useState('');
+  const hasError = useRef(false);
+  useEffect(() => {
+    hasError.current = !!error;
+  }, [error]);
   // Voice: stop() ends listening and adds what was heard, cancel() drops it; heardAt drives the voice line.
   const voice = useRef<{ stop: () => void; cancel: () => void } | null>(null);
   const heardAt = useRef(0);
@@ -158,6 +162,19 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     notifyDataChanged();
   }
 
+  // The phone keyboard's callbacks stay the same function for the sheet's life, so typing never re-renders its keys.
+  const mic = () => (listening ? voice.current?.stop() : listen());
+  const latest = useRef({ add, mic });
+  useLayoutEffect(() => {
+    latest.current = { add, mic };
+  });
+  const typed = useCallback((t: string) => {
+    setText(t);
+    if (hasError.current) setError('');
+  }, []);
+  const addTyped = useCallback((t: string) => void latest.current.add(t), []);
+  const toggleMic = useCallback(() => latest.current.mic(), []);
+
   // Words show in the field as they are heard; the sentence is added when speech ends (a pause, or the mic tapped again).
   function listen() {
     if (!Speech) return;
@@ -214,7 +231,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               enterKeyHint="done"
               autoComplete="off"
               value={text}
-              onChange={(e) => (setText(e.target.value), setError(''))}
+              onChange={(e) => typed(e.target.value)}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
             />
@@ -241,14 +258,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
             )}
           </div>
           {ownKeys && (
-            <SketchKeyboard
-              text={text}
-              input={input}
-              onText={(t) => (setText(t), setError(''))}
-              onAdd={() => void add(text)}
-              onMic={Speech && (() => (listening ? voice.current?.stop() : listen()))}
-              listening={listening}
-            />
+            <SketchKeyboard input={input} onText={typed} onAdd={addTyped} onMic={Speech && toggleMic} listening={listening} />
           )}
           <div className="add-manual">
             <Link to={`/events/new${dateQuery}`} className="btn"><Icon name="calendar" size={18} />Event</Link>
