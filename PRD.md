@@ -142,7 +142,7 @@ v1 has these item types: **classes**, **coursework** (assignments, quizzes, exam
 
 ### Semester archive
 
-- When a semester ends, its classes and coursework move to an archive.
+- A semester moves to the archive when the user archives it (not automatically when it ends). It can also be deleted, with its classes and coursework, after a double confirmation.
 - Archived semesters stay viewable but leave the main pages uncluttered.
 - Any semester, current or archived, can be opened to see its classes and edit its name and dates, or to archive or unarchive it.
 

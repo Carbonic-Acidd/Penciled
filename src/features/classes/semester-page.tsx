@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
-import { todayIn } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { Link } from '../../lib/router';
+import { notifyDataChanged } from '../../lib/data-events';
+import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassGrid, SEMESTER_DATES_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
-import { isArchived } from './semesters';
 
-/** One semester, current or archived: edit its name and dates, archive or bring it back, open its classes. */
+/** One semester, current or archived: edit its name and dates, archive, bring it back or delete it, open its classes. */
 export function SemesterPage({ id }: { id: string }) {
   const tz = useProfile()?.timezone;
   const [form, setForm] = useState({ name: '', start: '', end: '' });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState(false); // step 1 of 2: the delete box is open
+  const [typed, setTyped] = useState(''); // step 2: the semester's name, typed to confirm
 
   const [semester, setSemester] = useState<Semester | null>(null);
   const [now, setNow] = useState(0);
@@ -29,8 +30,8 @@ export function SemesterPage({ id }: { id: string }) {
 
   if (error && !semester) return <div className="page"><p className="error">{error}</p></div>;
   if (!semester || !tz) return <Squiggle />;
-  const today = todayIn(tz);
-  const archived = isArchived(semester, today);
+  const archived = semester.is_archived;
+  const n = semester.classes.length;
 
   async function update(patch: Partial<Tables<'semesters'>>, done: string) {
     setError('');
@@ -39,6 +40,21 @@ export function SemesterPage({ id }: { id: string }) {
     if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
     setMessage(done);
     void load();
+  }
+
+  async function remove() {
+    if (typed.trim() !== semester!.name.trim()) return;
+    setError('');
+    // Read the syllabus paths first: the delete cascades to the classes, their meetings, coursework and review items.
+    const { data: files, error: readError } = await supabase.from('classes').select('syllabus_path').eq('semester_id', id);
+    if (readError) return (console.error(readError), setError('Couldn’t delete the semester. Check your connection and try again.'));
+    const { error } = await supabase.from('semesters').delete().eq('id', id);
+    if (error) return (console.error(error), setError('Couldn’t delete the semester. Check your connection and try again.'));
+    const paths = (files ?? []).flatMap((f) => f.syllabus_path ?? []);
+    // After the rows are gone, so a failed storage call can only leave an orphan file, never a class without its PDF.
+    if (paths.length) await supabase.storage.from('syllabi').remove(paths);
+    notifyDataChanged();
+    navigate('/classes');
   }
 
   const save = (e: FormEvent) => {
@@ -50,13 +66,10 @@ export function SemesterPage({ id }: { id: string }) {
   return (
     <div className="page">
       <Link to={archived ? '/archive' : `/classes?semester=${semester.id}`} className="back-link">
-        <Icon name="left" size={18} />{archived ? 'Past semesters' : 'Classes'}
+        <Icon name="left" size={18} />{archived ? 'Archived' : 'Classes'}
       </Link>
       <div className="page-head"><h1 className="page-title display">{semester.name}</h1></div>
-      <p className="page-sub">
-        {semesterDates(semester)}
-        {archived && (semester.is_archived ? ', archived' : ', archived because it has ended')}
-      </p>
+      <p className="page-sub">{semesterDates(semester)}{archived && ', archived'}</p>
 
       <section className="section">
         <div className="section-head">
@@ -80,11 +93,30 @@ export function SemesterPage({ id }: { id: string }) {
           <div className="actions group-actions">
             <button type="submit" className="btn primary">Save</button>
             <span className="spacer" />
-            {!archived && <button type="button" className="btn" onClick={() => confirm(ARCHIVE_CONFIRM) && update({ is_archived: true }, 'Archived.')}>Archive now</button>}
-            {semester.is_archived && <button type="button" className="btn" onClick={() => update({ is_archived: false }, semester.end_date < today ? 'Unarchived, but it has ended, so it stays in Past semesters. Move the end date later to bring it back.' : 'Moved back to Classes.')}>Unarchive</button>}
+            {archived
+              ? <button type="button" className="btn" onClick={() => update({ is_archived: false }, 'Moved back to Classes.')}><Icon name="archive" size={18} />Unarchive</button>
+              : <button type="button" className="btn" onClick={() => confirm(ARCHIVE_CONFIRM) && update({ is_archived: true }, 'Archived.')}><Icon name="archive" size={18} />Archive</button>}
           </div>
-          {archived && !semester.is_archived && <p className="muted small">To move it back to Classes, set the end date to today or later.</p>}
         </form>
+        {/* Delete takes two steps: open this box (which says what goes), then type the semester's name. */}
+        <div className="danger-zone">
+          {!deleting ? (
+            <button type="button" className="text-button danger" onClick={() => setDeleting(true)}><Icon name="eraser" size={18} />Delete semester</button>
+          ) : (
+            <form className="form delete-box" aria-labelledby="delete-semester-title" onSubmit={(e) => (e.preventDefault(), void remove())}>
+              <strong id="delete-semester-title">Delete {semester.name} forever?</strong>
+              <p>
+                {n === 0 ? 'It has no classes.' : `This also deletes ${n === 1 ? 'its class' : `its ${n} classes`}, with their coursework and syllabi, from the calendar.`}
+                {' '}This can’t be undone. To keep them, archive the semester instead.
+              </p>
+              <label>Type “{semester.name}” to confirm<input value={typed} autoFocus autoComplete="off" onChange={(e) => setTyped(e.target.value)} /></label>
+              <div className="actions">
+                <button type="submit" className="btn danger" disabled={typed.trim() !== semester.name.trim()}><Icon name="eraser" size={18} />Delete forever</button>
+                <button type="button" className="btn" onClick={() => (setDeleting(false), setTyped(''))}>Cancel</button>
+              </div>
+            </form>
+          )}
+        </div>
       </section>
     </div>
   );

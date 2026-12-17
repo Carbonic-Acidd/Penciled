@@ -47,22 +47,50 @@ export function useLiveRefresh(signedIn: boolean) {
   }, [signedIn]);
 }
 
-/** Pending Inbox items, and how many arrived since the last check (`news`; 0 on the first load, so opening the app is quiet). */
+/** A tab or Home Screen app hidden at least this long counts as re-opened (shorter is plain tab switching). */
+const REOPEN_AFTER_MS = 30 * 60_000;
+
+/**
+ * Pending Inbox items, plus `news` for the Inbox notice: how many arrived since the last check (`isNew`), or, when
+ * the app opens or comes back after REOPEN_AFTER_MS hidden, a reminder of how many are waiting.
+ */
 export function usePendingReviewCount(signedIn: boolean) {
   const [count, setCount] = useState(0);
-  const [news, setNews] = useState<{ added: number; id: number } | null>(null);
+  const [news, setNews] = useState<{ count: number; isNew: boolean; id: number } | null>(null);
   const last = useRef<number | null>(null);
+  const remind = useRef(true);
   const load = useCallback(async () => {
-    if (!signedIn) return;
+    if (!signedIn) {
+      // Signed out: the next sign-in (maybe another user) starts fresh with a reminder.
+      remind.current = true;
+      last.current = null;
+      return;
+    }
     const { count: n, error } = await supabase.from('review_items').select('id', { count: 'exact', head: true }).eq('status', 'pending');
     if (error) return;
     const next = n ?? 0;
-    if (last.current !== null && next > last.current) setNews({ added: next - last.current, id: Date.now() });
+    if (remind.current) {
+      remind.current = false;
+      if (next > 0) setNews({ count: next, isNew: false, id: Date.now() });
+    } else if (last.current !== null && next > last.current) setNews({ count: next - last.current, isNew: true, id: Date.now() });
     last.current = next;
     setCount(next);
   }, [signedIn]);
   useEffect(() => void load(), [load]);
   useDataChanged(load);
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt >= REOPEN_AFTER_MS) {
+        hiddenAt = 0;
+        remind.current = true;
+        void load();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [load]);
   const clearNews = useCallback(() => setNews(null), []);
   return { count, news, clearNews };
 }

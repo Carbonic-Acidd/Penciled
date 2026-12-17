@@ -127,7 +127,7 @@ export function App() {
         </nav>
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
-      {news && !onInbox && <InboxNotice key={news.id} added={news.added} onClose={clearNews} />}
+      {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
   );
 }

@@ -46,7 +46,7 @@ Live at https://penciledd.vercel.app (Vercel builds every push to `main`).
 - Learned defaults: from past events with the same normalized name, fill location and duration from the most common value, and time only if every past event used the same time.
 - Quick-add endpoint `POST /api/quick-add` with a per-user bearer token. Quick-add and ICS tokens are stored hashed, separate per purpose, and resettable.
 - Undo deletes the created item; available from the toast and the item popup until the item is edited.
-- Semesters archive automatically after their end date, plus a manual "Archive now". Archived items still show on the calendar; they leave the Classes page and appear on an Archive page. Every semester, current or archived, opens on its own page to edit, archive or unarchive.
+- Semesters archive only by hand ("Archive", from the semester's … menu or page); there is no automatic archiving after the end date. Every unarchived semester has a tab on Classes, by start date; archived ones appear on the Archived page and still show on the calendar. Every semester opens on its own page to edit, archive, unarchive or delete (delete asks twice: open the box, then type the name; it removes its classes and their coursework).
 - Per-user timezone, default America/New_York. Weeks start Sunday.
 - ICS: classes and weekly events use RRULE + EXDATE (EXDATE removes completed occurrences).
 - PWA manifest and service worker now; push subscriptions stored; push sending is stubbed to the log until VAPID keys are set.

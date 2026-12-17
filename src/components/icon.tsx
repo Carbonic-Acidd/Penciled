@@ -18,6 +18,7 @@ const PATHS = {
   up: 'M12 19V5M6 11l6-6 6 6',
   eraser: 'M9 20h11M4.6 14.6l7.8-7.8a2 2 0 0 1 2.8 0l3.5 3.5a2 2 0 0 1 0 2.8l-6.4 6.4a2 2 0 0 1-1.4.5H8.6a2 2 0 0 1-1.4-.6l-2.6-2.6a2 2 0 0 1 0-2.6zM8.8 10.4l4.8 4.8',
   sync: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
+  archive: 'M4 5h16v4H4zM5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4',
 } as const;
 
 export type IconName = keyof typeof PATHS;

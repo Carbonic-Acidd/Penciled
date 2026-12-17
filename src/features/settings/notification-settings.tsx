@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
 function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
@@ -11,7 +11,14 @@ export function NotificationSettings() {
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-  const [message, setMessage] = useState(supported && Notification.permission === 'granted' ? 'Notifications are allowed on this device.' : '');
+  const [message, setMessage] = useState('');
+  const [on, setOn] = useState(false);
+
+  useEffect(() => {
+    if (!supported) return;
+    navigator.serviceWorker.getRegistration().then((reg) => reg?.pushManager.getSubscription())
+      .then((sub) => setOn(!!sub && Notification.permission === 'granted'), () => {});
+  }, [supported]);
 
   async function enable() {
     try {
@@ -29,7 +36,23 @@ export function NotificationSettings() {
         { onConflict: 'user_id,endpoint' },
       );
       if (error) throw error;
+      setOn(true);
       setMessage('Notifications are on for this device.');
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
+  }
+
+  async function disable() {
+    try {
+      const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+      if (sub) {
+        const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+        if (error) throw error;
+        await sub.unsubscribe();
+      }
+      setOn(false);
+      setMessage('Notifications are off for this device.');
     } catch (e) {
       setMessage((e as Error).message);
     }
@@ -48,7 +71,7 @@ export function NotificationSettings() {
                 : 'This browser doesn’t support notifications.'}
           </span>
         </span>
-        {supported && <button type="button" className="btn small" onClick={enable}>Turn on</button>}
+        {supported && <button type="button" className="btn small" onClick={on ? disable : enable}>{on ? 'Turn off' : 'Turn on'}</button>}
       </div>
       {message && <p className="setting-text" role="status">{message}</p>}
     </div>

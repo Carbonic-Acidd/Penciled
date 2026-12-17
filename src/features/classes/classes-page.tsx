@@ -4,14 +4,13 @@ import { todayIn, utcToZoned } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
-import { useDataChanged } from '../../lib/data-events';
+import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
 import { formatDate } from '../../lib/format';
 import { Link, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { dayLabel, localDue, meetingLabel, nextMeeting, splitName } from './class-info';
 import { newClassFromSyllabus } from './class-form-page';
-import { isArchived } from './semesters';
 
 /** Class columns for a notebook card; shared by the Classes, semester and archive pages. */
 export const CLASS_FIELDS =
@@ -22,7 +21,7 @@ type ClassSummary = Pick<Tables<'classes'>, 'id' | 'name' | 'color' | 'teacher' 
 };
 export type Semester = Tables<'semesters'> & { classes: ClassSummary[] };
 
-export const ARCHIVE_CONFIRM = 'Archive this semester? Its classes move to Past semesters and stay on the calendar.';
+export const ARCHIVE_CONFIRM = 'Archive this semester? Its tab moves to Archived and its classes stay on the calendar.';
 
 /** "Sep 2 – Dec 18, 2026"; "Dec 1, 2026 – Apr 30, 2027" when the years differ. */
 export const semesterDates = (s: Pick<Tables<'semesters'>, 'start_date' | 'end_date'>) =>
@@ -118,10 +117,23 @@ export function ClassesPage() {
 
   if (!tz || !semesters) return <Squiggle />;
   const today = todayIn(tz);
-  const current = semesters.filter((s) => !isArchived(s, today));
-  const pastCount = semesters.length - current.length;
-  // The tab in the URL, else the semester under way, else the next one.
-  const selected = current.find((s) => s.id === picked) ?? current.find((s) => s.start_date <= today) ?? current[0];
+  // Every semester gets a tab, by start date, until it's archived by hand.
+  const current = semesters.filter((s) => !s.is_archived);
+  const archivedCount = semesters.length - current.length;
+  // The tab in the URL, else the semester under way, else the next one, else the latest.
+  const selected = current.find((s) => s.id === picked)
+    ?? current.find((s) => s.start_date <= today && today <= s.end_date)
+    ?? current.find((s) => s.start_date > today)
+    ?? current[current.length - 1];
+
+  async function archive(s: Semester) {
+    if (!confirm(ARCHIVE_CONFIRM)) return;
+    const { error } = await supabase.from('semesters').update({ is_archived: true }).eq('id', s.id);
+    if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
+    setError('');
+    notifyDataChanged();
+    void load();
+  }
 
   async function addSemester(e: FormEvent) {
     e.preventDefault();
@@ -138,26 +150,47 @@ export function ClassesPage() {
     <div className="page wide classes-page">
       <div className="classes-bar">
         <h1 className="classes-bar-title display">Classes</h1>
-        {(current.length > 0 || pastCount > 0) && (
+        {(current.length > 0 || archivedCount > 0) && (
           <nav className="semester-tabs" aria-label="Semesters">
             {current.map((s) => (
               <Link key={s.id} to={`/classes?semester=${s.id}`} className="semester-tab" aria-current={s === selected ? 'page' : undefined}>{s.name}</Link>
             ))}
-            {pastCount > 0 && <Link to="/archive" className="semester-tab">Past</Link>}
+            {archivedCount > 0 && <Link to="/archive" className="semester-tab">Archived</Link>}
           </nav>
         )}
-        <span className="spacer" />
-        <Menu label="Semester options" button={<Icon name="more" />}>
-          {(close) => (
-            <>
-              {selected && <p className="menu-title">{selected.name}: {semesterDates(selected)}</p>}
-              {selected && <Link to={`/semesters/${selected.id}`} className="menu-item"><Icon name="edit" size={18} />Edit or archive {selected.name}</Link>}
-              <button type="button" className="menu-item" onClick={() => (close(), setAdding(true))}><Icon name="plus" size={18} />Add semester</button>
-            </>
-          )}
-        </Menu>
-        {selected && <Link to={`/classes/new?semester=${selected.id}`} className="btn primary small"><Icon name="plus" size={16} />New class</Link>}
       </div>
+
+      {selected && (
+        // The selected semester's header: name, dates and its options on the left; New class (into this semester) on the right.
+        <div className="semester-row">
+          <div className="semester-row-name">
+            <h2 className="display">{selected.name}</h2>
+            <span className="semester-row-dates">{semesterDates(selected)}</span>
+          </div>
+          <Menu label={`${selected.name} options`} button={<Icon name="more" />} className="menu-start">
+            {(close) => (
+              <>
+                <Link to={`/semesters/${selected.id}`} className="menu-item rich">
+                  <span className="menu-icon"><Icon name="edit" size={18} /></span>
+                  <span className="menu-text">Edit semester<small>Name, dates, or delete it</small></span>
+                </Link>
+                <button type="button" className="menu-item rich" onClick={() => (close(), void archive(selected))}>
+                  <span className="menu-icon"><Icon name="archive" size={18} /></span>
+                  <span className="menu-text">Archive semester<small>Hides its tab; classes stay on the calendar</small></span>
+                </button>
+                <hr className="menu-sep" />
+                <button type="button" className="menu-item rich" onClick={() => (close(), setAdding(true))}>
+                  <span className="menu-icon"><Icon name="plus" size={18} /></span>
+                  <span className="menu-text">Add semester<small>A new term with its own tab</small></span>
+                </button>
+              </>
+            )}
+          </Menu>
+          <span className="spacer" />
+          <Link to={`/classes/new?semester=${selected.id}`} className="btn primary"><Icon name="plus" size={18} />New class</Link>
+        </div>
+      )}
+      {error && !adding && <p className="error" role="alert">{error}</p>}
 
       {adding && (
         <form className="form group" onSubmit={addSemester}>

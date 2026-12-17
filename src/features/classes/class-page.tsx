@@ -94,8 +94,6 @@ export function ClassPage({ id }: { id: string }) {
     <div className="page wide class-page" style={{ '--c': cls.color } as CSSProperties}>
       <div className="class-bar">
         <Link to={`/classes?semester=${cls.semester_id}`} className="back-link"><Icon name="left" size={18} />Classes</Link>
-        <span className="spacer" />
-        <Link to={`/coursework/new?class=${cls.id}`} className="text-button"><Icon name="plus" size={18} />Coursework</Link>
       </div>
 
       <div className="class-layout">
@@ -137,9 +135,12 @@ export function ClassPage({ id }: { id: string }) {
         </aside>
 
         <section className="class-work" aria-label="Coursework">
-          <div className="work-tabs" role="group" aria-label="Show coursework">
-            <button type="button" className="work-tab" aria-pressed={!showDone} onClick={() => setShowDone(false)}>To do <span className="work-count">{todoCount}</span></button>
-            <button type="button" className="work-tab" aria-pressed={showDone} onClick={() => setShowDone(true)}>Done <span className="work-count">{coursework.length - todoCount}</span></button>
+          <div className="work-head">
+            <div className="work-tabs" role="group" aria-label="Show coursework">
+              <button type="button" className="work-tab" aria-pressed={!showDone} onClick={() => setShowDone(false)}>To do <span className="work-count">{todoCount}</span></button>
+              <button type="button" className="work-tab" aria-pressed={showDone} onClick={() => setShowDone(true)}>Done <span className="work-count">{coursework.length - todoCount}</span></button>
+            </div>
+            <Link to={`/coursework/new?class=${cls.id}`} className="btn primary small"><Icon name="plus" size={18} />Coursework</Link>
           </div>
           {groups.map((g) => (
             <div key={g.title} className="work-group">

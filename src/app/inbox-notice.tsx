@@ -5,12 +5,13 @@ import { announce } from '../components/toast';
 import { Link } from '../lib/router';
 
 /**
- * "New in your Inbox", bottom right: slides in, a bar runs down for 3 seconds (paused while pointed at or
- * focused), then it slides out and calls onClose.
+ * "N new items in your Inbox" (or, as a reminder, "N items waiting in your Inbox"), bottom right: slides in, a bar
+ * runs down for 3 seconds (paused while pointed at or focused), then it slides out and calls onClose.
  */
-export function InboxNotice({ added, onClose }: { added: number; onClose: () => void }) {
+export function InboxNotice({ count, isNew, onClose }: { count: number; isNew: boolean; onClose: () => void }) {
   const [leaving, setLeaving] = useState(false);
-  const text = `${added} new ${added === 1 ? 'item' : 'items'} in your Inbox`;
+  const items = count === 1 ? 'item' : 'items';
+  const text = isNew ? `${count} new ${items} in your Inbox` : `${count} ${items} waiting in your Inbox`;
   useEffect(() => announce(text), [text]);
   return createPortal(
     <div
