@@ -47,7 +47,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const overdue = items.filter((i) => new Date(i.due_at) < now).length;
 
   return (
-    <section className={`due due-${variant}`} aria-label="Due soon">
+    <section className={`due due-${variant}`} aria-label="Due soon" data-settle>
       <h2 className="due-title">
         Due soon
         {overdue > 0 && <span className="due-overdue">{overdue} overdue</span>}
@@ -59,7 +59,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
           const late = due < now;
           const day = utcToZoned(due, tz).date;
           return (
-            <li key={i.id} style={{ '--c': i.classes?.color ?? DEFAULT_COLOR } as CSSProperties}>
+            <li key={i.id} data-item-id={i.id} style={{ '--c': i.classes?.color ?? DEFAULT_COLOR } as CSSProperties}>
               <button type="button" className="due-open" onClick={() => openDue(day, i.id)}>
                 <span className="due-name">{i.title}</span>
                 <span className={`due-when${late ? ' late' : ''}`}>{late ? `Overdue, ${formatDate(day, { month: 'short', day: 'numeric' })}` : when(due)}</span>
