@@ -103,7 +103,7 @@ export function App() {
       <ProfileTheme />
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
-        <div className="brand"><LogoMark size={30} /><span className="wordmark display">penciled</span></div>
+        <div className="brand"><LogoMark size={36} /><span className="wordmark display">penciled</span></div>
         {wide && <QuickAdd variant="sidebar" />}
         <nav aria-label="Main">
           {tabs.map((t, i) => {

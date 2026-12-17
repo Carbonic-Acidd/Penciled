@@ -1,30 +1,166 @@
-// Renders design/mark.svg and design/mark-small.svg into the favicons, Apple touch icon and PWA icons in public/.
+// Cuts the pencil-p and its squiggle out of design/Polished Penciled Logo on Cream.png and writes the in-app logo
+// (src/components/logo.png, logo-dark.png) and the favicon, Apple touch icon and PWA icons in public/.
 // Run with `npm run icons` (uses Playwright's Chromium; install it once with `npm run e2e:install`).
+/* global console, document, Image, ImageData -- the page.evaluate part runs in Chromium */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import { chromium } from '@playwright/test';
 
 const root = new URL('../', import.meta.url);
-const read = (path) => readFileSync(new URL(path, root));
-const write = (name, data) => writeFileSync(new URL(`public/${name}`, root), data);
-const mark = read('design/mark.svg');
-const small = read('design/mark-small.svg'); // thicker outline, no eraser: for 32px and below
+const write = (path, data) => writeFileSync(new URL(path, root), data);
+const logo = readFileSync(new URL('design/Polished Penciled Logo on Cream.png', root)).toString('base64');
 const cream = '#FCF8EC';
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 600, height: 600 } });
+const page = await browser.newPage();
+const out = await page.evaluate(
+  async ({ logo, cream }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${logo}`;
+    await img.decode();
+    const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
-// The mark at `scale` of a size×size canvas; transparent unless a background is given (iOS shows transparency as black).
-async function png(svg, size, scale = 1, background) {
-  const s = Math.round(size * scale);
-  await page.setContent(
-    `<body style="margin:0;width:${size}px;height:${size}px;display:grid;place-items:center;background:${background ?? 'transparent'}">` +
-      `<img width="${s}" height="${s}" src="data:image/svg+xml;base64,${svg.toString('base64')}"></body>`,
-  );
-  return page.screenshot({ clip: { x: 0, y: 0, width: size, height: size }, omitBackground: !background });
-}
+    // The mark (pencil + squiggle) sits left of the wordmark, which starts at x≈1500 in the 4400×1440 original.
+    const src = canvas(img.width, img.height).getContext('2d', { willReadFrequently: true });
+    src.drawImage(img, 0, 0);
+    const all = src.getImageData(0, 0, img.width, img.height).data;
+    const bg = [all[0], all[1], all[2]];
+    const off = (x, y) => (y * img.width + x) * 4;
+    const diff = (d, i) => Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]);
+    let x0 = Infinity, y0 = Infinity, x1 = 0, y1 = 0;
+    for (let y = 0; y < img.height; y++)
+      for (let x = 0; x < 1460; x++)
+        if (diff(all, off(x, y)) > 40) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const pad = 8;
+    const w = x1 - x0 + 1 + 2 * pad, h = y1 - y0 + 1 + 2 * pad;
+    const cut = src.getImageData(x0 - pad, y0 - pad, w, h);
+    const d = cut.data;
+    const n = w * h;
+
+    // Paper = background-coloured pixels reachable from the edge or from inside the p's loop (its hole is enclosed).
+    const paper = new Uint8Array(n);
+    const near = (p) => diff(d, p * 4) < 30;
+    const stack = [];
+    for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+    for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+    // The paper pixel nearest the loop's middle seeds the hole.
+    let hole = -1, best = Infinity;
+    const hx = Math.round(w * 0.6), hy = Math.round(h * 0.3);
+    for (let y = hy - 80; y < hy + 80; y++)
+      for (let x = hx - 120; x < hx + 120; x++) {
+        const p = y * w + x, dist = (x - hx) ** 2 + (y - hy) ** 2;
+        if (near(p) && dist < best) { best = dist; hole = p; }
+      }
+    if (hole >= 0) stack.push(hole);
+    while (stack.length) {
+      const p = stack.pop();
+      if (paper[p] || !near(p)) continue;
+      paper[p] = 1;
+      const x = p % w;
+      if (x > 0) stack.push(p - 1);
+      if (x < w - 1) stack.push(p + 1);
+      if (p >= w) stack.push(p - w);
+      if (p < n - w) stack.push(p + w);
+    }
+
+    // Distance (in steps, up to 6) from paper, so the soft edge can borrow its colour from solid ink just inside it.
+    const dist = new Uint8Array(n).fill(255);
+    let ring = [];
+    for (let p = 0; p < n; p++) if (paper[p]) { dist[p] = 0; ring.push(p); }
+    for (let k = 1; k <= 6; k++) {
+      const next = [];
+      for (const p of ring) {
+        const x = p % w;
+        for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w])
+          if (q >= 0 && q < n && dist[q] === 255) { dist[q] = k; next.push(q); }
+      }
+      ring = next;
+    }
+    const edge = 3;
+    const solid = new Uint8ClampedArray(d); // colours before the edge is touched
+    for (let p = 0; p < n; p++) {
+      const i = p * 4;
+      if (paper[p]) { d[i + 3] = 0; continue; }
+      if (dist[p] > edge) continue;
+      // Nearest solid ink pixel (beyond the edge band) is the colour this pixel is a mix of, with the paper.
+      const x = p % w, y = (p - x) / w;
+      let fg = -1, fd = Infinity;
+      for (let dy = -8; dy <= 8; dy++)
+        for (let dx = -8; dx <= 8; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const q = yy * w + xx;
+          if (dist[q] > edge) {
+            const dd = dx * dx + dy * dy;
+            if (dd < fd) { fd = dd; fg = q; }
+          }
+        }
+      if (fg < 0) continue;
+      const f = [solid[fg * 4], solid[fg * 4 + 1], solid[fg * 4 + 2]];
+      const span = (f[0] - bg[0]) ** 2 + (f[1] - bg[1]) ** 2 + (f[2] - bg[2]) ** 2;
+      if (span < 900) continue;
+      const a = Math.min(1, Math.max(0, ((d[i] - bg[0]) * (f[0] - bg[0]) + (d[i + 1] - bg[1]) * (f[1] - bg[1]) + (d[i + 2] - bg[2]) * (f[2] - bg[2])) / span));
+      d[i] = f[0]; d[i + 1] = f[1]; d[i + 2] = f[2]; d[i + 3] = Math.round(a * 255);
+    }
+    const light = canvas(w, h);
+    light.getContext('2d').putImageData(cut, 0, 0);
+
+    // Dark paper: the charcoal outline and lead go near-black so they still frame the pencil (charcoal melts into it).
+    const darkData = new ImageData(new Uint8ClampedArray(d), w, h);
+    const dd = darkData.data;
+    const black = [21, 21, 20];
+    for (let i = 0; i < dd.length; i += 4) {
+      const hi = Math.max(dd[i], dd[i + 1], dd[i + 2]), lo = Math.min(dd[i], dd[i + 1], dd[i + 2]);
+      if (hi - lo > 30) continue; // coloured: pencil, eraser
+      const t = Math.min(1, Math.max(0, (125 - hi) / 50)); // 1 for the charcoal, 0 from the squiggle's gray up
+      for (let k = 0; k < 3; k++) dd[i + k] = dd[i + k] * (1 - t) + black[k] * t;
+    }
+    const dark = canvas(w, h);
+    dark.getContext('2d').putImageData(darkData, 0, 0);
+
+    // Halve repeatedly, then one last smooth step: a single big downscale goes grainy.
+    function scaled(source, sw, sh, background, size = 0) {
+      let cur = source;
+      while (cur.width / 2 > sw) {
+        const half = canvas(Math.round(cur.width / 2), Math.round(cur.height / 2));
+        const g = half.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(cur, 0, 0, half.width, half.height);
+        cur = half;
+      }
+      const W = size || sw, H = size || sh;
+      const c = canvas(W, H);
+      const g = c.getContext('2d');
+      if (background) { g.fillStyle = background; g.fillRect(0, 0, W, H); }
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(cur, Math.round((W - sw) / 2), Math.round((H - sh) / 2), sw, sh);
+      return c.toDataURL('image/png').split(',')[1];
+    }
+    // The mark at `scale` of a size×size square; iOS shows transparency as black, so Home Screen icons get paper.
+    const icon = (size, scale, background) => {
+      const fit = Math.min(size * scale / w, size * scale / h);
+      return scaled(light, Math.round(w * fit), Math.round(h * fit), background, size);
+    };
+    const inApp = 240; // tall enough for the 72px login logo on a 3x screen
+    const appW = Math.round(w * inApp / h);
+    return {
+      ratio: w / h,
+      'src/components/logo.png': scaled(light, appW, inApp),
+      'src/components/logo-dark.png': scaled(dark, appW, inApp),
+      favicon16: icon(16, 1),
+      favicon32: icon(32, 1),
+      favicon48: icon(48, 1),
+      'public/apple-touch-icon.png': icon(180, 0.74, cream),
+      'public/pwa-192.png': icon(192, 0.78, cream),
+      'public/pwa-512.png': icon(512, 0.78, cream),
+      'public/pwa-maskable-512.png': icon(512, 0.62, cream), // inside the maskable safe-zone circle
+    };
+  },
+  { logo, cream },
+);
+await browser.close();
 
 // ICO = 6-byte header + one 16-byte directory entry per image, followed by the PNGs as-is.
 function ico(images) {
@@ -45,17 +181,10 @@ function ico(images) {
   return Buffer.concat([head, ...images.map((image) => image.data)]);
 }
 
-const favicon = ico([
-  { size: 16, data: await png(small, 16) },
-  { size: 32, data: await png(small, 32) },
-  { size: 48, data: await png(mark, 48) },
-]);
+const png = (b64) => Buffer.from(b64, 'base64');
+const favicon = ico([16, 32, 48].map((size) => ({ size, data: png(out[`favicon${size}`]) })));
 // Every directory entry must point at a PNG signature.
 for (let i = 0; i < favicon.readUInt16LE(4); i++) assert.equal(favicon.readUInt32BE(favicon.readUInt32LE(6 + 16 * i + 12)), 0x89504e47);
-write('favicon.ico', favicon);
-copyFileSync(new URL('design/mark-small.svg', root), new URL('public/favicon.svg', root));
-write('apple-touch-icon.png', await png(mark, 180, 0.7, cream));
-write('pwa-192.png', await png(mark, 192, 0.75, cream));
-write('pwa-512.png', await png(mark, 512, 0.75, cream));
-write('pwa-maskable-512.png', await png(mark, 512, 0.6, cream)); // inside the maskable safe-zone circle
-await browser.close();
+write('public/favicon.ico', favicon);
+for (const [path, data] of Object.entries(out)) if (path.includes('/')) write(path, png(data));
+console.log(`logo width/height: ${out.ratio.toFixed(4)} (LOGO_RATIO in src/components/logo-mark.tsx)`);

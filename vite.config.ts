@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => {
         // Push + notification-click handlers live in plain JS next to the generated worker.
         workbox: { importScripts: ['/push-sw.js'], navigateFallbackDenylist: [/^\/api\//] },
         devOptions: { enabled: true },
-        includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png'],
+        includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
         manifest: {
           name: 'Penciled',
           short_name: 'Penciled',

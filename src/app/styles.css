@@ -75,6 +75,11 @@
   color-scheme: light;
 }
 
+/* The logo is two images (src/components/logo-mark.tsx); the theme shows one. */
+.logo-mark { display: flex; }
+.logo-mark img + img, :root[data-theme='dark'] .logo-mark img:first-child { display: none; }
+:root[data-theme='dark'] .logo-mark img + img { display: block; }
+
 /* Dark: graphite paper, cream ink, the same pencil. Chosen in Settings (saved to the account); use-profile.ts sets data-theme. */
 :root[data-theme='dark'] {
   --paper: #252523;
@@ -1135,16 +1140,11 @@ code, .secret {
   padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 .login { width: 100%; max-width: 380px; margin-bottom: 4dvh; } /* sits a touch above center, where the eye expects it */
-/* Lockup as in the logo: pencil-p, lowercase rounded wordmark, graphite line from the pencil tip. */
+/* Lockup as in the logo: pencil-p with its graphite squiggle, lowercase rounded wordmark. */
 .login-brand { position: relative; width: fit-content; margin: 0 auto 22px; padding-bottom: 6px; animation: pop var(--dur) var(--ease) both; }
 .login-lockup { display: flex; align-items: center; gap: 10px; margin: 0; }
-.login-lockup .logo-mark { flex: none; margin-top: -4px; }
+.login-lockup .logo-mark { flex: none; }
 .login-lockup .display { font-size: 3.25rem; line-height: 1; letter-spacing: -0.035em; color: var(--ink); padding-bottom: 6px; }
-.logo-squiggle {
-  fill: none; stroke: var(--graphite); stroke-width: 32; stroke-linecap: round; stroke-linejoin: round;
-  stroke-dasharray: 100; animation: login-draw var(--dur-slow) var(--ease-draw) 40ms both;
-}
-@keyframes login-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 .login .tagline { margin: 0 0 24px; text-align: center; color: var(--ink-soft); font-size: var(--text-md); text-wrap: balance; }
 .login-sheet {
   background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-sheet);
@@ -1156,7 +1156,6 @@ code, .secret {
 .login-sheet .btn { width: 100%; margin-top: 6px; min-height: 52px; font-size: var(--text-base); }
 .login .switch { margin: 14px 0 0; text-align: center; font-size: var(--text-md); }
 .login .switch .text-button { min-height: 44px; padding: 0 6px; border-radius: var(--r-chip); }
-@media (prefers-reduced-motion: reduce) { .logo-squiggle { stroke-dasharray: none; } }
 
 /* === section: classes (owner: classes + forms) === */
 .list .done .row-title { text-decoration: line-through; text-decoration-thickness: 1.5px; }
