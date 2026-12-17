@@ -18,7 +18,7 @@ describe('stripTrigger', () => {
 describe('parseRule', () => {
   it('keeps "Generate" in the title (it is a club name)', () => {
     expect(parseRule('Generate club meeting Wednesday 7pm in Curry', now, NY)).toEqual({
-      title: 'Generate club meeting', kind: 'event', date: '2026-12-16', time: '19:00', durationMinutes: null, location: 'Curry',
+      intent: 'add', title: 'Generate club meeting', kind: 'event', date: '2026-12-16', time: '19:00', durationMinutes: null, location: 'Curry',
     });
   });
 
@@ -41,12 +41,34 @@ describe('parseRule', () => {
 
   it('leaves date and time empty when not given', () => {
     expect(parseRule('Barkada practice', now, NY)).toEqual({
-      title: 'Barkada practice', kind: 'event', date: null, time: null, durationMinutes: null, location: null,
+      intent: 'add', title: 'Barkada practice', kind: 'event', date: null, time: null, durationMinutes: null, location: null,
     });
   });
 
   it('detects coursework kinds', () => {
     expect(parseRule('Physics midterm Jan 13 6pm', now, NY)).toMatchObject({ kind: 'exam', date: '2027-01-13', time: '18:00' });
     expect(parseRule('Linear algebra homework due Friday', now, NY)).toMatchObject({ kind: 'assignment', date: '2026-12-18', time: null });
+  });
+
+  it('reads "test" as an exam and drops an "I have a" lead-in', () => {
+    expect(parseRule('I have a diff eq test on friday', now, NY)).toMatchObject({ intent: 'add', title: 'Diff eq test', kind: 'exam', date: '2026-12-18', time: null });
+  });
+
+  it('leaves the time empty for coursework due "night" or "tonight"', () => {
+    expect(parseRule('Statics homework due thursday night', now, NY)).toMatchObject({ kind: 'assignment', date: '2026-12-17', time: null });
+    expect(parseRule('Statics homework due tonight', now, NY)).toMatchObject({ kind: 'assignment', date: '2026-12-15', time: null });
+  });
+
+  it('reads cancellations and finished work as done', () => {
+    expect(parseRule('diff eq class was canceled on monday', now, NY)).toMatchObject({ intent: 'done', title: 'Diff eq class', kind: 'event', date: '2026-12-21' });
+    expect(parseRule('I finished my statics homework', now, NY)).toMatchObject({ intent: 'done', title: 'Statics homework', kind: 'assignment', date: null });
+    expect(parseRule('No diff eq class tomorrow', now, NY)).toMatchObject({ intent: 'done', title: 'Diff eq class', date: '2026-12-16' });
+    expect(parseRule('engw 1111 portfolio project done', now, NY)).toMatchObject({ intent: 'done', title: 'Engw 1111 portfolio project', kind: 'project' });
+  });
+
+  it('flags empty and filler input as unclear, keeps short real names', () => {
+    for (const text of ['?!', 'um', 'uh okay so like', 'ab', 'add']) expect(parseRule(text, now, NY).intent).toBe('unclear');
+    expect(parseRule('Dentist', now, NY).intent).toBe('add');
+    expect(parseRule('Barkada practice', now, NY).intent).toBe('add');
   });
 });

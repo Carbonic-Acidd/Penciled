@@ -1,9 +1,17 @@
 import { z } from 'zod';
 
 export const QUICK_ADD_KINDS = ['event', 'assignment', 'quiz', 'exam', 'project'] as const;
+/** add: create an item. done: mark an existing item done ("diff eq class was canceled Monday"). unclear: gibberish or an accidental press; nothing is written. */
+export const QUICK_ADD_INTENTS = ['add', 'done', 'unclear'] as const;
 
-/** What a parser extracts from one sentence. Date/time are local to the user's timezone. */
+/**
+ * What a parser extracts from one sentence. Date/time are local to the user's timezone.
+ * For intent "done", title/kind/date describe the item to mark done (kind "event" covers class meetings and events).
+ */
 export const quickAddParseSchema = z.object({
+  intent: z.enum(QUICK_ADD_INTENTS),
+  /** Only Gemini sets this: the id of the user's class the sentence refers to, chosen from the list it was given. */
+  classId: z.string().nullable().optional(),
   title: z.string().min(1),
   kind: z.enum(QUICK_ADD_KINDS),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
@@ -18,8 +26,12 @@ export type QuickAddParse = z.infer<typeof quickAddParseSchema>;
 /** `preview: true` returns the plan without writing (rule parser only, so typing never spends Gemini quota). */
 export const quickAddRequestSchema = z.object({ text: z.string().trim().min(1).max(500), preview: z.boolean().optional() });
 
+/** What a quick add would do: add an item, or mark an existing one done. */
+export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan;
+
 /** Exactly what a quick add would write. Date/time are local to the user's timezone; startsAt is UTC. */
-export type QuickAddPlan = {
+export type QuickAddAddPlan = {
+  action: 'add';
   type: 'event' | 'coursework';
   title: string;
   kind: QuickAddParse['kind'];
@@ -33,20 +45,46 @@ export type QuickAddPlan = {
   class: { id: string; name: string } | null;
   /** Fields filled from past events rather than the sentence. */
   filled: string[];
+  /** Short line for the toast and push: "Lunch with Sam at Tatte Fri 3–4pm". */
+  summary: string;
+};
+
+/** The existing item a "done" sentence matched. Nothing is written until the real (non-preview) request. */
+export type QuickAddDonePlan = {
+  action: 'done';
+  type: 'class' | 'event' | 'coursework';
+  id: string;
+  /** The item's own title (class name, event title or coursework title). */
+  title: string;
+  /** Local date of the occurrence marked done (the per-date completion key for classes and weekly events). */
+  date: string;
+  /** UTC start (class meeting, event) or due time (coursework) of that occurrence. */
+  startsAt: string;
+  /** True when completion is stored per date (classes, weekly events) rather than as is_completed. */
+  perOccurrence: boolean;
+  /** "Marked done: MATH 2341 Mon" */
   summary: string;
 };
 
 export type QuickAddResult = {
-  type: 'event' | 'coursework';
+  action: 'add' | 'done';
+  /** "class" only for action "done". */
+  type: 'event' | 'coursework' | 'class';
   id: string;
   title: string;
+  /** Local date of the new item, or of the occurrence marked done. */
   date: string;
   summary: string;
-  /** Fields filled from past events rather than the sentence. */
+  /** Fields filled from past events rather than the sentence (always empty for "done"). */
   filled: string[];
-  /** Calendar URL that opens the new item (used by notifications). */
+  /** For "done": completion is per date (Undo deletes the occurrence_completions row) rather than is_completed. */
+  perOccurrence: boolean;
+  /** Calendar URL that opens the item (used by notifications and the toast). */
   url: string;
 };
+
+/** Message for a sentence that isn't a calendar request (HTTP 422; nothing is written). */
+export const UNCLEAR_MESSAGE = 'Didn’t catch that, so nothing was added.';
 
 /** Only these leading words are stripped. Never "generate": it's a club name. */
 export function stripTrigger(text: string): string {

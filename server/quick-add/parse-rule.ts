@@ -24,7 +24,7 @@ function parseDuration(text: string): { minutes: number | null; rest: string } {
 
 const COURSEWORK_WORDS: [RegExp, QuickAddParse['kind']][] = [
   [/\b(quiz|quizzes)\b/i, 'quiz'],
-  [/\b(exam|midterm|final exam|final)\b/i, 'exam'],
+  [/\b(exam|midterm|final exam|final|tests?)\b/i, 'exam'],
   [/\b(project)\b/i, 'project'],
   [/\b(assignment|homework|hw|essay|problem set|pset|lab report|paper)\b/i, 'assignment'],
 ];
@@ -33,9 +33,21 @@ export function detectKind(text: string): QuickAddParse['kind'] {
   return COURSEWORK_WORDS.find(([re]) => re.test(text))?.[1] ?? 'event';
 }
 
+// "no" only before "class", so "No diff eq class Monday" keeps the class name.
+const DONE = /\b(cancell?ed|cancel|finished|done(?: with)?|completed|submitted|turned in|handed in)\b|\bno\b(?=.*\bclass\b)/i;
+const DONE_WORDS = /\b(cancell?ed|cancel|finished|done(?: with)?|completed|submitted|turned in|handed in|no|i've|i|was|is|got|been|has|have|just|already|my)\b/gi;
+const LEAD_IN = /^(i\s+have|i've\s+got|i\s+got|i've|there's|there\s+is)\s+((a|an|my)\s+)?/i;
+const FILLER = new Set('um umm uh uhh hmm hm erm er ah oh ok okay like so yeah yes hey hi hello the a an and i you well'.split(' '));
+
 /** Rule-based parser (chrono-node). Used when no Gemini key is set, and in tests. */
 export function parseRule(input: string, now: Date, tz: string): QuickAddParse {
   const text = stripTrigger(input).replace(/[.!]+$/, '');
+  // Only obvious noise; real gibberish ("asdf blorp") needs Gemini.
+  const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
+  if (words.every((w) => FILLER.has(w)) || (words.length === 1 && words[0].length < 3)) {
+    return { intent: 'unclear', title: input.trim() || '?', kind: 'event', date: null, time: null, durationMinutes: null, location: null };
+  }
+  const intent = DONE.test(text) ? 'done' : 'add';
   const { minutes, rest } = parseDuration(text);
 
   // chrono reads dates in the machine's zone, so give it a reference whose local fields are the user's wall time.
@@ -68,9 +80,10 @@ export function parseRule(input: string, now: Date, tz: string): QuickAddParse {
     remaining = remaining.slice(0, loc.index);
   }
 
-  let title = remaining.replace(/\s+/g, ' ').replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim();
+  if (intent === 'done') remaining = remaining.replace(DONE_WORDS, ' ');
+  let title = remaining.replace(/\s+/g, ' ').trim().replace(LEAD_IN, '').replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim();
   title = title.replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim() || text;
   title = title[0].toUpperCase() + title.slice(1);
 
-  return { title, kind: detectKind(text), date, time, durationMinutes: duration, location };
+  return { intent, title, kind: detectKind(text), date, time, durationMinutes: duration, location };
 }

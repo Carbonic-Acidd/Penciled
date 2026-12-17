@@ -2,10 +2,12 @@ import { quickAddParseSchema, stripTrigger, type QuickAddParse } from '../../sha
 import { utcToZoned } from '../../shared/time.js';
 import { geminiJson } from '../gemini.js';
 import type { ColorChoice } from './learned-defaults.js';
+import type { ClassChoice } from './parser.js';
 
 const baseSchema = {
   type: 'OBJECT',
   properties: {
+    intent: { type: 'STRING', enum: ['add', 'done', 'unclear'] },
     title: { type: 'STRING' },
     kind: { type: 'STRING', enum: ['event', 'assignment', 'quiz', 'exam', 'project'] },
     date: { type: 'STRING', nullable: true, description: 'YYYY-MM-DD, local' },
@@ -13,29 +15,50 @@ const baseSchema = {
     durationMinutes: { type: 'INTEGER', nullable: true },
     location: { type: 'STRING', nullable: true },
   },
-  required: ['title', 'kind', 'date', 'time', 'durationMinutes', 'location'],
+  required: ['intent', 'title', 'kind', 'date', 'time', 'durationMinutes', 'location'],
 };
 
 /**
  * Gemini parser. Returns null on any failure so the caller can fall back to the rule parser.
- * `colors` are the only colors it may pick (saved colors and past event colors).
+ * `colors` are the only colors it may pick (saved colors and past event colors); `classes` the only classIds.
  */
-export async function parseGemini(input: string, now: Date, tz: string, colors: ColorChoice[] = []): Promise<QuickAddParse | null> {
+export async function parseGemini(input: string, now: Date, tz: string, colors: ColorChoice[] = [], classes: ClassChoice[] = []): Promise<QuickAddParse | null> {
   const local = utcToZoned(now, tz);
   const weekday = new Date(`${local.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
   const hexes = [...new Set(colors.map((c) => c.hex))];
-  const schema = hexes.length
-    ? { ...baseSchema, properties: { ...baseSchema.properties, color: { type: 'STRING', nullable: true, enum: hexes } }, required: [...baseSchema.required, 'color'] }
-    : baseSchema;
+  const ids = classes.map((c) => c.id);
+  const properties: Record<string, object> = { ...baseSchema.properties };
+  const required = [...baseSchema.required];
+  if (hexes.length) {
+    properties.color = { type: 'STRING', nullable: true, enum: hexes };
+    required.push('color');
+  }
+  if (ids.length) {
+    properties.classId = { type: 'STRING', nullable: true, enum: ids };
+    required.push('classId');
+  }
+  const schema = { ...baseSchema, properties, required };
   const prompt = [
     'Turn this sentence into one calendar item. Make your best guess; never ask questions.',
     `Now is ${weekday} ${local.date} ${local.time} (${tz}). Dates and times you return are local to that zone; bare weekdays mean the next one.`,
-    'kind is "event" unless the sentence is clearly an assignment, quiz, exam or project.',
-    'title: the name only, without date, time, duration or location words. Keep every word of the name, including words like "Generate".',
+    'intent: "add" for a new item. "done" when the sentence says a class or event was canceled, or work was finished, submitted or turned in',
+    '(title = that item, e.g. "Diff eq class"; date = the day it refers to, null unless a day is named — never assume today). "unclear" when it isn\'t a calendar request:',
+    'gibberish, random words, filler, a fragment with no recognisable activity, or speech clearly not meant for a calendar (an accidental',
+    'button press picking up a conversation). A short sentence naming a real activity ("Dentist") is "add".',
+    'kind is "event" unless the sentence is clearly an assignment, quiz, exam or project. "test", "midterm", "final" → exam; "hw", "pset", "problem set" → assignment.',
+    'title: the name only, without date, time, duration or location words, and without lead-ins like "I have a". Keep every word of the name, including words like "Generate".',
     'Clean up title and location: fix obvious spelling mistakes (the input is often dictated), capitalize the first word and proper nouns,',
     'and write course codes in capitals ("cs 3500" → "CS 3500"). Title in sentence case ("club meeting" → "Club meeting");',
     'location as a proper place name ("snell library" → "Snell Library"). Don\'t add words, expand abbreviations or "correct" unfamiliar names.',
     'Use null for anything not stated. Do not invent a duration or location.',
+    'For coursework, set time only when an exact clock time is said ("night", "tonight", "end of day", "by Thursday" → null); an exam or quiz with no time → null.',
+    ...(ids.length
+      ? [
+          'classId: the class below the sentence refers to by name, course code, nickname or abbreviation ("diff eq" → Differential Equations',
+          'and Linear Algebra, "OOD" → Object-Oriented Design, "lin alg" → Linear Algebra). Otherwise null.',
+          ...classes.map((c) => `- ${c.id}: ${c.name}`),
+        ]
+      : []),
     ...(hexes.length
       ? [
           'color: pick one of the colors below only if the item clearly belongs with it: the same activity, group or person as a past event',
@@ -49,7 +72,8 @@ export async function parseGemini(input: string, now: Date, tz: string, colors: 
   const parsed = quickAddParseSchema.safeParse(raw);
   if (raw && !parsed.success) console.error('[gemini] quick-add output didn’t match the schema; using the rule parser', parsed.error.issues);
   if (!parsed.success) return null;
-  // Never trust a color outside the offered list.
+  // Never trust a color or class outside the offered list.
   const color = parsed.data.color?.toLowerCase();
-  return { ...parsed.data, color: color && hexes.includes(color) ? color : null };
+  const classId = parsed.data.classId;
+  return { ...parsed.data, color: color && hexes.includes(color) ? color : null, classId: classId && ids.includes(classId) ? classId : null };
 }

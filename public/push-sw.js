@@ -2,9 +2,19 @@
 // Imported by the generated service worker. Shows pushes and opens their URL on tap.
 self.addEventListener('push', (event) => {
   const data = event.data ? event.data.json() : {};
-  event.waitUntil(self.registration.showNotification(data.title || 'Penciled', { body: data.body || '', data: { url: data.url || '/' } }));
+  const options = { data: { url: data.url || '/' } };
+  if (data.body) options.body = data.body;
+  event.waitUntil(self.registration.showNotification(data.title || 'Penciled', options));
 });
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow(event.notification.data.url));
+  const url = event.notification.data.url;
+  // Reuse an open Penciled window so the tap lands on the item popup instead of a second copy of the app.
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(async (windows) => {
+    const client = windows[0];
+    if (!client) return self.clients.openWindow(url);
+    await client.focus();
+    // navigate() resolves null (not rejects) when it can't take the window there.
+    return client.navigate(url).then((c) => c || self.clients.openWindow(url), () => self.clients.openWindow(url));
+  }));
 });

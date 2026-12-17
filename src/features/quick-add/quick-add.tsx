@@ -13,8 +13,15 @@ type SpeechCtor = new () => { lang: string; onresult: (e: { results: { 0: { tran
 const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
 
-/** Chips for what a quick add would create: type, class, when, place. Filled-from-past fields are dashed. */
+/** Chips for what a quick add would do: type, class, when, place (or "Mark done", the item, its date). Filled-from-past fields are dashed. */
 function previewChips(p: QuickAddPlan): { text: string; filled: boolean }[] {
+  if (p.action === 'done') {
+    return [
+      { text: 'Mark done', filled: false },
+      { text: p.title.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0] ?? p.title, filled: false },
+      { text: formatDate(p.date), filled: false },
+    ];
+  }
   const mins = Number(p.time.slice(0, 2)) * 60 + Number(p.time.slice(3, 5)) + (p.durationMinutes ?? 0);
   const end = p.durationMinutes ? `–${formatWallTime(`${Math.floor(mins / 60) % 24}:${mins % 60}`)}` : '';
   const when = `${p.type === 'coursework' && p.kind !== 'exam' ? 'due ' : ''}${formatDate(p.date)}, ${formatWallTime(p.time)}${end}`;
@@ -109,9 +116,15 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function undo() {
     if (!result) return;
     const table = result.type === 'event' ? 'events' : 'coursework';
-    const { error } = await supabase.from(table).delete().eq('id', result.id).eq('source', 'quick_add').eq('is_edited', false);
+    const column = result.type === 'class' ? 'class_id' : 'event_id';
+    // Done → revert the completion (per date for classes and weekly events); add → delete the new item.
+    const { error } = result.action === 'done'
+      ? result.perOccurrence
+        ? await supabase.from('occurrence_completions').delete().eq(column, result.id).eq('occurrence_date', result.date)
+        : await supabase.from(table).update({ is_completed: false, completed_at: null }).eq('id', result.id)
+      : await supabase.from(table).delete().eq('id', result.id).eq('source', 'quick_add').eq('is_edited', false);
     setResult(null);
-    setMessage(error ? error.message : 'Removed.');
+    setMessage(error ? error.message : result.action === 'done' ? 'Not done again.' : 'Removed.');
     notifyDataChanged();
   }
 
@@ -170,7 +183,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
             ) : (
               <p className="add-hint add-preview">
                 {previewChips(preview).map((c, i) => <span key={i} className={`tag${c.filled ? ' filled' : ''}`}>{c.text}</span>)}
-                {preview.filled.some((f) => f !== 'color') && <span className="small">Dashed ones are filled in from past events</span>}
+                {preview.action === 'add' && preview.filled.some((f) => f !== 'color') && <span className="small">Dashed ones are filled in from past events</span>}
               </p>
             )}
           </div>
@@ -184,7 +197,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         <Toast onClose={close}>
           {result ? (
             <span>
-              <button type="button" className="link" onClick={() => (navigate(result.url), close())}>Added {result.summary}</button>
+              <button type="button" className="link" onClick={() => (navigate(result.url), close())}>{result.action === 'done' ? result.summary : `Added ${result.summary}`}</button>
               {result.filled.length > 0 && <span className="muted"><br />Filled in from past events: {result.filled.join(', ')}</span>}
             </span>
           ) : (

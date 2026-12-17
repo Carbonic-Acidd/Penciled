@@ -42,7 +42,8 @@ Live at https://penciledd.vercel.app (Vercel builds every push to `main`).
 - Sync on app open only if the last check was more than 6 hours ago.
 - Canvas classification (by name, since the feed has no type): exam/midterm/final → exam; quiz → quiz; anything else → assignment. Only feed assignments are imported, not Canvas calendar events.
 - Editing a recurring class or event edits the whole series; completion is the only per-date exception (classes and weekly events). Weekly events have an optional "until" date.
-- Quick add: strip only a leading "add", "create" or "schedule" — never "generate" ("Generate" is a club name). Result is an event unless the sentence names a coursework type plus a matching class.
+- Quick add: strip only a leading "add", "create" or "schedule" — never "generate" ("Generate" is a club name). Result is an event unless the sentence names a coursework type plus a matching class. Gemini gets the current class list and matches nicknames ("diff eq"); the rule parser matches course codes, name words and word prefixes ("lin alg"). An exam or quiz with no time starts at that day's class meeting; assignments and projects default to 11:59pm.
+- Quick add can mark one existing item done ("diff eq class canceled Monday", "finished statics homework"); if nothing matches, nothing is written. Gibberish or an accidental press returns 422 and writes nothing. Toast and push are one short line ("Lunch with Sam at Tatte Fri 3–4pm"); tapping opens the item.
 - Learned defaults: from past events with the same normalized name, fill location and duration from the most common value, and time only if every past event used the same time.
 - Quick-add endpoint `POST /api/quick-add` with a per-user bearer token. Quick-add and ICS tokens are stored hashed, separate per purpose, and resettable.
 - Undo deletes the created item; available from the toast and the item popup until the item is edited.
