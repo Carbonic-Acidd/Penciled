@@ -77,6 +77,6 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
   1. Generate keys with `npx web-push generate-vapid-keys`.
   2. Set `VITE_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (a `mailto:`) in Vercel, then redeploy (the public key is built into the app).
   3. On the iPhone: Add to Home Screen, open it from there, Settings → Turn on notifications.
-- **Name, logo and icons:** the app uses a placeholder "SA" icon. Add a 180×180 PNG (`apple-touch-icon`) and manifest icons to `public/` once there's a logo.
+- **Logo and icons:** `design/mark.svg` (traced from `design/Polished Penciled Logo on Cream.png`) is the source; `npm run icons` regenerates the favicons, Apple touch icon and PWA icons in `public/`. The Home Screen icon is light only (cream background) in every phone theme.
 - **AI parsing (optional):** set `GEMINI_API_KEY` in Vercel (free key from Google AI Studio). Without it, quick add and syllabus reading use rule-based parsers. Set `GEMINI_LOG=true` to see each prompt and answer in the logs.
 - **Design:** the UI is deliberately plain, and week and day views are lists rather than hour grids.

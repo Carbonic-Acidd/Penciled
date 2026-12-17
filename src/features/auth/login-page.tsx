@@ -36,13 +36,9 @@ export function LoginPage() {
       <div className="login">
         <div className="login-brand">
           <h1 className="login-lockup">
-            <LogoMark size={72} />
+            <LogoMark size={72} squiggle />
             <span className="display" translate="no">penciled</span>
           </h1>
-          {/* The graphite line the pencil just drew, as in the logo */}
-          <svg className="login-squiggle" viewBox="0 0 100 20" aria-hidden>
-            <path d="M2 18C20 12 44 4 58 3C63 2.7 61 6 50 17C66 15.5 82 14.5 98 14" pathLength={100} />
-          </svg>
         </div>
         <p className="tagline">Classes, coursework and everything else, on one calendar.</p>
         <form className="login-sheet" onSubmit={submit}>

@@ -1,23 +1,31 @@
 // The pencil-"p" mark; same art as design/mark.svg (the source for the favicons and PWA icons).
-const body = 'M19.5 45.6L24.2 23.6C25.9 15.8 30.4 8.6 38.4 8.6 45.5 8.6 52 13.5 52 20.4 52 27.5 46.5 31.6 39.5 32.4L22.5 35.4';
-const cone = 'translate(19.5 45.6) rotate(12)';
-// Charcoal in every theme: the outline is the logo's identity. On dark paper it melts away and the yellow p
-// stands alone; a lighter line read as a gray halo.
-const LINE = '#343434';
-const line = { fill: LINE };
+// The outline is --outline, like the yellow + button: charcoal on light paper, near-black on dark paper.
+const loop = 'M675 891C707 700 835 312 1032 312 1150 312 1253 382 1253 470 1253 600 1100 688 956 688 880 688 820 680 770 670';
+const stem = 'M675 891C707 700 835 312 1032 312';
+const cone = 'translate(675 891) rotate(8.8)';
+const line = { fill: 'var(--outline)' };
+const lineStroke = { stroke: 'var(--outline)' };
 
-export function LogoMark({ size = 28 }: { size?: number }) {
+// squiggle: the graphite line the pencil just drew, as in the logo (sticks out past the box; class logo-squiggle).
+export function LogoMark({ size = 28, squiggle = false }: { size?: number; squiggle?: boolean }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden className="logo-mark">
-      <g transform="translate(8.7 25.4) rotate(28)">
-        <rect x="-1.75" y="-4.05" width="16" height="8.1" rx="2.6" style={line} />
-        <rect y="-2.3" width="5.4" height="4.6" rx="1" fill="#F09A92" />
-        <rect x="6.2" y="-2.3" width="8" height="4.6" fill="#919191" />
+    <svg width={size} height={size} viewBox="384 202 980 980" aria-hidden className="logo-mark" overflow="visible">
+      <g transform="translate(431.2 526.4) rotate(21)">
+        <rect x="-27" y="-91.5" width="330" height="183" rx="36" style={line} />
+        <rect x="14" y="-62" width="68" height="124" rx="9" fill="#F09A92" />
+        <rect x="103" y="-62" width="38" height="124" rx="6" fill="#C4C4C0" />
+        <rect x="163" y="-62" width="63" height="124" rx="6" fill="#FCD056" />
       </g>
-      <path d="M-4.25 0H4.25L0 13Z" transform={cone} style={{ ...line, stroke: LINE }} strokeWidth="3.5" strokeLinejoin="round" />
-      <path d={body} fill="none" style={{ stroke: LINE }} strokeWidth="12" strokeLinejoin="round" />
-      <path d={body} fill="none" stroke="#FCD056" strokeWidth="8.5" strokeLinejoin="round" />
-      <path d="M-4.25 0-2.1 6.5H2.1L4.25 0Q2.83-2.2 1.42 0 0-2.2-1.42 0-2.83-2.2-4.25 0Z" transform={cone} fill="#F6DBA4" />
+      <path d="M-66 0H66L18 245Z" transform={cone} style={{ ...line, ...lineStroke }} strokeWidth="68" strokeLinejoin="round" />
+      <path d={loop} fill="none" style={lineStroke} strokeWidth="200" />
+      <path d={loop} fill="none" stroke="#FCD056" strokeWidth="132" />
+      {/* The stem again, so the loop's end tucks under it; the yellow runs on past the outline's end to hide the seam. */}
+      <path d={stem} fill="none" style={lineStroke} strokeWidth="200" />
+      <path d={`${stem} 1150 312 1253 382 1253 470`} fill="none" stroke="#FCD056" strokeWidth="132" />
+      <path d="M-66 6Q-44-10-22 10 0-10 22 10 44-10 66 6L42.5 120Q9 100-24.9 120Z" transform={cone} fill="#F6DBA4" />
+      {squiggle && (
+        <path className="logo-squiggle" d="M670 1172C820 1125 1000 1075 1140 1056 1185 1050 1180 1080 1140 1110L1060 1172C1180 1150 1300 1135 1430 1128" pathLength={100} />
+      )}
     </svg>
   );
 }

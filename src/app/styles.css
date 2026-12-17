@@ -1140,9 +1140,8 @@ code, .secret {
 .login-lockup { display: flex; align-items: center; gap: 10px; margin: 0; }
 .login-lockup .logo-mark { flex: none; margin-top: -4px; }
 .login-lockup .display { font-size: 3.25rem; line-height: 1; letter-spacing: -0.035em; color: var(--ink); padding-bottom: 6px; }
-.login-squiggle {
-  position: absolute; left: 17px; top: 53px; width: 64px; /* starts at the tip of design/mark.svg drawn at 72px */ height: 13px; overflow: visible;
-  fill: none; stroke: var(--graphite); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round;
+.logo-squiggle {
+  fill: none; stroke: var(--graphite); stroke-width: 32; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 100; animation: login-draw var(--dur-slow) var(--ease-draw) 40ms both;
 }
 @keyframes login-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
@@ -1157,7 +1156,7 @@ code, .secret {
 .login-sheet .btn { width: 100%; margin-top: 6px; min-height: 52px; font-size: var(--text-base); }
 .login .switch { margin: 14px 0 0; text-align: center; font-size: var(--text-md); }
 .login .switch .text-button { min-height: 44px; padding: 0 6px; border-radius: var(--r-chip); }
-@media (prefers-reduced-motion: reduce) { .login-squiggle { stroke-dasharray: none; } }
+@media (prefers-reduced-motion: reduce) { .logo-squiggle { stroke-dasharray: none; } }
 
 /* === section: classes (owner: classes + forms) === */
 .list .done .row-title { text-decoration: line-through; text-decoration-thickness: 1.5px; }
