@@ -1,7 +1,7 @@
 const REDUCED = '(prefers-reduced-motion: reduce)';
 // Phone month marks: no text, so they pop instead of getting the highlighter.
 const MARK = '.bar, .dot';
-const FLIGHT_MS = 700;
+const FLIGHT_MS = 560;
 
 /** Where an item shows on the calendar (outside sheets and toasts), text versions first. */
 export function itemElements(id: string): HTMLElement[] {
@@ -10,10 +10,10 @@ export function itemElements(id: string): HTMLElement[] {
   return [...all.filter((el) => !el.matches(MARK)), ...all.filter((el) => el.matches(MARK))];
 }
 
-/** Scrolls el into view at once if it's off screen or under the toast and tab bar. */
-export function bringIntoView(el: HTMLElement): void {
+/** Scrolls el into view (at once by default) if it's off screen or under the toast and tab bar. */
+export function bringIntoView(el: HTMLElement, behavior: ScrollBehavior = 'instant'): void {
   const r = el.getBoundingClientRect();
-  if (r.top < 0 || r.bottom > window.innerHeight - 140) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  if (r.top < 0 || r.bottom > window.innerHeight - 140) el.scrollIntoView({ block: 'center', behavior });
 }
 
 function waitFor<T>(find: () => T | undefined, ms: number): Promise<T | undefined> {
@@ -29,54 +29,77 @@ function waitFor<T>(find: () => T | undefined, ms: number): Promise<T | undefine
 }
 
 /**
- * A just-added item flies from the toast into its place on the calendar, then gets the highlighter wash.
- * Waits for the calendar to redraw with it; does nothing if it isn't on screen (another month, another page).
+ * A just-added item: once the calendar has redrawn with it, a short pencil stroke in its color leaves the + (`from`),
+ * runs a smooth curve, comes in flat along the item's bar (the phone month's mark, else its chip, block or row) and
+ * thickens into it. Then the item's text version is brought into view with the highlighter wash. `onLaunch` runs as
+ * the stroke leaves. Returns the item's color, or '' if it never showed (another page, or it didn't load in time).
  */
-export async function landItem(id: string, title: string, from: () => Element | null): Promise<void> {
-  const target = await waitFor(() => itemElements(id)[0], 2500);
-  if (!target) return;
-  const mark = target.matches(MARK);
+export async function landItem(id: string, from: () => Element | null, onLaunch: () => void): Promise<string> {
+  const els = await waitFor(() => { const e = itemElements(id); return e.length ? e : undefined; }, 2500);
+  onLaunch();
+  if (!els) return '';
+  const mark = els.find((el) => el.matches(MARK));
+  const text = els.find((el) => !el.matches(MARK));
+  const target = mark ?? text!;
+  const color = getComputedStyle(target).getPropertyValue('--c').trim();
   bringIntoView(target);
-  if (matchMedia(REDUCED).matches) return void (mark || wash(target));
-
-  const to = target.getBoundingClientRect();
-  const start = from()?.getBoundingClientRect();
-  const sx = start ? start.left + start.width / 2 : window.innerWidth / 2;
-  const sy = start ? start.top + start.height / 2 : window.innerHeight - 80;
-  const ex = to.left + to.width / 2;
-  const ey = to.top + to.height / 2;
-  // A curve that rises above both ends, like a slip tossed onto the page.
-  const cx = (sx + ex) / 2;
-  const cy = Math.min(sy, ey) - Math.min(90, 30 + Math.abs(sy - ey) * 0.2);
-  const w = Math.min(240, Math.max(130, to.width));
-  const h = 32;
-  const ghost = document.createElement('div');
-  ghost.className = 'fly-chip';
-  ghost.textContent = title;
-  ghost.style.setProperty('--c', getComputedStyle(target).getPropertyValue('--c'));
-  document.body.append(ghost);
-
-  const steps = 10;
-  const frames: Keyframe[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const bx = (1 - t) ** 2 * sx + 2 * (1 - t) * t * cx + t ** 2 * ex;
-    const y = (1 - t) ** 2 * sy + 2 * (1 - t) * t * cy + t ** 2 * ey;
-    // Grows out of the check, stays chip-sized in the air, then takes the shape of its slot.
-    const size = t < 0.2 ? t / 0.2 : 1;
-    const land = Math.max(0, (t - 0.7) / 0.3);
-    const fw = (28 + (w - 28) * size) * (1 - land) + to.width * land;
-    const fh = (28 + (h - 28) * size) * (1 - land) + to.height * land;
-    // The chip stays fully on screen in the air (it starts at the check, near the edge).
-    const x = land >= 1 ? bx : Math.min(Math.max(bx, fw / 2 + 8), window.innerWidth - fw / 2 - 8);
-    frames.push({ left: `${x - fw / 2}px`, top: `${y - fh / 2}px`, width: `${fw}px`, height: `${fh}px`, opacity: t === 0 ? 0 : 1, rotate: `${(1 - land) * size * -4}deg` });
+  if (!matchMedia(REDUCED).matches) {
+    await strokeInto(target, color, from());
+    if (mark) target.animate({ transform: ['scale(1.25, 2.4)', 'none'] }, { duration: 360, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
   }
+  // Phone month: the stroke became the bar in the grid; the agenda row below is what it jumps you to.
+  if (text) {
+    if (text !== target) bringIntoView(text, 'smooth');
+    wash(text);
+  }
+  return color;
+}
+
+const NS = 'http://www.w3.org/2000/svg';
+
+async function strokeInto(target: HTMLElement, color: string, from: Element | null) {
+  const to = target.getBoundingClientRect();
+  const f = from?.getBoundingClientRect();
+  const sx = f ? f.left + f.width / 2 : window.innerWidth / 2;
+  const sy = f ? f.top + f.height / 2 : window.innerHeight - 80;
+  // The stroke runs between its round caps' centers: along a bar end to end; a dot is a zero-length stroke. Big
+  // targets (chips, blocks, rows) get a pencil-thick stroke along their middle, then fade in under it.
+  const round = target.matches('.dot');
+  const thick = Math.min(to.height, 14);
+  const y = to.top + to.height / 2;
+  const x1 = round ? to.left + to.width / 2 : to.right - thick / 2;
+  const x0 = round ? x1 - 24 : to.left + thick / 2;
+  const run = round ? 0.01 : Math.max(0.01, x1 - x0);
+  // Leaves the + upward on a phone (it sits low), rightward from the laptop sidebar, then comes in flat from the left.
+  const c1 = sy > window.innerHeight / 2 ? `${sx} ${sy - 170}` : `${sx + 140} ${sy}`;
+  const d = `M${sx} ${sy} C${c1} ${Math.max(14, x0 - 110)} ${y} ${x0} ${y} L${x1} ${y}`;
+
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'fly-stroke');
+  // Graphite smudge behind, a charcoal core so yellow reads on cream, the item's color on top.
+  svg.innerHTML = '<path class="smudge"/><path class="core"/><path class="lead"/>';
+  const [smudge, core, lead] = [...svg.querySelectorAll('path')];
+  for (const p of [smudge, core, lead]) p.setAttribute('d', d);
+  lead.style.stroke = color || 'var(--accent)';
+  document.body.append(svg);
+
+  const total = lead.getTotalLength();
+  const len = 64;
+  // The head reaches the bar's end at 78%; then the tail catches up to the bar's length as the stroke thickens.
+  const ease = 'cubic-bezier(0.45, 0, 0.2, 1)';
+  const dash = (p: SVGPathElement, l: number, end: Keyframe, last: Keyframe) => p.animate([
+    { strokeDasharray: `${l} 9999`, strokeDashoffset: l, easing: ease },
+    { strokeDasharray: `${l} 9999`, strokeDashoffset: l - total, offset: 0.78, easing: 'ease-out', ...end },
+    { strokeDasharray: `${run} 9999`, strokeDashoffset: run - total, ...last },
+  ], { duration: FLIGHT_MS, fill: 'forwards' });
   const hide = target.animate({ opacity: [0, 0] }, { duration: FLIGHT_MS });
-  await ghost.animate(frames, { duration: FLIGHT_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }).finished.catch(() => {});
-  ghost.remove();
+  dash(smudge, len * 1.7, { opacity: 0.4 }, { opacity: 0 });
+  dash(core, len, { opacity: 1 }, { opacity: 0 });
+  await dash(lead, len, { strokeWidth: '3px' }, { strokeWidth: `${round ? 7 : thick}px` }).finished.catch(() => {});
   hide.cancel();
-  target.animate({ transform: mark ? ['scale(1.25, 2.4)', 'none'] : ['scale(1.04)', 'none'] }, { duration: 360, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
-  if (!mark) wash(target);
+  target.animate({ opacity: [0, 1] }, { duration: 90 });
+  await svg.animate({ opacity: [1, 0] }, { duration: 90, fill: 'forwards' }).finished.catch(() => {});
+  svg.remove();
 }
 
 function wash(el: HTMLElement) {

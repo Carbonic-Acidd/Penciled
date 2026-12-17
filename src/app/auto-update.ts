@@ -6,7 +6,7 @@ const HOUR = 60 * 60 * 1000;
 /** Something the user is in the middle of: a reload would lose it. */
 function busy(): boolean {
   return hasUnsavedChanges()
-    || !!document.querySelector('.modal-backdrop, .toast')
+    || !!document.querySelector('.modal-backdrop, .toast, .fly-stroke, [aria-busy="true"]')
     || !!document.activeElement?.closest('input, textarea, select, [contenteditable]');
 }
 

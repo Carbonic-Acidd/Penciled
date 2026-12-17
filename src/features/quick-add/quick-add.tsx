@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { QuickAddResult } from '../../../shared/quick-add';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
-import { Toast } from '../../components/toast';
+import { Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { eraseItem } from '../../lib/erase';
-import { landItem } from '../../lib/land';
+import { itemElements, landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useMediaQuery } from '../../lib/use-media-query';
@@ -28,6 +28,16 @@ type SpeechCtor = new () => {
 const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
 
+const UNDO_MS = 3000;
+
+/** The + while a sentence is being added: the logo's squiggle, penciled over and over. */
+function Squig({ size }: { size: number }) {
+  return <svg className="squig" width={size} height={size} viewBox="0 0 30 30" aria-hidden><path d="M4 18c3-1 4-8 8-8s3 9 7 9 4-7 7-8" /></svg>;
+}
+
+/** The visible add button (the phone's + or the laptop sidebar's), where a new item's stroke starts. */
+const addButton = () => [...document.querySelectorAll('.fab, .add-anything .plus')].find((el) => el.getClientRects().length > 0) ?? null;
+
 /**
  * The one way to add: a sheet with a sentence field (typed or spoken) and links to the manual forms.
  * "fab" is the phone's floating button; "sidebar" is the laptop's button, which also answers the N key.
@@ -41,8 +51,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [focused, setFocused] = useState(false);
   const [result, setResult] = useState<QuickAddResult | null>(null);
   const [message, setMessage] = useState('');
-  // The sentence being added: the toast shows the pencil drawing until the answer lands.
+  // The sentence being added: the + pencils a squiggle until the new item flies out of it.
   const [pending, setPending] = useState('');
+  // The added item's color: the Undo button is filled with it.
+  const [color, setColor] = useState('');
   const [error, setError] = useState('');
   // Voice: stop() ends listening and adds what was heard, cancel() drops it; heardAt drives the voice line.
   const voice = useRef<{ stop: () => void; cancel: () => void } | null>(null);
@@ -94,20 +106,31 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   async function add(sentence: string) {
     if (!sentence.trim()) return;
+    const onCalendar = path === '/';
     setError('');
     setResult(null);
-    // Close the sheet at once so you can move on (the field stays usable for the next sentence); the toast follows the request. A failure brings the sentence back.
+    // Close the sheet at once so you can move on; the + pencils a squiggle until the answer lands. A failure brings the sentence back.
     shut();
     setText('');
     setMessage('');
     setPending(sentence.trim());
+    announce('Penciling it in…');
     try {
       const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
-      setPending('');
-      setResult(r);
       notifyDataChanged();
-      // The new item flies from the toast's check into its place once the calendar redraws with it.
-      if (r.action === 'add') void landItem(r.id, r.title, () => document.querySelector('.toast .added-check'));
+      let c = '';
+      if (r.action === 'add' && onCalendar) {
+        // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.
+        const view = new URLSearchParams(location.search).get('view') ?? 'month';
+        if (new URLSearchParams(location.search).get('date') !== r.date) navigate(`/?view=${view}&date=${r.date}`);
+        c = await landItem(r.id, addButton, () => setPending(''));
+      } else {
+        const el = itemElements(r.id)[0];
+        c = el ? getComputedStyle(el).getPropertyValue('--c').trim() : '';
+      }
+      setPending('');
+      setColor(c);
+      setResult(r);
     } catch (e) {
       setPending('');
       setText(sentence);
@@ -171,10 +194,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   return (
     <>
       {variant === 'fab'
-        ? !hidden && <button type="button" ref={fab} className={`fab${open ? ' open' : ''}`} aria-label="Add" onClick={reopen}><Icon name="plus" size={26} /></button>
+        ? !hidden && <button type="button" ref={fab} className={`fab${open ? ' open' : ''}`} aria-label="Add" aria-busy={!!pending} onClick={reopen}>{pending ? <Squig size={30} /> : <Icon name="plus" size={26} />}</button>
         : (
-          <button type="button" className={`add-anything${open ? ' open' : ''}`} onClick={() => setOpen(true)}>
-            <span className="plus"><Icon name="plus" size={18} /></span>Add anything<kbd aria-hidden>N</kbd>
+          <button type="button" className={`add-anything${open ? ' open' : ''}`} aria-busy={!!pending} onClick={() => setOpen(true)}>
+            <span className="plus">{pending ? <Squig size={20} /> : <Icon name="plus" size={18} />}</span>Add anything<kbd aria-hidden>N</kbd>
           </button>
         )}
       {open && (
@@ -233,28 +256,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           </div>
         </Modal>
       )}
-      {(result || message || pending) && (
-        <Toast onClose={close}>
-          {pending && !result ? (
-            <>
-              <span className="penciling" aria-hidden>
-                <svg className="line" width="72" height="24" viewBox="0 0 72 24"><path d="M3 18c10-1 20-4 30-6s9 1 4 5c-3 3 1 3 8 1s16-5 24-6" /></svg>
-                <svg className="tip" width="20" height="20" viewBox="0 0 20 20">
-                  <g transform="rotate(-45 10 10)" stroke="#343434" strokeWidth="1" strokeLinejoin="round">
-                    <path d="M1 10 5 7.5v5z" fill="#F6DBA4" />
-                    <path d="M1 10 2.6 9v2z" fill="#343434" stroke="none" />
-                    <rect x="5" y="7.5" width="10" height="5" fill="#FCD056" />
-                    <rect x="15" y="7.5" width="1.6" height="5" fill="#919191" stroke="none" />
-                    <rect x="16.6" y="7.5" width="2.4" height="5" rx="1" fill="#F09A92" />
-                  </g>
-                </svg>
-              </span>
-              <span className="penciling-copy">
-                <strong>Penciling it in…</strong>
-                <span className="muted penciling-text">“{pending}”</span>
-              </span>
-            </>
-          ) : result ? (
+      {(result || message) && (
+        // Undo lasts 3s, shown by its own fill running out (it waits, like the toast, while held).
+        <Toast onClose={close} ms={result ? UNDO_MS : undefined}>
+          {result ? (
             <span className="added">
               <svg className="added-check" width="28" height="28" viewBox="0 0 30 30" aria-hidden>
                 <path className="blob" d="M15 2.5c7 0 12.5 4.6 12.5 12S22.3 27.5 15 27.5 2.5 22 2.5 15.2 8 2.5 15 2.5z" />
@@ -268,7 +273,11 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           ) : (
             <span>{message}</span>
           )}
-          {result && <button type="button" className="toast-action" onClick={undo}>Undo</button>}
+          {result && (
+            <button type="button" className="toast-action undo-fill" style={{ '--c': color || undefined, '--undo-ms': `${UNDO_MS}ms` } as CSSProperties} onClick={undo}>
+              Undo
+            </button>
+          )}
         </Toast>
       )}
     </>
