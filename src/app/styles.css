@@ -77,8 +77,8 @@
 
 /* The logo is two images (src/components/logo-mark.tsx); the theme shows one. */
 .logo-mark { display: flex; }
-.logo-mark img + img, :root[data-theme='dark'] .logo-mark img:first-child { display: none; }
-:root[data-theme='dark'] .logo-mark img + img { display: block; }
+.logo-dark, :root[data-theme='dark'] .logo-light { display: none; }
+:root[data-theme='dark'] .logo-dark { display: inline; }
 
 /* Dark: graphite paper, cream ink, the same pencil. Chosen in Settings (saved to the account); use-profile.ts sets data-theme. */
 :root[data-theme='dark'] {
@@ -1144,6 +1144,9 @@ code, .secret {
 .login-brand { position: relative; width: fit-content; margin: 0 auto 22px; padding-bottom: 6px; animation: pop var(--dur) var(--ease) both; }
 .login-lockup { display: flex; align-items: center; gap: 10px; margin: 0; }
 .login-lockup .logo-mark { flex: none; }
+.logo-draw { stroke-dasharray: 100; animation: logo-draw var(--dur-slow) var(--ease-draw) 40ms both; }
+@keyframes logo-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .logo-draw { stroke-dasharray: none; animation: none; } }
 .login-lockup .display { font-size: 3.25rem; line-height: 1; letter-spacing: -0.035em; color: var(--ink); padding-bottom: 6px; }
 .login .tagline { margin: 0 0 24px; text-align: center; color: var(--ink-soft); font-size: var(--text-md); text-wrap: balance; }
 .login-sheet {

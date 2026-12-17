@@ -36,7 +36,7 @@ export function LoginPage() {
       <div className="login">
         <div className="login-brand">
           <h1 className="login-lockup">
-            <LogoMark size={80} />
+            <LogoMark size={80} drawSquiggle />
             <span className="display" translate="no">penciled</span>
           </h1>
         </div>
