@@ -15,7 +15,8 @@ export default defineConfig(({ mode }) => {
       react(),
       devApi(),
       VitePWA({
-        registerType: 'autoUpdate',
+        // A new version waits until src/app/auto-update.ts says it's a good moment to reload.
+        registerType: 'prompt',
         // Push + notification-click handlers live in plain JS next to the generated worker.
         workbox: { importScripts: ['/push-sw.js'], navigateFallbackDenylist: [/^\/api\//] },
         devOptions: { enabled: true },

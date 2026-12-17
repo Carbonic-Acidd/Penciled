@@ -16,6 +16,11 @@ export function canLeave(): boolean {
   return true;
 }
 
+/** True while a form has unsaved changes (without asking). */
+export function hasUnsavedChanges(): boolean {
+  return leaveGuard !== null;
+}
+
 /** After a save or delete: the changes are no longer unsaved. */
 export function allowLeave() {
   leaveGuard = null;
