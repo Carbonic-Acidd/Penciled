@@ -46,6 +46,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const hidden = useMemo(() => profile?.hidden_types ?? [], [profile?.hidden_types]);
   // First run: no classes at all (any semester), so the calendar points to the Classes page.
   const [classCount, setClassCount] = useState<number | null>(null);
+  const [spinning, setSpinning] = useState(false);
   const countClasses = useCallback(() => void supabase.from('classes').select('id', { count: 'exact', head: true }).then(({ count }) => setClassCount(count)), []);
   useEffect(countClasses, [countClasses]);
   useDataChanged(countClasses);
@@ -94,6 +95,12 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [view, anchor, today]);
+
+  function reloadAll() {
+    notifyDataChanged();
+    setSpinning(true);
+    window.setTimeout(() => setSpinning(false), 700);
+  }
 
   async function complete(item: CalendarItem, done: boolean) {
     try {
@@ -158,6 +165,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1))}><Icon name="right" /></button>
         </div>
         <div className="cal-tools">
+          <button type="button" className={`icon-button${spinning ? ' spinning' : ''}`} aria-label="Reload calendar" title="Reload calendar" onClick={reloadAll}><Icon name="sync" /></button>
           <Menu label="Show or hide types" button={<><Icon name="filter" />{hidden.length > 0 && <span className="menu-dot" />}</>}>
             {() => (
               <>

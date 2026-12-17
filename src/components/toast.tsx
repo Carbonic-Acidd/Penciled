@@ -13,7 +13,7 @@ document.body.append(live);
 
 // Clear, then fill: the same words twice in a row are announced twice.
 let pending: ReturnType<typeof setTimeout> | undefined;
-function announce(text: string) {
+export function announce(text: string) {
   clearTimeout(pending);
   live.textContent = '';
   pending = setTimeout(() => (live.textContent = text), 100);

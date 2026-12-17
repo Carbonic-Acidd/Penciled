@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../../shared/colors.js';
-import { pickColor } from './class-draft.js';
+import { fitDates, pickColor } from './class-draft.js';
 
 const [BLUE, GREEN, PINK, ORANGE, PURPLE, TEAL] = PRESETS;
 
@@ -25,5 +25,18 @@ describe('pickColor', () => {
 
   it('still returns the best fit when every preset is taken', () => {
     expect(pickColor('PHYS 1151', PRESETS)).toBe(ORANGE);
+  });
+});
+
+describe('fitDates', () => {
+  // 2027-01-11 is a Monday; 2027-04-30 is a Friday.
+  it('moves to the first and last meeting weekday inside the semester', () => {
+    expect(fitDates('2027-01-11', '2027-04-30', [2, 4])).toEqual({ startDate: '2027-01-12', endDate: '2027-04-29' });
+    expect(fitDates('2027-01-11', '2027-04-30', [1, 3, 5])).toEqual({ startDate: '2027-01-11', endDate: '2027-04-30' });
+  });
+
+  it('keeps the semester dates without meetings or when no meeting day fits', () => {
+    expect(fitDates('2027-01-11', '2027-04-30', [])).toEqual({ startDate: '2027-01-11', endDate: '2027-04-30' });
+    expect(fitDates('2027-01-11', '2027-01-12', [5])).toEqual({ startDate: '2027-01-11', endDate: '2027-01-12' });
   });
 });

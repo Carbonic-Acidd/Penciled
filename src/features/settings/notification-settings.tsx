@@ -36,18 +36,21 @@ export function NotificationSettings() {
   }
 
   return (
-    <>
-      <p className="setting-text">Get a notification when a quick add goes through and when something new lands in your Inbox.</p>
-      {supported ? (
-        <button type="button" className="btn" onClick={enable}>Turn on notifications</button>
-      ) : (
-        <p className="setting-text">
-          {ios && !standalone
-            ? 'On iPhone, first add Penciled to your Home Screen (Share, then Add to Home Screen), open it from there and come back here.'
-            : 'This browser doesn’t support notifications.'}
-        </p>
-      )}
-      {message && <p className="setting-text" role="status" style={{ margin: '12px 0 0' }}>{message}</p>}
-    </>
+    <div className="pref-item" id="notifications">
+      <div className="pref-row">
+        <span className="pref-label">
+          Notifications
+          <span className="pref-sub">
+            {supported
+              ? 'When a quick add goes through or something new lands in your Inbox, on this device.'
+              : ios && !standalone
+                ? 'On iPhone, first add Penciled to your Home Screen (Share, then Add to Home Screen) and open it from there.'
+                : 'This browser doesn’t support notifications.'}
+          </span>
+        </span>
+        {supported && <button type="button" className="btn small" onClick={enable}>Turn on</button>}
+      </div>
+      {message && <p className="setting-text" role="status">{message}</p>}
+    </div>
   );
 }

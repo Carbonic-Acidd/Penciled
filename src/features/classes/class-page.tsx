@@ -11,6 +11,7 @@ import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { splitName } from './class-info';
 import { semesterDates } from './classes-page';
+import { CourseworkSheet } from './coursework-sheet';
 import { SyllabusUpload } from './syllabus-upload';
 
 type ClassRow = Tables<'classes'> & { class_patterns: Tables<'class_patterns'>[] };
@@ -60,6 +61,7 @@ export function ClassPage({ id }: { id: string }) {
   const setShowDone = (done: boolean) => navigate(`/classes/${id}${done ? '?show=done' : ''}`, true);
   const [now, setNow] = useState(0); // when coursework was loaded, for "Overdue" and the week groups
   const [error, setError] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null); // the coursework shown in a sheet
 
   const load = useCallback(async () => {
     const [c, w] = await Promise.all([
@@ -85,6 +87,7 @@ export function ClassPage({ id }: { id: string }) {
   const officeHours = cls.class_patterns.filter((p) => p.kind === 'office_hours');
   const todoCount = coursework.filter((w) => !w.is_completed).length;
   const groups = groupWork(coursework, showDone, tz, now);
+  const opened = coursework.find((w) => w.id === openId);
   const today = todayIn(tz, new Date(now));
 
   return (
@@ -93,27 +96,26 @@ export function ClassPage({ id }: { id: string }) {
         <Link to={`/classes?semester=${cls.semester_id}`} className="back-link"><Icon name="left" size={18} />Classes</Link>
         <span className="spacer" />
         <Link to={`/coursework/new?class=${cls.id}`} className="text-button"><Icon name="plus" size={18} />Coursework</Link>
-        <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
       </div>
 
       <div className="class-layout">
         <aside className="class-about" aria-label="About this class">
-          <h1 className="class-title display">
-            {code && <span className="class-code">{code} </span>}
-            {title}
-          </h1>
+          <div className="class-name-row">
+            <h1 className="class-title display">
+              {code && <span className="class-code">{code} </span>}
+              {title}
+            </h1>
+            <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
+          </div>
           <Field label="Meets">
-            {meetings.length > 0 && meetings.map((p) => (
-              <span key={p.id} className="line">{days(p)} {hours(p)}{p.location && <span className="muted">, {p.location}</span>}</span>
-            ))}
+            {meetings.length > 0 && meetings.map((p) => <span key={p.id} className="line">{days(p)} {hours(p)}</span>)}
           </Field>
           <Field label="Location">{cls.location}</Field>
           <Field label="Professor">
-            {(cls.teacher || cls.teacher_email || cls.teacher_phone) && (
+            {(cls.teacher || cls.teacher_email) && (
               <>
                 {cls.teacher && <span className="line">{cls.teacher}</span>}
                 {cls.teacher_email && <a className="line" href={`mailto:${cls.teacher_email}`}>{cls.teacher_email}</a>}
-                {cls.teacher_phone && <a className="line" href={`tel:${cls.teacher_phone}`}>{cls.teacher_phone}</a>}
               </>
             )}
           </Field>
@@ -148,7 +150,7 @@ export function ClassPage({ id }: { id: string }) {
                   const overdue = g.title === 'Overdue';
                   return (
                     <li key={w.id} className={w.is_completed ? 'done' : undefined}>
-                      <Link to={`/coursework/${w.id}`} className="work-row">
+                      <button type="button" className="work-row" onClick={() => setOpenId(w.id)}>
                         <span className="work-date" aria-hidden>
                           <span className="work-month">{formatDate(local.date, { month: 'short' })}</span>
                           <span className="work-day">{Number(local.date.slice(8))}</span>
@@ -161,13 +163,14 @@ export function ClassPage({ id }: { id: string }) {
                           </span>
                         </span>
                         <span className={`work-kind kind-${w.kind}`}>{KIND[w.kind] ?? w.kind}</span>
-                      </Link>
+                      </button>
                     </li>
                   );
                 })}
               </ul>
             </div>
           ))}
+          {opened && <CourseworkSheet work={opened} color={cls.color} tz={tz} onClose={() => setOpenId(null)} />}
           {!groups.length && <p className="work-empty">{showDone ? 'Nothing done yet.' : 'Nothing to do for this class.'}</p>}
         </section>
       </div>

@@ -2,6 +2,7 @@ import { navigate } from '../../lib/router';
 import { useEffect, useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
 import { NotificationSettings } from './notification-settings';
+import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
 import { erase } from '../../lib/erase';
@@ -50,8 +51,8 @@ function CopyBlock({ value }: { value: string }) {
   );
 }
 
-/** Create a per-purpose token; the new value is shown once (only its hash is stored). */
-function TokenReset({ purpose, label, help }: { purpose: 'quick_add' | 'ics'; label: string; help: string }) {
+/** One row per token: what it's for and a Create button; the new value is shown once below (only its hash is stored). */
+function TokenReset({ purpose, title, help, label }: { purpose: 'quick_add' | 'ics'; title: string; help: string; label: string }) {
   const [issued, setIssued] = useState<{ token: string; url: string } | null>(null);
   const [error, setError] = useState('');
   async function reset() {
@@ -63,11 +64,17 @@ function TokenReset({ purpose, label, help }: { purpose: 'quick_add' | 'ics'; la
     }
   }
   return (
-    <>
-      <p className="setting-text">{help}</p>
-      {issued ? (
-        <>
-          <p className="setting-text"><strong>Copy it now.</strong> It won’t be shown again.</p>
+    <div className="pref-item" id={purpose === 'ics' ? 'ics' : 'quick-add'}>
+      <div className="pref-row">
+        <span className="pref-label">
+          <h3 className="pref-title">{title}</h3>
+          <span className="pref-sub">{help}</span>
+        </span>
+        {!issued && <button type="button" className="btn small" onClick={reset}>Create {label}</button>}
+      </div>
+      {issued && (
+        <div className="token-issued">
+          <p className="setting-text"><strong>Copy it now.</strong> It won’t be shown again. If it ever leaks, come back and create a new one.</p>
           {purpose === 'ics' ? (
             <>
               <CopyBlock value={issued.url} />
@@ -77,17 +84,15 @@ function TokenReset({ purpose, label, help }: { purpose: 'quick_add' | 'ics'; la
             </>
           ) : (
             <>
-              <p className="setting-text">Use this with the Penciled shortcut on your iPhone (setup steps in the shortcut guide).</p>
+              <p className="setting-text">Use these with the Penciled shortcut on your iPhone (setup steps in the shortcut guide).</p>
               <div className="label">Address<CopyBlock value={issued.url} /></div>
               <div className="label">Key<CopyBlock value={issued.token} /></div>
             </>
           )}
-        </>
-      ) : (
-        <button type="button" className="btn" onClick={reset}>Create {label}</button>
+        </div>
       )}
       {error && <p className="error">{error}</p>}
-    </>
+    </div>
   );
 }
 
@@ -111,84 +116,65 @@ export function SettingsPage() {
 
   if (!profile) return <Squiggle />;
   return (
-    <div className="page settings">
-      <div className="page-head"><h1 className="page-title">Settings</h1></div>
-      <section className="section" id="canvas">
-        <div className="section-head"><h2 className="section-title">Canvas</h2></div>
-        <div className="card"><CanvasSettings /></div>
-      </section>
-      <section className="section" id="ics">
-        <div className="section-head"><h2 className="section-title">Calendar subscription</h2></div>
-        <div className="card">
-          <TokenReset
-            purpose="ics"
-            label="subscription link"
-            help="A private link that Apple Calendar, Google Calendar and others can subscribe to. It has your classes, coursework and events, and leaves out finished items. If it ever leaks, create a new one."
-          />
+    <div className="page wide settings">
+      <div className="settings-bar">
+        <h1 className="classes-bar-title display">Settings</h1>
+        <span className="spacer" />
+        <span className="signed-in" translate="no">{email}</span>
+        <button type="button" className="btn small" onClick={() => (navigate('/', true), void supabase.auth.signOut())}>Sign out</button>
+      </div>
+      <div className="settings-grid">
+        <div className="settings-col">
+          <section className="card setting-card" id="canvas"><CanvasSettings /></section>
+          <section className="card setting-card">
+            <div className="card-head"><h2 className="card-title">Other apps</h2></div>
+            <TokenReset purpose="ics" title="Calendar subscription" label="subscription link" help="See your classes, coursework and events in Apple or Google Calendar. Finished items are left out." />
+            <TokenReset purpose="quick_add" title="Quick add from your phone" label="quick-add key" help="Add things by typing or speaking a sentence on your iPhone, without opening the app." />
+          </section>
         </div>
-      </section>
-      <section className="section" id="quick-add">
-        <div className="section-head"><h2 className="section-title">Quick add from your phone</h2></div>
-        <div className="card">
-          <TokenReset purpose="quick_add" label="quick-add key" help="Add things by typing or speaking a sentence on your iPhone, without opening the app." />
-        </div>
-      </section>
-      <section className="section" id="notifications">
-        <div className="section-head"><h2 className="section-title">Notifications</h2></div>
-        <div className="card"><NotificationSettings /></div>
-      </section>
-      <section className="section">
-        <div className="section-head"><h2 className="section-title">Saved colors</h2></div>
-        {colors.length ? (
-          <ul className="list">
-            {colors.map((c) => (
-              <li key={c.id} className="row">
-                <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
-                <span className="row-main row-title">{c.name}</span>
-                <button type="button" className="text-button danger" aria-label={`Remove ${c.name}`} onClick={(e) => void removeColor(c.id, e.currentTarget.closest('li'))}>Remove</button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="card"><p className="setting-text" style={{ margin: 0 }}>Save a color from any color picker with “Save this color…”.</p></div>
-        )}
-      </section>
-      <section className="section">
-        <div className="section-head"><h2 className="section-title">Time zone</h2></div>
-        <div className="card">
-          <select aria-label="Time zone" value={profile.timezone} onChange={(e) => void updateProfile({ timezone: e.target.value })}>
-            <optgroup label="Suggested">
-              {[...new Set([profile.timezone, deviceZone])].map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
-            </optgroup>
-            <optgroup label="All time zones">
-              {zones.map((z) => <option key={z}>{z}</option>)}
-            </optgroup>
-          </select>
-        </div>
-      </section>
-      <section className="section">
-        <div className="section-head"><h2 className="section-title">Appearance</h2></div>
-        <div className="card">
-          <div className="seg full" role="group" aria-label="Appearance">
-            {(['light', 'dark'] as const).map((t) => (
-              <button key={t} type="button" aria-pressed={(profile.theme ?? document.documentElement.dataset.theme ?? 'light') === t} onClick={() => setTheme(t)}>{t === 'light' ? 'Light' : 'Dark'}</button>
-            ))}
+        <section className="card setting-card">
+          <div className="card-head"><h2 className="card-title">Preferences</h2></div>
+          <div className="pref-row">
+            <span className="pref-label">Appearance</span>
+            <div className="seg" role="group" aria-label="Appearance">
+              {(['light', 'dark'] as const).map((t) => (
+                <button key={t} type="button" aria-pressed={(profile.theme ?? document.documentElement.dataset.theme ?? 'light') === t} onClick={() => setTheme(t)}>{t === 'light' ? 'Light' : 'Dark'}</button>
+              ))}
+            </div>
           </div>
           {themeError && <p className="error" role="alert">{themeError}</p>}
-        </div>
-      </section>
-      <section className="section">
-        <div className="section-head"><h2 className="section-title">Account</h2></div>
-        <div className="list">
-          <div className="row">
-            <span className="row-main">
-              <span className="row-sub">Signed in as</span>
-              <span className="row-title">{email}</span>
-            </span>
-            <button type="button" className="btn" onClick={() => (navigate('/', true), void supabase.auth.signOut())}>Sign out</button>
+          <label className="pref-row">
+            <span className="pref-label">Time zone</span>
+            <select value={profile.timezone} onChange={(e) => void updateProfile({ timezone: e.target.value })}>
+              <optgroup label="Suggested">
+                {[...new Set([profile.timezone, deviceZone])].map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
+              </optgroup>
+              <optgroup label="All time zones">
+                {zones.map((z) => <option key={z}>{z}</option>)}
+              </optgroup>
+            </select>
+          </label>
+          <NotificationSettings />
+          <div className="pref-item">
+            <div className="pref-row">
+              <span className="pref-label">Saved colors</span>
+            </div>
+            {colors.length ? (
+              <ul className="saved-colors">
+                {colors.map((c) => (
+                  <li key={c.id} className="saved-color">
+                    <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
+                    <span>{c.name}</span>
+                    <button type="button" className="saved-color-remove" aria-label={`Remove ${c.name}`} onClick={(e) => void removeColor(c.id, e.currentTarget.closest('li'))}><Icon name="close" size={14} /></button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="setting-text">Colors you save while choosing a class or event color show up here and in every color picker.</p>
+            )}
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

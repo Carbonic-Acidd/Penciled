@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkFeedUrl } from './client.js';
+import { checkFeedUrl, feedHint } from './client.js';
 import { fixtureFeed } from './client-fixture.js';
 import { parseCanvasFeed } from './feed.js';
 
@@ -62,5 +62,13 @@ describe('checkFeedUrl', () => {
     'not a url',
   ])('rejects %s', (url) => {
     expect(() => checkFeedUrl(url)).toThrow(/Calendar Feed link/);
+  });
+});
+
+describe('feedHint', () => {
+  it('shows the host and the last 4 characters, not the token', () => {
+    const hint = feedHint(`${H}/feeds/calendars/user_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789wxyz.ics`);
+    expect(hint).toBe('northeastern.instructure.com/feeds/calendars/…wxyz.ics');
+    expect(hint).not.toContain('AbCd');
   });
 });

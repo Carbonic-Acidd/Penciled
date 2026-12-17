@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
@@ -16,12 +16,14 @@ import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAdd } from '../features/quick-add/quick-add';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
+import { preloadCanvasSettings } from '../features/settings/canvas-settings';
 import { SettingsPage } from '../features/settings/settings-page';
 import { Link, matchPath, usePath } from '../lib/router';
 import { useProfile } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
-import { usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
+import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
+import { InboxNotice } from './inbox-notice';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
 
@@ -62,8 +64,13 @@ export function App() {
   const session = useSession();
   const path = usePath();
   useSyncOnOpen(!!session);
+  useLiveRefresh(!!session);
   usePageFocus();
-  const pending = usePendingReviewCount(!!session);
+  const { count: pending, news, clearNews } = usePendingReviewCount(!!session);
+  const onInbox = path.startsWith('/review');
+  // Already looking at the Inbox: nothing to announce.
+  useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);
+  useEffect(() => void (session && preloadCanvasSettings()), [session]);
   // The sidebar is hidden on phones; not mounting its add sheet keeps a second N shortcut and toast out of the way.
   const wide = useMediaQuery(WIDE);
   if (session === undefined) return <Squiggle />;
@@ -120,6 +127,7 @@ export function App() {
         </nav>
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
+      {news && !onInbox && <InboxNotice key={news.id} added={news.added} onClose={clearNews} />}
     </div>
   );
 }

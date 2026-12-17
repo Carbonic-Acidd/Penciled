@@ -1,11 +1,9 @@
-import { useState } from 'react';
-// A few preset colors so a class or event never has to start from the system picker.
-import { PRESET_NAMES, PRESETS } from '../../shared/colors';
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { cleanHex, hexToHsv, hsvToHex, type Hsv } from '../lib/color';
 
-export { PRESETS };
 type Named = { id: string; name: string; hex: string };
 
-/** Saved colors first, then presets and any one-off color; optionally save the current color with a name. */
+/** Saved colors, then "Choose a color", which opens the wheel; optionally save the chosen color with a name. */
 export function ColorPicker(props: {
   value: string | null;
   onChange: (hex: string | null) => void;
@@ -14,39 +12,123 @@ export function ColorPicker(props: {
   allowNone?: boolean;
 }) {
   const { value, onChange, saved, onSave, allowNone } = props;
-  const [name, setName] = useState('');
-  const [naming, setNaming] = useState(false);
-  const presets = PRESETS.filter((p) => !saved.some((c) => c.hex === p));
-  const custom = !!value && !saved.some((c) => c.hex === value) && !PRESETS.includes(value);
+  const [open, setOpen] = useState(false);
+  const custom = !!value && !saved.some((c) => c.hex === value);
   return (
-    <div className="color-picker" role="group" aria-label="Color">
-      {allowNone && (
-        <button type="button" className="swatch" aria-pressed={!value} onClick={() => onChange(null)}>
-          <span className="color-dot" style={{ background: 'none', border: '1.5px dashed var(--ink-faint)' }} />None
+    <>
+      <div className="color-picker" role="group" aria-label="Color">
+        {allowNone && (
+          <button type="button" className="swatch" aria-pressed={!value} onClick={() => onChange(null)}>
+            <span className="color-dot none" />None
+          </button>
+        )}
+        {saved.map((c) => (
+          <button key={c.id} type="button" className="swatch" aria-pressed={value === c.hex} onClick={() => onChange(c.hex)}>
+            <span className="color-dot" style={{ '--c': c.hex } as CSSProperties} />{c.name}
+          </button>
+        ))}
+        <button type="button" className="swatch" aria-pressed={custom} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className={`color-dot${custom ? '' : ' rainbow'}`} style={custom ? ({ '--c': value } as CSSProperties) : undefined} />
+          {custom ? 'Custom' : 'Choose a color'}
         </button>
+      </div>
+      {open && (
+        <ColorWheel
+          initial={value ?? '#fcd056'}
+          onUse={(hex) => (onChange(hex), setOpen(false))}
+          onCancel={() => setOpen(false)}
+          onSave={onSave && ((name, hex) => onSave(name, hex).then(() => (onChange(hex), setOpen(false))))}
+        />
       )}
-      {saved.map((c) => (
-        <button key={c.id} type="button" className="swatch" aria-pressed={value === c.hex} onClick={() => onChange(c.hex)}>
-          <span className="color-dot" style={{ background: c.hex }} />{c.name}
-        </button>
-      ))}
-      {presets.map((hex) => (
-        <button key={hex} type="button" className="swatch" aria-label={PRESET_NAMES[PRESETS.indexOf(hex)]} aria-pressed={value === hex} onClick={() => onChange(hex)}>
-          <span className="color-dot" style={{ background: hex }} />
-        </button>
-      ))}
-      <label className={`custom-color${custom ? ' on' : ''}`} style={{ ['--c' as string]: value ?? undefined, margin: 0 }} title="Any color">
-        <input type="color" aria-label="Any color" value={value ?? '#64748b'} onChange={(e) => onChange(e.target.value)} />
+    </>
+  );
+}
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** Hue around the wheel, saturation out from the white center, brightness on the slider; a live preview of the result. */
+function ColorWheel({ initial, onUse, onCancel, onSave }: {
+  initial: string;
+  onUse: (hex: string) => void;
+  onCancel: () => void;
+  onSave?: (name: string, hex: string) => Promise<void>;
+}) {
+  const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(initial));
+  const [hexText, setHexText] = useState(initial);
+  const [name, setName] = useState('');
+  const wheel = useRef<HTMLDivElement>(null);
+  const hex = hsvToHex(hsv);
+  const set = (next: Hsv) => (setHsv(next), setHexText(hsvToHex(next)));
+
+  function pick(e: PointerEvent<HTMLDivElement>) {
+    const box = wheel.current!.getBoundingClientRect();
+    const r = box.width / 2;
+    const dx = e.clientX - box.left - r;
+    const dy = e.clientY - box.top - r;
+    // Clockwise from the top, the way the conic gradient is drawn.
+    set({ ...hsv, h: (Math.atan2(dx, -dy) * 180) / Math.PI + (dx < 0 ? 360 : 0), s: clamp(Math.hypot(dx, dy) / r, 0, 1) });
+  }
+
+  function keys(e: KeyboardEvent) {
+    const step = e.shiftKey ? 15 : 5;
+    const moves: Record<string, Partial<Hsv>> = {
+      ArrowRight: { h: (hsv.h + step) % 360 }, ArrowLeft: { h: (hsv.h - step + 360) % 360 },
+      ArrowUp: { s: clamp(hsv.s + step / 100, 0, 1) }, ArrowDown: { s: clamp(hsv.s - step / 100, 0, 1) },
+    };
+    if (!moves[e.key]) return;
+    e.preventDefault();
+    set({ ...hsv, ...moves[e.key] });
+  }
+
+  const rad = (hsv.h * Math.PI) / 180;
+  const thumb = { left: `${50 + Math.sin(rad) * hsv.s * 50}%`, top: `${50 - Math.cos(rad) * hsv.s * 50}%` };
+  return (
+    <div className="color-wheel-panel" style={{ '--c': hex } as CSSProperties}>
+      <div className="color-wheel-row">
+        <div
+          ref={wheel}
+          className="color-wheel"
+          role="slider"
+          tabIndex={0}
+          aria-label="Hue and saturation (arrow keys)"
+          aria-valuenow={Math.round(hsv.h)}
+          aria-valuemin={0}
+          aria-valuemax={359}
+          aria-valuetext={`Hue ${Math.round(hsv.h)} degrees, saturation ${Math.round(hsv.s * 100)}%`}
+          style={{ '--dim': 1 - hsv.v } as CSSProperties}
+          onPointerDown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), pick(e))}
+          onPointerMove={(e) => e.buttons === 1 && pick(e)}
+          onKeyDown={keys}
+        >
+          <span className="color-wheel-thumb" style={thumb} />
+        </div>
+        <div className="color-preview">
+          <span className="color-preview-swatch" />
+          <span className="chip color-preview-chip">How it looks on the calendar</span>
+          <label className="color-hex">
+            Hex
+            <input value={hexText} spellCheck={false} maxLength={7} onChange={(e) => {
+              setHexText(e.target.value);
+              const clean = cleanHex(e.target.value);
+              if (clean) setHsv(hexToHsv(clean));
+            }} />
+          </label>
+        </div>
+      </div>
+      <label className="color-brightness">
+        Brightness
+        <input type="range" min={0} max={100} value={Math.round(hsv.v * 100)} style={{ '--full': hsvToHex({ ...hsv, v: 1 }) } as CSSProperties}
+          onChange={(e) => set({ ...hsv, v: Number(e.target.value) / 100 })} />
       </label>
-      {onSave && value && !saved.some((c) => c.hex === value) && (
-        naming ? (
-          <span className="save-color">
-            <input autoFocus aria-label="Color name" placeholder="Name, e.g. Parties…" value={name} onChange={(e) => setName(e.target.value)} />
-            <button type="button" className="btn small" disabled={!name.trim()} onClick={() => onSave(name.trim(), value).then(() => (setName(''), setNaming(false)))}>Save</button>
-          </span>
-        ) : (
-          <button type="button" className="text-button" onClick={() => setNaming(true)}>Save this color…</button>
-        )
+      <div className="color-wheel-actions">
+        <button type="button" className="btn primary small" onClick={() => onUse(hex)}>Use this color</button>
+        <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
+      </div>
+      {onSave && (
+        <div className="save-color">
+          <input aria-label="Name to save this color as" placeholder="Name it to save, e.g. Clubs" value={name} onChange={(e) => setName(e.target.value)} />
+          <button type="button" className="btn small" disabled={!name.trim()} onClick={() => void onSave(name.trim(), hex)}>Save and use</button>
+        </div>
       )}
     </div>
   );

@@ -19,6 +19,12 @@ export function checkFeedUrl(raw: string): string {
   return url.toString();
 }
 
+/** What Settings shows of a saved link: the school's host and the last 4 characters, never the whole secret. */
+export function feedHint(url: string): string {
+  const u = new URL(url);
+  return `${u.host}/feeds/calendars/…${u.pathname.replace(/\.ics$/, '').slice(-4)}.ics`;
+}
+
 // shortcut: redirects are refused so a link can't bounce the server to another host; allow same-host redirects if a school needs them.
 export async function fetchFeed(url: string): Promise<string> {
   let res: Response;

@@ -127,6 +127,10 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await page.getByRole('link', { name: 'Settings' }).first().click();
   await page.getByRole('button', { name: 'Sync now' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Synced' })).toContainText('8 new');
+  // New Inbox items get a notice that leaves on its own after about 3 seconds.
+  await expect(page.locator('.inbox-notice')).toContainText('8 new items in your Inbox');
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.inbox-notice')).toHaveCount(0, { timeout: 8000 });
 
   await page.getByRole('link', { name: /^Inbox/ }).first().click();
   const cards = page.locator('.review-item');
@@ -170,7 +174,7 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
 
   await test.step('settings sections and the subscription link', async () => {
     await page.getByRole('link', { name: 'Settings' }).first().click();
-    for (const name of ['Canvas', 'Calendar subscription', 'Notifications', 'Time zone']) {
+    for (const name of ['Canvas', 'Other apps', 'Calendar subscription', 'Preferences']) {
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     }
     await page.getByRole('button', { name: 'Create subscription link' }).click();
@@ -259,6 +263,13 @@ test('classes page and class page: notebooks, then to-do and done work apart', a
     await expect(page).toHaveURL(/show=done/); // Back from an item returns to Done
     await expect(work.getByText(`${WORK} finished`)).toBeVisible();
     await expect(work.getByText(`${WORK} open`)).toHaveCount(0);
+    // Clicking work opens the same kind of sheet as the calendar: mark done or not done, or edit.
+    await work.getByRole('button', { name: new RegExp(`${WORK} finished`) }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByRole('button', { name: 'Edit' })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Mark not done' }).click();
+    await expect(work.getByText(`${WORK} finished`)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Edit class' })).toBeVisible();
   } finally {
     await cleanWork();
   }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { PRESETS } from '../../../shared/colors';
 import type { Tables } from '../../../shared/database.types';
 import type { ClassDraft } from '../../../shared/syllabus';
-import { ColorPicker, PRESETS } from '../../components/color-picker';
+import { ColorPicker } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
@@ -12,7 +13,8 @@ import { allowLeave, canLeave, Link, navigate, useLeaveGuard, useSearchParams } 
 import { supabase } from '../../lib/supabase';
 import { useSavedColors } from '../../lib/use-saved-colors';
 
-// showRoom is UI-only: the "Different room" field was opened for this pattern.
+// showRoom is UI-only: the office hours' Location field was opened. Meetings use the class's Location (a meeting
+// room saved before is kept as it is, just not shown); the teacher's phone likewise.
 type Pattern = { kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string; showRoom?: boolean };
 type State = {
   semesterId: string; name: string; teacher: string; teacherEmail: string; teacherPhone: string; location: string;
@@ -59,14 +61,14 @@ export function ClassFormPage({ id }: { id?: string }) {
       const up = await supabase.storage.from('syllabi').upload(path, file, { contentType: 'application/pdf' });
       if (up.error) throw up.error;
       const d = await api<ClassDraft>('/api/syllabus-draft', { path, semesterId });
-      const room = d.location ?? '';
-      // A meeting in the class's usual room needs no room of its own.
+      // Meetings take the class's Location; only office hours keep a place of their own.
+      const room = d.location ?? d.meetings.find((m) => m.location)?.location ?? '';
       const toPattern = (kind: Pattern['kind']) => (p: ClassDraft['meetings'][number]): Pattern => ({
-        kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: kind === 'meeting' && p.location === room ? '' : (p.location ?? ''),
+        kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: kind === 'meeting' ? '' : (p.location ?? ''),
       });
       setState((s) => s && {
         ...s, name: d.name ?? s.name, location: room || s.location, color: d.color, teacher: d.teacher ?? s.teacher,
-        teacherEmail: d.teacherEmail ?? s.teacherEmail, teacherPhone: d.teacherPhone ?? s.teacherPhone,
+        teacherEmail: d.teacherEmail ?? s.teacherEmail,
         startDate: d.startDate ?? s.startDate, endDate: d.endDate ?? s.endDate,
         patterns: [...(d.meetings.length ? d.meetings.map(toPattern('meeting')) : s.patterns.filter((p) => p.kind === 'meeting')), ...d.officeHours.map(toPattern('office_hours'))],
       });
@@ -127,7 +129,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   const setPattern = (i: number, patch: Partial<Pattern>) => set({ patterns: state.patterns.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   const addPattern = (kind: Pattern['kind']) => set({ patterns: [...state.patterns, emptyPattern(kind)] });
   const count = (kind: Pattern['kind']) => state.patterns.filter((p) => p.kind === kind).length;
-  const showTeacher = teacherOpen || !!(state.teacher || state.teacherEmail || state.teacherPhone);
+  const showTeacher = teacherOpen || !!(state.teacher || state.teacherEmail);
   const showOfficeHours = count('office_hours') > 0;
 
   // Show the error where the eye is (next to the faulty time when there is one): render it, then focus and center it.
@@ -214,20 +216,20 @@ export function ClassFormPage({ id }: { id?: string }) {
             <label>To<input type="time" required value={p.end_time} aria-invalid={badTime || undefined} aria-describedby={badTime ? 'class-form-error' : undefined} onChange={(e) => setPattern(i, { end_time: e.target.value })} /></label>
           </div>
           {bad && errorText}
-          {(p.showRoom || p.location) && (
-            <label>{kind === 'meeting' ? 'Room' : 'Location'}<input autoFocus={p.showRoom && !p.location} value={p.location} onChange={(e) => setPattern(i, { location: e.target.value })} /></label>
+          {kind === 'office_hours' && (p.showRoom || p.location) && (
+            <label>Location<input autoFocus={p.showRoom && !p.location} value={p.location} onChange={(e) => setPattern(i, { location: e.target.value })} /></label>
           )}
-          <div className="add-chips">
-            {!p.showRoom && !p.location && (
-              <button type="button" className="add-chip" onClick={() => setPattern(i, { showRoom: true })}>
-                <Icon name="plus" size={16} /><span className="sr-only">Add </span>{kind === 'meeting' ? 'Different room' : 'Location'}
-              </button>
-            )}
-            <span className="spacer" />
-            {(kind === 'office_hours' || count('meeting') > 1) && (
+          {(kind === 'office_hours' || count('meeting') > 1) && (
+            <div className="add-chips">
+              {kind === 'office_hours' && !p.showRoom && !p.location && (
+                <button type="button" className="add-chip" onClick={() => setPattern(i, { showRoom: true })}>
+                  <Icon name="plus" size={16} /><span className="sr-only">Add </span>Location
+                </button>
+              )}
+              <span className="spacer" />
               <button type="button" className="text-button danger" onClick={() => (set({ patterns: state.patterns.filter((_, j) => j !== i) }), setError(''))}>{p.kind === 'meeting' ? 'Remove this time' : 'Remove these hours'}</button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       );
     });
@@ -245,7 +247,7 @@ export function ClassFormPage({ id }: { id?: string }) {
             <span className="syllabus-drop-icon"><Icon name="up" size={22} /></span>
             <span>
               <strong>{draftPath ? 'Use a different syllabus' : 'Fill in from the syllabus'}</strong>
-              <span className="small muted">Drop the PDF here or choose it: name, times, room, professor, office hours and a color fill in.</span>
+              <span className="small muted">Drop the PDF here or choose it: name, times, location, dates, professor, office hours and a color fill in.</span>
             </span>
             <input type="file" className="sr-only" accept="application/pdf" disabled={fill.busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void fillFromSyllabus(f, state.semesterId); }} />
           </label>
@@ -284,7 +286,6 @@ export function ClassFormPage({ id }: { id?: string }) {
           <h2 className="group-title">Teacher</h2>
           <label>Name<input aria-label="Teacher’s name" autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => set({ teacher: e.target.value })} /></label>
           <label>Email<input type="email" spellCheck={false} value={state.teacherEmail} onChange={(e) => set({ teacherEmail: e.target.value })} /></label>
-          <label>Phone<input type="tel" value={state.teacherPhone} onChange={(e) => set({ teacherPhone: e.target.value })} /></label>
         </div>
       )}
 

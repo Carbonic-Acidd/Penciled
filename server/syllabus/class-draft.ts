@@ -1,5 +1,6 @@
 import { PRESET_NAMES, PRESETS } from '../../shared/colors.js';
 import type { ClassDraft } from '../../shared/syllabus.js';
+import { addDays, weekdayOf } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import type { Db } from '../supabase.js';
@@ -32,6 +33,19 @@ export function pickColor(name: string, used: string[], suggested?: string | nul
   return ranked.find((c) => !taken.has(c)) ?? ranked[0];
 }
 
+/**
+ * First and last class: the first and last days inside the semester that fall on a meeting weekday (the semester's
+ * own dates when there are no meetings, or none land inside it).
+ */
+export function fitDates(semesterStart: string, semesterEnd: string, weekdays: number[]): { startDate: string; endDate: string } {
+  const days = new Set(weekdays);
+  let start = semesterStart;
+  let end = semesterEnd;
+  for (let i = 0; i < 7 && !days.has(weekdayOf(start)) && start < semesterEnd; i++) start = addDays(start, 1);
+  for (let i = 0; i < 7 && !days.has(weekdayOf(end)) && end > semesterStart; i++) end = addDays(end, -1);
+  return days.size && days.has(weekdayOf(start)) && start <= end ? { startDate: start, endDate: end } : { startDate: semesterStart, endDate: semesterEnd };
+}
+
 /** Read a syllabus uploaded to the user's drafts folder into a filled class form. Writes nothing. */
 export async function draftClass(db: Db, userId: string, path: string, semesterId: string): Promise<ClassDraft> {
   if (!path.startsWith(`${userId}/drafts/`)) throw new HttpError(400, 'File is not in your drafts folder');
@@ -57,5 +71,7 @@ export async function draftClass(db: Db, userId: string, path: string, semesterI
     }
     found = { ...extractClassRule(text, semester.start_date), color: '' };
   }
-  return { ...found, color: pickColor(found.name ?? '', used, found.color) };
+  // Dates the syllabus doesn't state come from the semester and the meeting days.
+  const fit = fitDates(semester.start_date, semester.end_date, found.meetings.flatMap((m) => m.weekdays));
+  return { ...found, startDate: found.startDate ?? fit.startDate, endDate: found.endDate ?? fit.endDate, color: pickColor(found.name ?? '', used, found.color) };
 }
