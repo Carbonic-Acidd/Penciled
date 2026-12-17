@@ -5,11 +5,12 @@ const FLIGHT_MS = 560;
 // Flight plus drawing the item in: the last stretch slows down so the build-up along the item can be seen.
 const DRAW_MS = 820;
 
-/** Where an item shows on the calendar (outside sheets and toasts), text versions first. */
+/** Where an item shows on the calendar (outside sheets and toasts): text versions first, then its Due soon row, then marks. */
 export function itemElements(id: string): HTMLElement[] {
   const all = [...document.querySelectorAll<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`)]
     .filter((el) => !el.closest('.modal, .toast') && el.getClientRects().length > 0);
-  return [...all.filter((el) => !el.matches(MARK)), ...all.filter((el) => el.matches(MARK))];
+  const due = (el: HTMLElement) => !!el.closest('.due');
+  return [...all.filter((el) => !el.matches(MARK) && !due(el)), ...all.filter(due), ...all.filter((el) => el.matches(MARK))];
 }
 
 /** Scrolls el into view (at once by default) if it's off screen or under the toast and tab bar. */

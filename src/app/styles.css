@@ -678,6 +678,9 @@ body:has(.modal-backdrop) .toast { visibility: hidden; }
 /* Agenda (phone month below grid, week and day) */
 /* Ruled paper: rows sit on the page between hairlines, the class color as the edge. */
 .agenda { margin-top: 28px; }
+/* Lists that close up smoothly after an erase (src/lib/settle.ts): their children's margins stay inside them, so
+   their height is the space they take. */
+[data-settle] { display: flow-root; }
 .agenda-day { margin-bottom: 24px; }
 .agenda-heading { font-size: var(--text-base); margin: 0 2px 6px; }
 .agenda-date { display: inline-flex; align-items: baseline; gap: 8px; border: none; background: none; padding: 0; color: var(--ink); text-align: left; font-weight: 800; font-size: var(--text-base); }
@@ -709,7 +712,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-time { flex: none; width: 64px; color: var(--ink); font-size: var(--text-sm); font-weight: 700; padding-top: 2px; }
 .agenda-empty { display: none; }
 /* Day view has no visible day heading to say it, so the empty line shows. */
-.day-view .agenda-empty { display: block; margin: 24px 2px; color: var(--ink-soft); }
+.day-view .agenda-empty { display: block; margin: 18px 2px 24px; color: var(--ink-soft); }
+/* 18px: the wrapper is a flow-root ([data-settle]), so this margin no longer merges with the one above it; same gap as before. */
 /* Short phones (iPhone SE): shorter cells so the agenda starts above the fold. */
 @media (max-height: 700px) and (max-width: 759px) { .month.compact .month-cell { min-height: 50px; } }
 .agenda-day.quiet { margin-bottom: 12px; }
