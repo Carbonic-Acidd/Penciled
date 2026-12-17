@@ -23,6 +23,7 @@ const MASK = 'linear-gradient(90deg, transparent 0 46%, #000 49%)';
 const maskAt = (p: number) => `${(0.71 - p / 2) * 100}% 0`;
 const MASK_PROPS = ['-webkit-mask-image', 'mask-image', '-webkit-mask-size', 'mask-size'];
 const CLOSE_MS = 340;
+const LIFT_MS = 300;
 
 /**
  * Undoing a quick add: an eraser wipes the item off the calendar in one swipe, and the gap shuts behind it.
@@ -38,8 +39,8 @@ export async function eraseItem(id: string): Promise<() => void> {
   const y = line.top + line.height / 2;
   const ms = Math.min(650, 350 + box.width * 0.6);
   // One even swipe from just before the left edge to past the right. The eraser and the rubbed-out edge share one
-  // easing, so the edge stays under it.
-  const ease = 'cubic-bezier(0.45, 0, 0.55, 1)';
+  // easing, so the edge stays under it; it still has some speed at the end, which carries it into the lift-off.
+  const ease = 'cubic-bezier(0.45, 0, 0.7, 0.75)';
   const [start, end] = [-0.08, 1.12];
   const xAt = (p: number) => box.left + p * box.width;
   const at = (p: number) => `translate(${xAt(p) - TIP.x}px, ${y - TIP.y}px) rotate(-3deg)`;
@@ -50,7 +51,15 @@ export async function eraseItem(id: string): Promise<() => void> {
   sprite.innerHTML = ERASER_SVG;
   document.body.append(sprite);
   layer.push(sprite);
-  const anims: Animation[] = [sprite.animate({ transform: [at(start), at(end)] }, { duration: ms, easing: ease, fill: 'forwards' })];
+  // Then it lifts off the paper: on to the right and up, tilting back and growing a little as it comes toward you, fading.
+  const swipe = ms / (ms + LIFT_MS);
+  const lifted = `translate(${xAt(end) + 30 - TIP.x}px, ${y - TIP.y - 24}px) rotate(-16deg) scale(1.12)`;
+  const anims: Animation[] = [sprite.animate([
+    { offset: 0, transform: at(start), opacity: 1, easing: ease },
+    { offset: swipe, transform: at(end), opacity: 1, easing: 'cubic-bezier(0.25, 0.6, 0.4, 1)' },
+    { offset: 1, transform: lifted, opacity: 0 },
+  ], { duration: ms + LIFT_MS, fill: 'forwards' })];
+  anims[0].finished.then(() => sprite.remove(), () => sprite.remove());
   for (const el of els) {
     el.style.setProperty('-webkit-mask-image', MASK);
     el.style.setProperty('mask-image', MASK);
@@ -78,7 +87,7 @@ export async function eraseItem(id: string): Promise<() => void> {
         { duration: 520 + Math.random() * 200, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)', fill: 'forwards' },
       ).finished.then(() => crumb.remove(), () => crumb.remove());
     }
-  }, ms * 0.75);
+  }, ms * 0.9);
 
   // The gap starts shutting while the eraser finishes, so the list closes up behind it instead of jumping after.
   // Absolutely placed blocks just stay rubbed out.
@@ -93,9 +102,7 @@ export async function eraseItem(id: string): Promise<() => void> {
     }
   }, shutAt);
 
-  await new Promise((r) => setTimeout(r, ms));
-  sprite.animate({ opacity: [1, 0] }, { duration: 160, fill: 'forwards' }).finished.then(() => sprite.remove(), () => sprite.remove());
-  await new Promise((r) => setTimeout(r, shutAt + CLOSE_MS - ms));
+  await new Promise((r) => setTimeout(r, shutAt + CLOSE_MS));
 
   return () => {
     clearTimeout(crumbs);

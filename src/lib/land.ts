@@ -88,14 +88,17 @@ async function lift(svg: SVGSVGElement, ms: number) {
 }
 
 /**
- * Into a chip, block or row: the stroke comes in at its left edge and keeps going to its right edge in one motion,
- * slowing as it goes, and the item is drawn in right behind the tip (a clip that follows the line's head).
+ * Into a chip, block or row: the stroke flies in and slides into the item's left edge, and from there the item itself
+ * is what moves across: it's drawn in left to right at the line's speed, slowing as it goes, done as it reaches the
+ * right edge. The line runs on along the item to keep the timing, but is hidden over it (an even-odd clip with a hole
+ * where the item is), so only the item shows.
  */
 async function drawInto(target: HTMLElement, color: string, from: Element | null) {
   const to = target.getBoundingClientRect();
   const y = to.top + to.height / 2;
   const { svg, smudge, core, lead, total, len } = pencil(flight(from, to.left, y) + ` L${to.right} ${y}`, color);
   const before = total - to.width; // path length up to the item's left edge
+  svg.style.clipPath = `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z M${to.left} ${to.top - 6}H${to.right + 8}V${to.bottom + 6}H${to.left}Z")`;
   const opts: KeyframeAnimationOptions = { duration: DRAW_MS, easing: 'cubic-bezier(0.35, 0, 0.25, 1)', fill: 'forwards' };
   for (const [p, l] of [[smudge, len * 1.7], [core, len]] as const) p.animate({ strokeDasharray: [`${l} 9999`, `${l} 9999`], strokeDashoffset: [l, l - total] }, opts);
   const head = lead.animate({ strokeDasharray: [`${len} 9999`, `${len} 9999`], strokeDashoffset: [len, len - total] }, opts);
