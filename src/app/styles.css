@@ -882,7 +882,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .toast .undo-fill::before {
   content: ''; position: absolute; inset: 0; z-index: -1; transform-origin: left center;
   background: color-mix(in srgb, var(--c, var(--accent)) 65%, #fffdf7);
-  animation: undo-run var(--undo-ms, 3s) linear forwards;
+  animation: undo-run var(--undo-ms, 6s) linear forwards;
 }
 .toast:is(:hover, :focus-within) .undo-fill::before { animation: none; }
 @keyframes undo-run { to { transform: scaleX(0); } }

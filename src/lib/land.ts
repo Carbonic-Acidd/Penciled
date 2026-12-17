@@ -2,6 +2,8 @@ const REDUCED = '(prefers-reduced-motion: reduce)';
 // Phone month marks: no text, so they pop instead of getting the highlighter.
 const MARK = '.bar, .dot';
 const FLIGHT_MS = 560;
+// Flight plus drawing the item in: the last stretch slows down so the build-up along the item can be seen.
+const DRAW_MS = 820;
 
 /** Where an item shows on the calendar (outside sheets and toasts), text versions first. */
 export function itemElements(id: string): HTMLElement[] {
@@ -30,9 +32,10 @@ function waitFor<T>(find: () => T | undefined, ms: number): Promise<T | undefine
 
 /**
  * A just-added item: once the calendar has redrawn with it, a short pencil stroke in its color leaves the + (`from`),
- * runs a smooth curve, comes in flat along the item's bar (the phone month's mark, else its chip, block or row) and
- * thickens into it. Then the item's text version is brought into view with the highlighter wash. `onLaunch` runs as
- * the stroke leaves. Returns the item's color, or '' if it never showed (another page, or it didn't load in time).
+ * runs a smooth curve and comes in flat. Into a chip, block or row it keeps going left to right without stopping,
+ * drawing the item in behind its tip. Into the phone month's mark it thickens into the bar, and the agenda row below
+ * gets the highlighter wash (as does any item with reduced motion). `onLaunch` runs as the stroke leaves.
+ * Returns the item's color, or '' if it never showed (another page, or it didn't load in time).
  */
 export async function landItem(id: string, from: () => Element | null, onLaunch: () => void): Promise<string> {
   const els = await waitFor(() => { const e = itemElements(id); return e.length ? e : undefined; }, 2500);
@@ -43,12 +46,13 @@ export async function landItem(id: string, from: () => Element | null, onLaunch:
   const target = mark ?? text!;
   const color = getComputedStyle(target).getPropertyValue('--c').trim();
   bringIntoView(target);
-  if (!matchMedia(REDUCED).matches) {
-    await strokeInto(target, color, from());
+  const reduced = matchMedia(REDUCED).matches;
+  if (!reduced) {
+    await (mark ? strokeInto(target, color, from()) : drawInto(target, color, from()));
     if (mark) target.animate({ transform: ['scale(1.25, 2.4)', 'none'] }, { duration: 360, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
   }
   // Phone month: the stroke became the bar in the grid; the agenda row below is what it jumps you to.
-  if (text) {
+  if (text && (mark || reduced)) {
     if (text !== target) bringIntoView(text, 'smooth');
     wash(text);
   }
@@ -57,34 +61,67 @@ export async function landItem(id: string, from: () => Element | null, onLaunch:
 
 const NS = 'http://www.w3.org/2000/svg';
 
-async function strokeInto(target: HTMLElement, color: string, from: Element | null) {
-  const to = target.getBoundingClientRect();
+/** The flight from the + to (x, y): leaves upward on a phone (it sits low), rightward from the laptop sidebar, then comes in flat from the left. */
+function flight(from: Element | null, x: number, y: number): string {
   const f = from?.getBoundingClientRect();
   const sx = f ? f.left + f.width / 2 : window.innerWidth / 2;
   const sy = f ? f.top + f.height / 2 : window.innerHeight - 80;
-  // The stroke runs between its round caps' centers: along a bar end to end; a dot is a zero-length stroke. Big
-  // targets (chips, blocks, rows) get a pencil-thick stroke along their middle, then fade in under it.
+  const c1 = sy > window.innerHeight / 2 ? `${sx} ${sy - 170}` : `${sx + 140} ${sy}`;
+  return `M${sx} ${sy} C${c1} ${Math.max(14, x - 110)} ${y} ${x} ${y}`;
+}
+
+/** The pencil line along path d, on top of the page: a graphite smudge behind, a charcoal core so yellow reads on cream, the item's color on top. */
+function pencil(d: string, color: string) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'fly-stroke');
+  svg.innerHTML = '<path class="smudge"/><path class="core"/><path class="lead"/>';
+  const [smudge, core, lead] = [...svg.querySelectorAll('path')];
+  for (const p of [smudge, core, lead]) p.setAttribute('d', d);
+  lead.style.stroke = color || 'var(--accent)';
+  document.body.append(svg);
+  return { svg, smudge, core, lead, total: lead.getTotalLength(), len: 64 };
+}
+
+async function lift(svg: SVGSVGElement, ms: number) {
+  await svg.animate({ opacity: [1, 0] }, { duration: ms, fill: 'forwards' }).finished.catch(() => {});
+  svg.remove();
+}
+
+/**
+ * Into a chip, block or row: the stroke comes in at its left edge and keeps going to its right edge in one motion,
+ * slowing as it goes, and the item is drawn in right behind the tip (a clip that follows the line's head).
+ */
+async function drawInto(target: HTMLElement, color: string, from: Element | null) {
+  const to = target.getBoundingClientRect();
+  const y = to.top + to.height / 2;
+  const { svg, smudge, core, lead, total, len } = pencil(flight(from, to.left, y) + ` L${to.right} ${y}`, color);
+  const before = total - to.width; // path length up to the item's left edge
+  const opts: KeyframeAnimationOptions = { duration: DRAW_MS, easing: 'cubic-bezier(0.35, 0, 0.25, 1)', fill: 'forwards' };
+  for (const [p, l] of [[smudge, len * 1.7], [core, len]] as const) p.animate({ strokeDasharray: [`${l} 9999`, `${l} 9999`], strokeDashoffset: [l, l - total] }, opts);
+  const head = lead.animate({ strokeDasharray: [`${len} 9999`, `${len} 9999`], strokeDashoffset: [len, len - total] }, opts);
+  target.style.clipPath = 'inset(0 100% 0 0)';
+  const follow = () => {
+    const s = len - parseFloat(getComputedStyle(lead).strokeDashoffset);
+    target.style.clipPath = `inset(0 ${100 - Math.min(1, Math.max(0, (s - before) / to.width)) * 100}% 0 0)`;
+    if (head.playState === 'running') requestAnimationFrame(follow);
+  };
+  requestAnimationFrame(follow);
+  await head.finished.catch(() => {});
+  target.style.removeProperty('clip-path');
+  await lift(svg, 160);
+}
+
+/** Into a phone month mark: the stroke runs along the bar (a dot is a zero-length stroke) and thickens into it. */
+async function strokeInto(target: HTMLElement, color: string, from: Element | null) {
+  const to = target.getBoundingClientRect();
+  // The stroke runs between its round caps' centers.
   const round = target.matches('.dot');
   const thick = Math.min(to.height, 14);
   const y = to.top + to.height / 2;
   const x1 = round ? to.left + to.width / 2 : to.right - thick / 2;
   const x0 = round ? x1 - 24 : to.left + thick / 2;
   const run = round ? 0.01 : Math.max(0.01, x1 - x0);
-  // Leaves the + upward on a phone (it sits low), rightward from the laptop sidebar, then comes in flat from the left.
-  const c1 = sy > window.innerHeight / 2 ? `${sx} ${sy - 170}` : `${sx + 140} ${sy}`;
-  const d = `M${sx} ${sy} C${c1} ${Math.max(14, x0 - 110)} ${y} ${x0} ${y} L${x1} ${y}`;
-
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('class', 'fly-stroke');
-  // Graphite smudge behind, a charcoal core so yellow reads on cream, the item's color on top.
-  svg.innerHTML = '<path class="smudge"/><path class="core"/><path class="lead"/>';
-  const [smudge, core, lead] = [...svg.querySelectorAll('path')];
-  for (const p of [smudge, core, lead]) p.setAttribute('d', d);
-  lead.style.stroke = color || 'var(--accent)';
-  document.body.append(svg);
-
-  const total = lead.getTotalLength();
-  const len = 64;
+  const { svg, smudge, core, lead, total, len } = pencil(flight(from, x0, y) + ` L${x1} ${y}`, color);
   // The head reaches the bar's end at 78%; then the tail catches up to the bar's length as the stroke thickens.
   const ease = 'cubic-bezier(0.45, 0, 0.2, 1)';
   const dash = (p: SVGPathElement, l: number, end: Keyframe, last: Keyframe) => p.animate([
@@ -98,8 +135,7 @@ async function strokeInto(target: HTMLElement, color: string, from: Element | nu
   await dash(lead, len, { strokeWidth: '3px' }, { strokeWidth: `${round ? 7 : thick}px` }).finished.catch(() => {});
   hide.cancel();
   target.animate({ opacity: [0, 1] }, { duration: 90 });
-  await svg.animate({ opacity: [1, 0] }, { duration: 90, fill: 'forwards' }).finished.catch(() => {});
-  svg.remove();
+  await lift(svg, 90);
 }
 
 function wash(el: HTMLElement) {

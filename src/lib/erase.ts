@@ -22,10 +22,11 @@ const TIP = { x: 5, y: 24 };
 const MASK = 'linear-gradient(90deg, transparent 0 46%, #000 49%)';
 const maskAt = (p: number) => `${(0.71 - p / 2) * 100}% 0`;
 const MASK_PROPS = ['-webkit-mask-image', 'mask-image', '-webkit-mask-size', 'mask-size'];
+const CLOSE_MS = 340;
 
 /**
- * Undoing a quick add: an eraser scrubs the item off the calendar, back and forth with crumbs falling, then the gap
- * closes. Resolves once it's gone, ready for the delete; if the delete fails, call the returned restore().
+ * Undoing a quick add: an eraser wipes the item off the calendar in one swipe, and the gap shuts behind it.
+ * Resolves once it's gone, ready for the delete; if the delete fails, call the returned restore().
  */
 export async function eraseItem(id: string): Promise<() => void> {
   const els = itemElements(id);
@@ -35,18 +36,13 @@ export async function eraseItem(id: string): Promise<() => void> {
   const box = main.getBoundingClientRect();
   const line = (main.querySelector('.ink') ?? main).getBoundingClientRect();
   const y = line.top + line.height / 2;
-  const ms = Math.min(1100, 600 + box.width * 1.4);
-
-  // Scrub path: forward a stroke, back a little, forward again, from just before the left edge to past the right.
-  // peak is how far it has rubbed so far: the rubbed part never comes back.
-  const strokes = Math.max(4, Math.round(box.width / 45));
-  const path: { p: number; at: number; peak: number }[] = [{ p: -0.08, at: 0, peak: -0.08 }];
-  for (let i = 1; i <= strokes; i++) {
-    const fwd = -0.08 + (1.2 * i) / strokes;
-    path.push({ p: fwd, at: (i - 0.45) / strokes, peak: fwd });
-    if (i < strokes) path.push({ p: fwd - 0.5 / strokes, at: i / strokes, peak: fwd });
-  }
-  path.push({ p: 1.12, at: 1, peak: 1.12 });
+  const ms = Math.min(650, 350 + box.width * 0.6);
+  // One even swipe from just before the left edge to past the right. The eraser and the rubbed-out edge share one
+  // easing, so the edge stays under it.
+  const ease = 'cubic-bezier(0.45, 0, 0.55, 1)';
+  const [start, end] = [-0.08, 1.12];
+  const xAt = (p: number) => box.left + p * box.width;
+  const at = (p: number) => `translate(${xAt(p) - TIP.x}px, ${y - TIP.y}px) rotate(-3deg)`;
 
   const layer: HTMLElement[] = [];
   const sprite = document.createElement('span');
@@ -54,35 +50,26 @@ export async function eraseItem(id: string): Promise<() => void> {
   sprite.innerHTML = ERASER_SVG;
   document.body.append(sprite);
   layer.push(sprite);
-  const xAt = (p: number) => box.left + Math.min(1, Math.max(0, p)) * box.width;
-  const anims: Animation[] = [sprite.animate(
-    path.map(({ p, at }, i) => ({ offset: at, easing: 'ease-in-out', transform: `translate(${xAt(p) - TIP.x}px, ${y - TIP.y + (i % 2 ? -2 : 2)}px) rotate(${i % 2 ? 6 : -3}deg)` })),
-    { duration: ms, fill: 'forwards' },
-  )];
-
-  // The edge holds while the eraser goes back over rubbed paper, and moves again once it reaches the edge.
-  const edge = path.flatMap((pt, i) => {
-    const prev = path[i - 1];
-    const back = prev && prev.p < prev.peak;
-    return back ? [{ at: prev.at + (pt.at - prev.at) * 0.4, peak: prev.peak }, pt] : [pt];
-  });
+  const anims: Animation[] = [sprite.animate({ transform: [at(start), at(end)] }, { duration: ms, easing: ease, fill: 'forwards' })];
   for (const el of els) {
     el.style.setProperty('-webkit-mask-image', MASK);
     el.style.setProperty('mask-image', MASK);
     el.style.setProperty('-webkit-mask-size', '300% 100%');
     el.style.setProperty('mask-size', '300% 100%');
-    // Same per-stroke easing as the eraser, so the edge stays under it.
-    anims.push(el.animate(edge.map(({ peak, at }) => ({ offset: at, easing: 'ease-in-out', maskPosition: maskAt(peak), webkitMaskPosition: maskAt(peak) })), { duration: ms, fill: 'forwards' }));
+    anims.push(el.animate(
+      { maskPosition: [maskAt(start), maskAt(end)], webkitMaskPosition: [maskAt(start), maskAt(end)] },
+      { duration: ms, easing: ease, fill: 'forwards' },
+    ));
   }
 
-  // Crumbs: a couple drop off at each turn of the stroke.
-  const timers = path.slice(1, -1).map(({ p, at }) => setTimeout(() => {
-    for (let k = 0; k < 2; k++) {
+  // A few crumbs drop off as it leaves the right edge.
+  const crumbs = setTimeout(() => {
+    for (let k = 0; k < 3; k++) {
       const crumb = document.createElement('span');
-      crumb.className = `eraser-crumb${Math.random() < 0.35 ? ' gray' : ''}`;
+      crumb.className = `eraser-crumb${k === 2 ? ' gray' : ''}`;
       document.body.append(crumb);
       layer.push(crumb);
-      const x = xAt(p) + Math.random() * 10 - 2;
+      const x = xAt(1) + Math.random() * 10 - 6;
       crumb.animate(
         [
           { transform: `translate(${x}px, ${y + 2}px) rotate(0deg)`, opacity: 1 },
@@ -91,23 +78,28 @@ export async function eraseItem(id: string): Promise<() => void> {
         { duration: 520 + Math.random() * 200, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)', fill: 'forwards' },
       ).finished.then(() => crumb.remove(), () => crumb.remove());
     }
-  }, at * ms));
+  }, ms * 0.75);
+
+  // The gap starts shutting while the eraser finishes, so the list closes up behind it instead of jumping after.
+  // Absolutely placed blocks just stay rubbed out.
+  const shutAt = ms * 0.65;
+  const shut = setTimeout(() => {
+    for (const el of els) {
+      if (getComputedStyle(el).position === 'absolute') continue;
+      anims.push(el.animate(
+        [{ height: `${el.offsetHeight}px` }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderTopWidth: '0px' }],
+        { duration: CLOSE_MS, easing: 'cubic-bezier(0.45, 0, 0.25, 1)', fill: 'forwards' },
+      ));
+    }
+  }, shutAt);
 
   await new Promise((r) => setTimeout(r, ms));
   sprite.animate({ opacity: [1, 0] }, { duration: 160, fill: 'forwards' }).finished.then(() => sprite.remove(), () => sprite.remove());
-
-  // Close the gap so the list doesn't jump when the row goes; absolutely placed blocks just stay rubbed out.
-  for (const el of els) {
-    if (getComputedStyle(el).position === 'absolute') continue;
-    anims.push(el.animate(
-      [{ height: `${el.offsetHeight}px` }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderTopWidth: '0px' }],
-      { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
-    ));
-  }
-  await new Promise((r) => setTimeout(r, 220));
+  await new Promise((r) => setTimeout(r, shutAt + CLOSE_MS - ms));
 
   return () => {
-    timers.forEach(clearTimeout);
+    clearTimeout(crumbs);
+    clearTimeout(shut);
     anims.forEach((a) => a.cancel());
     layer.forEach((n) => n.remove());
     for (const el of els) for (const p of MASK_PROPS) el.style.removeProperty(p);

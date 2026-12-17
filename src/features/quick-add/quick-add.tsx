@@ -28,7 +28,7 @@ type SpeechCtor = new () => {
 const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
 
-const UNDO_MS = 3000;
+const UNDO_MS = 6000;
 
 /** The + while a sentence is being added: the logo's squiggle, penciled over and over. */
 function Squig({ size }: { size: number }) {
@@ -257,7 +257,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         </Modal>
       )}
       {(result || message) && (
-        // Undo lasts 3s, shown by its own fill running out (it waits, like the toast, while held).
+        // Undo lasts 6s, shown by its own fill running out (it waits, like the toast, while held).
         <Toast onClose={close} ms={result ? UNDO_MS : undefined}>
           {result ? (
             <span className="added">
