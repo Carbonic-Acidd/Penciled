@@ -74,7 +74,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setPending('');
   }, []);
   const fab = useRef<HTMLButtonElement>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   // Phones type on the sheet's own notebook keyboard instead of the system one.
   const ownKeys = useMediaQuery('(max-width: 759px) and (pointer: coarse)');
   // Phone: the sheet's × flies back down onto the + before the sheet goes (fab-morph.ts).
@@ -91,6 +91,28 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   useLayoutEffect(() => {
     if (open && fab.current) morphOpen(fab.current.getBoundingClientRect());
   }, [open]);
+  // The sentence field grows to fit its text (wrapped onto new lines) and shrinks back when it's cleared; past
+  // max-height (.add-input) it scrolls. It fits again whenever its width changes (sheet opening, rotation, resize).
+  const fitInput = useCallback(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+    el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : '';
+  }, []);
+  useLayoutEffect(fitInput, [text, open, fitInput]);
+  useEffect(() => {
+    const el = input.current;
+    if (!open || !el) return;
+    let width = el.offsetWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return;
+      width = el.offsetWidth;
+      fitInput();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, fitInput]);
   // Going to another page (a manual form link, Back) closes the sheet.
   useEffect(closeSheet, [path, closeSheet]);
   // Phone: the sheet sits on top of the keyboard (see .add-sheet), following it as it opens and closes.
@@ -172,6 +194,18 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setText(t);
     if (hasError.current) setError('');
   }, []);
+  // The ×: wipes the sentence and puts the caret back at the start, keeping the field (and the phone's keys) up.
+  const clear = () => {
+    const el = input.current;
+    if (el) {
+      el.value = '';
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(0, 0);
+      // The notebook keyboard refreshes its suggestions and caps on the field's input event.
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    typed('');
+  };
   const addTyped = useCallback((t: string) => void latest.current.add(t), []);
   const toggleMic = useCallback(() => latest.current.mic(), []);
 
@@ -220,9 +254,11 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       {open && (
         <Modal title="Add" className={`add-sheet${ownKeys ? ' own-keys' : ''}`} onClose={closeSheet}>
           <form className={`add-form${error ? ' add-error' : listening ? ' voice' : focused ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
-            <input
+            {/* A textarea so a long sentence wraps onto new lines (and the field grows) instead of scrolling out of sight; still one line of text: Enter adds, pasted newlines become spaces. */}
+            <textarea
               ref={input}
               className="add-input"
+              rows={1}
               inputMode={ownKeys ? 'none' : undefined}
               aria-label="Quick add"
               placeholder={listening ? 'Listening…' : 'Lunch with Sam Fri at noon'}
@@ -231,10 +267,21 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               enterKeyHint="done"
               autoComplete="off"
               value={text}
-              onChange={(e) => typed(e.target.value)}
+              onChange={(e) => typed(e.target.value.replace(/\r?\n/g, ' '))}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                void add(text);
+              }}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
             />
+            {/* Outside .in-field, which phones hide; pressing it never takes focus from the field. */}
+            {text && !listening && (
+              <button type="button" className="add-clear" aria-label="Clear" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={clear}>
+                <Icon name="close" size={16} />
+              </button>
+            )}
             <div className="in-field">
               {Speech && (
                 <button type="button" className={`icon-button${listening ? ' listening' : ''}`} aria-label={listening ? 'Done speaking' : 'Speak'} onClick={() => (listening ? voice.current?.stop() : listen())}>
