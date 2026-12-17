@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties } from 'react';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
-import { erase } from '../../lib/erase';
+import { eraseItem } from '../../lib/erase';
 import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate } from '../../lib/router';
 import type { CalendarItem } from './build-items';
@@ -11,12 +11,13 @@ import { canUndoQuickAdd, undoQuickAdd } from './actions';
 const TYPE_LABEL: Record<string, string> = { class: 'Class', event: 'Event', assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
 
 /** Item details as a sheet: what and when up top, only the filled fields, then one primary action. */
-export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
+export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFailed }: {
   item: CalendarItem;
   tz: string;
   onClose: () => void;
   onChanged: () => void;
   onComplete: (done: boolean) => Promise<void>;
+  onUndoFailed: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,18 +49,17 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
     }
   }
 
-  // The whole sheet is rubbed out, then the item is deleted; if that fails the sheet comes back with the error.
-  const undoAdd = () => {
-    const sheet = headRef.current?.closest('.modal');
-    return run(async () => {
-      await erase(sheet, { eraser: true, at: headRef.current?.querySelector('.item-title') });
-      try {
-        await undoQuickAdd(item);
-      } catch (e) {
-        sheet?.classList.remove('erasing', 'with-eraser');
-        throw e;
-      }
-    }, () => (onChanged(), onClose()));
+  // The sheet closes and an eraser rubs the item off the calendar, then it's deleted; if that fails it comes back.
+  const undoAdd = async () => {
+    onClose();
+    const restore = await eraseItem(item.itemId);
+    try {
+      await undoQuickAdd(item);
+    } catch (e) {
+      restore();
+      onUndoFailed(`Couldn’t undo: ${(e as Error).message}`);
+    }
+    onChanged();
   };
 
   const ev = item.event;

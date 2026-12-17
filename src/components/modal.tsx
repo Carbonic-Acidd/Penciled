@@ -8,7 +8,7 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
  * Bottom sheet on phones, centered dialog on wider screens. Escape, the backdrop and the close button dismiss it.
  * Focus moves into the sheet, Tab stays inside it, and focus goes back to whatever opened it.
  */
-export function Modal({ title, onClose, children, head }: { title?: string; onClose: () => void; children: ReactNode; head?: ReactNode }) {
+export function Modal({ title, onClose, children, head, className }: { title?: string; onClose: () => void; children: ReactNode; head?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   // Read during the first render: by the time effects run, an autoFocus field inside already has focus.
@@ -49,7 +49,7 @@ export function Modal({ title, onClose, children, head }: { title?: string; onCl
 
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div className={`modal${className ? ` ${className}` : ''}`} ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="modal-grip" aria-hidden />
         <div className="modal-head">
           {head ?? (title && <h2>{title}</h2>)}

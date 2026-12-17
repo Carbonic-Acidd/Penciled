@@ -186,7 +186,7 @@ export function HourGrid(props: {
             key={item.key}
             type="button"
             data-item-id={item.itemId}
-            className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${isRecent('fresh', item.itemId) ? ' fresh' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
+            className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
             style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
             title={item.title}
             aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}`}
@@ -208,7 +208,7 @@ export function HourGrid(props: {
               {layout(timed[c], date, tz).map((p) => {
                 const { item } = p;
                 const drags = canDrag(item) && !p.before;
-                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${isRecent('fresh', item.itemId) ? ' fresh' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}`;
+                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}`;
                 const style = {
                   '--c': item.color,
                   top: y(p.top),

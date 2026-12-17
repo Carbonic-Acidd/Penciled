@@ -244,7 +244,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
         />
       )}
       {selected && (
-        <ItemPopup item={selected} tz={tz} onClose={() => setSelectedKey(null)} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(() => setSelectedKey(null))} />
+        <ItemPopup item={selected} tz={tz} onClose={() => setSelectedKey(null)} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(() => setSelectedKey(null))} onUndoFailed={(text) => setToast({ text })} />
       )}
       <p className="sr-only" role="status">{said}</p>
       {toast && (

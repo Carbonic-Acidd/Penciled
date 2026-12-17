@@ -58,10 +58,10 @@ export function MonthView(props: {
               <span className="marks" aria-hidden>
                 {due.length > 0 && (
                   <span className="dots">
-                    {due.slice(0, 4).map((i) => <span key={i.key} className={`dot${i.isCompleted ? ' done' : ''}`} style={color(i)} />)}
+                    {due.slice(0, 4).map((i) => <span key={i.key} className={`dot${i.isCompleted ? ' done' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
                   </span>
                 )}
-                {blocks.slice(0, MAX_BARS).map((i) => <span key={i.key} className={`bar${i.isCompleted ? ' done' : ''}`} style={color(i)} />)}
+                {blocks.slice(0, MAX_BARS).map((i) => <span key={i.key} className={`bar${i.isCompleted ? ' done' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
                 {blocks.length > MAX_BARS && <span className="more-marks">+{blocks.length - MAX_BARS}</span>}
               </span>
             </button>

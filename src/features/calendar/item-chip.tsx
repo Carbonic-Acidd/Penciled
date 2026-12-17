@@ -22,7 +22,7 @@ export function ItemChip({ item, date, tz, onOpen }: {
     ? `${item.title}, due ${day} ${time}${item.isCompleted ? ', done' : item.startsAt < new Date() ? ', overdue' : ''}`
     : `${item.title}, ${day} ${item.date < date ? 'all day' : time}${item.isCompleted ? ', done' : ''}`; // later days of a span don't repeat its start time
   return (
-    <button type="button" className={`chip${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${isRecent('fresh', item.itemId) ? ' fresh' : ''}`} data-item-id={item.itemId} style={{ '--c': item.color } as CSSProperties} onClick={() => onOpen(item)} title={item.title} aria-label={label}>
+    <button type="button" className={`chip${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}`} data-item-id={item.itemId} style={{ '--c': item.color } as CSSProperties} onClick={() => onOpen(item)} title={item.title} aria-label={label}>
       <span className="chip-text"><span className="ink">{title}</span></span>
     </button>
   );

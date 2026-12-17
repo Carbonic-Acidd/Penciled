@@ -238,15 +238,6 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 }
 @keyframes erase-band { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 @keyframes erase-out { 0% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 100%); opacity: 0.4; } }
-/* Undoing a quick add: a pencil eraser rubs across instead of the band. Its pink tip rides the middle of the text
-   (erase.ts places its track) exactly at the wipe's edge: same duration, both linear. */
-.erasing.with-eraser { animation: erase-wipe 480ms linear forwards; }
-.erasing.with-eraser::after { display: none; }
-@keyframes erase-wipe { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
-.eraser-track { position: fixed; z-index: 70; height: 0; pointer-events: none; }
-.eraser-sprite { position: absolute; top: 0; left: 0; width: 40px; height: 26px; margin: -22px 0 0 -2px; pointer-events: none; animation: eraser-rub 480ms linear forwards; }
-.eraser-sprite svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 4px rgb(52 52 52 / 0.25)); }
-@keyframes eraser-rub { to { left: 100%; } }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { transform: translateY(40%); opacity: 0.6; } }
@@ -864,12 +855,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .add-form .go:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 0 0 var(--outline); }
 .add-form .go:disabled { background: none; border-color: var(--rule); box-shadow: none; color: var(--ink-faint); opacity: 1; }
 .add-form .listening { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0 0 var(--line) var(--outline); }
-/* Listening: a graphite wave runs under the sentence line while the mic is open. */
-.voice-wave { position: absolute; left: 0; right: 100px; bottom: -9px; height: 16px; overflow: hidden; pointer-events: none; animation: fade var(--dur) both; }
-.voice-wave svg { display: block; width: 520px; height: 16px; animation: voice-amp 0.7s ease-in-out infinite alternate; }
-.voice-wave path { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; animation: voice-run 1.1s linear infinite; }
-@keyframes voice-run { to { transform: translateX(-40px); } }
-@keyframes voice-amp { from { transform: scaleY(0.45); } to { transform: scaleY(1.15); } }
 /* Couldn't understand: the line turns red with a small shake, and a red pencil scribble underlines the sentence. */
 .add-form.add-error { border-bottom-color: var(--danger); animation: shake 360ms var(--ease); }
 .add-form.add-error::after { display: none; }
@@ -896,8 +881,48 @@ button.agenda-date { min-height: 32px; align-items: center; }
 /* The + turns into a × while the sheet is open, and the sheet's × arrives spinning, as if it were the same button. */
 .fab .icon, .add-anything .plus .icon { transition: transform var(--dur-slow) cubic-bezier(0.3, 1.5, 0.5, 1); }
 .fab.open .icon, .add-anything.open .plus .icon { transform: rotate(135deg); }
-.modal:has(.add-form) .close .icon { animation: close-spin var(--dur-slow) cubic-bezier(0.3, 1.5, 0.5, 1) both; }
-@keyframes close-spin { from { transform: rotate(-135deg) scale(0.6); } }
+/* The add sheet's close button is the + button turned into an ×: same yellow and outline, and it arrives turning. */
+.add-sheet .close {
+  width: 48px; height: 48px; margin: 0 -4px 0 auto;
+  border: var(--line) solid var(--outline); border-radius: 18px 16px 17px 15px;
+  background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 0 var(--outline);
+}
+.add-sheet .close:active { transform: translateY(2px); box-shadow: 0 0 0 var(--outline); }
+.add-sheet .close .icon { animation: plus-to-x 420ms cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+@keyframes plus-to-x { from { transform: rotate(-135deg); } }
+/* Phone: the sheet sits right on top of the keyboard and follows it (--vv-* from trackVisualViewport). The links come
+   first and the sentence last, next to the keys; below the sheet its color runs on, so no gap ever shows the page. */
+@media (max-width: 759px) {
+  .modal-backdrop:has(> .add-sheet) { bottom: auto; top: var(--vv-top, 0px); height: var(--vv-h, 100%); transition: top 200ms var(--ease), height 200ms var(--ease); }
+  .modal.add-sheet { position: relative; display: flex; flex-direction: column; overflow: visible; max-height: 100%; padding: 6px 16px calc(10px + env(safe-area-inset-bottom)); }
+  :root[data-keyboard] .modal.add-sheet { padding-bottom: 6px; }
+  .modal.add-sheet::after { content: ''; position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: 100vh; background: var(--sheet); }
+  .add-sheet .modal-grip { display: none; }
+  .add-sheet .modal-head { order: -2; align-items: center; margin-bottom: 6px; }
+  .add-sheet .modal-head h2 { padding-top: 0; }
+  .add-sheet .add-manual { order: -1; flex-wrap: nowrap; margin: 0 0 2px; }
+  .add-sheet .add-manual .btn { flex: 0 0 auto; min-height: 36px; font-size: var(--text-sm); }
+  .add-sheet .add-hint { margin: 10px 2px 2px; }
+  .add-sheet .add-form { order: 1; }
+}
+/* Listening: the underline itself becomes the voice line. */
+.add-form.voice { border-bottom-color: transparent; }
+.voice-line { position: absolute; left: 0; right: 0; bottom: calc(-12px - var(--line) / 2); width: 100%; height: 24px; overflow: visible; pointer-events: none; }
+.voice-line path { fill: none; stroke: var(--ink); stroke-width: var(--line); stroke-linecap: round; stroke-linejoin: round; }
+.voice-line .echo { stroke: var(--accent); stroke-width: 3; opacity: 0.9; }
+/* Landing: the new item as a chip in flight from the toast to its slot (src/lib/land.ts). */
+.fly-chip {
+  position: fixed; z-index: 70; left: 0; top: 0; pointer-events: none; overflow: hidden;
+  display: flex; align-items: center; padding: 0 10px 0 12px; border-radius: var(--r-chip);
+  background: color-mix(in srgb, var(--c, var(--accent)) calc(var(--tint) + 12%), var(--sheet));
+  box-shadow: inset 4px 0 0 var(--c, var(--accent)), 0 8px 22px rgb(52 52 52 / 0.22);
+  color: var(--ink); font-size: 0.875rem; font-weight: 700; white-space: nowrap; text-overflow: ellipsis;
+}
+/* Undoing a quick add: a pink eraser scrubs across (src/lib/erase.ts), shedding crumbs. */
+.eraser-sprite { position: fixed; z-index: 70; left: 0; top: 0; width: 50px; height: 30px; pointer-events: none; }
+.eraser-sprite svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 4px rgb(52 52 52 / 0.25)); }
+.eraser-crumb { position: fixed; z-index: 69; left: 0; top: 0; width: 4px; height: 3px; border-radius: 2px; background: var(--eraser-pink); pointer-events: none; }
+.eraser-crumb.gray { width: 3px; background: var(--graphite); }
 .add-hint { margin: 12px 2px 0; min-height: 28px; color: var(--ink-soft); font-size: var(--text-sm); }
 .add-manual { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
 .add-manual .btn { flex: 1 1 auto; justify-content: flex-start; gap: 8px; padding: 0 12px; font-weight: 600; background: var(--paper); }

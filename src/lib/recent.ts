@@ -1,7 +1,7 @@
 // Items changed in this tab a moment ago, so lists animate them once when they next render
-// ("fresh": just added, gets the highlighter; "struck": just marked done, its strike-through draws in).
+// ("struck": just marked done, its strike-through draws in).
 // Plain module state: the mark only has to outlive the reload that follows the change.
-type Kind = 'fresh' | 'struck';
+type Kind = 'struck';
 const marks = new Map<string, number>();
 
 export function markRecent(kind: Kind, id: string): void {

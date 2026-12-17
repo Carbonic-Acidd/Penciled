@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { QuickAddPlan, QuickAddResult } from '../../../shared/quick-add';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { Toast } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
-import { erase } from '../../lib/erase';
+import { eraseItem } from '../../lib/erase';
 import { formatDate, formatWallTime } from '../../lib/format';
-import { markRecent } from '../../lib/recent';
+import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { trackVisualViewport } from '../../lib/visual-viewport';
+import { VoiceLine } from './voice-line';
 
-type SpeechCtor = new () => { lang: string; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onend: () => void; start: () => void };
+type SpeechResults = { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } };
+type SpeechCtor = new () => {
+  lang: string;
+  interimResults: boolean;
+  onresult: (e: { results: SpeechResults }) => void;
+  onend: () => void;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
 const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
 
@@ -52,6 +63,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<QuickAddPlan | null>(null);
+  // Voice: stop() ends listening and adds what was heard, cancel() drops it; heardAt drives the voice line.
+  const voice = useRef<{ stop: () => void; cancel: () => void } | null>(null);
+  const heardAt = useRef(0);
   const path = usePath();
   const params = useSearchParams();
   // Manual forms start on the calendar's selected day.
@@ -63,11 +77,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setPending('');
   }, []);
   const closeSheet = useCallback(() => {
+    voice.current?.cancel();
     setOpen(false);
     setError('');
   }, []);
   // Going to another page (a manual form link, Back) closes the sheet.
   useEffect(closeSheet, [path, closeSheet]);
+  // Phone: the sheet sits on top of the keyboard (see .add-sheet), following it as it opens and closes.
+  useEffect(() => (open && variant === 'fab' ? trackVisualViewport() : undefined), [open, variant]);
 
   // Live preview (rule parser, writes nothing) after a short pause in typing; a stale answer is dropped.
   useEffect(() => {
@@ -110,9 +127,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
       setPending('');
       setResult(r);
-      // The new row gets a highlighter wash when the calendar redraws.
-      if (r.action === 'add') markRecent('fresh', r.id);
       notifyDataChanged();
+      // The new item flies from the toast's check into its place once the calendar redraws with it.
+      if (r.action === 'add') void landItem(r.id, r.title, () => document.querySelector('.toast .added-check'));
     } catch (e) {
       setPending('');
       setText(sentence);
@@ -125,31 +142,50 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     if (!result) return;
     const table = result.type === 'event' ? 'events' : 'coursework';
     const column = result.type === 'class' ? 'class_id' : 'event_id';
-    // Undoing an add: an eraser rubs the new item off the calendar first.
-    const shown = result.action === 'add' ? [...document.querySelectorAll(`[data-item-id="${result.id}"]`)] : [];
-    await Promise.all(shown.map((el) => erase(el, { eraser: true, at: el.querySelector('.ink') })));
+    // Undoing an add: the toast goes and an eraser rubs the new item off the calendar first.
+    if (result.action === 'add') setResult(null);
+    const restore = result.action === 'add' ? await eraseItem(result.id) : () => {};
     // Done → revert the completion (per date for classes and weekly events); add → delete the new item.
     const { error } = result.action === 'done'
       ? result.perOccurrence
         ? await supabase.from('occurrence_completions').delete().eq(column, result.id).eq('occurrence_date', result.date)
         : await supabase.from(table).update({ is_completed: false, completed_at: null }).eq('id', result.id)
       : await supabase.from(table).delete().eq('id', result.id).eq('source', 'quick_add').eq('is_edited', false);
-    if (error) shown.forEach((el) => el.classList.remove('erasing', 'with-eraser'));
+    if (error) restore();
     setResult(null);
-    setMessage(error ? error.message : result.action === 'done' ? 'Not done again.' : 'Removed.');
+    setMessage(error ? error.message : result.action === 'done' ? 'Not done again.' : '');
     notifyDataChanged();
   }
 
+  // Words show in the field as they are heard; the sentence is added when speech ends (a pause, or the mic tapped again).
   function listen() {
     if (!Speech) return;
     const rec = new Speech();
     rec.lang = 'en-US';
-    rec.onresult = (e) => {
-      const said = e.results[0][0].transcript;
-      setText(said);
-      void add(said);
+    rec.interimResults = true;
+    let said = '';
+    let done = false;
+    const send = () => {
+      if (done) return;
+      done = true;
+      voice.current = null;
+      if (said.trim()) void add(said);
     };
-    rec.onend = () => setListening(false);
+    rec.onresult = (e) => {
+      said = Array.from({ length: e.results.length }, (_, i) => e.results[i][0].transcript).join('');
+      heardAt.current = performance.now();
+      setText(said);
+      if (e.results[e.results.length - 1].isFinal) send();
+    };
+    rec.onend = () => {
+      setListening(false);
+      send();
+    };
+    voice.current = { stop: () => rec.stop(), cancel: () => ((done = true), (voice.current = null), rec.abort()) };
+    // The keyboard goes away so the words have the room.
+    (document.activeElement as HTMLElement | null)?.blur();
+    setText('');
+    setError('');
     setListening(true);
     rec.start();
   }
@@ -164,12 +200,13 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           </button>
         )}
       {open && (
-        <Modal title="Add" onClose={closeSheet}>
-          <form className={`add-form${error ? ' add-error' : focused && !listening ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
+        <Modal title="Add" className="add-sheet" onClose={closeSheet}>
+          <form className={`add-form${error ? ' add-error' : listening ? ' voice' : focused ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
             <input
               className="add-input"
               aria-label="Quick add"
-              placeholder="Lunch with Sam Fri at noon"
+              placeholder={listening ? 'Listening…' : 'Lunch with Sam Fri at noon'}
+              readOnly={listening}
               autoFocus
               enterKeyHint="done"
               autoComplete="off"
@@ -180,17 +217,13 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
             />
             <div className="in-field">
               {Speech && (
-                <button type="button" className={`icon-button${listening ? ' listening' : ''}`} aria-label="Speak" disabled={listening} onClick={listen}>
+                <button type="button" className={`icon-button${listening ? ' listening' : ''}`} aria-label={listening ? 'Done speaking' : 'Speak'} onClick={() => (listening ? voice.current?.stop() : listen())}>
                   <Icon name="mic" />
                 </button>
               )}
               <button type="submit" className="icon-button go" aria-label="Add" disabled={!text.trim()}><Icon name="up" /></button>
             </div>
-            {listening && !error && (
-              <span className="voice-wave" aria-hidden>
-                <svg viewBox="0 0 520 16"><path d={`M0 8${' q10-8 20 0t20 0'.repeat(13)}`} /></svg>
-              </span>
-            )}
+            {listening && !error && <VoiceLine heardAt={heardAt} />}
             {error && (
               <svg className="add-scribble" viewBox="0 0 150 10" preserveAspectRatio="none" aria-hidden>
                 <path pathLength="100" d="M2 6c8-5 12 4 20 0s10-4 18 0 12 4 20-1 12-3 18 1 12 3 20-1 12-3 18 1 12 2 18-1" />
@@ -200,8 +233,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           {/* The error comes with a freshly opened sheet, so it's an alert; the hint/preview region stays mounted so changes are announced. */}
           {error && <p className="add-hint error" role="alert">{error}</p>}
           <div aria-live="polite">
-            {error ? null : listening ? (
-              <p className="add-hint">Listening…</p>
+            {error ? null : listening && !preview ? (
+              <p className="add-hint">Say it how you’d text it. Tap the mic when you’re done.</p>
             ) : !preview ? (
               <p className="add-hint">Say it how you’d text it. Missing details come from similar past events.</p>
             ) : (
