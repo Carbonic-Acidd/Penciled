@@ -5,16 +5,17 @@ import { Squiggle } from '../../components/squiggle';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { CLASS_FIELDS, ClassList, semesterDates, type Semester } from './classes-page';
+import { CLASS_FIELDS, ClassGrid, semesterDates, type Semester } from './classes-page';
 import { isArchived } from './semesters';
 
 export function ArchivePage() {
   const tz = useProfile()?.timezone;
   const [semesters, setSemesters] = useState<Semester[] | null>(null);
   const [version, setVersion] = useState(0);
+  const [now, setNow] = useState(0);
   useEffect(() => {
     supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).order('start_date', { ascending: false })
-      .then(({ data }) => setSemesters(data ?? []));
+      .then(({ data }) => (setSemesters(data ?? []), setNow(Date.now())));
   }, [version]);
   if (!tz || !semesters) return <Squiggle />;
   const archived = semesters.filter((s) => isArchived(s, todayIn(tz)));
@@ -25,7 +26,7 @@ export function ArchivePage() {
   }
 
   return (
-    <div className="page">
+    <div className="page wide">
       <Link to="/classes" className="back-link"><Icon name="left" size={18} />Classes</Link>
       <div className="page-head"><h1 className="page-title display">Past semesters</h1></div>
       {!archived.length && <div className="empty"><strong>No past semesters</strong>Semesters move here after they end.</div>}
@@ -38,7 +39,7 @@ export function ArchivePage() {
             </Link>
             {s.is_archived && s.end_date >= todayIn(tz) && <button type="button" className="btn small" onClick={() => restore(s.id)}>Unarchive</button>}
           </div>
-          <ClassList classes={s.classes} />
+          <ClassGrid classes={s.classes} tz={tz} now={now} />
         </section>
       ))}
     </div>

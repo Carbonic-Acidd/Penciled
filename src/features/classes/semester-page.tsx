@@ -6,7 +6,7 @@ import { Squiggle } from '../../components/squiggle';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassList, SEMESTER_DATES_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
+import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassGrid, SEMESTER_DATES_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
 import { isArchived } from './semesters';
 
 /** One semester, current or archived: edit its name and dates, archive or bring it back, open its classes. */
@@ -17,10 +17,12 @@ export function SemesterPage({ id }: { id: string }) {
   const [error, setError] = useState('');
 
   const [semester, setSemester] = useState<Semester | null>(null);
+  const [now, setNow] = useState(0);
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).eq('id', id).single();
     if (error) return (console.error(error), setError('Couldn’t open this semester. Go back to Classes and try again.'));
     setSemester(data);
+    setNow(Date.now());
     setForm({ name: data.name, start: data.start_date, end: data.end_date });
   }, [id]);
   useEffect(() => void load(), [load]);
@@ -47,7 +49,7 @@ export function SemesterPage({ id }: { id: string }) {
 
   return (
     <div className="page">
-      <Link to={archived ? '/archive' : '/classes'} className="back-link">
+      <Link to={archived ? '/archive' : `/classes?semester=${semester.id}`} className="back-link">
         <Icon name="left" size={18} />{archived ? 'Past semesters' : 'Classes'}
       </Link>
       <div className="page-head"><h1 className="page-title display">{semester.name}</h1></div>
@@ -62,7 +64,7 @@ export function SemesterPage({ id }: { id: string }) {
           <span className="spacer" />
           <Link to={`/classes/new?semester=${semester.id}`} className="btn small"><Icon name="plus" size={16} />Class</Link>
         </div>
-        <ClassList classes={semester.classes} />
+        <ClassGrid classes={semester.classes} tz={tz} now={now} />
       </section>
 
       <section className="section">

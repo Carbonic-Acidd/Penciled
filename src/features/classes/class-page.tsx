@@ -1,34 +1,64 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
+import { addDays, todayIn, utcToZoned, weekdayOf } from '../../../shared/time';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { useDataChanged } from '../../lib/data-events';
-import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
+import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { splitName } from './class-info';
+import { semesterDates } from './classes-page';
 import { SyllabusUpload } from './syllabus-upload';
 
 type ClassRow = Tables<'classes'> & { class_patterns: Tables<'class_patterns'>[] };
+type Work = Tables<'coursework'>;
 
-const patternText = (p: Tables<'class_patterns'>) =>
-  `${p.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ')} ${formatWallTime(p.start_time)}–${formatWallTime(p.end_time)}${p.location ? `, ${p.location}` : ''}`;
+const days = (p: Tables<'class_patterns'>) => p.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ');
+const hours = (p: Tables<'class_patterns'>) => `${formatWallTime(p.start_time)} – ${formatWallTime(p.end_time)}`;
+const KIND = { assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' } as Record<string, string>;
 
-const SECTIONS = [
-  { title: 'Assignments', kinds: ['assignment', 'project'] },
-  { title: 'Exams', kinds: ['exam', 'quiz'] },
-];
+/** To do in time order under Overdue / This week / Next week / Later (weeks start Sunday); done work most recent first. */
+function groupWork(work: Work[], showDone: boolean, tz: string, now: number): { title: string; items: Work[] }[] {
+  if (showDone) return [{ title: '', items: work.filter((w) => w.is_completed).reverse() }].filter((g) => g.items.length);
+  const today = todayIn(tz, new Date(now));
+  const endOfWeek = addDays(today, 6 - weekdayOf(today));
+  const groups = [
+    { title: 'Overdue', items: [] as Work[] },
+    { title: 'This week', items: [] as Work[] },
+    { title: 'Next week', items: [] as Work[] },
+    { title: 'Later', items: [] as Work[] },
+  ];
+  for (const w of work) {
+    if (w.is_completed) continue;
+    const date = utcToZoned(new Date(w.due_at), tz).date;
+    const i = new Date(w.due_at).getTime() < now ? 0 : date <= endOfWeek ? 1 : date <= addDays(endOfWeek, 7) ? 2 : 3;
+    groups[i].items.push(w);
+  }
+  return groups.filter((g) => g.items.length);
+}
+
+/** "Tuesday 6 – 8pm" for exams and quizzes with a length, else "Thursday, due 11:59pm"; then progress. */
+function workMeta(w: Work, tz: string): string {
+  const start = new Date(w.due_at);
+  const day = formatDate(utcToZoned(start, tz).date, { weekday: 'long' });
+  const when = w.duration_minutes
+    ? `${day} ${formatTime(start, tz)} – ${formatTime(new Date(start.getTime() + w.duration_minutes * 60_000), tz)}`
+    : `${day}, due ${formatTime(start, tz)}`;
+  return w.kind === 'project' && w.progress != null ? `${when}. ${w.progress}% done` : when;
+}
 
 export function ClassPage({ id }: { id: string }) {
   const tz = useProfile()?.timezone;
   const [cls, setCls] = useState<ClassRow | null>(null);
-  const [coursework, setCoursework] = useState<Tables<'coursework'>[]>([]);
+  const [coursework, setCoursework] = useState<Work[]>([]);
   const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);
   // In the URL, so Back from a coursework item returns to the same list.
   const showDone = useSearchParams().get('show') === 'done';
   const setShowDone = (done: boolean) => navigate(`/classes/${id}${done ? '?show=done' : ''}`, true);
-  const [now, setNow] = useState(0); // when coursework was loaded, for "Overdue"
+  const [now, setNow] = useState(0); // when coursework was loaded, for "Overdue" and the week groups
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -36,7 +66,7 @@ export function ClassPage({ id }: { id: string }) {
       supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single(),
       supabase.from('coursework').select('*').eq('class_id', id).order('due_at'),
     ]);
-    if (c.error) return setError(c.error.message);
+    if (c.error) return (console.error(c.error), setError('Couldn’t open this class. Go back to Classes and try again.'));
     setCls(c.data);
     setCoursework(w.data ?? []);
     setNow(Date.now());
@@ -50,27 +80,49 @@ export function ClassPage({ id }: { id: string }) {
 
   if (error) return <div className="page"><p className="error">{error}</p></div>;
   if (!cls || !tz) return <Squiggle />;
+  const { code, title } = splitName(cls.name);
   const meetings = cls.class_patterns.filter((p) => p.kind === 'meeting');
   const officeHours = cls.class_patterns.filter((p) => p.kind === 'office_hours');
-  const color = { '--c': cls.color } as CSSProperties;
-  const shown = coursework.filter((w) => w.is_completed === showDone);
-  if (showDone) shown.reverse(); // most recent first
+  const todoCount = coursework.filter((w) => !w.is_completed).length;
+  const groups = groupWork(coursework, showDone, tz, now);
+  const today = todayIn(tz, new Date(now));
 
   return (
-    <div className="page class-page" style={color}>
-      <Link to="/classes" className="back-link"><Icon name="left" size={18} />Classes</Link>
-      <header className="class-card">
-        <div className="page-head class-head">
-          <h1 className="page-title display class-title">{cls.name}</h1>
-          <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
-        </div>
-        <div className="class-details">
-          <Field label="Meets">{meetings.length > 0 && meetings.map((p) => <span key={p.id} className="line">{patternText(p)}</span>)}</Field>
+    <div className="page wide class-page" style={{ '--c': cls.color } as CSSProperties}>
+      <div className="class-bar">
+        <Link to={`/classes?semester=${cls.semester_id}`} className="back-link"><Icon name="left" size={18} />Classes</Link>
+        <span className="spacer" />
+        <Link to={`/coursework/new?class=${cls.id}`} className="text-button"><Icon name="plus" size={18} />Coursework</Link>
+        <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
+      </div>
+
+      <div className="class-layout">
+        <aside className="class-about" aria-label="About this class">
+          <h1 className="class-title display">
+            {code && <span className="class-code">{code} </span>}
+            {title}
+          </h1>
+          <Field label="Meets">
+            {meetings.length > 0 && meetings.map((p) => (
+              <span key={p.id} className="line">{days(p)} {hours(p)}{p.location && <span className="muted">, {p.location}</span>}</span>
+            ))}
+          </Field>
           <Field label="Location">{cls.location}</Field>
-          <Field label="Teacher">{cls.teacher}</Field>
-          <Field label="Email">{cls.teacher_email && <a href={`mailto:${cls.teacher_email}`}>{cls.teacher_email}</a>}</Field>
-          <Field label="Phone">{cls.teacher_phone && <a href={`tel:${cls.teacher_phone}`}>{cls.teacher_phone}</a>}</Field>
-          <Field label="Office hours">{officeHours.length > 0 && officeHours.map((p) => <span key={p.id} className="line">{patternText(p)}</span>)}</Field>
+          <Field label="Professor">
+            {(cls.teacher || cls.teacher_email || cls.teacher_phone) && (
+              <>
+                {cls.teacher && <span className="line">{cls.teacher}</span>}
+                {cls.teacher_email && <a className="line" href={`mailto:${cls.teacher_email}`}>{cls.teacher_email}</a>}
+                {cls.teacher_phone && <a className="line" href={`tel:${cls.teacher_phone}`}>{cls.teacher_phone}</a>}
+              </>
+            )}
+          </Field>
+          <Field label="Office hours">
+            {officeHours.length > 0 && officeHours.map((p) => (
+              <span key={p.id} className="line">{days(p)} {hours(p)}{p.location && <span className="muted">, {p.location}</span>}</span>
+            ))}
+          </Field>
+          <Field label="Runs">{semesterDates(cls)}</Field>
           <div className="field syllabus-field">
             <span className="field-label">Syllabus</span>
             <span className="field-value">
@@ -80,50 +132,45 @@ export function ClassPage({ id }: { id: string }) {
               <SyllabusUpload classId={cls.id} hasFile={!!cls.syllabus_path} onUploaded={load} />
             </span>
           </div>
-        </div>
-      </header>
+        </aside>
 
-      <div className="work-bar">
-        <div className="seg" role="group" aria-label="Show coursework">
-          <button type="button" aria-pressed={!showDone} onClick={() => setShowDone(false)}>To do</button>
-          <button type="button" aria-pressed={showDone} onClick={() => setShowDone(true)}>Done</button>
-        </div>
-        <span className="spacer" />
-        <Link to={`/coursework/new?class=${cls.id}`} className="text-button"><Icon name="plus" size={18} />Coursework</Link>
-      </div>
-
-      {SECTIONS.map(({ title, kinds }) => {
-        const items = shown.filter((w) => kinds.includes(w.kind));
-        return (
-          <section key={title} className="section">
-            <div className="section-head">
-              <h2 className="section-title">{title} <span className="count">{items.length}</span></h2>
+        <section className="class-work" aria-label="Coursework">
+          <div className="work-tabs" role="group" aria-label="Show coursework">
+            <button type="button" className="work-tab" aria-pressed={!showDone} onClick={() => setShowDone(false)}>To do <span className="work-count">{todoCount}</span></button>
+            <button type="button" className="work-tab" aria-pressed={showDone} onClick={() => setShowDone(true)}>Done <span className="work-count">{coursework.length - todoCount}</span></button>
+          </div>
+          {groups.map((g) => (
+            <div key={g.title} className="work-group">
+              {g.title && <h2 className="work-group-title">{g.title}</h2>}
+              <ul className="work-list">
+                {g.items.map((w) => {
+                  const local = utcToZoned(new Date(w.due_at), tz);
+                  const overdue = g.title === 'Overdue';
+                  return (
+                    <li key={w.id} className={w.is_completed ? 'done' : undefined}>
+                      <Link to={`/coursework/${w.id}`} className="work-row">
+                        <span className="work-date" aria-hidden>
+                          <span className="work-month">{formatDate(local.date, { month: 'short' })}</span>
+                          <span className="work-day">{Number(local.date.slice(8))}</span>
+                        </span>
+                        <span className="work-main">
+                          <span className="work-title">{w.title}</span>
+                          <span className="work-meta">
+                            {overdue && <span className="overdue">Overdue. </span>}
+                            {w.is_completed ? `Done. Was due ${formatDate(local.date, { month: 'short', day: 'numeric', ...(local.date.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) })}` : workMeta(w, tz)}
+                          </span>
+                        </span>
+                        <span className={`work-kind kind-${w.kind}`}>{KIND[w.kind] ?? w.kind}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
-            <ul className="list">
-              {items.map((w) => {
-                const overdue = !w.is_completed && new Date(w.due_at).getTime() < now;
-                return (
-                  <li key={w.id} className={w.is_completed ? 'done' : ''}>
-                    <Link to={`/coursework/${w.id}`} className="row">
-                      <span className="row-main">
-                        <span className="row-title">{w.title}</span>
-                        <span className="row-sub">
-                          {overdue && <span className="overdue">Overdue · </span>}
-                          {w.kind[0].toUpperCase() + w.kind.slice(1)} · {formatDateTime(new Date(w.due_at), tz)}
-                          {w.kind === 'project' && w.progress != null && ` · ${w.progress}%`}                        </span>
-                      </span>
-                      <span className="row-end"><Icon name="right" size={18} /></span>
-                    </Link>
-                  </li>
-                );
-              })}
-              {!items.length && (
-                <li className="empty-row">{showDone ? `No ${title.toLowerCase()} done yet.` : `No ${title.toLowerCase()} to do.`}</li>
-              )}
-            </ul>
-          </section>
-        );
-      })}
+          ))}
+          {!groups.length && <p className="work-empty">{showDone ? 'Nothing done yet.' : 'Nothing to do for this class.'}</p>}
+        </section>
+      </div>
     </div>
   );
 }

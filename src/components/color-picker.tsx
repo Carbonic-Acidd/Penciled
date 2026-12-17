@@ -1,10 +1,9 @@
 import { useState } from 'react';
-
-type Named = { id: string; name: string; hex: string };
-
 // A few preset colors so a class or event never has to start from the system picker.
-export const PRESETS = ['#2563eb', '#16a34a', '#db2777', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#64748b'];
-const PRESET_NAMES = ['Blue', 'Green', 'Pink', 'Orange', 'Purple', 'Teal', 'Mustard', 'Slate'];
+import { PRESET_NAMES, PRESETS } from '../../shared/colors';
+
+export { PRESETS };
+type Named = { id: string; name: string; hex: string };
 
 /** Saved colors first, then presets and any one-off color; optionally save the current color with a name. */
 export function ColorPicker(props: {

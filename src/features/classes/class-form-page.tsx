@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Tables } from '../../../shared/database.types';
+import type { ClassDraft } from '../../../shared/syllabus';
 import { ColorPicker, PRESETS } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
+import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { allowLeave, canLeave, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -21,6 +23,13 @@ const emptyPattern = (kind: Pattern['kind']): Pattern => ({ kind, weekdays: [], 
 // Office hours opened and left as they came are ignored on save, so they never block saving.
 const isBlank = (p: Pattern) => p.kind === 'office_hours' && !p.weekdays.length && !p.location.trim() && p.start_time === '10:00' && p.end_time === '11:00';
 
+// A PDF dropped on the Classes page's syllabus tile, waiting for the New class form to read it.
+let droppedSyllabus: File | null = null;
+export function newClassFromSyllabus(file: File, semesterId: string) {
+  droppedSyllabus = file;
+  navigate(`/classes/new?semester=${semesterId}`);
+}
+
 export function ClassFormPage({ id }: { id?: string }) {
   const params = useSearchParams();
   const presetSemester = params.get('semester');
@@ -35,6 +44,40 @@ export function ClassFormPage({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
+  // A new class's syllabus, read into the form and waiting in the drafts folder until Save.
+  const [draftPath, setDraftPath] = useState('');
+  const [fill, setFill] = useState({ busy: false, text: '' });
+
+  // Stable (setters only), so a PDF dropped on the Classes page can start it once the form has loaded.
+  const fillFromSyllabus = useCallback(async (file: File | undefined, semesterId: string) => {
+    if (!file) return;
+    if (file.type !== 'application/pdf') return setFill({ busy: false, text: 'Please choose a PDF.' });
+    setFill({ busy: true, text: `Reading ${file.name}…` });
+    try {
+      const { data } = await supabase.auth.getUser();
+      const path = `${data.user!.id}/drafts/${crypto.randomUUID()}/${file.name.replace(/[^\w.-]+/g, '_')}`;
+      const up = await supabase.storage.from('syllabi').upload(path, file, { contentType: 'application/pdf' });
+      if (up.error) throw up.error;
+      const d = await api<ClassDraft>('/api/syllabus-draft', { path, semesterId });
+      const room = d.location ?? '';
+      // A meeting in the class's usual room needs no room of its own.
+      const toPattern = (kind: Pattern['kind']) => (p: ClassDraft['meetings'][number]): Pattern => ({
+        kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: kind === 'meeting' && p.location === room ? '' : (p.location ?? ''),
+      });
+      setState((s) => s && {
+        ...s, name: d.name ?? s.name, location: room || s.location, color: d.color, teacher: d.teacher ?? s.teacher,
+        teacherEmail: d.teacherEmail ?? s.teacherEmail, teacherPhone: d.teacherPhone ?? s.teacherPhone,
+        startDate: d.startDate ?? s.startDate, endDate: d.endDate ?? s.endDate,
+        patterns: [...(d.meetings.length ? d.meetings.map(toPattern('meeting')) : s.patterns.filter((p) => p.kind === 'meeting')), ...d.officeHours.map(toPattern('office_hours'))],
+      });
+      setDirty(true);
+      setDraftPath(path);
+      setFill({ busy: false, text: `Filled in from ${file.name}. Check it, then Save. Its exams and due dates go to your Inbox after you save.` });
+    } catch (err) {
+      console.error(err);
+      setFill({ busy: false, text: 'Couldn’t read that PDF. Try another file, or fill the class in yourself.' });
+    }
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -42,8 +85,8 @@ export function ClassFormPage({ id }: { id?: string }) {
       setSemesters(sems ?? []);
       if (!id) {
         const sem = sems?.find((s) => s.id === presetSemester) ?? sems?.[0];
-        // Start each new class on a color the current classes don't use yet.
-        const { data: current } = await supabase.from('classes').select('color').gte('end_date', new Date().toISOString().slice(0, 10));
+        // Start each new class on a color the semester's other classes don't use yet.
+        const { data: current } = sem ? await supabase.from('classes').select('color').eq('semester_id', sem.id) : { data: [] };
         const used = new Set((current ?? []).map((c) => c.color.toLowerCase()));
         return setState({
           semesterId: sem?.id ?? '', name: '', teacher: '', teacherEmail: '', teacherPhone: '', location: '', color: PRESETS.find((p) => !used.has(p)) ?? PRESETS[0],
@@ -62,6 +105,14 @@ export function ClassFormPage({ id }: { id?: string }) {
       });
     })();
   }, [id, presetSemester]);
+
+  const readySemester = !id && state ? state.semesterId : '';
+  useEffect(() => {
+    if (!readySemester || !droppedSyllabus) return;
+    const file = droppedSyllabus;
+    droppedSyllabus = null; // taken once, also under StrictMode's second effect run
+    void fillFromSyllabus(file, readySemester);
+  }, [readySemester, fillFromSyllabus]);
 
   if (!state) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   if (!semesters.length) {
@@ -85,6 +136,16 @@ export function ClassFormPage({ id }: { id?: string }) {
     flushSync(() => (setError(message), setBadPattern(pattern)));
     errorRef.current?.focus({ preventScroll: true });
     errorRef.current?.scrollIntoView({ block: 'center' });
+  }
+
+  // The draft becomes the class's syllabus; its exams and due dates are read into the review list in the background.
+  async function attachSyllabus(classId: string, from: string) {
+    const parts = from.split('/');
+    const to = `${parts[0]}/${classId}/${parts[parts.length - 1]}`;
+    const moved = await supabase.storage.from('syllabi').move(from, to);
+    if (moved.error) return console.error(moved.error);
+    await supabase.from('classes').update({ syllabus_path: to }).eq('id', classId);
+    void api('/api/syllabus', { classId, path: to }).then(() => notifyDataChanged(), (err) => console.error(err));
   }
 
   async function submit(e: FormEvent) {
@@ -118,6 +179,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       return fail('Couldn’t save the meeting times. Check your connection and try again.');
     }
     if (oldPatternIds.length) await supabase.from('class_patterns').delete().in('id', oldPatternIds);
+    if (draftPath) await attachSyllabus(classId, draftPath);
     setBusy(false);
     notifyDataChanged();
     allowLeave();
@@ -177,6 +239,19 @@ export function ClassFormPage({ id }: { id?: string }) {
         <h1 className="display">{id ? 'Edit class' : 'New class'}</h1>
         <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>
+      {!id && (
+        <>
+          <label className="syllabus-drop" aria-busy={fill.busy} onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), void fillFromSyllabus(e.dataTransfer.files[0], state.semesterId))}>
+            <span className="syllabus-drop-icon"><Icon name="up" size={22} /></span>
+            <span>
+              <strong>{draftPath ? 'Use a different syllabus' : 'Fill in from the syllabus'}</strong>
+              <span className="small muted">Drop the PDF here or choose it: name, times, room, professor, office hours and a color fill in.</span>
+            </span>
+            <input type="file" className="sr-only" accept="application/pdf" disabled={fill.busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void fillFromSyllabus(f, state.semesterId); }} />
+          </label>
+          {fill.text && <p role="status" className="small muted syllabus-drop-status">{fill.text}</p>}
+        </>
+      )}
       <label>Name<input required autoFocus={!id} placeholder="Biology 101" value={state.name} onChange={(e) => set({ name: e.target.value })} /></label>
       <div className="label">
         Color

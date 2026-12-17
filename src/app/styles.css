@@ -971,6 +971,14 @@ code, .secret {
 
 /* === section: classes (owner: classes + forms) === */
 .list .done .row-title { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+/* New class: one dashed drop target on paper; the syllabus fills the form below it. */
+.form label.syllabus-drop { display: flex; align-items: center; gap: 14px; padding: 16px 18px; background: var(--sheet); border: 1.5px dashed var(--graphite); border-radius: var(--r-card); cursor: pointer; font-weight: 400; }
+.syllabus-drop strong { display: block; color: var(--ink); font-size: var(--text-base); }
+.syllabus-drop-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--ink); }
+.syllabus-drop:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.syllabus-drop[aria-busy='true'] { cursor: progress; opacity: 0.7; }
+@media (hover: hover) { .syllabus-drop:hover { border-style: solid; border-color: var(--ink); } }
+.syllabus-drop-status { margin: -8px 0 18px; }
 .pattern label + .add-chips { margin-top: -10px; }
 
 /* Classes page: a semester name is a link to its page; its dates sit quietly underneath. */
@@ -981,20 +989,71 @@ code, .secret {
 @media (hover: hover) { .semester-link:hover .section-title { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 3px; text-underline-offset: 5px; } }
 @media (hover: hover) { .semester-link:hover .section-title .icon { transform: translateX(2px); color: var(--ink); } }
 .semester-dates { font-size: var(--text-sm); color: var(--ink-soft); }
-.class-list .row { min-height: 64px; padding-block: 12px; }
-.class-list .row-edge { width: 5px; border-radius: 3px; }
-.class-list .row-sub + .row-sub { color: var(--ink-faint); }
 
 /* First run: one clear step. */
 .classes-empty { margin-top: 8px; padding: 36px 24px 32px; background: var(--sheet); border: 1.5px dashed var(--graphite); border-radius: var(--r-card); }
 .classes-empty strong { font-size: var(--text-xl); margin-bottom: 6px; }
 .classes-empty p { margin: 0 auto 20px; max-width: 30ch; }
 
-/* Class page: the name gets a hand-drawn stroke in the class's own color. */
-.class-head { align-items: flex-start; margin-bottom: 8px; }
-.class-head .icon-button { margin-left: auto; color: var(--ink-soft); }
-@media (hover: hover) { .class-head .icon-button:hover { color: var(--ink); } }
-.class-title { position: relative; padding: 6px 0 12px; overflow-wrap: anywhere; }
+/* Classes: a thin bar (title, semester tabs, options, New class), then one notebook per class. */
+.classes-bar, .class-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 52px; margin: 0 -16px 20px; padding: 0 16px; border-bottom: 1px solid var(--rule); }
+@media (min-width: 760px) { .classes-bar, .class-bar { min-height: 60px; margin: -24px -32px 24px; padding: 0 32px; } }
+.classes-bar-title { margin-right: 20px; font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.02em; }
+.semester-tabs { display: flex; gap: 22px; align-self: stretch; }
+.semester-tab { display: flex; align-items: center; min-height: 48px; margin-bottom: -1px; border-bottom: 3px solid transparent; color: var(--ink-soft); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.semester-tab[aria-current='page'] { color: var(--ink); font-weight: 800; border-bottom-color: var(--accent); }
+@media (hover: hover) { .semester-tab:hover { color: var(--ink); } }
+/* Phone: the tabs get their own row under the title and buttons, and scroll sideways. */
+@media (max-width: 759px) { .semester-tabs { order: 1; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; } }
+
+/* A notebook: a spine in the class color with stitching, the name, the next class and the next three due. */
+.notebooks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 18px; }
+.notebook, .notebook-add { border-radius: 6px var(--r-card) var(--r-card) 6px; }
+/* The Classes pages use the whole width on wide screens (the shell caps other pages at 1180px). */
+.main:has(> .classes-page, > .class-page) { max-width: none; }
+.notebook { display: flex; overflow: hidden; background: var(--sheet); border: 1px solid var(--rule); color: var(--ink); text-decoration: none; transition: box-shadow var(--dur) var(--ease); }
+@media (hover: hover) { .notebook:hover { box-shadow: var(--shadow); } }
+.notebook-spine { position: relative; flex: none; width: 16px; background: var(--c); }
+.notebook-spine::after { content: ''; position: absolute; inset: 10px 6px; border-left: 2px dashed rgb(255 255 255 / 0.55); }
+.notebook-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 14px; }
+.notebook-name { display: flex; flex-direction: column; gap: 2px; }
+.notebook-code { font-size: var(--text-xs); font-weight: 700; color: var(--ink-faint); }
+.notebook-title { font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; letter-spacing: -0.015em; line-height: 1.2; overflow-wrap: anywhere; }
+.notebook-next { display: flex; flex-direction: column; font-size: var(--text-sm); color: var(--ink-soft); }
+.notebook-next strong { color: var(--ink); }
+.notebook-due { display: flex; flex-direction: column; }
+.notebook-due-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: var(--text-sm); }
+.notebook-due-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.notebook-due-row > :last-child { flex: none; color: var(--ink-soft); }
+.notebook-due-row > .overdue { color: var(--danger); font-weight: 700; }
+.notebook-foot { margin-top: auto; display: flex; justify-content: space-between; gap: 10px; font-size: var(--text-sm); color: var(--ink-soft); }
+.notebook-count { flex: none; font-weight: 700; }
+/* The last tile adds a class from its syllabus: drop a PDF or tap to choose one. */
+.notebook-add { min-height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; border: 2px dashed var(--graphite); color: var(--ink-soft); font-size: var(--text-sm); text-align: center; cursor: pointer; }
+.notebook-add strong { color: var(--ink); font-size: var(--text-base); }
+.notebook-add > span:last-of-type { max-width: 30ch; }
+.notebook-add-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--accent-soft); color: var(--ink); }
+.notebook-add.over { border-style: solid; border-color: var(--ink); background: var(--sheet); }
+@media (hover: hover) { .notebook-add:hover { border-style: solid; border-color: var(--ink); } }
+.notebook-add:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 759px) { .notebook-add { min-height: 0; } }
+
+/* Class page: details on the left (on top on phones), coursework on the right. */
+.class-bar { gap: 4px; }
+.class-bar .back-link { margin: 0 0 0 -6px; }
+.class-bar .icon-button { color: var(--ink-soft); }
+@media (hover: hover) { .class-bar .icon-button:hover { color: var(--ink); } }
+.class-layout { display: grid; gap: 28px 44px; align-items: start; }
+@media (min-width: 900px) { .class-layout { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
+.class-about { display: flex; flex-direction: column; gap: 16px; }
+.class-about .field { display: block; padding: 0; border: none; }
+.class-about .field-label { display: block; margin-bottom: 2px; padding: 0; font-size: var(--text-xs); font-weight: 700; color: var(--ink-faint); }
+.class-about .line { display: block; }
+.class-about .syllabus-link { margin: 0 0 8px; }
+/* The name gets a hand-drawn stroke in the class's own color; the course code sits above it with a color dot. */
+.class-title { position: relative; margin: 0; padding: 0 0 12px; font-size: 1.875rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.15; overflow-wrap: anywhere; }
+.class-code { display: block; margin-bottom: 4px; font-family: var(--font); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0; color: var(--ink-soft); }
+.class-code::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--c); }
 .class-title::after {
   content: ''; position: absolute; left: -2px; bottom: 0; width: min(100%, 220px); height: 9px;
   background: var(--c, var(--accent));
@@ -1003,29 +1062,32 @@ code, .secret {
   transform-origin: left center;
   animation: draw-line var(--dur-slow) var(--ease-draw) both;
 }
-/* Header card: everything about the class, tinted with its color, a solid edge for identity. */
-.class-card {
-  background: color-mix(in srgb, var(--c, var(--accent)) calc(var(--tint) * 0.6), var(--sheet));
-  border: 1px solid var(--rule); border-radius: var(--r-card);
-  box-shadow: inset 5px 0 0 var(--c, var(--accent));
-  padding: 4px 16px 10px 21px; margin-bottom: 18px;
-}
-.class-card .class-head { margin: 0; }
-.class-card .field { padding: 7px 0; border-top: none; }
-.class-details .line { display: block; }
-@media (min-width: 720px) {
-  .class-details { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
-  .class-details .syllabus-field { grid-column: 1 / -1; }
-}
-/* To do / Done switch, then Assignments and Exams. */
-.work-bar { display: flex; align-items: center; gap: 8px; }
-.work-bar .seg button { min-height: 40px; padding: 0 16px; }
-.class-page .section { margin: 18px 0 26px; }
-.section-title .count { margin-left: 4px; color: var(--ink-soft); font-weight: 600; }
+/* To do / Done as tabs over the list, each with its count; work by week, with a date block and a kind tag. */
+.work-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--rule); }
+.work-tab { display: inline-flex; align-items: center; gap: 7px; min-height: 46px; padding: 0 2px; margin-bottom: -1px; border: none; border-bottom: 3px solid transparent; background: none; color: var(--ink-soft); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+.work-tab[aria-pressed='true'] { color: var(--ink); font-weight: 800; border-bottom-color: var(--accent); }
+@media (hover: hover) { .work-tab:hover { color: var(--ink); } }
+.work-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--sheet-2); font-size: var(--text-xs); font-weight: 700; }
+.work-group { margin-top: 18px; }
+.work-group-title { margin: 0 0 4px 4px; font-size: var(--text-sm); font-weight: 700; color: var(--ink-soft); }
+.work-list { list-style: none; margin: 0; padding: 0; }
+.work-row { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 6px; border-top: 1px solid var(--rule); color: var(--ink); text-decoration: none; }
+@media (hover: hover) { .work-row:hover { background: var(--sheet); } }
+.work-date { flex: none; display: flex; flex-direction: column; align-items: center; width: 44px; line-height: 1.1; }
+.work-month { font-size: var(--text-xs); font-weight: 700; color: var(--ink-faint); }
+.work-day { font-size: var(--text-xl); font-weight: 800; }
+.work-main { flex: 1; min-width: 0; }
+.work-title { display: block; font-weight: 700; overflow-wrap: anywhere; }
+.work-meta { display: block; font-size: var(--text-sm); color: var(--ink-soft); }
+.work-kind { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--sheet-2); font-size: var(--text-xs); font-weight: 700; color: var(--ink); }
+.work-kind.kind-exam { background: var(--eraser-soft); }
+.work-kind.kind-quiz { background: var(--accent-soft); }
+.work-list .done .work-title { color: var(--ink-faint); text-decoration: line-through; text-decoration-color: var(--graphite); }
+.work-list .done .work-day { color: var(--ink-faint); }
+.work-empty { padding: 28px 4px; color: var(--ink-soft); }
 .class-page .overdue { color: var(--danger); font-weight: 700; }
 
 /* Syllabus: the upload button shares the dashed "add" look. */
-.syllabus-field .field-label { padding-top: 10px; }
 .syllabus-link { display: block; margin: 9px 0 8px; font-weight: 600; }
 .syllabus-upload p { margin: 8px 0 0; }
 .btn.file-button { position: relative; cursor: pointer; min-height: 44px; border: 1.5px dashed var(--graphite); background: none; }

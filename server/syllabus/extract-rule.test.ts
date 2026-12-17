@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_SYLLABUS } from '../../tests/fixtures/make-pdf.js';
-import { extractRule, mergeOfficeHours, timeRange } from './extract-rule.js';
+import { extractClassRule, extractRule, mergeOfficeHours, timeRange } from './extract-rule.js';
 
 describe('timeRange', () => {
   it('reads common office-hour formats', () => {
@@ -67,5 +67,29 @@ describe('mergeOfficeHours', () => {
     expect(mergeOfficeHours([slot([1]), slot([3])], [{ weekdays: [1, 3, 5], start_time: '14:00:00' }])).toEqual([]);
     expect(mergeOfficeHours([slot([1, 2])], [{ weekdays: [1], start_time: '14:00:00' }])).toEqual([slot([1, 2])]);
     expect(mergeOfficeHours([slot([1])], [{ weekdays: [1], start_time: '10:00:00' }])).toEqual([slot([1])]);
+  });
+});
+
+describe('extractClassRule', () => {
+  it('reads the class itself: name, meetings with rooms, usual room, contact and office hours', () => {
+    const text = [...SAMPLE_SYLLABUS.slice(0, 4), 'Lectures: MWF 10:30-11:35am in Snell Library 108', 'Lab: Tuesdays 4:35-6:15pm in Dana 200'].join('\n');
+    expect(extractClassRule(text, '2027-01-07')).toEqual({
+      name: 'PHYS 1151 Physics for Engineering', location: 'Snell Library 108', startDate: null, endDate: null,
+      meetings: [
+        { weekdays: [1, 3, 5], startTime: '10:30', endTime: '11:35', location: 'Snell Library 108' },
+        { weekdays: [2], startTime: '16:35', endTime: '18:15', location: 'Dana 200' },
+      ],
+      teacher: 'Dr. Priya Patel', teacherEmail: 'p.patel@northeastern.edu', teacherPhone: '(617) 373-2000',
+      officeHours: [{ weekdays: [1, 3], startTime: '14:00', endTime: '15:30', location: 'Dana 210' }],
+    });
+  });
+
+  it('prefers a stated location line and reads registrar day letters', () => {
+    const r = extractClassRule('CS 3500: Object-Oriented Design\nLocation: Richards Hall 300\nClass meets TR 11:45am-1:25pm', '2027-01-07');
+    expect(r).toMatchObject({ name: 'CS 3500 Object-Oriented Design', location: 'Richards Hall 300', meetings: [{ weekdays: [2, 4], startTime: '11:45', endTime: '13:25', location: null }] });
+  });
+
+  it('leaves the name empty without a course code', () => {
+    expect(extractClassRule('Welcome to the course!', '2027-01-07')).toMatchObject({ name: null, meetings: [], location: null });
   });
 });

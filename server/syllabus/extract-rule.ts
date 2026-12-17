@@ -1,5 +1,5 @@
 import * as chrono from 'chrono-node';
-import type { SyllabusExtraction } from '../../shared/syllabus.js';
+import type { ClassDraft, SyllabusExtraction } from '../../shared/syllabus.js';
 
 const DAYS: [RegExp, number][] = [
   [/\bsun(day)?s?\b/i, 0], [/\bmon(day)?s?\b/i, 1], [/\btue(s|sday)?s?\b/i, 2], [/\bwed(nesday)?s?\b/i, 3],
@@ -122,5 +122,56 @@ export function extractRule(text: string, termStart: string): SyllabusExtraction
     officeHours: officeHours(lines),
     exams: exams(lines, reference),
     coursework: coursework(lines, reference),
+  };
+}
+
+type Weekly = ClassDraft['meetings'][number];
+const COMPACT_DAYS: Record<string, number> = { M: 1, T: 2, W: 3, R: 4, F: 5 };
+const MEETING_WORD = /\b(lectures?|class(?:es)?|meets?|meeting|labs?|recitations?|sections?)\b/i;
+const ROOM = /\b(?:in|room|location:?)\s+([^,;()]+?)\s*(?:[,;(]|$)/i;
+
+/** Weekdays named in full or short ("Mondays", "Tue") or as registrar letters ("MWF", "TR"). */
+function weekdaysIn(text: string): number[] {
+  const named = DAYS.filter(([re]) => re.test(text)).map(([, d]) => d);
+  if (named.length) return named;
+  const letters = text.match(/\b([MTWRF]{2,5})\b/)?.[1];
+  return letters ? [...new Set([...letters].map((c) => COMPACT_DAYS[c]))].sort((a, b) => a - b) : [];
+}
+
+/** "Lectures: MWF 10:30-11:35am in Snell Library 108" → one weekly meeting. Office-hours lines are skipped. */
+function meetings(lines: string[]): Weekly[] {
+  const out: Weekly[] = [];
+  for (const line of lines) {
+    if (/office\s+hours?/i.test(line) || !MEETING_WORD.test(line)) continue;
+    const range = timeRange(line);
+    const rest = line.replace(RANGE, ' ');
+    const weekdays = weekdaysIn(rest);
+    if (!range || !weekdays.length) continue;
+    const room = rest.match(ROOM);
+    out.push({ weekdays, startTime: range[0], endTime: range[1], location: room ? room[1].trim() : null });
+  }
+  return out;
+}
+
+/** "PHYS 1151 Physics for Engineering - Spring 2027" → "PHYS 1151 Physics for Engineering"; null without a course code near the top. */
+function className(lines: string[]): string | null {
+  for (const line of lines.slice(0, 8)) {
+    const m = line.match(/\b([A-Z]{2,5})\s?(\d{4}[A-Z]?)\b/);
+    if (!m) continue;
+    const title = line.slice(m.index! + m[0].length).replace(/^\s*[-–—:|]\s*/, '').replace(/\s*[-–—|(,]?\s*\b(spring|summer|fall|winter|autumn)\b.*$/i, '').trim();
+    return `${m[1]} ${m[2]}${title ? ` ${title}` : ''}`;
+  }
+  return null;
+}
+
+/** Rule-based reading of the class itself (used without a Gemini key). Term dates and color are left to the caller. */
+export function extractClassRule(text: string, termStart: string): Omit<ClassDraft, 'color'> {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const found = extractRule(text, termStart);
+  const meets = meetings(lines);
+  const location = text.match(/^\s*(?:location|room|classroom)\s*:\s*(.+)$/im)?.[1].trim() ?? meets.find((m) => m.location)?.location ?? null;
+  return {
+    name: className(lines), location, startDate: null, endDate: null, meetings: meets,
+    teacher: found.teacher, teacherEmail: found.teacherEmail, teacherPhone: found.teacherPhone, officeHours: mergeOfficeHours(found.officeHours),
   };
 }

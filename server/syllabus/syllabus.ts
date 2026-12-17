@@ -22,7 +22,7 @@ const DEFAULT_TIME = { exam: '09:00', quiz: '09:00', assignment: '23:59', projec
 export async function processSyllabus(db: Db, userId: string, classId: string, path: string): Promise<SyllabusResult> {
   if (!path.startsWith(`${userId}/${classId}/`)) throw new HttpError(400, 'File is not in this class’s folder');
   const [{ data: cls }, { data: profile }] = await Promise.all([
-    db.from('classes').select('id, name, start_date, end_date').eq('id', classId).eq('user_id', userId).single(),
+    db.from('classes').select('id, name, start_date, end_date, teacher, teacher_email, teacher_phone').eq('id', classId).eq('user_id', userId).single(),
     db.from('profiles').select('timezone').eq('user_id', userId).single(),
   ]);
   if (!cls) throw new HttpError(404, 'Class not found');
@@ -94,7 +94,9 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
     });
     result.officeHours++;
   }
-  if (found.teacher || found.teacherEmail || found.teacherPhone) {
+  // Only when it says something the class doesn't have yet (a class made from this syllabus already has its contact).
+  const newContact = (found.teacher && found.teacher !== cls.teacher) || (found.teacherEmail && found.teacherEmail !== cls.teacher_email) || (found.teacherPhone && found.teacherPhone !== cls.teacher_phone);
+  if (newContact) {
     add(`syllabus:${classId}:contact:${(found.teacherEmail ?? found.teacher ?? found.teacherPhone)!.toLowerCase()}`, {
       kind: 'teacher_contact',
       payload: { teacher: found.teacher, teacher_email: found.teacherEmail, teacher_phone: found.teacherPhone },

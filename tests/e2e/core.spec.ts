@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
+import { makePdf } from '../fixtures/make-pdf';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
 const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
@@ -233,7 +234,7 @@ test('week view: 11:59pm work stays on its day, overnight and multi-day events',
   }
 });
 
-test('class page: details on top, to-do and done work apart', async ({ page }) => {
+test('classes page and class page: notebooks, then to-do and done work apart', async ({ page }) => {
   await cleanWork();
   const classId = await firstClassId();
   const soon = zonedToUtc(addDays(todayIn(NY), 3), '23:59', NY).toISOString();
@@ -243,17 +244,62 @@ test('class page: details on top, to-do and done work apart', async ({ page }) =
   ]);
   try {
     await signIn(page);
-    await page.goto(`/classes/${classId}`);
-    const assignments = page.locator('section', { has: page.getByRole('heading', { name: /^Assignments/ }) });
-    const exams = page.locator('section', { has: page.getByRole('heading', { name: /^Exams/ }) });
-    await expect(assignments.getByText(`${WORK} open`)).toBeVisible();
-    await expect(page.getByRole('main').getByText(`${WORK} finished`)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.goto('/classes');
+    // The class's notebook lists its open work, not the finished work, and opens the class.
+    const notebook = page.locator(`a.notebook[href="/classes/${classId}"]`);
+    await expect(notebook.getByText(`${WORK} open`)).toBeVisible();
+    await expect(notebook.getByText(`${WORK} finished`)).toHaveCount(0);
+    await notebook.click();
+    await expect(page).toHaveURL(new RegExp(`/classes/${classId}$`));
+    const work = page.getByRole('region', { name: 'Coursework' });
+    await expect(work.getByRole('heading', { name: /^(This|Next) week$/ })).toBeVisible();
+    await expect(work.getByText(`${WORK} open`)).toBeVisible();
+    await expect(work.getByText(`${WORK} finished`)).toHaveCount(0);
+    await page.getByRole('button', { name: /^Done/ }).click();
     await expect(page).toHaveURL(/show=done/); // Back from an item returns to Done
-    await expect(exams.getByText(`${WORK} finished`)).toBeVisible();
-    await expect(page.getByRole('main').getByText(`${WORK} open`)).toHaveCount(0); // the laptop sidebar's Due soon still lists it
+    await expect(work.getByText(`${WORK} finished`)).toBeVisible();
+    await expect(work.getByText(`${WORK} open`)).toHaveCount(0);
   } finally {
     await cleanWork();
+  }
+});
+
+test('new class from its syllabus: the tile opens a filled form, Save attaches the file and queues its dates', async ({ page }) => {
+  const NAME = 'ZZZZ 9999 E2E Physics';
+  const cleanup = async () => {
+    const { data } = await service.from('classes').select('id').eq('user_id', DEV_USER_ID).eq('name', NAME);
+    for (const { id } of data ?? []) await service.storage.from('syllabi').remove([`${DEV_USER_ID}/${id}/e2e-syllabus.pdf`]);
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME); // cascades its patterns and review items
+  };
+  await cleanup();
+  const pdf = makePdf([
+    `${NAME} - Spring 2027`, 'Instructor: Dr. Test Person', 'Email: t.person@example.edu',
+    'Lectures: MWF 10:30-11:35am in Snell Library 108', 'Office Hours: Thursdays 3-4pm in Dana 112', 'Midterm 1: February 18 at 6:00pm',
+  ]);
+  try {
+    await signIn(page);
+    // Dropped (here: chosen) on the Classes page's syllabus tile, it opens the New class form and fills it in.
+    await page.goto('/classes');
+    await page.locator('.notebook-add input[type=file]').setInputFiles({ name: 'e2e-syllabus.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) });
+    await expect(page).toHaveURL(/\/classes\/new\?semester=/);
+    await expect(page.locator('.syllabus-drop-status')).toContainText('Filled in from e2e-syllabus.pdf');
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(NAME);
+    await expect(page.getByPlaceholder('Building and room')).toHaveValue('Snell Library 108');
+    await expect(page.getByLabel('Teacher’s name')).toHaveValue('Dr. Test Person');
+    await expect(page.getByRole('group', { name: 'Office hours 1' }).getByLabel('Location')).toHaveValue('Dana 112');
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'e2e-syllabus.pdf' })).toBeVisible();
+    const { data: cls } = await service.from('classes').select('id, class_patterns(kind, weekdays)').eq('user_id', DEV_USER_ID).eq('name', NAME).single();
+    expect(cls!.class_patterns).toEqual(expect.arrayContaining([{ kind: 'meeting', weekdays: [1, 3, 5] }, { kind: 'office_hours', weekdays: [4] }]));
+    // The exam goes to the review list in the background, never straight onto the calendar.
+    await expect.poll(async () => (await service.from('review_items').select('kind').eq('class_id', cls!.id).eq('source', 'syllabus')).data?.map((r) => r.kind)).toEqual(['coursework_new']);
+    // Back on Classes, its notebook shows the course code over the title.
+    await page.getByRole('link', { name: 'Classes', exact: true }).first().click();
+    await expect(page.locator('a.notebook', { hasText: 'E2E Physics' })).toContainText('ZZZZ 9999');
+  } finally {
+    await cleanup();
   }
 });
 
