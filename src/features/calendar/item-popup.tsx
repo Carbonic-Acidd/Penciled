@@ -21,6 +21,19 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const headRef = useRef<HTMLDivElement>(null);
+  // Mark done: the pencil strikes the title on the sheet first, then it closes.
+  const [striking, setStriking] = useState(false);
+  const toggleDone = () => run(async () => {
+    if (!item.isCompleted && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setStriking(true);
+      await new Promise((r) => setTimeout(r, 380));
+    }
+    try {
+      await onComplete(!item.isCompleted);
+    } finally {
+      setStriking(false);
+    }
+  });
 
   async function run(action: () => Promise<void>, after?: () => void) {
     setBusy(true);
@@ -39,11 +52,11 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
   const undoAdd = () => {
     const sheet = headRef.current?.closest('.modal');
     return run(async () => {
-      await erase(sheet);
+      await erase(sheet, { eraser: true, at: headRef.current?.querySelector('.item-title') });
       try {
         await undoQuickAdd(item);
       } catch (e) {
-        sheet?.classList.remove('erasing');
+        sheet?.classList.remove('erasing', 'with-eraser');
         throw e;
       }
     }, () => (onChanged(), onClose()));
@@ -59,11 +72,11 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
   const head = (
-    <div ref={headRef} className={`item-head${item.isCompleted ? ' done' : ''}`} style={{ '--c': item.color } as CSSProperties}>
+    <div ref={headRef} className={`item-head${item.isCompleted || striking ? ' done' : ''}${striking ? ' striking' : ''}`} style={{ '--c': item.color } as CSSProperties}>
       <span className="edge" />
       <div>
         <div className="item-kind">{TYPE_LABEL[item.type]}{item.isCompleted && ', done'}</div>
-        <h2 className="item-title">{item.title}</h2>
+        <h2 className="item-title"><span className="ink">{item.title}</span></h2>
         <div className="item-when">{when}</div>
       </div>
     </div>
@@ -100,13 +113,13 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete }: {
           // For a class the usual next step is its page (coursework, syllabus); marking a meeting done is rarer.
           <button type="button" className="btn block done-btn primary" onClick={() => navigate(`/classes/${item.itemId}`)}><Icon name="book" />Open class</button>
         ) : (
-          <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={busy} onClick={() => run(() => onComplete(!item.isCompleted))}>
+          <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
             <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
           </button>
         )}
         <div className="secondary">
           {item.type === 'class' && (
-            <button type="button" className="btn" disabled={busy} onClick={() => run(() => onComplete(!item.isCompleted))}>
+            <button type="button" className="btn" disabled={busy} onClick={toggleDone}>
               <Icon name="check" size={18} />{item.isCompleted ? 'Not done' : 'Mark done'}
             </button>
           )}

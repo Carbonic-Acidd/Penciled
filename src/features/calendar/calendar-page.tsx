@@ -6,6 +6,7 @@ import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
 import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
+import { markRecent } from '../../lib/recent';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
@@ -50,6 +51,19 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const countClasses = useCallback(() => void supabase.from('classes').select('id', { count: 'exact', head: true }).then(({ count }) => setClassCount(count)), []);
   useEffect(countClasses, [countClasses]);
   useDataChanged(countClasses);
+
+  // First load: the empty grid is sketched in (.sketching), then the items ink in once (.inking).
+  const [loaded, setLoaded] = useState(false);
+  const [inking, setInking] = useState(false);
+  if (data && !loaded) {
+    setLoaded(true);
+    setInking(true);
+  }
+  useEffect(() => {
+    if (!inking) return;
+    const timer = setTimeout(() => setInking(false), 600);
+    return () => clearTimeout(timer);
+  }, [inking]);
 
   const items = useMemo(() => (data ? buildItems(data, from, to, tz, hidden) : []), [data, from, to, tz, hidden]);
   const byDate = useMemo(() => groupByDate(items, from, to, tz), [items, from, to, tz]);
@@ -108,6 +122,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     } catch {
       return setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
     }
+    // The pencil strikes it through when it redraws as done.
+    if (done) markRecent('struck', item.key);
     // Every list (this calendar, Due soon, class pages) reloads, so a done item leaves Due soon and comes back when undone.
     notifyDataChanged();
     setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
@@ -150,7 +166,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   );
 
   return (
-    <div className="page wide" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <header className="cal-head">
         <h1 className="cal-h1 display" aria-live="polite">{title}</h1>
         <div className="cal-nav">

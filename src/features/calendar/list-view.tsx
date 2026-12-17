@@ -1,6 +1,7 @@
-import { useRef, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import { addDays, utcToZoned } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { isRecent } from '../../lib/recent';
 import type { CalendarItem } from './build-items';
 
 const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };
@@ -11,8 +12,12 @@ const SWIPE_DONE = 80;
  * A row you can swipe right to toggle done (phone). A horizontal swipe here doesn't reach the page's
  * swipe-to-change-period handler; vertical scrolling is left alone.
  */
-function SwipeRow({ className, style, onSwipe, children }: { className: string; style: CSSProperties; onSwipe: () => void; children: ReactNode }) {
+function SwipeRow({ className, style, itemId, fresh, onSwipe, children }: { className: string; style: CSSProperties; itemId: string; fresh: boolean; onSwipe: () => void; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
+  // A just-added row scrolls into view (clear of the toast, by the page's scroll padding) so its highlight is seen.
+  useEffect(() => {
+    if (fresh) row.current?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [fresh]);
   const start = useRef<{ x: number; y: number; mode: 'unknown' | 'swipe' | 'scroll' } | null>(null);
   const dx = useRef(0);
   const set = (px: number) => {
@@ -39,7 +44,7 @@ function SwipeRow({ className, style, onSwipe, children }: { className: string; 
     set(0);
   };
   return (
-    <div ref={row} className={className} style={style} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+    <div ref={row} className={className} style={style} data-item-id={itemId} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
       {children}
     </div>
   );
@@ -87,13 +92,13 @@ export function Agenda(props: {
               )}
             </h2>
             {items.map((i) => (
-              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted ? ' done' : ''}`} style={{ '--c': i.color } as CSSProperties} onSwipe={() => onToggle(i, !i.isCompleted)}>
+              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted ? ' done' : ''}${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}${isRecent('fresh', i.itemId) ? ' fresh' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} fresh={isRecent('fresh', i.itemId)} onSwipe={() => onToggle(i, !i.isCompleted)}>
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
                   {/* The part of an overnight item after midnight starts at 12am; a span of days is all day. */}
                   <span className="agenda-time">{i.date < date ? (isMultiDay(i) ? 'All day' : '12am') : formatTime(i.startsAt, tz)}</span>
                   <span className="what">
-                    <span className="title">{i.title}{i.isCompleted && <span className="sr-only">, done</span>}</span>
+                    <span className="title"><span className="ink">{i.title}</span>{i.isCompleted && <span className="sr-only">, done</span>}</span>
                     <span className="meta">
                       {i.isMarker
                         ? `${KIND[i.type]} due${i.cls ? `, ${i.cls.name}` : ''}`

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
@@ -73,6 +73,10 @@ export function App() {
   useEffect(() => void (session && preloadCanvasSettings()), [session]);
   // The sidebar is hidden on phones; not mounting its add sheet keeps a second N shortcut and toast out of the way.
   const wide = useMediaQuery(WIDE);
+  // Changing tab: the pencil underline erases off the old tab while it draws under the new one.
+  const active = tabs.findIndex((t) => t.match.test(path));
+  const [tabWas, setTabWas] = useState({ now: active, prev: -1 });
+  if (tabWas.now !== active) setTabWas({ now: active, prev: tabWas.now });
   if (session === undefined) return <Squiggle />;
   if (!session) return <LoginPage />;
 
@@ -89,7 +93,9 @@ export function App() {
   const focus = FOCUS.test(path);
   // The add sheet makes events and coursework, so it lives on the calendar; Classes has its own "+ Class".
   const showFab = path === '/';
-  const badge = (n: number) => n > 0 && <span className="badge" aria-hidden>{n}</span>;
+  // A count that just went up rolls in with a pop and a ring; key replays it on each change.
+  const badge = (n: number) => n > 0 && <span key={n} className={`badge${news?.isNew ? ' bump' : ''}`} aria-hidden><span>{n}</span></span>;
+  const underline = (i: number) => (i === active ? 'pencil-line' : i === tabWas.prev ? 'pencil-line leaving' : undefined);
   const label = (t: (typeof tabs)[number]) => (t.to === '/review' && pending > 0 ? `${t.label}, ${pending} waiting` : undefined);
 
   return (
@@ -100,11 +106,11 @@ export function App() {
         <div className="brand"><LogoMark size={30} /><span className="wordmark display">penciled</span></div>
         {wide && <QuickAdd variant="sidebar" />}
         <nav aria-label="Main">
-          {tabs.map((t) => {
-            const on = t.match.test(path);
+          {tabs.map((t, i) => {
+            const on = i === active;
             return (
               <Link key={t.to} to={t.to} className="side-link" aria-current={on ? 'page' : undefined} aria-label={label(t)}>
-                <Icon name={t.icon} /><span className={on ? 'pencil-line' : undefined}>{t.label}</span>{t.to === '/review' && badge(pending)}
+                <Icon name={t.icon} /><span className={underline(i)}>{t.label}</span>{t.to === '/review' && badge(pending)}
               </Link>
             );
           })}
@@ -115,12 +121,12 @@ export function App() {
       <main className="main" id="main" tabIndex={-1}>{page}</main>
       {!focus && (
         <nav className="tabbar" aria-label="Main">
-          {tabs.map((t) => {
-            const on = t.match.test(path);
+          {tabs.map((t, i) => {
+            const on = i === active;
             return (
               <Link key={t.to} to={t.to} className="tab" aria-current={on ? 'page' : undefined} aria-label={label(t)}>
                 <span className="icon-wrap"><Icon name={t.icon} size={22} />{t.to === '/review' && badge(pending)}</span>
-                <span className={on ? 'pencil-line' : undefined}>{t.label}</span>
+                <span className={underline(i)}>{t.label}</span>
               </Link>
             );
           })}

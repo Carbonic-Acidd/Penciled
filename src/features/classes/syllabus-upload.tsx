@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import type { SyllabusResult } from '../../../shared/syllabus';
 import { Icon } from '../../components/icon';
+import { ReadingPage } from '../../components/reading-page';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
@@ -45,7 +46,8 @@ export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: stri
         <input type="file" className="sr-only" accept="application/pdf" disabled={busy} onChange={upload} />
       </label>
       {message && (
-        <p role="status" className="small muted">
+        <p role="status" className={`small muted${busy ? ' syllabus-reading' : ''}`}>
+          {busy && <ReadingPage />}
           {message} {message.startsWith('Found') && <Link to="/review">Open Inbox</Link>}
         </p>
       )}

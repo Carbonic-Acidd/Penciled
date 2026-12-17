@@ -5,7 +5,9 @@ import { Modal } from '../../components/modal';
 import { Toast } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
+import { erase } from '../../lib/erase';
 import { formatDate, formatWallTime } from '../../lib/format';
+import { markRecent } from '../../lib/recent';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 
@@ -46,6 +48,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [focused, setFocused] = useState(false);
   const [result, setResult] = useState<QuickAddResult | null>(null);
   const [message, setMessage] = useState('');
+  // The sentence being added: the toast shows the pencil drawing until the answer lands.
+  const [pending, setPending] = useState('');
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<QuickAddPlan | null>(null);
   const path = usePath();
@@ -56,6 +60,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const close = useCallback(() => {
     setResult(null);
     setMessage('');
+    setPending('');
   }, []);
   const closeSheet = useCallback(() => {
     setOpen(false);
@@ -99,14 +104,17 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     // Close the sheet at once so you can move on (the field stays usable for the next sentence); the toast follows the request. A failure brings the sentence back.
     setOpen(false);
     setText('');
-    setMessage('Adding…');
+    setMessage('');
+    setPending(sentence.trim());
     try {
       const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
-      setMessage('');
+      setPending('');
       setResult(r);
+      // The new row gets a highlighter wash when the calendar redraws.
+      if (r.action === 'add') markRecent('fresh', r.id);
       notifyDataChanged();
     } catch (e) {
-      setMessage('');
+      setPending('');
       setText(sentence);
       setError((e as Error).message);
       setOpen(true);
@@ -117,12 +125,16 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     if (!result) return;
     const table = result.type === 'event' ? 'events' : 'coursework';
     const column = result.type === 'class' ? 'class_id' : 'event_id';
+    // Undoing an add: an eraser rubs the new item off the calendar first.
+    const shown = result.action === 'add' ? [...document.querySelectorAll(`[data-item-id="${result.id}"]`)] : [];
+    await Promise.all(shown.map((el) => erase(el, { eraser: true, at: el.querySelector('.ink') })));
     // Done → revert the completion (per date for classes and weekly events); add → delete the new item.
     const { error } = result.action === 'done'
       ? result.perOccurrence
         ? await supabase.from('occurrence_completions').delete().eq(column, result.id).eq('occurrence_date', result.date)
         : await supabase.from(table).update({ is_completed: false, completed_at: null }).eq('id', result.id)
       : await supabase.from(table).delete().eq('id', result.id).eq('source', 'quick_add').eq('is_edited', false);
+    if (error) shown.forEach((el) => el.classList.remove('erasing', 'with-eraser'));
     setResult(null);
     setMessage(error ? error.message : result.action === 'done' ? 'Not done again.' : 'Removed.');
     notifyDataChanged();
@@ -145,15 +157,15 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   return (
     <>
       {variant === 'fab'
-        ? !hidden && <button type="button" className="fab" aria-label="Add" onClick={() => setOpen(true)}><Icon name="plus" size={26} /></button>
+        ? !hidden && <button type="button" className={`fab${open ? ' open' : ''}`} aria-label="Add" onClick={() => setOpen(true)}><Icon name="plus" size={26} /></button>
         : (
-          <button type="button" className="add-anything" onClick={() => setOpen(true)}>
+          <button type="button" className={`add-anything${open ? ' open' : ''}`} onClick={() => setOpen(true)}>
             <span className="plus"><Icon name="plus" size={18} /></span>Add anything<kbd aria-hidden>N</kbd>
           </button>
         )}
       {open && (
         <Modal title="Add" onClose={closeSheet}>
-          <form className={`add-form${focused ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
+          <form className={`add-form${error ? ' add-error' : focused && !listening ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
             <input
               className="add-input"
               aria-label="Quick add"
@@ -162,7 +174,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               enterKeyHint="done"
               autoComplete="off"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => (setText(e.target.value), setError(''))}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
             />
@@ -174,11 +186,23 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               )}
               <button type="submit" className="icon-button go" aria-label="Add" disabled={!text.trim()}><Icon name="up" /></button>
             </div>
+            {listening && !error && (
+              <span className="voice-wave" aria-hidden>
+                <svg viewBox="0 0 520 16"><path d={`M0 8${' q10-8 20 0t20 0'.repeat(13)}`} /></svg>
+              </span>
+            )}
+            {error && (
+              <svg className="add-scribble" viewBox="0 0 150 10" preserveAspectRatio="none" aria-hidden>
+                <path pathLength="100" d="M2 6c8-5 12 4 20 0s10-4 18 0 12 4 20-1 12-3 18 1 12 3 20-1 12-3 18 1 12 2 18-1" />
+              </svg>
+            )}
           </form>
           {/* The error comes with a freshly opened sheet, so it's an alert; the hint/preview region stays mounted so changes are announced. */}
           {error && <p className="add-hint error" role="alert">{error}</p>}
           <div aria-live="polite">
-            {error ? null : !preview ? (
+            {error ? null : listening ? (
+              <p className="add-hint">Listening…</p>
+            ) : !preview ? (
               <p className="add-hint">Say it how you’d text it. Missing details come from similar past events.</p>
             ) : (
               <p className="add-hint add-preview">
@@ -193,12 +217,37 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           </div>
         </Modal>
       )}
-      {(result || message) && (
+      {(result || message || pending) && (
         <Toast onClose={close}>
-          {result ? (
-            <span>
+          {pending && !result ? (
+            <>
+              <span className="penciling" aria-hidden>
+                <svg className="line" width="72" height="24" viewBox="0 0 72 24"><path d="M3 18c10-1 20-4 30-6s9 1 4 5c-3 3 1 3 8 1s16-5 24-6" /></svg>
+                <svg className="tip" width="20" height="20" viewBox="0 0 20 20">
+                  <g transform="rotate(-45 10 10)" stroke="#343434" strokeWidth="1" strokeLinejoin="round">
+                    <path d="M1 10 5 7.5v5z" fill="#F6DBA4" />
+                    <path d="M1 10 2.6 9v2z" fill="#343434" stroke="none" />
+                    <rect x="5" y="7.5" width="10" height="5" fill="#FCD056" />
+                    <rect x="15" y="7.5" width="1.6" height="5" fill="#919191" stroke="none" />
+                    <rect x="16.6" y="7.5" width="2.4" height="5" rx="1" fill="#F09A92" />
+                  </g>
+                </svg>
+              </span>
+              <span className="penciling-copy">
+                <strong>Penciling it in…</strong>
+                <span className="muted penciling-text">“{pending}”</span>
+              </span>
+            </>
+          ) : result ? (
+            <span className="added">
+              <svg className="added-check" width="28" height="28" viewBox="0 0 30 30" aria-hidden>
+                <path className="blob" d="M15 2.5c7 0 12.5 4.6 12.5 12S22.3 27.5 15 27.5 2.5 22 2.5 15.2 8 2.5 15 2.5z" />
+                <path className="mark" d="M9 15.5l4 4 8-9" />
+              </svg>
+              <span>
               <button type="button" className="link" onClick={() => (navigate(result.url), close())}>{result.action === 'done' ? result.summary : `Added ${result.summary}`}</button>
               {result.filled.length > 0 && <span className="muted"><br />Filled in from past events: {result.filled.join(', ')}</span>}
+              </span>
             </span>
           ) : (
             <span>{message}</span>

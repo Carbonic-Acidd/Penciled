@@ -5,6 +5,7 @@ import type { Tables } from '../../../shared/database.types';
 import type { ClassDraft } from '../../../shared/syllabus';
 import { ColorPicker } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
+import { ReadingPage } from '../../components/reading-page';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
@@ -49,6 +50,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   // A new class's syllabus, read into the form and waiting in the drafts folder until Save.
   const [draftPath, setDraftPath] = useState('');
   const [fill, setFill] = useState({ busy: false, text: '' });
+  const formRef = useRef<HTMLFormElement>(null);
 
   // Stable (setters only), so a PDF dropped on the Classes page can start it once the form has loaded.
   const fillFromSyllabus = useCallback(async (file: File | undefined, semesterId: string) => {
@@ -74,6 +76,12 @@ export function ClassFormPage({ id }: { id?: string }) {
       });
       setDirty(true);
       setDraftPath(path);
+      // The filled fields glow one after another, top to bottom, once they have rendered.
+      requestAnimationFrame(() => formRef.current?.querySelectorAll<HTMLElement>('input:not([type=file], [type=radio], [type=checkbox], [type=hidden]), select, textarea, .weekdays [aria-pressed=true]').forEach((el, i) => {
+        el.style.animationDelay = `${i * 60}ms`;
+        el.classList.add('glow');
+        setTimeout(() => el.classList.remove('glow'), 1200 + i * 60);
+      }));
       setFill({ busy: false, text: `Filled in from ${file.name}. Check it, then Save. Its exams and due dates go to your Inbox after you save.` });
     } catch (err) {
       console.error(err);
@@ -235,7 +243,7 @@ export function ClassFormPage({ id }: { id?: string }) {
     });
 
   return (
-    <form className="form page" onSubmit={submit}>
+    <form ref={formRef} className="form page" onSubmit={submit}>
       <div className="form-bar">
         <button type="button" className="text-button" onClick={() => canLeave() && history.back()}>Cancel</button>
         <h1 className="display">{id ? 'Edit class' : 'New class'}</h1>
@@ -244,9 +252,9 @@ export function ClassFormPage({ id }: { id?: string }) {
       {!id && (
         <>
           <label className="syllabus-drop" aria-busy={fill.busy} onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), void fillFromSyllabus(e.dataTransfer.files[0], state.semesterId))}>
-            <span className="syllabus-drop-icon"><Icon name="up" size={22} /></span>
+            {fill.busy ? <ReadingPage /> : <span className="syllabus-drop-icon"><Icon name="up" size={22} /></span>}
             <span>
-              <strong>{draftPath ? 'Use a different syllabus' : 'Fill in from the syllabus'}</strong>
+              <strong>{fill.busy ? 'Reading the syllabus…' : draftPath ? 'Use a different syllabus' : 'Fill in from the syllabus'}</strong>
               <span className="small muted">Drop the PDF here or choose it: name, times, location, dates, professor, office hours and a color fill in.</span>
             </span>
             <input type="file" className="sr-only" accept="application/pdf" disabled={fill.busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void fillFromSyllabus(f, state.semesterId); }} />

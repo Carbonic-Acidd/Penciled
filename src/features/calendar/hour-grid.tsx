@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { isRecent } from '../../lib/recent';
 import { itemDates, type CalendarItem } from './build-items';
 
 const HOUR = 64; // px per hour
@@ -184,13 +185,14 @@ export function HourGrid(props: {
           <button
             key={item.key}
             type="button"
-            className={`hg-span${item.isCompleted ? ' done' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
+            data-item-id={item.itemId}
+            className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${isRecent('fresh', item.itemId) ? ' fresh' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
             style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
             title={item.title}
             aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}`}
             onClick={() => onOpen(item)}
           >
-            {item.title}
+            <span className="ink">{item.title}</span>
           </button>
         ))}
       </div>
@@ -206,7 +208,7 @@ export function HourGrid(props: {
               {layout(timed[c], date, tz).map((p) => {
                 const { item } = p;
                 const drags = canDrag(item) && !p.before;
-                const cls = `hg-block${item.isCompleted ? ' done' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}`;
+                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${isRecent('fresh', item.itemId) ? ' fresh' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}`;
                 const style = {
                   '--c': item.color,
                   top: y(p.top),
@@ -221,8 +223,8 @@ export function HourGrid(props: {
                 const label = [item.title, day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
-                  <button key={item.key} type="button" className={cls} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
-                    <span className="hg-title">{item.title}</span>
+                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
+                    <span className="hg-title"><span className="ink">{item.title}</span></span>
                     <span className="hg-time">{time(item)}</span>
                     {item.location && <span className="hg-meta">{item.location}</span>}
                   </button>
