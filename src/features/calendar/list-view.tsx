@@ -68,7 +68,7 @@ export function Agenda(props: {
   const { days, today, byDate, tz, onOpen, onToggle, onDay, className, relative = true, headings = true } = props;
   const name = (d: string) => (d === today ? 'Today' : !relative ? null : d === addDays(today, 1) ? 'Tomorrow' : d === addDays(today, -1) ? 'Yesterday' : null);
   return (
-    <div className={className}>
+    <div className={className} data-settle>
       {days.map((date) => {
         const items = byDate.get(date) ?? [];
         const label = name(date);
