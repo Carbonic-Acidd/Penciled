@@ -14,8 +14,8 @@ export function useSyncOnOpen(signedIn: boolean) {
 }
 
 /**
- * Shows changes made on another device: reloads when the tab comes back into view and every minute while it is visible.
- * shortcut: polling, not Supabase Realtime (that needs a publication migration); switch if a minute's delay is too slow.
+ * Shows changes made on another device: Supabase Realtime announces row changes as they happen, and the tab also
+ * reloads when it comes back into view (a sleeping phone or laptop can miss Realtime messages).
  */
 export function useLiveRefresh(signedIn: boolean) {
   useEffect(() => {
@@ -26,11 +26,21 @@ export function useLiveRefresh(signedIn: boolean) {
       last = Date.now();
       notifyDataChanged();
     };
-    const timer = window.setInterval(refresh, 60_000);
+    // A sync or a series edit changes many rows at once: one reload after the burst.
+    let timer: number | undefined;
+    const changed = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(notifyDataChanged, 300);
+    };
+    const channel = supabase
+      .channel('data-changes')
+      .on('postgres_changes', { event: '*', schema: 'public' }, changed)
+      .subscribe();
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
+      void supabase.removeChannel(channel);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
