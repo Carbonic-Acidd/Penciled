@@ -4,7 +4,7 @@ import { planQuickAdd, quickAdd } from '../server/quick-add/quick-add.js';
 import { quickAddRequestSchema } from '../shared/quick-add.js';
 
 // POST { text } with a session JWT (in-app bar) or the user's quick-add token (iOS Shortcut, laptop).
-// POST { text, preview: true } returns what would be added and writes nothing (the add sheet's live preview).
+// POST { text, preview: true } returns what would be added and writes nothing (rule parser only; the app no longer shows it, the planner tests use it).
 export const POST = handle(async (request) => {
   const { userId, db, viaToken } = await authenticate(request, 'quick_add');
   const { text, preview } = await readJson(request, quickAddRequestSchema);

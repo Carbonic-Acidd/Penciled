@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { QuickAddPlan, QuickAddResult } from '../../../shared/quick-add';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import type { QuickAddResult } from '../../../shared/quick-add';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { Toast } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { eraseItem } from '../../lib/erase';
-import { formatDate, formatWallTime } from '../../lib/format';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
+import { cancelMorphClose, morphClose, morphOpen } from './fab-morph';
+import { SketchKeyboard } from './sketch-keyboard';
 import { VoiceLine } from './voice-line';
 
 type SpeechResults = { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } };
@@ -25,26 +27,6 @@ type SpeechCtor = new () => {
 };
 const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
-
-/** Chips for what a quick add would do: type, class, when, place (or "Mark done", the item, its date). Filled-from-past fields are dashed. */
-function previewChips(p: QuickAddPlan): { text: string; filled: boolean }[] {
-  if (p.action === 'done') {
-    return [
-      { text: 'Mark done', filled: false },
-      { text: p.title.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0] ?? p.title, filled: false },
-      { text: formatDate(p.date), filled: false },
-    ];
-  }
-  const mins = Number(p.time.slice(0, 2)) * 60 + Number(p.time.slice(3, 5)) + (p.durationMinutes ?? 0);
-  const end = p.durationMinutes ? `–${formatWallTime(`${Math.floor(mins / 60) % 24}:${mins % 60}`)}` : '';
-  const when = `${p.type === 'coursework' && p.kind !== 'exam' ? 'due ' : ''}${formatDate(p.date)}, ${formatWallTime(p.time)}${end}`;
-  return [
-    { text: p.kind[0].toUpperCase() + p.kind.slice(1), filled: false },
-    p.class && { text: p.class.name.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0] ?? p.class.name, filled: false },
-    { text: when, filled: p.filled.includes('time') || p.filled.includes('duration') },
-    p.location && { text: p.location, filled: p.filled.includes('location') },
-  ].filter((c) => !!c);
-}
 
 /**
  * The one way to add: a sheet with a sentence field (typed or spoken) and links to the manual forms.
@@ -62,7 +44,6 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // The sentence being added: the toast shows the pencil drawing until the answer lands.
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
-  const [preview, setPreview] = useState<QuickAddPlan | null>(null);
   // Voice: stop() ends listening and adds what was heard, cancel() drops it; heardAt drives the voice line.
   const voice = useRef<{ stop: () => void; cancel: () => void } | null>(null);
   const heardAt = useRef(0);
@@ -76,31 +57,28 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setMessage('');
     setPending('');
   }, []);
+  const fab = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // Phones type on the sheet's own notebook keyboard instead of the system one.
+  const ownKeys = useMediaQuery('(max-width: 759px) and (pointer: coarse)');
+  // Phone: the sheet's × flies back down onto the + before the sheet goes (fab-morph.ts).
+  const shut = useCallback(() => {
+    if (!fab.current) return setOpen(false);
+    morphClose(fab.current.getBoundingClientRect()).then(() => setOpen(false), () => {});
+  }, []);
+  const reopen = () => (cancelMorphClose(), setOpen(true));
   const closeSheet = useCallback(() => {
     voice.current?.cancel();
-    setOpen(false);
+    shut();
     setError('');
-  }, []);
+  }, [shut]);
+  useLayoutEffect(() => {
+    if (open && fab.current) morphOpen(fab.current.getBoundingClientRect());
+  }, [open]);
   // Going to another page (a manual form link, Back) closes the sheet.
   useEffect(closeSheet, [path, closeSheet]);
   // Phone: the sheet sits on top of the keyboard (see .add-sheet), following it as it opens and closes.
   useEffect(() => (open && variant === 'fab' ? trackVisualViewport() : undefined), [open, variant]);
-
-  // Live preview (rule parser, writes nothing) after a short pause in typing; a stale answer is dropped.
-  useEffect(() => {
-    const sentence = text.trim();
-    if (sentence.length < 3) return setPreview(null);
-    let stale = false;
-    const timer = setTimeout(() => {
-      api<QuickAddPlan>('/api/quick-add', { text: sentence, preview: true })
-        .then((p) => !stale && setPreview(p))
-        .catch(() => !stale && setPreview(null));
-    }, 300);
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
-  }, [text]);
 
   useEffect(() => {
     if (variant !== 'sidebar') return;
@@ -119,7 +97,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setError('');
     setResult(null);
     // Close the sheet at once so you can move on (the field stays usable for the next sentence); the toast follows the request. A failure brings the sentence back.
-    setOpen(false);
+    shut();
     setText('');
     setMessage('');
     setPending(sentence.trim());
@@ -134,7 +112,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setPending('');
       setText(sentence);
       setError((e as Error).message);
-      setOpen(true);
+      reopen();
     }
   }
 
@@ -193,17 +171,19 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   return (
     <>
       {variant === 'fab'
-        ? !hidden && <button type="button" className={`fab${open ? ' open' : ''}`} aria-label="Add" onClick={() => setOpen(true)}><Icon name="plus" size={26} /></button>
+        ? !hidden && <button type="button" ref={fab} className={`fab${open ? ' open' : ''}`} aria-label="Add" onClick={reopen}><Icon name="plus" size={26} /></button>
         : (
           <button type="button" className={`add-anything${open ? ' open' : ''}`} onClick={() => setOpen(true)}>
             <span className="plus"><Icon name="plus" size={18} /></span>Add anything<kbd aria-hidden>N</kbd>
           </button>
         )}
       {open && (
-        <Modal title="Add" className="add-sheet" onClose={closeSheet}>
+        <Modal title="Add" className={`add-sheet${ownKeys ? ' own-keys' : ''}`} onClose={closeSheet}>
           <form className={`add-form${error ? ' add-error' : listening ? ' voice' : focused ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
             <input
+              ref={input}
               className="add-input"
+              inputMode={ownKeys ? 'none' : undefined}
               aria-label="Quick add"
               placeholder={listening ? 'Listening…' : 'Lunch with Sam Fri at noon'}
               readOnly={listening}
@@ -230,20 +210,23 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               </svg>
             )}
           </form>
-          {/* The error comes with a freshly opened sheet, so it's an alert; the hint/preview region stays mounted so changes are announced. */}
+          {/* The error comes with a freshly opened sheet, so it's an alert; the hint region stays mounted so changes are announced. */}
           {error && <p className="add-hint error" role="alert">{error}</p>}
           <div aria-live="polite">
-            {error ? null : listening && !preview ? (
-              <p className="add-hint">Say it how you’d text it. Tap the mic when you’re done.</p>
-            ) : !preview ? (
-              <p className="add-hint">Say it how you’d text it. Missing details come from similar past events.</p>
-            ) : (
-              <p className="add-hint add-preview">
-                {previewChips(preview).map((c, i) => <span key={i} className={`tag${c.filled ? ' filled' : ''}`}>{c.text}</span>)}
-                {preview.action === 'add' && preview.filled.some((f) => f !== 'color') && <span className="small">Dashed ones are filled in from past events</span>}
-              </p>
+            {error ? null : (
+              <p className="add-hint">{listening ? 'Say it how you’d text it. Tap the mic when you’re done.' : 'Say it how you’d text it. Missing details come from similar past events.'}</p>
             )}
           </div>
+          {ownKeys && (
+            <SketchKeyboard
+              text={text}
+              input={input}
+              onText={(t) => (setText(t), setError(''))}
+              onAdd={() => void add(text)}
+              onMic={Speech && (() => (listening ? voice.current?.stop() : listen()))}
+              listening={listening}
+            />
+          )}
           <div className="add-manual">
             <Link to={`/events/new${dateQuery}`} className="btn"><Icon name="calendar" size={18} />Event</Link>
             <Link to={`/coursework/new${dateQuery}`} className="btn"><Icon name="check" size={18} />Coursework</Link>
