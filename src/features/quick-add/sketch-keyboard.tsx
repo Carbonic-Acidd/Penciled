@@ -51,7 +51,7 @@ function slotStore() {
 type SlotStore = ReturnType<typeof slotStore>;
 
 type Props = {
-  input: RefObject<HTMLInputElement | null>;
+  input: RefObject<HTMLTextAreaElement | null>;
   /** The field's new value, already written to the input (caret included); keep React's copy equal. */
   onText: (text: string) => void;
   onAdd: (text: string) => void;
@@ -199,7 +199,7 @@ type Engine = ReturnType<typeof keyboardEngine>;
 function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
   box: HTMLDivElement;
   bubble: HTMLDivElement;
-  input: RefObject<HTMLInputElement | null>;
+  input: RefObject<HTMLTextAreaElement | null>;
   props: RefObject<Omit<Props, 'input'>>;
   setSymbols: (on: boolean) => void;
   store: SlotStore;
