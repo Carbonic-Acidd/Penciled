@@ -362,9 +362,9 @@ test('light and dark: light by default, the choice follows the account', async (
 
 // iOS 26 colors the status bar from the fixed element at the middle of the top edge (WebKit hit-tests it ignoring
 // pointer-events). That must always be .status-tint, so no popup, dim or loader can recolor the bar on its own: it is the
-// page color, and while a popup is open the dimmed page color, fading with the dim frame by frame. WebKit reads the strip
-// only in frames where a fixed element goes in or out, so while it fades .status-nudge goes in or out every frame
-// (src/lib/status-bar.ts).
+// page color, and while a popup is open the dimmed page color, fading with the dim frame by frame (a frame ahead, since
+// the bar shows it a frame late). WebKit reads the strip only in frames where a fixed element goes in or out, so while it
+// fades .status-nudge goes in or out every frame (src/lib/status-bar.ts).
 async function topEdgeColor(page: Page) {
   return page.evaluate(() => {
     const ignore = document.createElement('style');
@@ -376,7 +376,7 @@ async function topEdgeColor(page: Page) {
   });
 }
 
-type Frame = { strip: number[]; page: number[]; popup: boolean; nudge: boolean };
+type Frame = { strip: number[]; page: number[]; popup: boolean; nudge: boolean; pending: boolean };
 
 /** Notes, every frame from now on, the strip's color and the page's color under the dim (the backdrop over --paper). */
 async function watchFrames(page: Page) {
@@ -399,7 +399,7 @@ async function watchFrames(page: Page) {
         const k = dim[3] * Number(style.opacity);
         under = under.map((c, i) => c * (1 - k) + dim[i] * k);
       }
-      w.frames.push({ strip: rgba(getComputedStyle(strip).backgroundColor).slice(0, 3), page: under, popup: !!backdrop, nudge: nudge.hidden === true });
+      w.frames.push({ strip: rgba(getComputedStyle(strip).backgroundColor).slice(0, 3), page: under, popup: !!backdrop, nudge: nudge.hidden === true, pending: strip.getAnimations().some((a) => a.pending) });
       w.frameLoop = requestAnimationFrame(tick);
     };
     cancelAnimationFrame(w.frameLoop);
@@ -408,10 +408,18 @@ async function watchFrames(page: Page) {
 }
 const frames = (page: Page) => page.evaluate(() => (window as unknown as { frames: Frame[] }).frames);
 
-/** Every frame, the strip (so the status bar) is the page's own color under the dim, to within a level. */
-function expectInStep(seen: Frame[]) {
-  const off = seen.filter((f) => f.strip.some((c, i) => Math.abs(c - f.page[i]) > 1.5));
+/** Every frame, the strip is never behind the page under the dim: it leads by about a frame (--bar-lead, as WebKit's bar
+ * shows it a frame late), so it sits between the page's color now and two frames on, to within a level. At rest the
+ * two are the same. Frames before the fade has started (pending) are skipped: the strip already shows its lead there. */
+function expectInStep(seen: Frame[], tolerance = 1.5) {
+  const off = seen.filter((f, i) => {
+    if (f.pending) return false;
+    const ahead = seen[Math.min(i + 2, seen.length - 1)].page;
+    return f.strip.some((c, j) => c < Math.min(f.page[j], ahead[j]) - tolerance || c > Math.max(f.page[j], ahead[j]) + tolerance);
+  });
   expect(off.map((f) => `strip ${f.strip.map(Math.round)} page ${f.page.map(Math.round)}`)).toEqual([]);
+  const last = seen.at(-1)!;
+  expect(last.strip.every((c, j) => Math.abs(c - last.page[j]) <= 1.5), `at rest: strip ${last.strip} page ${last.page}`).toBe(true);
 }
 /** The strip was fading (strictly between its two colors) for at least `n` frames, and the nudge went in or out in each. */
 function expectFollowed(seen: Frame[], n: number) {
@@ -462,7 +470,7 @@ test('the status bar is the page color, and dims and undims with a popup, frame 
     const alpha = await page.evaluate(() => Number(getComputedStyle(document.querySelector('.modal-backdrop')!).backgroundColor.match(/[\d.]+/g)![3] ?? 1));
     expect(alpha).toBeGreaterThan(0);
     expect(alpha).toBeLessThan(0.44);
-    // The strip's fade and the dim's start in the same frame.
+    // The strip's fade and the dim's start in the same frame (the strip's lead is a negative delay, not a later start).
     const starts = await page.evaluate(() =>
       [document.querySelector('.status-tint')!, document.querySelector('.modal-backdrop')!].map((el) => (el.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'background-color') as CSSTransition | undefined)?.startTime),
     );
@@ -489,7 +497,8 @@ test('the status bar is the page color, and dims and undims with a popup, frame 
     });
     await page.waitForTimeout(300);
     seen = await frames(page);
-    expectInStep(seen);
+    // Turning around shortens the strip's lead with its reversed fade: a few levels off for a frame or two.
+    expectInStep(seen, 6);
     expect(seen.at(-1)!.popup).toBe(true);
   }
 
@@ -511,4 +520,24 @@ test('the status bar is the page color, and dims and undims with a popup, frame 
     return out;
   });
   expect(dimmedMatches).toEqual([true, true]);
+});
+
+test('phone: opening the add sheet never scrolls the page behind it', async ({ page }) => {
+  test.skip(!phone(page), 'phone only');
+  await signIn(page);
+  // Room to scroll, whatever this month holds.
+  const y = await page.evaluate(() => {
+    document.body.style.minHeight = '3000px';
+    window.scrollTo({ top: 200, behavior: 'instant' });
+    return window.scrollY;
+  });
+  expect(y).toBe(200);
+  await openAddSheet(page);
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  // As iOS does to reveal a focused field: put back.
+  await page.evaluate(() => window.scrollBy({ top: 300, behavior: 'instant' }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+  await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add' })).toBeHidden();
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
 });
