@@ -260,6 +260,20 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
   .squiggle svg, .squig path { stroke-dasharray: none; }
 }
 
+/* The iPhone status bar takes its color from the page. iOS 26 WebKit reads it from the fixed or sticky element found at
+   the middle of the top edge (LocalFrameView::fixedContainerEdges): a full-screen dim behind a popup counts, and its full
+   color is used at once while the dim is still fading in, then kept until the dim is gone, so the bar flashed dark on
+   every open and close of a sheet (and could change under the squiggle loader or the quick-add stroke). This strip is
+   always that element: fixed, full width, well over 10px tall (WebKit skips 10px or thinner) and above everything, with the
+   page's own color, so the bar stays the page color. It paints nothing (background-clip: text with no text; WebKit reads
+   the CSS color, not pixels) and takes no taps. Nothing may be stacked above it (z-index 2147483647). */
+.status-tint {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2147483647;
+  height: max(16px, env(safe-area-inset-top));
+  background-color: var(--paper); -webkit-background-clip: text; background-clip: text; color: transparent;
+  pointer-events: none;
+}
+
 /* === section: shell (owner: shell + calendar) === */
 .app { min-height: 100dvh; }
 .main {

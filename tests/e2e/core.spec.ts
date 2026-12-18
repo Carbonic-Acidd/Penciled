@@ -357,3 +357,39 @@ test('light and dark: light by default, the choice follows the account', async (
     await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
   }
 });
+
+// iOS 26 colors the status bar from the fixed element at the middle of the top edge (WebKit hit-tests it ignoring
+// pointer-events). That must always be .status-tint, in the page color, so no popup, dim or loader can recolor the bar.
+async function topEdgeColor(page: Page) {
+  return page.evaluate(() => {
+    const ignore = document.createElement('style');
+    ignore.textContent = '* { pointer-events: auto !important; }';
+    document.head.append(ignore);
+    const hit = document.elementFromPoint(innerWidth / 2, 4);
+    ignore.remove();
+    return hit?.classList.contains('status-tint') ? getComputedStyle(hit).backgroundColor : `hit ${hit?.className}`;
+  });
+}
+
+test('the status bar color never changes with popups', async ({ page }) => {
+  await signIn(page);
+  const paper = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(await topEdgeColor(page)).toBe(paper);
+
+  // Nothing is stacked above the strip, and it paints nothing.
+  const above = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('body *')].filter((el) => !el.classList.contains('status-tint') && Number(getComputedStyle(el).zIndex) >= 2147483647).length,
+  );
+  expect(above).toBe(0);
+  await expect(page.locator('.status-tint')).toHaveCSS('background-clip', 'text');
+  // WebKit skips edge elements 10px tall or less.
+  expect((await page.locator('.status-tint').boundingBox())!.height).toBeGreaterThan(12);
+
+  // While the add sheet opens, stays open and closes, the top edge keeps the page color.
+  await openAddSheet(page);
+  expect(await topEdgeColor(page)).toBe(paper);
+  await page.locator('.modal .close').click();
+  expect(await topEdgeColor(page)).toBe(paper);
+  await expect(page.locator('.modal')).toHaveCount(0);
+  expect(await topEdgeColor(page)).toBe(paper);
+});
