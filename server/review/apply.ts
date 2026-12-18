@@ -1,18 +1,52 @@
 import { z } from 'zod';
 import type { Json, Tables } from '../../shared/database.types.js';
+import { importKeepsTime, snapToMeeting, timeChanged } from '../../shared/replace-class.js';
 import { reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
 import type { Db } from '../supabase.js';
 
 type Payload = Record<string, Json | undefined>;
 
+/**
+ * Where an approved exam or quiz goes: the class meeting it falls on (shared/replace-class.ts). A time the user moved
+ * while reviewing, or one the syllabus stated, stays when it's outside class; Canvas's due time never does.
+ * `old`: the stored item a Canvas change updates; if it sat in a class slot and the change moves it off one, the
+ * slot's length goes too. Null when the time and length stay as given.
+ */
+async function placeInClass(
+  db: Db, userId: string, item: Tables<'review_items'>, p: Record<string, never>, editedDue: unknown,
+  old?: { kind: string; due_at: string; duration_minutes: number | null },
+): Promise<{ due_at: string; duration_minutes: number | null } | null> {
+  if (p.kind !== 'exam' && p.kind !== 'quiz') return null;
+  const classId: string | null = p.class_id ?? item.class_id;
+  if (!classId) return null;
+  const [{ data: profile, error: e1 }, { data: row, error: e2 }] = await Promise.all([
+    db.from('profiles').select('timezone').eq('user_id', userId).single(),
+    db.from('classes').select('id, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)').eq('id', classId).eq('user_id', userId).maybeSingle(),
+  ]);
+  if (e1 || e2) throw e1 ?? e2;
+  if (!row) return null;
+  const tz = profile.timezone;
+  const cls = { ...row, patterns: row.class_patterns };
+  const keepTime = timeChanged((item.payload as Payload).due_at, editedDue, tz) || importKeepsTime(item.source, p, tz);
+  const slot = snapToMeeting({ kind: p.kind, due_at: p.due_at, duration_minutes: p.duration_minutes ?? null }, cls, tz, keepTime);
+  if (slot) return slot;
+  const wasSlot = old && snapToMeeting(old, cls, tz, true);
+  if (old && wasSlot && Date.parse(wasSlot.due_at) === Date.parse(old.due_at) && wasSlot.duration_minutes === old.duration_minutes) {
+    return { due_at: p.due_at, duration_minutes: null };
+  }
+  return null;
+}
+
 /** Write one approved review item to the calendar/class. Returns what undo needs to reverse it; throws on failure. */
-async function applyItem(db: Db, userId: string, item: Tables<'review_items'>, payload: Payload): Promise<Payload> {
+/** `editedDue`: the due time the user's review edit sent, if any. */
+async function applyItem(db: Db, userId: string, item: Tables<'review_items'>, payload: Payload, editedDue?: unknown): Promise<Payload> {
   const p = payload as Record<string, never>;
   switch (item.kind) {
     case 'coursework_new': {
+      const slot = await placeInClass(db, userId, item, p, editedDue);
       const { data, error } = await db.from('coursework').insert({
-        user_id: userId, class_id: p.class_id ?? item.class_id, kind: p.kind, title: p.title, due_at: p.due_at,
-        duration_minutes: p.duration_minutes ?? null, details: p.details ?? null, source: item.source,
+        user_id: userId, class_id: p.class_id ?? item.class_id, kind: p.kind, title: p.title, due_at: slot?.due_at ?? p.due_at,
+        duration_minutes: slot ? slot.duration_minutes : (p.duration_minutes ?? null), details: p.details ?? null, source: item.source,
         is_completed: !!p.is_completed, completed_at: p.is_completed ? new Date().toISOString() : null,
         canvas_assignment_id: p.canvas_assignment_id ?? null, canvas_url: p.canvas_url ?? null,
         canvas_fingerprint: item.source === 'canvas' ? item.fingerprint : null,
@@ -22,10 +56,14 @@ async function applyItem(db: Db, userId: string, item: Tables<'review_items'>, p
     }
     case 'coursework_change': {
       const { data: old, error: readError } = await db.from('coursework')
-        .select('title, due_at, kind, canvas_url, canvas_fingerprint').eq('id', item.coursework_id!).eq('user_id', userId).single();
+        .select('title, due_at, duration_minutes, kind, canvas_url, canvas_fingerprint').eq('id', item.coursework_id!).eq('user_id', userId).single();
       if (readError) throw readError;
+      const slot = await placeInClass(db, userId, item, p, editedDue, old);
       const { error } = await db.from('coursework')
-        .update({ title: p.title, due_at: p.due_at, kind: p.kind, canvas_url: p.canvas_url ?? undefined, canvas_fingerprint: item.fingerprint })
+        .update({
+          title: p.title, due_at: slot?.due_at ?? p.due_at, kind: p.kind, canvas_url: p.canvas_url ?? undefined, canvas_fingerprint: item.fingerprint,
+          ...(slot && { duration_minutes: slot.duration_minutes }),
+        })
         .eq('id', item.coursework_id!).eq('user_id', userId);
       if (error) throw error;
       return old;
@@ -110,7 +148,7 @@ export async function decideReviews(
     try {
       const edit = edits[item.id] ? reviewEditSchemas[item.kind as ReviewKind].parse(edits[item.id]) : {};
       const payload = { ...(item.payload as Payload), ...(edit as Payload) };
-      const undo = await applyItem(db, userId, item, payload);
+      const undo = await applyItem(db, userId, item, payload, (edit as Payload).due_at);
       await db.from('review_items').update({ status: 'approved', decided_at, payload: { ...payload, undo } }).eq('id', item.id).eq('user_id', userId);
       result.approved++;
     } catch (err) {

@@ -22,6 +22,8 @@ const classes = [
   klass('engw', 'ENGW 1111 First-Year Writing', '2027-01-26', [[[2, 5], '13:35', '15:15']]),
 ];
 const work = (id: string, class_id: string, kind: string, title: string, due_at: string): DoneCoursework => ({ id, class_id, kind, title, due_at, is_completed: false });
+// Exams and quizzes sit outside class time (7pm): one in a class meeting takes its place, and these sentences are about
+// cancelling the class itself (that case is tested in plan-done.test.ts).
 const coursework = [
   work('Design Problem 4', 'stat', 'assignment', 'Design Problem 4', at('2026-12-18', '23:59')),
   work('Design Problem 3', 'stat', 'assignment', 'Design Problem 3', at('2026-12-11', '23:59')),
@@ -29,9 +31,9 @@ const coursework = [
   work('Final Project', 'stat', 'project', 'Final Project', at('2026-12-22', '23:59')),
   work('Problem Set 7', 'deq', 'assignment', 'Problem Set 7', at('2026-12-21', '23:59')),
   work('Problem Set 6', 'deq', 'assignment', 'Problem Set 6', at('2026-12-14', '23:59')),
-  work('Midterm 2', 'deq', 'exam', 'Midterm 2', at('2026-12-16', '08:00')),
+  work('Midterm 2', 'deq', 'exam', 'Midterm 2', at('2026-12-16', '19:00')),
   work('Lab Report 3', 'phys', 'assignment', 'Lab Report 3', at('2026-12-17', '23:59')),
-  work('Final exam', 'la', 'exam', 'Final exam', at('2027-01-06', '10:00')),
+  work('Final exam', 'la', 'exam', 'Final exam', at('2027-01-06', '19:00')),
   work('Portfolio', 'engw', 'project', 'Portfolio', at('2026-12-27', '23:00')),
   work('Reflection essay', 'engw', 'assignment', 'Reflection essay', at('2026-12-14', '23:00')),
 ];

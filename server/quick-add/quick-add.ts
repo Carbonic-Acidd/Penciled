@@ -1,5 +1,5 @@
 import { TEST_SUMMARY, UNCLEAR_MESSAGE, type QuickAddDonePlan, type QuickAddParse, type QuickAddPlan, type QuickAddResult, type QuickAddTestResult } from '../../shared/quick-add.js';
-import { classOccurrences } from '../../shared/recurrence.js';
+import { snapToMeeting } from '../../shared/replace-class.js';
 import { daysBetween, todayIn, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
@@ -69,17 +69,19 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
 
   if (parsed.kind !== 'event' && cls) {
     const date = parsed.date ?? today;
-    // Tests and quizzes with no time start when the class meets that day.
-    const meeting = parsed.kind === 'exam' || parsed.kind === 'quiz' ? classOccurrences(cls, date, date, tz)[0] : undefined;
-    const time = parsed.time ?? (meeting ? utcToZoned(meeting.startsAt, tz).time : parsed.kind === 'exam' ? '09:00' : '23:59');
-    const due = zonedToUtc(date, time, tz);
-    const meetingMinutes = meeting ? (meeting.endsAt.getTime() - meeting.startsAt.getTime()) / 60_000 : null;
-    const duration = parsed.kind === 'exam' ? (parsed.durationMinutes ?? meetingMinutes) : null;
-    const end = duration ? new Date(due.getTime() + duration * 60_000) : null;
+    const given = zonedToUtc(date, parsed.time ?? (parsed.kind === 'exam' ? '09:00' : '23:59'), tz);
+    const length = parsed.kind === 'exam' ? parsed.durationMinutes : null;
+    // An exam or quiz on a day the class meets takes that meeting's slot, whatever length was said; a stated time
+    // outside class (an evening midterm) stays.
+    const slot = snapToMeeting({ kind: parsed.kind, due_at: given.toISOString(), duration_minutes: length }, cls, tz, parsed.time != null);
+    const due = slot ? new Date(slot.due_at) : given;
+    const time = utcToZoned(due, tz).time;
+    const duration = slot ? slot.duration_minutes : length;
+    const end = slot ? slot.meeting.endsAt : duration ? new Date(due.getTime() + duration * 60_000) : null;
     return {
       action: 'add', type: 'coursework', title: parsed.title, kind: parsed.kind, date, time, startsAt: due.toISOString(),
       durationMinutes: duration, location: null, color: null, class: { id: cls.id, name: cls.name }, filled: [],
-      summary: summarize({ title: parsed.title, date, due: parsed.kind !== 'exam', start: due, end }, today, tz),
+      summary: summarize({ title: parsed.title, date, due: parsed.kind !== 'exam' && !slot, start: due, end }, today, tz),
     };
   }
 

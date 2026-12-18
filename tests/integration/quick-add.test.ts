@@ -66,10 +66,38 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     const exam = await (await call(token, 'lin alg exam thursday', true)).json();
     expect(exam).toMatchObject({ action: 'add', type: 'coursework', kind: 'exam', time: '10:30', durationMinutes: 65, class: { name: 'MATH 2331 Linear Algebra' } });
 
+    // An exam or quiz on a class day takes the class's whole slot, whatever length is said; it says when, not "due".
+    const quiz = await (await call(token, 'lin alg quiz thursday', true)).json();
+    expect(quiz).toMatchObject({ kind: 'quiz', time: '10:30', durationMinutes: null, summary: expect.stringMatching(/ 10:30–11:35am$/) });
+    expect(quiz.summary).not.toContain('due');
+    const short = await (await call(token, 'lin alg exam thursday for 15 minutes', true)).json();
+    expect(short).toMatchObject({ kind: 'exam', time: '10:30', durationMinutes: 65 });
+    const inClass = await (await call(token, 'lin alg quiz thursday 11am', true)).json();
+    expect(inClass).toMatchObject({ kind: 'quiz', time: '10:30' });
+    // A time outside class (an evening midterm) is kept.
+    const evening = await (await call(token, 'lin alg exam thursday 7pm', true)).json();
+    expect(evening).toMatchObject({ kind: 'exam', time: '19:00' });
+
     const done = await (await call(token, 'cs 3500 class canceled thursday', true)).json();
     expect(done).toMatchObject({ action: 'done', type: 'class', id: 'c0000000-0000-0000-0000-000000000001', perOccurrence: true });
 
     expect([await count('events'), await count('coursework'), await count('occurrence_completions')]).toEqual(before);
+  });
+
+  it('an exam with no time on a twice-a-day class starts at the first meeting, even with a length said', async () => {
+    // MATH 2331 gets an extra 7–7:50am Thursday meeting for this test (it already meets 10:30–11:35).
+    const { data: extra } = await service.from('class_patterns').insert({
+      user_id: DEV_USER_ID, class_id: 'c0000000-0000-0000-0000-000000000002', kind: 'meeting', weekdays: [4], start_time: '07:00', end_time: '07:50',
+    }).select('id').single();
+    try {
+      const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+      const exam = await (await call(token, 'lin alg exam thursday for 2 hours', true)).json();
+      expect(exam).toMatchObject({ kind: 'exam', time: '07:00', durationMinutes: 50 });
+      // A time said in the second meeting goes there.
+      expect(await (await call(token, 'lin alg quiz thursday 11am', true)).json()).toMatchObject({ kind: 'quiz', time: '10:30' });
+    } finally {
+      await service.from('class_patterns').delete().eq('id', extra!.id);
+    }
   });
 
   it('marks a canceled class meeting done for that date only', async () => {

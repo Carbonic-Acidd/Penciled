@@ -99,6 +99,34 @@ describe('buildIcs: events and coursework', () => {
   });
 });
 
+describe('buildIcs: an exam or quiz in class takes its place', () => {
+  const cw = (id: string, kind: string, due_at: string, extra: object = {}) =>
+    ({ id, title: 'Quiz 3', kind, due_at, duration_minutes: null, details: null, canvas_url: null, is_completed: false, class_id: 'c1', className: 'Linear Algebra', ...extra });
+
+  it('skips the class that day on both sides of the March DST change, and fills its slot', () => {
+    const ics = buildIcs({ ...base, coursework: [
+      cw('q1', 'quiz', '2026-03-04T19:00:00Z'), // Wed 2pm EST
+      cw('x1', 'exam', '2026-03-09T18:10:00Z', { title: 'Midterm', duration_minutes: 15 }), // Mon 2:10pm EDT
+    ] });
+    const [cls, quiz, exam] = events(ics);
+    expect(cls).toContain('EXDATE;TZID=America/New_York:20260304T140000,20260309T140000');
+    expect(quiz).toContain('SUMMARY:Quiz 3 (Linear Algebra)');
+    expect(quiz).toContain('DTSTART:20260304T190000Z');
+    expect(quiz).toContain('DURATION:PT65M');
+    expect(quiz).toContain('LOCATION:Richards 300');
+    expect(exam).toContain('DTSTART:20260309T180000Z');
+    expect(exam).toContain('DURATION:PT65M');
+  });
+
+  it('still skips the class for a done exam, and keeps it for an exam outside class time', () => {
+    const done = events(buildIcs({ ...base, coursework: [cw('x1', 'exam', '2026-03-09T18:00:00Z', { is_completed: true })] }));
+    expect(done).toHaveLength(1);
+    expect(done[0]).toContain('EXDATE;TZID=America/New_York:20260309T140000');
+    const evening = events(buildIcs({ ...base, coursework: [cw('x2', 'exam', '2026-03-09T23:00:00Z', { duration_minutes: 120 })] }));
+    expect(evening[0]).not.toContain('EXDATE');
+  });
+});
+
 describe('text helpers', () => {
   it('escapes special characters', () => {
     expect(escapeText('a\\b;c,d\ne')).toBe('a\\\\b\\;c\\,d\\ne');

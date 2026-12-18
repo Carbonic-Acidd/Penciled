@@ -1,15 +1,18 @@
 import type { Tables } from '../../shared/database.types.js';
 import { completedDates, type CompletionRow } from '../../shared/completion.js';
+import type { Occurrence } from '../../shared/recurrence.js';
+import { replacedMeetings, slotSpan } from '../../shared/replace-class.js';
 import { addDays, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 
 // RFC 5545 feed. Recurring items use DTSTART;TZID=<IANA zone> + RRULE so they stay at the same local time
-// across DST; completed occurrences become EXDATEs; completed one-off items are left out.
+// across DST; completed occurrences become EXDATEs; completed one-off items are left out. A class meeting taken by
+// an exam or quiz (done or not) is an EXDATE too, and the exam or quiz fills the meeting's slot.
 
 export type IcsInput = {
   tz: string;
   classes: (Pick<Tables<'classes'>, 'id' | 'name' | 'location' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] })[];
   events: Pick<Tables<'events'>, 'id' | 'title' | 'starts_at' | 'duration_minutes' | 'repeat' | 'weekdays' | 'repeat_until' | 'location' | 'notes' | 'link' | 'is_completed'>[];
-  coursework: (Pick<Tables<'coursework'>, 'id' | 'title' | 'kind' | 'due_at' | 'duration_minutes' | 'details' | 'canvas_url' | 'is_completed'> & { className?: string })[];
+  coursework: (Pick<Tables<'coursework'>, 'id' | 'title' | 'kind' | 'due_at' | 'duration_minutes' | 'details' | 'canvas_url' | 'is_completed'> & { class_id?: string; className?: string })[];
   completions: CompletionRow[];
   now?: Date;
 };
@@ -66,14 +69,22 @@ export function buildIcs(input: IcsInput): string {
     'X-WR-CALNAME:Penciled', `X-WR-TIMEZONE:${tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H',
   ];
 
+  const slotOf = new Map<string, Occurrence>();
   for (const cls of input.classes) {
+    const taken: Occurrence[] = [];
+    for (const cw of input.coursework) {
+      const meetings = cw.class_id ? replacedMeetings({ ...cls, patterns: cls.class_patterns }, { ...cw, class_id: cw.class_id }, tz) : [];
+      if (meetings.length) slotOf.set(cw.id, { ...slotSpan(meetings)!, location: meetings[0].location || cls.location });
+      taken.push(...meetings);
+    }
     for (const p of cls.class_patterns.filter((x) => x.kind === 'meeting')) {
       // Completion is per meeting: only this pattern's meetings that were marked done.
       const done = completedDates(cls.id, input.completions, p.start_time);
       const first = firstOccurrence(cls.start_date, p.weekdays);
       if (first > cls.end_date) continue;
       const until = utcStamp(zonedToUtc(addDays(cls.end_date, 1), '00:00', tz)); // inclusive of the last day
-      const exdates = done.filter((d) => d >= first && d <= cls.end_date && p.weekdays.includes(weekdayOf(d)));
+      const skipped = [...done, ...taken.filter((m) => m.patternId === p.id).map((m) => m.date)];
+      const exdates = [...new Set(skipped)].sort().filter((d) => d >= first && d <= cls.end_date && p.weekdays.includes(weekdayOf(d)));
       const minutes = (Date.parse(`1970-01-01T${p.end_time}Z`) - Date.parse(`1970-01-01T${p.start_time}Z`)) / 60_000;
       lines.push(...vevent([
         ['UID', `class-${p.id}@penciled`],
@@ -117,12 +128,14 @@ export function buildIcs(input: IcsInput): string {
   for (const cw of input.coursework) {
     if (cw.is_completed) continue;
     const isExam = cw.kind === 'exam';
-    const label = isExam ? cw.title : `Due: ${cw.title}`;
+    const slot = slotOf.get(cw.id);
+    const label = isExam || slot ? cw.title : `Due: ${cw.title}`;
     lines.push(...vevent([
       ['UID', `coursework-${cw.id}@penciled`], ['DTSTAMP', stamp],
       ['SUMMARY', escapeText(cw.className ? `${label} (${cw.className})` : label)],
-      ['DTSTART', utcStamp(new Date(cw.due_at))],
-      ['DURATION', duration(isExam ? (cw.duration_minutes ?? 60) : MARKER_MINUTES)],
+      ['DTSTART', utcStamp(slot?.startsAt ?? new Date(cw.due_at))],
+      ['DURATION', duration(slot ? (slot.endsAt.getTime() - slot.startsAt.getTime()) / 60_000 : isExam ? (cw.duration_minutes ?? 60) : MARKER_MINUTES)],
+      ['LOCATION', slot?.location ? escapeText(slot.location) : null],
       ['DESCRIPTION', [cw.details, cw.canvas_url].filter(Boolean).map((s) => escapeText(s!)).join('\\n') || null],
       ['URL', cw.canvas_url], ['CATEGORIES', cw.kind[0].toUpperCase() + cw.kind.slice(1)],
     ]));
