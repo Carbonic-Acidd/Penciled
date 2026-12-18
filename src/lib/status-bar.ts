@@ -5,9 +5,10 @@
 // in or taken out (m_needsFixedContainerEdgesUpdate, set by didAddOrRemoveViewportConstrainedObjects); a color change on
 // the strip itself, like its fade with a popup's dim, is never read on its own. So while the strip is fading, this puts a
 // tiny invisible fixed element (.status-nudge) in or takes it out every frame: WebKit reads the strip's color in each of
-// those frames, and the bar follows the page's dim frame by frame (each new color fades in over WebKit's 0.1s, so the bar
-// trails by about a frame). It stops one frame after the fade ends, so the final color is read too; at rest it costs
-// nothing.
+// those frames, and the bar follows the page's dim frame by frame. Each read fades in over WebKit's 0.1s from the color
+// read before it (WKColorExtensionView), so the bar shows the strip one frame late; the strip leads the dim by a frame
+// to make up for it (--bar-lead in styles.css). It stops one frame after the fade ends, so the final color is read too;
+// at rest it costs nothing.
 
 let strip: HTMLElement | null = null;
 let nudge: HTMLElement | null = null;

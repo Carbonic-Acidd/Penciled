@@ -163,3 +163,7 @@ Why things work the way they do. Newest at the bottom of each section.
   - The page's own dim is unchanged (#10, reverted, changed it).
 
   The e2e test "the status bar is the page color, and dims and undims with a popup, frame by frame" checks the strip against the page under the dim in every frame of open, close and a turnaround mid-close, and that the nudge moves only while the strip fades. The native fade can only be checked on a phone.
+- **The status bar no longer lags the page dim (2026-12-18, later).** It still trailed the page on open and close, for two reasons. The dim faded in as an opacity animation, which WebKit runs on the compositor ahead of the strip's main-thread color transition (worst on the heavy frame that mounts the sheet). And `WKColorExtensionView` fades each read color in from the color it read before, not from what is on screen, so the bar always shows the strip one frame late. Now:
+  - The backdrop's dim is a `background-color` transition from `rgb(37 37 35 / 0)` (`@starting-style`), so page and strip run on the same clock in the same frames.
+  - Both strip transitions start one 60Hz frame early (`--bar-lead: -17ms`), cancelling the bar's one-frame lag.
+  - `fab-morph.ts` nudges the status bar right when it adds or removes `.leaving`, so the strip is read in the frame its fade starts (`transitionrun` arrives a frame later). The e2e test now checks that the strip is never behind the page, at most two frames ahead, and equal at rest.
