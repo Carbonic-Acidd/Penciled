@@ -19,6 +19,11 @@ export default tseslint.config(
     },
   },
   {
+    // Node scripts: npm run env:local and the Playwright wrapper.
+    files: ['scripts/write-env.mjs', 'scripts/playwright.mjs'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     // Features never import from each other (CLAUDE.md layout rule).
     files: ['src/features/**/*.{ts,tsx}'],
     rules: {

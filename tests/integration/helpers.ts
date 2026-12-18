@@ -12,7 +12,11 @@ export const supabaseUp: boolean = await fetch(`${url}/auth/v1/health`, {
 })
   .then((r) => r.ok)
   .catch(() => false);
-if (!supabaseUp) console.warn('Local Supabase not reachable: integration tests skipped. Run `npm run db:start`.');
+if (!supabaseUp) {
+  // CI sets REQUIRE_SUPABASE so a broken database setup fails the run instead of silently skipping these suites.
+  if (process.env.REQUIRE_SUPABASE) throw new Error(`Local Supabase not reachable at ${url}, and REQUIRE_SUPABASE is set.`);
+  console.warn('Local Supabase not reachable: integration tests skipped. Run `npm run db:start`.');
+}
 
 export async function signIn(email: string): Promise<SupabaseClient<Database>> {
   const client = createClient<Database>(url, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });

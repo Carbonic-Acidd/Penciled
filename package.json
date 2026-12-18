@@ -10,14 +10,16 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('npx playwright test',{stdio:'inherit'})\"",
+    "test:e2e": "node scripts/playwright.mjs test",
+    "e2e:install": "node scripts/playwright.mjs install chromium",
+    "screenshots": "node scripts/playwright.mjs test tests/e2e/screenshots.spec.ts",
+    "check": "npm run typecheck && npm run lint && npm test",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:types": "supabase gen types typescript --local > shared/database.types.ts",
-    "e2e:install": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('npx playwright install chromium',{stdio:'inherit'})\"",
-    "icons": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('node scripts/make-icons.mjs',{stdio:'inherit'})\"",
-    "check":"npm run typecheck && npm run lint && npm test"
+    "env:local": "node scripts/write-env.mjs",
+    "icons": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('node scripts/make-icons.mjs',{stdio:'inherit'})\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

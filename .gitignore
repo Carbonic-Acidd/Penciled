@@ -9,5 +9,13 @@ supabase/.temp
 supabase/.branches
 *.tsbuildinfo
 
-# Claude Code local files (skills, scheduled-task lock)
-.claude/
+screenshots
+
+# Claude Code: the shared setup (agents, the /fix skill, settings.json) is committed;
+# local files (installed skills, settings.local.json, locks, worktrees) are not.
+.claude/*
+!.claude/agents/
+!.claude/settings.json
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/fix/
