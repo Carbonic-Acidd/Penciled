@@ -110,10 +110,12 @@ function coursework(lines: string[], reference: Date, mine: (line: string) => bo
 
 /**
  * Whether a dated line is for the picked section(s) (`section`, as POST /api/syllabus gets it): true unless the line
- * names a section ("Sec 01 Final Exam", "Midterm (Section 02)") and none of the picked ones. "All sections" is for everyone.
+ * names one of this syllabus's sections (`known`, label keys) and none of the picked ones ("Sec 01 Final Exam",
+ * "Midterm (Section 02)"). Other labels ("Section 7 exercises", a textbook section) never filter, so with no sections
+ * found nothing is skipped. "All sections" is for everyone.
  */
-function forSection(section: string | undefined): (line: string) => boolean {
-  if (!section) return () => true;
+function forSection(section: string | undefined, known: Set<string>): (line: string) => boolean {
+  if (!section || !known.size) return () => true;
   const picked = new Set(labelsIn(section).map((l) => l.key));
   // A bare id at the end of a pick ("Recitation R05", from a Gemini label) counts too.
   for (const part of section.split(',')) {
@@ -122,7 +124,7 @@ function forSection(section: string | undefined): (line: string) => boolean {
   }
   if (!picked.size) return () => true;
   return (line) => {
-    const keys = labelsIn(line).map((l) => l.key);
+    const keys = labelsIn(line).map((l) => l.key).filter((k) => known.has(k));
     return !keys.length || /\ball\s+sections\b/i.test(line) || keys.some((k) => picked.has(k));
   };
 }
@@ -137,13 +139,15 @@ export function extractRule(text: string, termStart: string, section?: string): 
   const reference = new Date(y, m - 1, d, 12);
   const teacherLine = text.match(/^\s*(?:instructor|professor|teacher|lecturer)\s*:\s*(.+)$/im)?.[1];
   const teacher = teacherLine?.split(/\s{2,}|\s[-|]\s|,|\s(?=\S+@)/)[0].trim() || null;
+  const known = section ? new Set(meetings(lines).sections.flatMap((s) => labelsIn(s.label).slice(0, 1).map((l) => l.key))) : new Set<string>();
+  const mine = forSection(section, known);
   return {
     teacher,
     teacherEmail: text.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0] ?? null,
     teacherPhone: text.match(/\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/)?.[0] ?? null,
     officeHours: officeHours(lines),
-    exams: exams(lines, reference, forSection(section)),
-    coursework: coursework(lines, reference, forSection(section)),
+    exams: exams(lines, reference, mine),
+    coursework: coursework(lines, reference, mine),
   };
 }
 
@@ -175,8 +179,19 @@ const DUE_WORD = /\b(?:midterms?|finals?|exams?|tests?|quiz(?:zes)?|due)\b/i;
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
 // A calendar date: "February 18", "Feb. 18th", "18 Feb", "2/18".
 const DATED = new RegExp(`\\b${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?![a-z])|\\b\\d{1,2}/\\d{1,2}\\b`, 'i');
-/** An exam or due date ("Midterm 1: Thursday, February 18, 7-9pm (all sections)"), not a weekly meeting; "exams in class" alone doesn't count. */
-const datedItem = (line: string) => DUE_WORD.test(line) && DATED.test(line);
+const PLURAL_DAY = /\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/i;
+/**
+ * An exam or due date ("Midterm 1: Thursday, February 18, 7-9pm (all sections)"), not a weekly meeting; "exams in
+ * class" alone doesn't count. A weekly pattern (registrar letters, two or more weekdays, or "Fridays") with the exam or
+ * due word only after its time is a meeting with an aside ("Recitation: Fridays 2:50-3:55pm; quizzes start Jan 17").
+ */
+function datedItem(line: string): boolean {
+  if (!DUE_WORD.test(line) || !DATED.test(line)) return false;
+  const text = withoutLabels(line);
+  const weekly = /\b[MTWRF]{2,5}\b/.test(text) || DAYS.filter(([re]) => re.test(text)).length > 1 || PLURAL_DAY.test(text);
+  const time = text.search(RANGE);
+  return !(weekly && time >= 0 && text.search(DUE_WORD) > time);
+}
 
 /** "Section 01" = "Sec 1" = "section 1" → "1"; "Section R01" → "r1"; "CRN 34567" → "crn:34567". */
 const labelKey = (word: string, id: string) => (/^crn$/i.test(word) ? `crn:${id}` : id.toLowerCase().replace(/^([a-z]?)0+(?=\d)/, '$1'));
@@ -257,11 +272,16 @@ function meetings(lines: string[]): Pick<ClassDraft, 'meetings' | 'sections'> {
     const meeting = MEETING_WORD.test(withoutLabels(line)) ? meetingIn(line) : null;
     if (meeting) out.push(meeting);
   }
-  // The same section listed again (its lab, say) adds to it; the first spelling of its label stays.
+  // The same section listed again (its lab, say) adds to it; the first spelling of its label stays. A kind joins the
+  // sections naming none only when every one of its labels is among theirs ("Sec 01 Lab" for "Section 01" and 02);
+  // otherwise it is a choice of its own (recitations 01-04 next to lectures 01-02).
+  const plain = new Set(found.filter((f) => !f.kind).map((f) => f.key));
+  const joins = (kind: string) => found.every((f) => f.kind !== kind || plain.has(f.key));
   const merged: { kind: string | null; label: string; key: string; meetings: Weekly[] }[] = [];
   for (const f of found) {
-    const same = merged.find((m) => m.key === f.key && (!m.kind || !f.kind || m.kind === f.kind));
-    if (!same) merged.push({ kind: f.kind, label: f.label, key: f.key, meetings: [f.meeting] });
+    const kind = f.kind && !joins(f.kind) ? f.kind : null;
+    const same = merged.find((m) => m.key === f.key && m.kind === kind);
+    if (!same) merged.push({ kind, label: f.label, key: f.key, meetings: [f.meeting] });
     else if (!same.meetings.some((m) => JSON.stringify(m) === JSON.stringify(f.meeting))) same.meetings.push(f.meeting);
   }
   const named = merged.some((m) => m.kind);

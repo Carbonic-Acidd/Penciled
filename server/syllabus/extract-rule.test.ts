@@ -54,6 +54,7 @@ describe('extractRule', () => {
 
   describe('with a picked section', () => {
     const text = [
+      'Section 01: MWF 9:15-10:20am', 'Section 02: MWF 10:30-11:35am', 'Section 03: TR 1:35-3:15pm',
       'Sec 01 Final Exam: Dec 14 1-3pm', 'Sec 02 Final Exam: Dec 15 1-3pm', 'Sec 03 Final Exam: Dec 16 1-3pm',
       'Midterm Exam (Section 01): March 3', 'Midterm Exam (Section 02): March 4', 'Midterm 2: April 1 (all sections)',
       'Quiz 3 (Section 01): Feb 9', 'Homework 2: read Section 4.1 of the text, due Feb 5', 'Project proposal: due April 9',
@@ -73,6 +74,17 @@ describe('extractRule', () => {
     it('keeps every line without a pick, or when the pick has no label it knows', () => {
       expect(titles()).toHaveLength(9);
       expect(titles('TR lecture')).toHaveLength(9);
+    });
+
+    it('filters only by this syllabus\'s own sections, so textbook section numbers keep their items (fix)', () => {
+      const lines = ['Homework 3: Section 7 exercises, due Sep 25', 'Exam 2 covers Section 3 and is on Nov 5', 'Quiz 4 (Section 01): Oct 2'];
+      const read = (extra: string[]) => {
+        const r = extractRule([...extra, ...lines].join('\n'), '2026-09-02', 'Section 02');
+        return [...r.exams, ...r.coursework].map((i) => i.title);
+      };
+      expect(read(['Section 01: MWF 9:15-10:20am', 'Section 02: MWF 10:30-11:35am'])).toEqual(['Exam 2', 'Homework 3']);
+      // No sections found in the text (say Gemini found them in a table): nothing is skipped, extras are rejected in review.
+      expect(read([])).toEqual(['Exam 2', 'Homework 3', 'Quiz 4 (Section 01)']);
     });
   });
 });
@@ -178,6 +190,17 @@ describe('extractClassRule sections', () => {
     expect(r).toMatchObject({ meetings: [meet([1, 3, 5], '09:00', '10:00', 'Snell 108')], sections: [] });
   });
 
+  it('keeps a weekly meeting line with an exam or due aside, but never a dated exam (fix: these were dropped)', () => {
+    const r = read([
+      'Lectures: MWF 10:30-11:35am in Snell 108, Jan 8 - Apr 20 (final exam TBA)', 'Recitation: Fridays 2:50-3:55pm in Hayden 221; quizzes start Jan 17',
+      'Midterm 1: Thursday, February 18, 7-9pm (all sections)', 'Section 01: Midterm Oct 14 7-9pm', 'Exams: MW 7-9pm, Feb 3 and Mar 5',
+    ]);
+    expect(r).toMatchObject({ meetings: [meet([1, 3, 5], '10:30', '11:35', 'Snell 108'), meet([5], '14:50', '15:55', 'Hayden 221')], sections: [] });
+    expect(read(['Section 01: MWF 9:15-10:20am; midterm Oct 14 7-9pm', 'Section 02: Midterm Oct 14 7-9pm']).sections).toEqual([
+      { group: null, label: 'Section 01', meetings: [meet([1, 3, 5], '09:15', '10:20')] },
+    ]);
+  });
+
   it('takes a label alone above a line only when that line is a meeting', () => {
     expect(read(['Section 5', 'Project presentations Monday 1-3pm in Richards 300'])).toMatchObject({ meetings: [], sections: [] });
     expect(read(['Section 5', 'Review lecture on Monday, Feb 8 1-3pm']).sections).toEqual([]); // a dated one-off
@@ -206,6 +229,20 @@ describe('extractClassRule sections', () => {
     // Named kinds that differ stay apart: lab sections numbered like the lectures are a choice of their own.
     const r2 = read(['Lecture Section 01: MWF 9:15-10:20am', 'Lecture Section 02: MWF 10:30-11:35am', 'Lab Section 01: Tue 2-4pm', 'Lab Section 02: Thu 2-4pm']);
     expect(r2.sections.map((s) => [s.group, s.label])).toEqual([['Lecture', 'Section 01'], ['Lecture', 'Section 02'], ['Lab', 'Section 01'], ['Lab', 'Section 02']]);
+  });
+
+  it('keeps recitations numbered like the lectures as a choice of their own (fix: they merged into the lectures)', () => {
+    const r = read([
+      'Section 01: MWF 9:15-10:20am in Richards 300', 'Section 02: MWF 10:30-11:35am in Snell 108',
+      'Recitation Section 01: Thursday 9:50-10:55am in Hayden 221', 'Recitation Section 02: Thursday 11:00am-12:05pm in Hayden 221',
+      'Recitation Section 03: Friday 9:50-10:55am in Hayden 221', 'Recitation Section 04: Friday 11:00am-12:05pm in Hayden 221',
+    ]);
+    expect(r.sections.map((s) => [s.group, s.label, s.meetings.length])).toEqual([
+      ['Lecture', 'Section 01', 1], ['Lecture', 'Section 02', 1],
+      ['Recitation', 'Section 01', 1], ['Recitation', 'Section 02', 1], ['Recitation', 'Section 03', 1], ['Recitation', 'Section 04', 1],
+    ]);
+    expect(r.sections[0].meetings).toEqual([meet([1, 3, 5], '09:15', '10:20', 'Richards 300')]);
+    expect(r.sections[2].meetings).toEqual([meet([4], '09:50', '10:55', 'Hayden 221')]);
   });
 
   it('keeps the section number out of the time', () => {
