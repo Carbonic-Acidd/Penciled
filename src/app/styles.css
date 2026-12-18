@@ -1006,6 +1006,9 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .added-check { flex: none; overflow: visible; animation: blob-pop 320ms cubic-bezier(0.3, 1.5, 0.5, 1) both; }
 .added-check .blob { fill: var(--accent); stroke: var(--outline); stroke-width: 2; }
 .added-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; animation: draw-tick var(--dur) var(--ease-draw) 120ms both; }
+/* A quick add's check takes the item's color, the same fill as the Undo beside it, with the same charcoal mark. */
+.added-check.item-color .blob { fill: color-mix(in srgb, var(--c) 65%, #fffdf7); }
+.added-check.item-color .mark { stroke: var(--charcoal); }
 @keyframes blob-pop { from { transform: scale(0.3) rotate(-30deg); } }
 /* Laptop: the + turns into a × while the sheet is open, and the sheet's × arrives turning. Phone: the + itself becomes
    the sheet's × and pulls the sheet up with it (fab-morph.ts), so it is hidden while the sheet is open. */
@@ -1460,9 +1463,27 @@ code, .secret {
 .class-name-row { display: flex; align-items: flex-start; gap: 4px; }
 .class-name-row .icon-button { flex: none; margin-top: 18px; color: var(--ink-soft); }
 @media (hover: hover) { .class-name-row .icon-button:hover { color: var(--ink); } }
-.class-layout { display: grid; gap: 28px 44px; align-items: start; }
+.class-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 44px; align-items: start; }
 @media (min-width: 900px) { .class-layout { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
-.class-about { display: flex; flex-direction: column; gap: 16px; }
+.class-about, .class-details { display: flex; flex-direction: column; gap: 16px; }
+/* Phones: the details fold under a one-line toggle (the meeting times, then "Details") so the coursework is on screen. */
+.about-toggle {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin-top: -4px; padding: 0 2px;
+  border: none; background: none; color: var(--ink-soft); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer;
+}
+.about-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.about-toggle-label { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--ink); font-weight: 700; }
+.about-toggle svg { transform: rotate(90deg); transition: transform var(--dur) var(--ease); }
+.about-toggle[aria-expanded='true'] svg { transform: rotate(-90deg); }
+@media (hover: hover) { .about-toggle:hover .about-toggle-label { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px; } }
+.about-toggle[aria-expanded='false'] + .class-details { display: none; }
+.about-toggle[aria-expanded='true'] + .class-details { animation: fade var(--dur) var(--ease); }
+@media (min-width: 900px) {
+  .about-toggle { display: none; }
+  .about-toggle[aria-expanded] + .class-details { display: flex; animation: none; }
+}
+/* Folded, the toggle sits close to the tabs; open, the details keep the same breathing room above them. */
+@media (max-width: 899px) { .class-layout { row-gap: 12px; } .about-toggle[aria-expanded='true'] + .class-details { padding-bottom: 16px; } }
 .class-about .field { display: block; padding: 0; border: none; }
 .class-about .field-label { display: block; margin-bottom: 2px; padding: 0; font-size: var(--text-xs); font-weight: 700; color: var(--ink-faint); }
 .class-about .line { display: block; }
@@ -1481,10 +1502,11 @@ code, .secret {
 }
 /* To do / Done as tabs over the list, each with its count; work by week, with a date block and a kind tag. */
 .work-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--rule); }
-/* Tabs left, "+ Coursework" right, sharing the tabs' rule; tabs sit on the rule so the active underline covers it. */
-.work-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 12px; border-bottom: 1px solid var(--rule); }
-.work-head .work-tabs { flex: 1; border-bottom: none; }
-.work-head .btn { align-self: center; margin-bottom: 4px; }
+/* Tabs left, "+ Coursework" right. The rule is the tabs' own and stops short of the button, so the button reads as a
+   separate action instead of sitting on the tab line; tabs sit on the rule so the active underline covers it. */
+.work-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.work-head .work-tabs { flex: 1 1 auto; }
+.work-head .btn { margin-left: auto; }
 .work-tab { display: inline-flex; align-items: center; gap: 7px; min-height: 46px; padding: 0 2px; margin-bottom: -1px; border: none; border-bottom: 3px solid transparent; background: none; color: var(--ink-soft); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
 .work-tab[aria-pressed='true'] { color: var(--ink); font-weight: 800; border-bottom-color: var(--accent); }
 @media (hover: hover) { .work-tab:hover { color: var(--ink); } }
