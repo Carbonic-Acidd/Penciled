@@ -43,7 +43,8 @@ describe('parseGemini', () => {
     const prompt = mocked.mock.calls[0][0] as string;
     expect(prompt).toContain('pick it by meaning');
     expect(prompt).toMatch(/"rock climbing", "dance practice".*→ "Exercise"/s);
-    expect(prompt).toMatch(/Party at Nate's house.*→ "Parties"/s);
+    expect(prompt).toMatch(/"house party".*→ "Parties"/s);
+    expect(prompt).toMatch(/place goes only in location, never also in the title/);
     expect(prompt.indexOf('- Exercise')).toBeLessThan(prompt.indexOf('- Barkada practice'));
     expect(prompt).toContain('Prefer a fitting saved color over a past event');
   });

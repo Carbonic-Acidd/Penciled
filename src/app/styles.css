@@ -1098,8 +1098,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .key-bar .slot span { padding: 1px 5px; border-radius: 4px 6px 3px 7px; transition: background-color var(--ease-key); }
 .key-bar .slot + .slot::before { content: ''; position: absolute; left: 0; top: 17px; height: 22px; width: 1.5px; border-radius: 1px; background: color-mix(in srgb, var(--ink) 20%, transparent); }
 .key-bar .slot:empty + .slot::before, .key-bar .slot + .slot:empty::before { display: none; }
-/* The correction Space will apply wears a highlighter stroke. */
-.key-bar .slot.fix span { background: linear-gradient(transparent 38%, color-mix(in srgb, var(--accent) 70%, transparent) 38% 92%, transparent 92%); }
 .key-bar .slot.pressed span { background: var(--accent); color: var(--on-accent); transition: none; }
 .key-row { display: flex; }
 .key-gap { flex: 1.45; }

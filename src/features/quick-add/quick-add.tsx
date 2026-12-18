@@ -318,6 +318,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               readOnly={listening}
               enterKeyHint="done"
               autoComplete="off"
+              // Suggestions yes, but the system keyboard (laptop, iPad) never changes a word by itself.
+              autoCorrect="off"
               value={text}
               onChange={(e) => typed(e.target.value.replace(/\r?\n/g, ' '))}
               onKeyDown={(e) => {
