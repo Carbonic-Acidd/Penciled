@@ -127,10 +127,12 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await page.getByRole('link', { name: 'Settings' }).first().click();
   await page.getByRole('button', { name: 'Sync now' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Synced' })).toContainText('8 new');
-  // New Inbox items get a notice that leaves on its own after about 3 seconds.
-  await expect(page.locator('.inbox-notice')).toContainText('8 new items in your Inbox');
+  // New Inbox items get a notification that leaves on its own when its View button's countdown (6 seconds) runs out.
+  const notice = page.locator('.toast').filter({ hasText: 'in your Inbox' });
+  await expect(notice).toContainText('8 new items in your Inbox');
+  await expect(notice.getByRole('button', { name: 'View' })).toBeVisible();
   await page.mouse.move(0, 0);
-  await expect(page.locator('.inbox-notice')).toHaveCount(0, { timeout: 8000 });
+  await expect(notice).toHaveCount(0, { timeout: 10_000 });
 
   await page.getByRole('link', { name: /^Inbox/ }).first().click();
   const cards = page.locator('.review-item');
@@ -184,10 +186,13 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
   }
 
   if (!phone(page)) {
-    await test.step('N opens the add sheet, Escape closes it', async () => {
+    await test.step('N opens the add sheet; only its × closes it', async () => {
       await page.keyboard.press('n');
       await expect(page.getByLabel('Quick add')).toBeFocused();
       await page.keyboard.press('Escape');
+      await page.mouse.click(8, 8); // the backdrop
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
     });
   }
@@ -276,7 +281,7 @@ test('classes page and class page: notebooks, then to-do and done work apart', a
     await notebook.click();
     await expect(page).toHaveURL(new RegExp(`/classes/${classId}$`));
     const work = page.getByRole('region', { name: 'Coursework' });
-    await expect(work.getByRole('heading', { name: /^(This|Next) week$/ })).toBeVisible();
+    await expect(work.getByRole('heading', { name: /^(This|Next) week$/ }).first()).toBeVisible();
     await expect(work.getByText(`${WORK} open`)).toBeVisible();
     await expect(work.getByText(`${WORK} finished`)).toHaveCount(0);
     await page.getByRole('button', { name: /^Done/ }).click();
@@ -341,7 +346,7 @@ test('light and dark: light by default, the choice follows the account', async (
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await openAddSheet(page);
     await expect(page.getByRole('dialog').getByRole('link', { name: 'Class' })).toHaveCount(0); // classes are added on Classes
-    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.getByRole('link', { name: 'Settings' }).first().click();
     await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

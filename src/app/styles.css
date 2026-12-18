@@ -108,7 +108,9 @@
 
 /* === section: base === */
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+/* The scrollbar's room stays reserved while a sheet locks scrolling (modal.tsx), so the page never shifts sideways
+   when the sheet opens or closes (browsers with classic, always-shown scrollbars). */
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 /* A focused row scrolls clear of the phone tab bar and the + button. */
 @media (max-width: 759px) { html { scroll-padding-bottom: calc(var(--tabbar-h) + 80px + env(safe-area-inset-bottom)); } }
 body {
@@ -256,8 +258,6 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   .squiggle svg, .squig path { stroke-dasharray: none; }
-  /* The Undo countdown would empty at once: it stays full instead (the toast still closes on time). */
-  .toast .undo-fill::before { animation: none; }
 }
 
 /* === section: shell (owner: shell + calendar) === */
@@ -511,6 +511,12 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
   background: rgb(37 37 35 / 0.44);
   animation: fade 160ms ease-out;
 }
+/* The scrollbar's reserved strip (html's scrollbar-gutter) is outside the backdrop: dim it the same way, so the page
+   reads as one dimmed sheet. Only mice have classic scrollbars; phones never show the strip. */
+@media (pointer: fine) {
+  html:has(> body > .modal-backdrop) { background: color-mix(in srgb, rgb(37 37 35) 44%, var(--paper)); animation: gutter-dim 160ms ease-out; }
+}
+@keyframes gutter-dim { from { background-color: var(--paper); } }
 .modal {
   width: 100%; max-width: 520px; max-height: 88dvh; overflow: auto; overscroll-behavior: contain;
   background: var(--sheet); color: var(--ink);
@@ -548,29 +554,57 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
 .check-box { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--ink-faint); display: grid; place-items: center; color: var(--sheet); }
 .check-row[aria-pressed='true'] .check-box { background: var(--ink); border-color: var(--ink); }
 
-/* Toast */
-/* Low on the screen, centered with margins (not a transform, which the pop animation would replace). */
-.toast {
-  position: fixed; z-index: 50; left: 12px; right: 12px; margin: 0 auto;
+/* Toast: every in-app notification (Undo, the Inbox notice, plain messages), one look and one countdown. */
+/* Low on the screen, centered (beside the + button on the phone calendar). Several stack upward, newest on top, so
+   the ones already there never move out from under the pointer. */
+.toasts {
+  position: fixed; z-index: 50; left: 12px; right: 12px;
   bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom));
-  width: max-content; max-width: min(560px, calc(100vw - 24px));
+  display: flex; flex-direction: column-reverse; align-items: center; gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  position: relative; overflow: hidden; pointer-events: auto;
+  width: max-content; max-width: min(560px, 100%);
   display: flex; gap: 10px; align-items: center;
   padding: 10px 8px 10px 16px; border-radius: 14px;
   background: var(--ink); color: var(--paper); box-shadow: var(--shadow);
   animation: pop var(--dur) var(--ease);
 }
-body:has(.app.focus) .toast { bottom: calc(16px + env(safe-area-inset-bottom)); }
+/* A message with no button: room for the countdown bar under it. */
+.toast:not(:has(.toast-action)) { padding: 12px 16px 14px; }
+body:has(.app.focus) .toasts { bottom: calc(16px + env(safe-area-inset-bottom)); }
 /* Beside the + button on the calendar, never over it. */
-body:has(.app.has-fab) .toast { right: calc(max(16px, env(safe-area-inset-right)) + 70px); margin-left: 12px; left: 0; max-width: calc(100vw - 98px - max(0px, env(safe-area-inset-right) - 16px)); bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); }
-/* A sheet is a focused task: no toast over the field being typed in. */
-body:has(.modal-backdrop) .toast { visibility: hidden; }
-@media (min-width: 760px) { .toast, body:has(.app.has-fab) .toast { bottom: 24px; left: var(--sidebar-w); right: 0; margin: 0 auto; max-width: min(560px, calc(100vw - var(--sidebar-w) - 24px)); } }
+body:has(.app.has-fab) .toasts { right: calc(max(16px, env(safe-area-inset-right)) + 70px); align-items: flex-start; bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); }
+/* A sheet is a focused task: no toast over the field being typed in (they wait underneath, full). */
+body:has(.modal-backdrop) .toasts { visibility: hidden; }
+@media (min-width: 760px) { .toasts, body:has(.app.has-fab) .toasts { bottom: 24px; left: var(--sidebar-w); right: 0; padding: 0 12px; align-items: center; } }
 .toast .link { border: none; background: none; padding: 0; color: inherit; text-align: left; font-weight: 600; text-decoration: none; }
 /* Phone: the toast sits beside the + button, so its message stops at two lines (screen readers still hear all of it). */
 @media (max-width: 759px) { .toast .link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } }
 .toast .muted { color: color-mix(in srgb, var(--sheet) 70%, transparent); font-size: 0.875rem; }
-.toast .toast-action { border: var(--line) solid var(--outline); border-radius: 9px; background: var(--accent); color: var(--on-accent); font-weight: 800; min-height: 44px; padding: 0 14px; }
-.toast .close { border: none; background: none; color: inherit; width: 44px; height: 44px; display: grid; place-items: center; opacity: 0.7; }
+/* The action (Undo, View) is the countdown: its fill runs out over the toast's time (--toast-ms, set with the JS
+   timer). Yellow, or the new item's color for a quick add (.item-color), on a light base in both themes so the charcoal
+   label always reads. Held (data-held: pointer, focus or a sheet over it) it shows full, and starts over after. */
+.toast .toast-action {
+  --fill: var(--accent); --base: color-mix(in srgb, var(--accent) 28%, #fffdf7);
+  flex: none; position: relative; isolation: isolate; overflow: hidden; min-width: 76px; min-height: 44px; padding: 0 14px;
+  border: var(--line) solid var(--outline); border-radius: 9px; background: var(--base); color: var(--charcoal); font-weight: 800;
+}
+.toast .toast-action.item-color { --fill: color-mix(in srgb, var(--c) 65%, #fffdf7); --base: color-mix(in srgb, var(--c) 22%, #fffdf7); }
+.toast .toast-action::before, .toast::after {
+  content: ''; position: absolute; z-index: -1; transform-origin: left center;
+  animation: toast-run var(--toast-ms, 6s) linear forwards;
+}
+.toast .toast-action::before { inset: 0; background: var(--fill); }
+/* No button: the same countdown as a thin yellow bar along the bottom edge. */
+.toast::after { z-index: 0; left: 0; right: 0; bottom: 0; height: 4px; background: var(--accent); }
+.toast:has(.toast-action)::after { display: none; }
+.toast[data-held] .toast-action::before, .toast[data-held]::after { animation: none; }
+@keyframes toast-run { to { transform: scaleX(0); } }
+/* Reduced motion: the countdown would empty at once, so it stays full instead (the notification still closes on time).
+   After the rules above so it wins over them. */
+@media (prefers-reduced-motion: reduce) { .toast .toast-action::before, .toast::after { animation: none; } }
 
 /* === section: calendar (owner: shell + calendar) === */
 .cal-head { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 4px 0 6px; }
@@ -899,17 +933,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .squig path { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 34; animation: squig 1.1s var(--ease-draw) infinite; }
 @keyframes squig { 0% { stroke-dashoffset: 34; } 65% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -34; } }
 .added { display: flex; align-items: center; gap: 10px; min-width: 0; }
-/* Quick add's Undo is its own 3-second bar: filled with the new item's color, the fill runs out. While the toast is
-   held (pointer or focus) it stays full and starts over after, as the toast's timer does. A light base in both themes
-   so the charcoal label always reads. */
-.toast .undo-fill { position: relative; isolation: isolate; overflow: hidden; min-width: 76px; color: var(--charcoal); background: color-mix(in srgb, var(--c, var(--accent)) 22%, #fffdf7); }
-.toast .undo-fill::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; transform-origin: left center;
-  background: color-mix(in srgb, var(--c, var(--accent)) 65%, #fffdf7);
-  animation: undo-run var(--undo-ms, 6s) linear forwards;
-}
-.toast:is(:hover, :focus-within) .undo-fill::before { animation: none; }
-@keyframes undo-run { to { transform: scaleX(0); } }
 .added-check { flex: none; overflow: visible; animation: blob-pop 320ms cubic-bezier(0.3, 1.5, 0.5, 1) both; }
 .added-check .blob { fill: var(--accent); stroke: var(--outline); stroke-width: 2; }
 .added-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; animation: draw-tick var(--dur) var(--ease-draw) 120ms both; }
@@ -1430,30 +1453,3 @@ code, .secret {
 .status-pill.on .status-dot { border-color: var(--ok); background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 .color-brightness input[type='range'] { min-height: 0; padding: 0; border: 0; box-shadow: none; }
 @media (max-width: 520px) { .color-wheel { margin: 0 auto; } }
-
-/* New in the Inbox: bottom right on a laptop, top on a phone (clear of the tab bar, + button and Undo toast). */
-.inbox-notice {
-  position: fixed; z-index: 60; right: 24px; bottom: 24px; overflow: hidden;
-  display: flex; align-items: center; gap: 10px; width: min(380px, calc(100vw - 24px));
-  padding: 10px 6px 14px 16px; border-radius: 14px;
-  background: var(--ink); color: var(--paper); box-shadow: var(--shadow);
-  animation: notice-in 320ms var(--ease) both;
-}
-.inbox-notice.leaving { animation: notice-out 260ms ease-in both; }
-.inbox-notice-text { flex: 1; font-weight: 600; font-size: var(--text-md); line-height: 1.35; }
-.inbox-notice-open { flex: none; padding: 8px 12px; border: var(--line) solid var(--outline); border-radius: 9px; background: var(--accent); color: var(--on-accent); font-weight: 800; text-decoration: none; }
-.inbox-notice-close { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; background: none; color: inherit; opacity: 0.7; cursor: pointer; }
-.inbox-notice-bar { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--accent); transform-origin: left; animation: notice-bar 3s linear 320ms both; }
-.inbox-notice:focus-within .inbox-notice-bar { animation-play-state: paused; }
-@media (hover: hover) { .inbox-notice:hover .inbox-notice-bar { animation-play-state: paused; } }
-@keyframes notice-in { from { transform: translateX(calc(100% + 32px)); opacity: 0; } }
-@keyframes notice-out { to { transform: translateX(calc(100% + 32px)); opacity: 0; } }
-@keyframes notice-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@keyframes notice-in-top { from { transform: translateY(calc(-100% - 24px)); opacity: 0; } }
-@keyframes notice-out-top { to { transform: translateY(calc(-100% - 24px)); opacity: 0; } }
-@media (max-width: 759px) {
-  .inbox-notice { left: 12px; right: 12px; bottom: auto; top: calc(12px + env(safe-area-inset-top)); margin: 0 auto; animation-name: notice-in-top; }
-  .inbox-notice.leaving { animation-name: notice-out-top; }
-}
-/* Reduced motion: no slide (the global rule makes it instant), but the bar is the timer, so it keeps its 3 seconds. */
-@media (prefers-reduced-motion: reduce) { .inbox-notice-bar { animation-duration: 3s !important; } }

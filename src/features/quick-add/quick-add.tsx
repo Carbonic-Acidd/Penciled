@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { QuickAddResult } from '../../../shared/quick-add';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
@@ -7,7 +7,7 @@ import { Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { eraseItem } from '../../lib/erase';
-import { itemElements, landItem } from '../../lib/land';
+import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
@@ -27,8 +27,6 @@ type SpeechCtor = new () => {
 };
 const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
-
-const UNDO_MS = 6000;
 
 /** The + while a sentence is being added: the logo's squiggle, penciled over and over. */
 function Squig({ size }: { size: number }) {
@@ -148,18 +146,15 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     try {
       const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
       notifyDataChanged();
-      let c = '';
       if (r.action === 'add' && onCalendar) {
         // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.
         const view = new URLSearchParams(location.search).get('view') ?? 'month';
         if (new URLSearchParams(location.search).get('date') !== r.date) navigate(`/?view=${view}&date=${r.date}`);
-        c = await landItem(r.id, addButton, () => setPending(''));
-      } else {
-        const el = itemElements(r.id)[0];
-        c = el ? getComputedStyle(el).getPropertyValue('--c').trim() : '';
+        await landItem(r.id, addButton, () => setPending(''));
       }
       setPending('');
-      setColor(c);
+      // From the server, not the page: the item may be hidden in a full month cell. No color → the base yellow.
+      setColor(r.color ?? '');
       setResult(r);
     } catch (e) {
       setPending('');
@@ -320,8 +315,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         </Modal>
       )}
       {(result || message) && (
-        // Undo lasts 6s, shown by its own fill running out (it waits, like the toast, while held).
-        <Toast onClose={close} ms={result ? UNDO_MS : undefined}>
+        // The Undo button is filled with the new item's color, running out as the toast's time does.
+        <Toast onClose={close} undo={result ? undo : undefined} color={result ? color || undefined : undefined}>
           {result ? (
             <span className="added">
               <svg className="added-check" width="28" height="28" viewBox="0 0 30 30" aria-hidden>
@@ -335,11 +330,6 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
             </span>
           ) : (
             <span>{message}</span>
-          )}
-          {result && (
-            <button type="button" className="toast-action undo-fill" style={{ '--c': color || undefined, '--undo-ms': `${UNDO_MS}ms` } as CSSProperties} onClick={undo}>
-              Undo
-            </button>
           )}
         </Toast>
       )}

@@ -1,0 +1,309 @@
+import type { QuickAddDonePlan, QuickAddParse } from '../../shared/quick-add.js';
+import { classOccurrences, eventOccurrences, type RecurringClass, type RecurringEvent } from '../../shared/recurrence.js';
+import { addDays, utcToZoned, zonedToUtc } from '../../shared/time.js';
+import { HttpError } from '../http.js';
+import type { Db } from '../supabase.js';
+import { GENERIC_EVENT_WORDS, isTypo, matchTitle, NEUTRAL_WORDS, STOP_WORDS, SUBJECT_WORDS, tokens, WEAK_WORDS, wordSimilarity } from './fuzzy.js';
+import { classMatchScore, rankClasses, withoutClassNumbers } from './match-class.js';
+import { dateReadings, detectKind, isEmptyDoneTitle, normalizeWords, parseRule } from './parse-rule.js';
+
+export type CurrentClass = RecurringClass & { name: string };
+export type DoneCoursework = { id: string; title: string; kind: string; class_id: string; due_at: string; is_completed: boolean };
+export type DoneEvent = RecurringEvent & { title: string; is_completed: boolean };
+export type DoneCompletion = { class_id: string | null; event_id: string | null; occurrence_date: string };
+
+export type DoneInput = {
+  /** What the parser understood (title, kind, and its date, which is only a hint here). */
+  parsed: QuickAddParse;
+  /** The raw sentence, for words the parser dropped ("calss", "lecture") and the kind. */
+  text: string;
+  /** The rule parser's title when Gemini parsed the sentence, so either reading of the name can match. */
+  altTitle?: string;
+  /** Classes the sentence names, best first (Gemini's pick, then the rule matcher's). */
+  classes: CurrentClass[];
+  /** Every class, for "cancel class monday" when exactly one meets that day, and for naming coursework's class. */
+  allClasses?: CurrentClass[];
+  /** The sentence fits two classes equally ("cs" for CS 2500 and CS 3500): neither is preferred. */
+  classTie?: boolean;
+  /** Days the sentence could mean, likeliest first; empty when no day was named. */
+  dates: string[];
+  coursework: DoneCoursework[];
+  events: DoneEvent[];
+  completions: DoneCompletion[];
+  tz: string;
+  today: string;
+  now: Date;
+};
+
+type Candidate = Omit<QuickAddDonePlan, 'action' | 'summary'> & {
+  done: boolean;
+  score: number;
+  /** Only the title's kind word was said ("midterm" for Midterm 2). */
+  vague?: boolean;
+  /** Every word of the title was said ("quiz 4" for Quiz 4), or it is a class's meeting. */
+  full?: boolean;
+  linked?: boolean;
+  kind?: string;
+  classId?: string;
+  /** The score without the day, when the day may rank this candidate but not make it plausible. */
+  dayless?: number;
+  /** Every word said is in the title ("quiz 2" for Quiz 2 and for Ear training quiz 2). */
+  allSaid?: boolean;
+};
+
+/** A class session word, typos allowed ("calss", "lectrue"). */
+const SESSION_WORDS = ['class', 'classes', 'lecture', 'lab', 'recitation', 'seminar', 'discussion', 'section', 'lesson'];
+// "lab report" is coursework, not a lab session.
+const isSessionWord = (w: string) => w === 'clas' || SESSION_WORDS.some((s) => w === s || isTypo(w, s));
+/** A filler or kind word, typos and shortenings included ("assignmnet", "hw"). */
+const isFiller = (w: string) => NEUTRAL_WORDS.has(w) || [...NEUTRAL_WORDS].some((n) => n.length >= 5 && wordSimilarity(w, n) >= 0.75);
+const PAST = /\b(?:was|were|got|had|did|didn'?t|yesterday|ago|already|earlier)\b/i;
+/** Verbs said of work, not of a class meeting. */
+const WORK_VERB = /\b(?:finish\w*|submit\w*|complet\w*|(?:turn|hand)(?:ed)?\s+in|done\s+with|did)\b/i;
+
+/**
+ * Pick the one existing item a "done" sentence means, scoring every candidate:
+ * - class meetings of a named class on the days said (or the nearest meeting when no day is said);
+ * - coursework of any kind: title words (typos, prefixes and shortenings allowed), the named class and the kind add up;
+ * - events whose title shares a real word with the sentence, on the days said (or within a week either side).
+ * Said words an item doesn't account for count against it. The likeliest day scores most, then any other reading of it.
+ * Done items lose a little, so an open match wins a tie, then the occurrence nearest to now.
+ * Throws 422 only when nothing plausible is left.
+ */
+export function chooseDone(input: DoneInput): Candidate {
+  const { parsed, text, dates, tz, today, now } = input;
+  const classes = [...input.classes];
+  const said = [...new Set([parsed.title, input.altTitle ?? ''].flatMap(tokens))];
+  // The rule parser and Gemini sometimes disagree on the kind ("hw" said but kind "event"): trust either.
+  const kind = parsed.kind !== 'event' ? parsed.kind : detectKind(text);
+  const pastTense = PAST.test(text);
+  const dateBonus = (date: string) => (!dates.length ? 0 : date === dates[0] ? 3 : dates.includes(date) ? 1.5 : 0);
+  const isDone = (id: string, date: string) => input.completions.some((x) => (x.class_id ?? x.event_id) === id && x.occurrence_date === date);
+  // Words that name the class ("statics", "diff eq", "3500") aren't expected in a coursework or event title.
+  const classWords = classes.flatMap((c) => tokens(c.name));
+  const namesClass = (w: string) => classWords.some((c) => wordSimilarity(w, c) > 0);
+  // A subject said that names none of the user's classes ("bio" with no biology class) must be in the item's own title.
+  const otherSubjects = said.filter((w) => SUBJECT_WORDS.has(w) && !namesClass(w) && !(input.allClasses ?? classes).some((c) => classMatchScore(w, c.name) > 0));
+  const fitsSubjects = (title: string) => otherSubjects.every((w) => tokens(title).some((t) => wordSimilarity(w, t) > 0));
+  const unexplained = (extra: string[]) =>
+    1.5 * extra.filter((w) => w.length >= 3 && !isFiller(w) && !classWords.some((c) => wordSimilarity(w, c) > 0)).length;
+  const found: Candidate[] = [];
+  // Words that name the item itself: not the class, its kind, filler, a session word or a number.
+  const distinct = said.filter(
+    (w) => w.length >= 3 && !/^\d+$/.test(w) && !STOP_WORDS.has(w) && !isFiller(w) && !isSessionWord(w) && !namesClass(w),
+  );
+
+  // Coursework of any kind and class.
+  const classIds = classes.map((c) => c.id);
+  // A kind said outright ("midterm", "quiz", "hw") rules out work of another kind.
+  const saidKind = detectKind(text);
+  // "cancel bio monday" is shaped like a class cancel: work is meant only with a kind, an item word, a number or a work
+  // verb ("finished"), or when it's due on the day said.
+  const workCue = saidKind !== 'event' || distinct.length > 0 || said.some((w) => /^\d+$/.test(w)) || WORK_VERB.test(normalizeWords(text));
+  const courseworkFound: (Candidate & { titleWords: string[]; sure: boolean })[] = [];
+  for (const c of input.coursework) {
+    if (!fitsSubjects(c.title) || (saidKind !== 'event' && c.kind !== saidKind)) continue;
+    const linked = classIds.includes(c.class_id);
+    // Words that named the class don't also count as title words of its work: "cancel circuits friday" is the
+    // Circuits class, not "Circuits HW 6".
+    const m = linked
+      ? matchTitle(said.filter((w) => !namesClass(w)), tokens(c.title).filter((t) => !said.some((w) => namesClass(w) && wordSimilarity(w, t) > 0)).join(' '))
+      : matchTitle(said, c.title);
+    const sameKind = kind !== 'event' && c.kind === kind;
+    const date = utcToZoned(new Date(c.due_at), tz).date;
+    const onDay = dates.length > 0 && dates.includes(date);
+    // "problem set 12" is never Problem Set 6, and "chem essay" is never Lab Notebook 5.
+    if (m.numberClash || (distinct.length && !m.strong) || (!workCue && dates.length && !onDay)) continue;
+    // Only the kind word of the title was said ("midterm" for Midterm 2): fine when it is the only such item.
+    const vague = !m.strong && !m.covered && m.weakMatched > 0 && sameKind;
+    // A title that is only a kind word, said in full ("finished the midterm" for Midterm).
+    const wholeKind = m.covered && !m.strong && m.weakMatched > 0;
+    // Plausible with a real title word, the whole title ("homework 9"), the named class plus its kind or a title word,
+    // the kind due that day, or the kind word of the title.
+    if (!(m.strong > 0 || (m.covered && m.score >= 1) || (linked && (sameKind || m.score > 0)) || (sameKind && onDay) || vague || wholeKind)) continue;
+    // The day only ranks: Gemini sometimes fills in today for "finished my statics homework".
+    const score =
+      2 * m.score + (m.covered ? 1 : 0) + (linked ? 3 : 0) + (sameKind ? (linked ? 2 : 1) : 0) + dateBonus(date)
+      + (vague ? 1 : 0) - unexplained(m.extra)
+      // Every word naming the item is in its title, typos included ("webwrok" for Webwork 12).
+      + (m.strong && distinct.length && distinct.every((w) => !m.extra.includes(w)) ? 1 : 0)
+      // "finished my chem paper" is about Chem's work, not another class's essay.
+      - (classIds.length && !linked ? 4 : 0);
+    courseworkFound.push({
+      type: 'coursework', id: c.id, title: c.title, date, startsAt: new Date(c.due_at).toISOString(), perOccurrence: false, done: c.is_completed,
+      score, vague, full: m.covered, linked, kind: c.kind, classId: c.class_id, titleWords: tokens(c.title), sure: m.strong > 0 || m.covered,
+      allSaid: m.unused.length === 0 && m.matched.length > 0,
+    });
+  }
+  // "lab" in "chem lab notebook", "fundies lab 11" or "pre lab" (Prelab 4) is part of the coursework's name, not a lab session.
+  const textWords = tokens(text);
+  const inTitle = (w: string, titleWords: string[]) =>
+    titleWords.includes(w) ||
+    textWords.some((x, i) => x === w && titleWords.some((t) => t === `${textWords[i - 1]}${w}` || t === `${w}${textWords[i + 1]}`));
+  const sessionSaid = [...new Set([...said, ...textWords])].filter(isSessionWord);
+  const session = sessionSaid.length > 0 && !sessionSaid.every((w) => courseworkFound.some((c) => c.sure && inTitle(w, c.titleWords)));
+  for (const c of courseworkFound) found.push({ ...c, score: c.score - (session && !c.sure ? 2 : 0) });
+
+  // "cancel class monday" names no class: fine when only one class meets that day.
+  const vague = said.every((w) => STOP_WORDS.has(w) || WEAK_WORDS.has(w) || isSessionWord(w));
+  let several = 0;
+  if (!classes.length && session && vague && dates.length && kind === 'event') {
+    const meeting = (input.allClasses ?? []).filter((c) => c.end_date >= dates[0] && classOccurrences(c, dates[0], dates[0], tz).length);
+    if (meeting.length === 1) classes.push(meeting[0]);
+    several = meeting.length;
+  }
+
+  // Class meetings.
+  classes.forEach((cls, rank) => {
+    if (!fitsSubjects(cls.name)) return;
+    let score = 3 + (rank === 0 && !input.classTie ? 1 : 0) + (session ? 4 : 0) - unexplained(distinct);
+    // "finished statics homework" is about the homework, not today's Statics class.
+    if (kind !== 'event' && !session) score -= 3;
+    const add = (o: { date: string; startsAt: Date }, bonus: number) =>
+      found.push({ type: 'class', id: cls.id, title: cls.name, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: true, done: isDone(cls.id, o.date), score: score + bonus, full: true });
+    if (dates.length) {
+      for (const date of dates) {
+        const o = classOccurrences(cls, date, date, tz)[0];
+        if (o) add(o, dateBonus(date));
+      }
+    } else {
+      // No day said: the next meeting that hasn't ended ("cancel my diff eq class"), or in the past tense the last one that started.
+      const all = classOccurrences(cls, addDays(today, -7), addDays(today, 7), tz);
+      const o = pastTense ? all.filter((x) => x.startsAt <= now).at(-1) : all.find((x) => x.endsAt > now);
+      if (o) add(o, 0);
+    }
+  });
+
+  // Events sharing a real title word ("Physics club canceled" prefers the club to the Physics class).
+  // No day said: a week back, and far enough ahead for a one-off ("cancel dad's birthday dinner" on the 29th).
+  const from = dates.length ? null : addDays(today, -7);
+  const to = dates.length ? null : addDays(today, LOOK_AHEAD_DAYS);
+  // Events named well but not on the day said ("skip running club friday"): say so, don't add an event instead.
+  const notThatDay: string[] = [];
+  for (const e of input.events) {
+    const m = matchTitle(said, e.title);
+    if (!m.strong || m.numberClash || !fitsSubjects(e.title)) continue;
+    // A name word said in place of one of the title's ("mom's birthday dinner" vs Dad's birthday dinner): another event.
+    const titleLeft = tokens(e.title).filter((t) => t.length >= 3 && !STOP_WORDS.has(t) && !WEAK_WORDS.has(t) && !/^\d+$/.test(t) && !m.matched.some((x) => x.includes(t)));
+    const saidLeft = m.extra.filter((w) => w.length >= 3 && !isFiller(w) && !namesClass(w) && !isSessionWord(w));
+    if (titleLeft.length && saidLeft.length) continue;
+    const weekly = e.repeat === 'weekly';
+    let occurrences = from && to ? eventOccurrences(e, from, to, tz) : dates.flatMap((d) => eventOccurrences(e, d, d, tz).filter((o) => o.date === d || !weekly));
+    // No day said for a weekly event: like a class, the next one that hasn't ended, or in the past tense the last one.
+    if (weekly && !dates.length) {
+      const o = pastTense ? occurrences.filter((x) => x.startsAt <= now).at(-1) : occurrences.find((x) => x.endsAt > now);
+      occurrences = o ? [o] : [];
+    }
+    // Only a word many events share matched ("club" of "Club soccer"): the day ranks it but alone doesn't make it a match.
+    const generic = m.matched.every((w) => GENERIC_EVENT_WORDS.has(w) || WEAK_WORDS.has(w) || /^\d+$/.test(w));
+    const named = 2 * m.score + (m.covered ? 1 : 0) - unexplained(m.extra) - (kind !== 'event' ? 1 : 0) >= 2;
+    if (!occurrences.length && dates.length && named && !generic) notThatDay.push(e.title);
+    for (const o of occurrences) {
+      const dayless = 2 * m.score + (m.covered ? 1 : 0) - unexplained(m.extra) - (kind !== 'event' ? 1 : 0);
+      found.push({
+        type: 'event', id: e.id, title: e.title, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: weekly,
+        done: weekly ? isDone(e.id, o.date) : e.is_completed, score: dayless + dateBonus(o.date), full: m.covered, ...(generic ? { dayless } : {}),
+      });
+    }
+  }
+
+  const distance = (c: Candidate) => Math.abs(Date.parse(c.startsAt) - now.getTime());
+  const rank = (c: Candidate) => c.score - (c.done ? 1 : 0);
+  const plausible = found.filter((c) => (c.dayless ?? c.score) >= 2);
+  plausible.sort((a, b) => rank(b) - rank(a) || distance(a) - distance(b));
+  const pick = plausible[0];
+  const className = (id?: string) => shortName((input.allClasses ?? classes).find((c) => c.id === id)?.name ?? '');
+  const label = (c: Candidate) => (c.type === 'class' ? shortName(c.title) : c.classId && className(c.classId) ? `${c.title} (${className(c.classId)})` : c.title);
+  // Two different items fit equally well and fully ("quiz 4" in two classes, "cs" for two CS classes): ask, don't guess.
+  const rival = plausible.find((c) => c.id !== pick?.id && !c.done && Math.abs(rank(c) - rank(pick!)) < 0.01 && c.type === pick!.type);
+  if (pick && !pick.done && rival && pick.full && rival.full) {
+    throw new HttpError(422, `${label(pick)} or ${label(rival)}? Say which one, so nothing was marked done.`);
+  }
+  // Nothing but shared words was said ("quiz 2" for Quiz 2 and Ear training quiz 2, no class named): ask.
+  const alike = pick?.type === 'coursework' && pick.allSaid && !pick.done && !classes.length && !distinct.length
+    ? plausible.find((c) => c.type === 'coursework' && c.id !== pick.id && !c.done && c.allSaid)
+    : undefined;
+  if (pick && alike) throw new HttpError(422, `${label(pick)} or ${label(alike)}? Say which one, so nothing was marked done.`);
+  // Only the kind word was said and other such items fit too (within the class named, if one was).
+  if (pick?.vague && plausible.some((c) => c.vague && c.id !== pick.id && !c.done && c.linked === pick.linked)) {
+    throw new HttpError(422, `More than one ${KIND_NAMES[pick.kind ?? ''] ?? 'item'} matches “${parsed.title}”, so nothing was marked done. Say which one.`);
+  }
+  if (pick) return pick;
+  if (several > 1) {
+    throw new HttpError(422, `${several} classes meet on ${dayLabel(dates[0])}, so nothing was marked done. Say which one.`);
+  }
+
+  // The class was clearly meant but doesn't meet on the day said: say so rather than "couldn't find".
+  const cls = classes[0];
+  if (cls && dates.length && (session || kind === 'event')) {
+    throw new HttpError(422, `${shortName(cls.name)} doesn’t meet on ${dayLabel(dates[0])}, so nothing was marked done.`);
+  }
+  if (notThatDay.length) throw new HttpError(422, `${notThatDay[0]} isn’t on ${dayLabel(dates[0])}, so nothing was marked done.`);
+  if (isEmptyDoneTitle(parsed.title)) throw new HttpError(422, 'Say what to mark done, e.g. “cancel diff eq Monday”.');
+  throw new HttpError(422, `Couldn’t find ${parsed.title} to mark done.`);
+}
+
+/**
+ * Everything but the stored items for `chooseDone`, whichever parser read the sentence (`rule` is the rule parser's
+ * reading; the same object when it was the parser). Every reading of the day is tried ("december 7th" may be the one
+ * just gone, "monday" the coming one or the last), so a Gemini slip is absorbed. Gemini's class comes first, then the
+ * rule matcher's; a class that has ended still counts for a past day.
+ */
+export function prepareDone(
+  text: string, parsed: QuickAddParse, rule: QuickAddParse, everyClass: CurrentClass[], tz: string, now: Date,
+): Omit<DoneInput, 'coursework' | 'events' | 'completions'> {
+  const today = utcToZoned(now, tz).date;
+  const current = rankClasses(text, everyClass.filter((c) => c.end_date >= today));
+  const ranked = current.length ? current : rankClasses(text, everyClass);
+  // Equal best scores ("cs" for CS 2500 and CS 3500) keep both, unpreferred.
+  const best = ranked.filter((x) => x.score === ranked[0]?.score).map((x) => x.cls);
+  // A number in the class's name ("calc 2 jan 4", "calc 2 webwork") is neither a day nor an item number.
+  const sameParse = parsed === rule;
+  const plain = withoutClassNumbers(text, best.map((c) => c.name));
+  if (plain !== text) {
+    const reread = parseRule(plain, now, tz);
+    rule = { ...rule, title: reread.title, date: reread.date };
+    parsed = sameParse ? rule : { ...parsed, title: withoutClassNumbers(parsed.title, best.map((c) => c.name)) };
+    text = plain;
+  }
+  const readings = dateReadings(text, now, tz);
+  const dates = parsed.date && !readings.includes(parsed.date) ? [parsed.date, ...readings] : readings;
+  const named = [everyClass.find((c) => c.id === parsed.classId), ...best];
+  const classes = named.filter((c, i): c is CurrentClass => !!c && named.findIndex((x) => x?.id === c.id) === i);
+  const classTie = best.length > 1 && !parsed.classId;
+  return { parsed, text, altTitle: sameParse ? undefined : rule.title, classes, classTie, allClasses: everyClass, dates, tz, today, now };
+}
+
+/** How far ahead an undated sentence looks for a one-off event. */
+const LOOK_AHEAD_DAYS = 60;
+const KIND_NAMES: Record<string, string> = { assignment: 'assignment', quiz: 'quiz', exam: 'exam', project: 'project' };
+/** "Mon, Dec 21" */
+const dayLabel = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+
+/** "CS 3500 Object-Oriented Design" → "CS 3500" (non-breaking space so a phone toast never splits it). */
+export function shortName(name: string): string {
+  return name.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0].replace(/\s+/, ' ') ?? name;
+}
+
+/** Load what `chooseDone` needs for `userId` and pick the item. `db` may be a service client, so every query filters by user_id. */
+export async function findDone(
+  db: Db,
+  userId: string,
+  args: Omit<DoneInput, 'coursework' | 'events' | 'completions'>,
+): Promise<Candidate> {
+  const { dates, today, tz } = args;
+  const sorted = [...dates].sort();
+  const from = sorted[0] ?? addDays(today, -7);
+  const to = sorted.at(-1) ?? addDays(today, LOOK_AHEAD_DAYS);
+  const [coursework, events, completions] = await Promise.all([
+    db.from('coursework').select('id, title, kind, class_id, due_at, is_completed').eq('user_id', userId)
+      .gte('due_at', zonedToUtc(addDays(today, -180), '00:00', tz).toISOString())
+      .lt('due_at', zonedToUtc(addDays(today, 365), '00:00', tz).toISOString()),
+    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, is_completed').eq('user_id', userId)
+      .lt('starts_at', zonedToUtc(addDays(to, 1), '00:00', tz).toISOString())
+      .or(`repeat.eq.weekly,starts_at.gte."${zonedToUtc(addDays(from, -3), '00:00', tz).toISOString()}"`),
+    db.from('occurrence_completions').select('class_id, event_id, occurrence_date').eq('user_id', userId).gte('occurrence_date', from).lte('occurrence_date', to),
+  ]);
+  for (const r of [coursework, events, completions]) if (r.error) throw r.error;
+  return chooseDone({ ...args, coursework: coursework.data ?? [], events: events.data ?? [], completions: completions.data ?? [] });
+}

@@ -34,3 +34,16 @@ describe('parseGemini', () => {
     expect(without.properties.classId).toBeUndefined();
   });
 });
+
+describe('parseGemini prompt', () => {
+  beforeEach(() => mocked.mockReset());
+  it('spells out cancel/done phrasings, typos and past dates, and never "unclear" for them', async () => {
+    mocked.mockResolvedValueOnce({ ...reply, intent: 'done' });
+    await parseGemini('cancle my differnetial equations calss december 7th', now, 'America/New_York', [], classes);
+    const prompt = mocked.mock.calls[0][0] as string;
+    expect(prompt).toMatch(/cancel, skip, mark done\/complete, check off/);
+    expect(prompt).toMatch(/ALWAYS "done", never "unclear"/);
+    expect(prompt).toMatch(/"december 7th" in mid-December is the one just gone/);
+    expect(prompt).toMatch(/"differnetial equations" → Differential Equations/);
+  });
+});
