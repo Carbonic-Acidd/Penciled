@@ -752,7 +752,8 @@ test('a class that meets twice a day: a quiz in the 3pm meeting takes only that 
     await expect(page).not.toHaveURL(/\/coursework\//);
 
     await page.goto(`/?view=day&date=${day}`);
-    await expect(page.getByRole('button', { name: new RegExp(`${NAME} quiz`) })).toBeVisible();
+    // In the day view itself: on a laptop the Due soon sidebar (outside main) lists the quiz too.
+    await expect(page.getByRole('main').getByRole('button', { name: new RegExp(`${NAME} quiz`) })).toBeVisible();
     await expect(meetings).toHaveCount(1); // the 9am meeting
     // "Canceled tomorrow" now marks only the 9am meeting: the 3pm one is the quiz.
     await openAddSheet(page);
