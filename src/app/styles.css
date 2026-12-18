@@ -19,7 +19,11 @@
 
   /* Roles */
   --paper: var(--cream);
-  --paper-dimmed: color-mix(in srgb, rgb(37 37 35) 44%, var(--paper)); /* the page under a popup's dim (.modal-backdrop) */
+  /* The page under a popup's dim (.modal-backdrop: rgb(37 37 35 / 0.44) over --paper), worked out by hand: a color-mix()
+     is not a legacy rgb() color, so the status bar's fade to it (.status-tint) would run through Oklab instead of plain
+     sRGB, the way the dim blends, and drift from the page mid-fade. Dark paper is the dim's own color, so it stays. */
+  --paper-dimmed: rgb(157.4 155.16 147.56);
+  --undim: 340ms ease-in; /* the add sheet's dim clearing as it falls: LET_GO_MS + FALL_MS in fab-morph.ts */
   --sheet: #fffdf7;
   --sheet-2: #f5efdf;
   --ink: var(--charcoal);
@@ -84,6 +88,7 @@
 /* Dark: graphite paper, cream ink, the same pencil. Chosen in Settings (saved to the account); use-profile.ts sets data-theme. */
 :root[data-theme='dark'] {
   --paper: #252523;
+  --paper-dimmed: #252523;
   --sheet: #2e2e2b;
   --sheet-2: #373733;
   --ink: #f3eee1;
@@ -266,19 +271,24 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
    found a popup's full-screen dim, used its full color at once while the dim was still fading in and kept it after the
    dim was gone, so the bar flashed dark on every open and close (and could change under the squiggle loader or the
    quick-add stroke). This strip is always that element instead: fixed, full width, well over 10px tall (WebKit skips 10px
-   or thinner) and above everything. It is the page color, and while a popup is open the same dimmed color as the page
-   under the dim, fading in with the dim and back the moment the popup closes, so the bar dims with the page, in step.
-   It paints nothing (background-clip: text with no text) and takes no taps. Nothing may be stacked above it
-   (z-index 2147483647). */
+   or thinner) and above everything. It paints nothing (background-clip: text with no text) and takes no taps. Nothing may
+   be stacked above it (z-index 2147483647).
+   It is the page color, and while a popup is open the same dimmed color as the page under the dim, fading with the dim
+   from the same frame, over the same time and curve: in with the backdrop's fade, out with the add sheet's .leaving
+   (instantly when any other popup closes, as its dim does). WebKit reads the strip only in a frame where a fixed element
+   goes in or out, so while it fades src/lib/status-bar.ts makes every frame such a frame (.status-nudge). */
 .status-tint {
   position: fixed; top: 0; left: 0; right: 0; z-index: 2147483647;
   height: max(16px, env(safe-area-inset-top));
   background-color: var(--paper); -webkit-background-clip: text; background-clip: text; color: transparent;
   pointer-events: none;
 }
-/* The transition is set only here, so the fade runs on open (with the dim's 160ms fade) and the close is instant, like
-   the dim leaving. */
-html:has(> body > .modal-backdrop) .status-tint { background-color: var(--paper-dimmed); transition: background-color 160ms ease-out; }
+/* Each transition is set on the state it goes to: dimming runs with the backdrop's 160ms fade, undimming with the add
+   sheet's .leaving, and a popup that just goes undims at once, like its dim. */
+html:has(> body > .modal-backdrop:not(.leaving)) .status-tint { background-color: var(--paper-dimmed); transition: background-color 160ms ease-out; }
+html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not(.leaving))) .status-tint { transition: background-color var(--undim); }
+/* Put in and taken out every frame while the strip fades (status-bar.ts), so WebKit reads it. 1px: never sampled itself. */
+.status-nudge { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none; }
 
 /* === section: shell (owner: shell + calendar) === */
 .app { min-height: 100dvh; }
@@ -555,11 +565,18 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
   display: flex; align-items: flex-end; justify-content: center;
   background: rgb(37 37 35 / 0.44);
   animation: fade 160ms ease-out;
+  /* background-color: only used when the add sheet comes back mid-close (.leaving goes). top and height: the phone's add
+     sheet following the keyboard (below). Every rule that sets a transition here lists all three, so none drops the others. */
+  transition: top 200ms var(--ease), height 200ms var(--ease), background-color 160ms ease-out;
 }
+/* The add sheet's dim clearing as its × carries it down (fab-morph.ts), in step with the status bar (.status-tint, which
+   uses the same --undim). rgb(37 37 35 / 0), not transparent: same color, only its alpha fades, so the page under it is
+   always exactly --paper-dimmed mixed back toward --paper, the strip's own fade. */
+.modal-backdrop.leaving { background-color: rgb(37 37 35 / 0); transition: top 200ms var(--ease), height 200ms var(--ease), background-color var(--undim); }
 /* The scrollbar's reserved strip (html's scrollbar-gutter) is outside the backdrop: dim it the same way, so the page
    reads as one dimmed sheet. Only mice have classic scrollbars; phones never show the strip. */
 @media (pointer: fine) {
-  html:has(> body > .modal-backdrop) { background: var(--paper-dimmed); animation: gutter-dim 160ms ease-out; }
+  html:has(> body > .modal-backdrop:not(.leaving)) { background: var(--paper-dimmed); animation: gutter-dim 160ms ease-out; }
 }
 @keyframes gutter-dim { from { background-color: var(--paper); } }
 .modal {
@@ -999,7 +1016,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 /* Phone: the sheet sits right on top of the keyboard and follows it (--vv-* from trackVisualViewport). The links come
    first and the sentence last, next to the keys; below the sheet its color runs on, so no gap ever shows the page. */
 @media (max-width: 759px) {
-  .modal-backdrop:has(> .add-sheet) { bottom: auto; top: var(--vv-top, 0px); height: var(--vv-h, 100%); transition: top 200ms var(--ease), height 200ms var(--ease); }
+  .modal-backdrop:has(> .add-sheet) { bottom: auto; top: var(--vv-top, 0px); height: var(--vv-h, 100%); } /* moves with .modal-backdrop's transition */
   .modal.add-sheet, .add-sheet .close .icon { animation: none; }
   .modal.add-sheet { position: relative; display: flex; flex-direction: column; overflow: visible; max-height: 100%; padding: 6px 16px calc(10px + env(safe-area-inset-bottom)); }
   :root[data-keyboard] .modal.add-sheet { padding-bottom: 6px; }

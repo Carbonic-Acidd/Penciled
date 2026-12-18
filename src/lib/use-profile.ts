@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Tables, TablesUpdate } from '../../shared/database.types';
+import { nudgeStatusBar } from './status-bar';
 import { supabase } from './supabase';
 
 export type Profile = Tables<'profiles'>;
@@ -16,6 +17,7 @@ function applyTheme(theme: string) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#252523' : '#FCF8EC');
   localStorage.setItem('penciled-theme', dark ? 'dark' : 'light');
+  nudgeStatusBar(); // the strip changed color with no fade: have the iPhone status bar read it
 }
 
 function load() {
