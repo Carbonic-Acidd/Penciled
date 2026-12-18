@@ -12,7 +12,7 @@ import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
-import { cancelMorphClose, morphClose, morphOpen } from './fab-morph';
+import { isClosing, morphClose, morphOpen } from './fab-morph';
 import { VoiceLine } from './voice-line';
 
 type SpeechResults = { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } };
@@ -77,12 +77,16 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const input = useRef<HTMLTextAreaElement>(null);
   // Phones type on the sheet's own notebook keyboard instead of the system one.
   const ownKeys = useMediaQuery(OWN_KEYS);
-  // Phone: the sheet's × flies back down onto the + before the sheet goes (fab-morph.ts).
+  // Phone: the sheet's × carries it back down and lands as the + before the sheet goes (fab-morph.ts).
   const shut = useCallback(() => {
     if (!fab.current) return setOpen(false);
     morphClose(fab.current.getBoundingClientRect()).then(() => setOpen(false), () => {});
   }, []);
-  const reopen = () => (cancelMorphClose(), setOpen(true));
+  // A failed add brings the sheet back; if it is still on its way down, it turns around from where it is.
+  const reopen = () => {
+    if (fab.current && isClosing()) morphOpen(fab.current.getBoundingClientRect());
+    setOpen(true);
+  };
   const closeSheet = useCallback(() => {
     voice.current?.cancel();
     shut();
