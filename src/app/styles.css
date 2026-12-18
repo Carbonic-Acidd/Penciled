@@ -19,6 +19,7 @@
 
   /* Roles */
   --paper: var(--cream);
+  --paper-dimmed: color-mix(in srgb, rgb(37 37 35) 44%, var(--paper)); /* the page under a popup's dim (.modal-backdrop) */
   --sheet: #fffdf7;
   --sheet-2: #f5efdf;
   --ink: var(--charcoal);
@@ -261,18 +262,23 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 }
 
 /* The iPhone status bar takes its color from the page. iOS 26 WebKit reads it from the fixed or sticky element found at
-   the middle of the top edge (LocalFrameView::fixedContainerEdges): a full-screen dim behind a popup counts, and its full
-   color is used at once while the dim is still fading in, then kept until the dim is gone, so the bar flashed dark on
-   every open and close of a sheet (and could change under the squiggle loader or the quick-add stroke). This strip is
-   always that element: fixed, full width, well over 10px tall (WebKit skips 10px or thinner) and above everything, with the
-   page's own color, so the bar stays the page color. It paints nothing (background-clip: text with no text; WebKit reads
-   the CSS color, not pixels) and takes no taps. Nothing may be stacked above it (z-index 2147483647). */
+   the middle of the top edge (LocalFrameView::fixedContainerEdges), using its CSS color, not its pixels. Left to itself it
+   found a popup's full-screen dim, used its full color at once while the dim was still fading in and kept it after the
+   dim was gone, so the bar flashed dark on every open and close (and could change under the squiggle loader or the
+   quick-add stroke). This strip is always that element instead: fixed, full width, well over 10px tall (WebKit skips 10px
+   or thinner) and above everything. It is the page color, and while a popup is open the same dimmed color as the page
+   under the dim, fading in with the dim and back the moment the popup closes, so the bar dims with the page, in step.
+   It paints nothing (background-clip: text with no text) and takes no taps. Nothing may be stacked above it
+   (z-index 2147483647). */
 .status-tint {
   position: fixed; top: 0; left: 0; right: 0; z-index: 2147483647;
   height: max(16px, env(safe-area-inset-top));
   background-color: var(--paper); -webkit-background-clip: text; background-clip: text; color: transparent;
   pointer-events: none;
 }
+/* The transition is set only here, so the fade runs on open (with the dim's 160ms fade) and the close is instant, like
+   the dim leaving. */
+html:has(> body > .modal-backdrop) .status-tint { background-color: var(--paper-dimmed); transition: background-color 160ms ease-out; }
 
 /* === section: shell (owner: shell + calendar) === */
 .app { min-height: 100dvh; }
@@ -553,7 +559,7 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
 /* The scrollbar's reserved strip (html's scrollbar-gutter) is outside the backdrop: dim it the same way, so the page
    reads as one dimmed sheet. Only mice have classic scrollbars; phones never show the strip. */
 @media (pointer: fine) {
-  html:has(> body > .modal-backdrop) { background: color-mix(in srgb, rgb(37 37 35) 44%, var(--paper)); animation: gutter-dim 160ms ease-out; }
+  html:has(> body > .modal-backdrop) { background: var(--paper-dimmed); animation: gutter-dim 160ms ease-out; }
 }
 @keyframes gutter-dim { from { background-color: var(--paper); } }
 .modal {
