@@ -232,7 +232,29 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     });
   }
 
+  if (phone(page)) {
+    await test.step('phone: the add sheet keyboard suggests a fix but never changes the typed word', async () => {
+      await page.locator('.fab').tap();
+      const keys = page.locator('.sketch-keys');
+      for (const k of ['t', 'h', 'r']) await keys.locator(`[data-ch="${k}"]`).tap();
+      // The fix is offered (so the word list has loaded) …
+      await expect(keys.getByRole('group', { name: 'Suggestions' }).getByRole('button', { name: 'The', exact: true })).toBeVisible();
+      // … but Space leaves the word as typed, and so does punctuation.
+      await keys.locator('[data-k="space"]').tap();
+      for (const k of ['t', 'h', 'r']) await keys.locator(`[data-ch="${k}"]`).tap();
+      await keys.locator('[data-k="mode"]').tap();
+      await keys.locator('[data-ch="."]').tap();
+      await expect(page.getByLabel('Quick add')).toHaveValue('Thr thr.');
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
+    });
+  }
+
   if (!phone(page)) {
+    await test.step('the add field turns off the system keyboard’s autocorrect', async () => {
+      await page.keyboard.press('n');
+      await expect(page.getByLabel('Quick add')).toHaveAttribute('autocorrect', 'off');
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    });
     await test.step('N opens the add sheet; only its × closes it', async () => {
       await page.keyboard.press('n');
       await expect(page.getByLabel('Quick add')).toBeFocused();
