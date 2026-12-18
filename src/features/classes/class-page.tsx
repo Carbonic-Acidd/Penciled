@@ -62,6 +62,8 @@ export function ClassPage({ id }: { id: string }) {
   const [now, setNow] = useState(0); // when coursework was loaded, for "Overdue" and the week groups
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState<string | null>(null); // the coursework shown in a sheet
+  // Phones only: the details start folded so the coursework is on screen; on wide screens they always show (CSS).
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const load = useCallback(async () => {
     const [c, w] = await Promise.all([
@@ -83,6 +85,8 @@ export function ClassPage({ id }: { id: string }) {
   if (error) return <div className="page"><p className="error">{error}</p></div>;
   if (!cls || !tz) return <Squiggle />;
   const { code, title } = splitName(cls.name);
+  const titleHead = title.slice(0, title.lastIndexOf(' ') + 1);
+  const titleEnd = title.slice(titleHead.length);
   const meetings = cls.class_patterns.filter((p) => p.kind === 'meeting');
   const officeHours = cls.class_patterns.filter((p) => p.kind === 'office_hours');
   const todoCount = coursework.filter((w) => !w.is_completed).length;
@@ -98,39 +102,50 @@ export function ClassPage({ id }: { id: string }) {
 
       <div className="class-layout">
         <aside className="class-about" aria-label="About this class">
-          <div className="class-name-row">
-            <h1 className="class-title display">
-              {code && <span className="class-code">{code} </span>}
-              {title}
-            </h1>
-            <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
-          </div>
-          <Field label="Meets">
-            {meetings.length > 0 && meetings.map((p) => <span key={p.id} className="line">{days(p)} {hours(p)}</span>)}
-          </Field>
-          <Field label="Location">{cls.location}</Field>
-          <Field label="Professor">
-            {(cls.teacher || cls.teacher_email) && (
-              <>
-                {cls.teacher && <span className="line">{cls.teacher}</span>}
-                {cls.teacher_email && <a className="line" href={`mailto:${cls.teacher_email}`}>{cls.teacher_email}</a>}
-              </>
-            )}
-          </Field>
-          <Field label="Office hours">
-            {officeHours.length > 0 && officeHours.map((p) => (
-              <span key={p.id} className="line">{days(p)} {hours(p)}{p.location && <span className="muted">, {p.location}</span>}</span>
-            ))}
-          </Field>
-          <Field label="Runs">{semesterDates(cls)}</Field>
-          <div className="field syllabus-field">
-            <span className="field-label">Syllabus</span>
-            <span className="field-value">
-              {syllabusUrl && (
-                <a href={syllabusUrl} target="_blank" rel="noreferrer" className="syllabus-link">{cls.syllabus_path!.split('/').pop()}</a>
-              )}
-              <SyllabusUpload classId={cls.id} hasFile={!!cls.syllabus_path} onUploaded={load} />
+          {/* Edit rides on the name's last word, so it follows the name however it wraps; the heading is named without it. */}
+          <h1 className="class-title display" aria-label={code ? `${code} ${title}` : title}>
+            {code && <span className="class-code">{code} </span>}
+            {titleHead}
+            <span className="class-title-end">
+              {titleEnd}
+              <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
             </span>
+          </h1>
+          <button type="button" className="about-toggle" aria-expanded={aboutOpen} aria-controls="class-details" onClick={() => setAboutOpen(!aboutOpen)}>
+            {/* Folded, the meeting times (or the room) stand in for the details. With neither, or open, the label moves left. */}
+            {!aboutOpen && (meetings.length > 0 || cls.location) && (
+              <span className="about-summary">{meetings.length ? meetings.map((p) => `${days(p)} ${hours(p)}`).join('; ') : cls.location}</span>
+            )}
+            <span className="about-toggle-label">{aboutOpen ? 'Hide details' : 'Details'}<Icon name="right" size={18} /></span>
+          </button>
+          <div id="class-details" className="class-details">
+            <Field label="Meets">
+              {meetings.length > 0 && meetings.map((p) => <span key={p.id} className="line">{days(p)} {hours(p)}</span>)}
+            </Field>
+            <Field label="Location">{cls.location}</Field>
+            <Field label="Professor">
+              {(cls.teacher || cls.teacher_email) && (
+                <>
+                  {cls.teacher && <span className="line">{cls.teacher}</span>}
+                  {cls.teacher_email && <a className="line" href={`mailto:${cls.teacher_email}`}>{cls.teacher_email}</a>}
+                </>
+              )}
+            </Field>
+            <Field label="Office hours">
+              {officeHours.length > 0 && officeHours.map((p) => (
+                <span key={p.id} className="line">{days(p)} {hours(p)}{p.location && <span className="muted">, {p.location}</span>}</span>
+              ))}
+            </Field>
+            <Field label="Runs">{semesterDates(cls)}</Field>
+            <div className="field syllabus-field">
+              <span className="field-label">Syllabus</span>
+              <span className="field-value">
+                {syllabusUrl && (
+                  <a href={syllabusUrl} target="_blank" rel="noreferrer" className="syllabus-link">{cls.syllabus_path!.split('/').pop()}</a>
+                )}
+                <SyllabusUpload classId={cls.id} hasFile={!!cls.syllabus_path} onUploaded={load} />
+              </span>
+            </div>
           </div>
         </aside>
 
