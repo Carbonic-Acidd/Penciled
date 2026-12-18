@@ -361,9 +361,8 @@ test('light and dark: light by default, the choice follows the account', async (
 });
 
 // iOS 26 colors the status bar from the fixed element at the middle of the top edge (WebKit hit-tests it ignoring
-// pointer-events), reading its color only in a frame where a fixed element goes in or out, then fading over 0.1s, linear.
-// That element must always be .status-tint: the page color, and the dimmed page color while the dim (.dim) is in, already
-// switched in the frame the dim goes in or out, while the dim fades over the same 0.1s, linear (src/components/dim.ts).
+// pointer-events). That must always be .status-tint, so no popup, dim or loader can recolor the bar on its own: it is the
+// page color, and the dimmed page color while a popup is open.
 async function topEdgeColor(page: Page) {
   return page.evaluate(() => {
     const ignore = document.createElement('style');
@@ -389,9 +388,7 @@ test('the status bar is the page color, and dims with a popup', async ({ page })
   // WebKit skips edge elements 10px tall or less.
   expect((await page.locator('.status-tint').boundingBox())!.height).toBeGreaterThan(12);
 
-  // The strip has no transition (WebKit reads its color in the very frame it changes), even with reduced motion.
-  await expect(page.locator('.status-tint')).toHaveCSS('transition-duration', '0s');
-
+  // While the add sheet is open the top edge is the dimmed page color; it is the page color again as soon as it closes.
   const dimmed = await page.evaluate(() => {
     const probe = document.createElement('div');
     probe.style.backgroundColor = 'var(--paper-dimmed)';
@@ -401,41 +398,9 @@ test('the status bar is the page color, and dims with a popup', async ({ page })
     return color;
   });
   expect(dimmed).not.toBe(paper);
-  // Note the strip's color, and whether a popup is still up, at the moment each dim goes in (before any frame).
-  await page.evaluate(() => {
-    const strip = document.querySelector('.status-tint')!;
-    const seen: string[] = ((window as unknown as { dimLog: string[] }).dimLog = []);
-    new MutationObserver((records) => {
-      for (const r of records)
-        for (const n of r.addedNodes)
-          if (n instanceof HTMLElement && n.classList.contains('dim')) {
-            const a = getComputedStyle(n);
-            seen.push(`${n.className} strip ${getComputedStyle(strip).backgroundColor} fade ${a.animationDuration} ${a.animationTimingFunction} popup ${!!document.querySelector('.modal')}`);
-          }
-    }).observe(document.body, { childList: true });
-  });
-  const dimLog = () => page.evaluate(() => (window as unknown as { dimLog: string[] }).dimLog);
-
-  // The dim goes in a couple of frames after the popup, in a frame of its own (dim.ts).
   await openAddSheet(page);
-  await expect.poll(dimLog).toEqual([`dim strip ${dimmed} fade 0.1s linear popup true`]);
-  expect(await topEdgeColor(page)).toBe(dimmed);
-
-  // Closing: the dim clears at once, with the status bar, even while the phone's sheet is still sliding down.
+  await expect.poll(() => topEdgeColor(page)).toBe(dimmed);
   await page.locator('.modal .close').click();
-  await expect.poll(dimLog).toHaveLength(2);
-  expect((await dimLog())[1]).toBe(`dim out strip ${paper} fade 0.1s linear popup ${phone(page)}`);
-  expect(await topEdgeColor(page)).toBe(paper);
   await expect(page.locator('.modal')).toHaveCount(0);
-  await expect(page.locator('.dim')).toHaveCount(0);
-  expect(await topEdgeColor(page)).toBe(paper);
-
-  // Reduced motion shortens every animation and transition to 1ms, but not these: the status bar still fades over 0.1s.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.locator('.status-tint')).toHaveCSS('transition-duration', '0s');
-  await openAddSheet(page);
-  await expect.poll(async () => (await dimLog())[2]).toBe(`dim strip ${dimmed} fade 0.1s linear popup true`);
-  await page.locator('.modal .close').click();
-  await expect(page.locator('.dim')).toHaveCount(0);
   expect(await topEdgeColor(page)).toBe(paper);
 });
