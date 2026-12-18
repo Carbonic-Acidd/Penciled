@@ -163,6 +163,26 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   });
 
+  if (phone(page)) {
+    await test.step('phone: the scratch pad types on the notebook keyboard and sits above it', async () => {
+      await page.getByRole('button', { name: 'Scratch pad' }).tap();
+      const pad = page.getByRole('dialog').getByLabel('Scratch pad');
+      const keys = page.locator('.phone-keys');
+      await expect(keys).toBeVisible();
+      await expect(pad).toHaveAttribute('inputmode', 'none');
+      const before = await pad.inputValue();
+      for (const k of ['space', 'z', 'q', 'add', 'j']) await keys.locator(`[data-k="${k}"], [data-ch="${k}"]`).tap();
+      await expect(pad).toHaveValue(new RegExp(`^${before.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} zq\\nJ$`));
+      await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved');
+      const padBottom = (await pad.boundingBox())!.y + (await pad.boundingBox())!.height;
+      expect(padBottom).toBeLessThanOrEqual((await keys.boundingBox())!.y);
+      await pad.fill(before);
+      await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved');
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
+      await expect(keys).toHaveCount(0);
+    });
+  }
+
   if (!phone(page)) {
     await test.step('N opens the add sheet, Escape closes it', async () => {
       await page.keyboard.press('n');

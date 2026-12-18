@@ -27,9 +27,15 @@ test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) =>
     await page.locator('.fab').click();
     await page.getByLabel('Quick add').fill('Generate club meeting Wednesday 7pm in Curry');
     await page.getByLabel('Quick add').press('Enter');
-    await expect(page.locator('.toast')).toContainText('Added Generate club meeting · Wed 7pm–8pm · Curry');
+    await expect(page.locator('.toast')).toContainText('Added Generate club meeting at Curry Wed 7–8pm');
+    // The seed already has past club meetings; Undo takes away just the new one.
+    const meetings = page.locator('[data-item-id]', { hasText: 'Generate club meeting' });
+    await expect(meetings).not.toHaveCount(0);
+    const withNew = await meetings.count();
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
-    await expect(page.locator('.toast')).toContainText('Removed.');
+    // Undo erases the new item off the calendar (no message): the toast goes and so does the item.
+    await expect(page.locator('.toast')).toHaveCount(0);
+    await expect(meetings).toHaveCount(withNew - 1);
   });
 
   await test.step('Sync now puts Canvas items in the review list, not the calendar', async () => {
