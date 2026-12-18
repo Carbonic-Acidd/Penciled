@@ -17,7 +17,8 @@ permissions:
 jobs:
   # Branch protection requires this job by its name: "check".
   check:
-    runs-on: ubuntu-latest
+    # Pinned: on the ubuntu-26.04 image, something already holds Supabase's database port (54322).
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       # Integration tests fail instead of skipping if local Supabase didn't start.
