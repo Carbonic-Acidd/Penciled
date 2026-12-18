@@ -174,7 +174,9 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
       await expect(pad).toHaveAttribute('inputmode', 'none');
       const before = await pad.inputValue();
       for (const k of ['space', 'z', 'q', 'add', 'j']) await keys.locator(`[data-k="${k}"], [data-ch="${k}"]`).tap();
-      await expect(pad).toHaveValue(new RegExp(`^${before.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} zq\\nJ$`));
+      // After a sentence end the keyboard capitalizes the next letter, like iOS.
+      const zq = /[.!?]$/.test(before) ? 'Zq' : 'zq';
+      await expect(pad).toHaveValue(new RegExp(`^${before.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${zq}\\nJ$`));
       await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved');
       const padBottom = (await pad.boundingBox())!.y + (await pad.boundingBox())!.height;
       expect(padBottom).toBeLessThanOrEqual((await keys.boundingBox())!.y);
@@ -359,7 +361,8 @@ test('light and dark: light by default, the choice follows the account', async (
 });
 
 // iOS 26 colors the status bar from the fixed element at the middle of the top edge (WebKit hit-tests it ignoring
-// pointer-events). That must always be .status-tint, in the page color, so no popup, dim or loader can recolor the bar.
+// pointer-events). That must always be .status-tint, so no popup, dim or loader can recolor the bar on its own: it is the
+// page color, and the dimmed page color while a popup is open.
 async function topEdgeColor(page: Page) {
   return page.evaluate(() => {
     const ignore = document.createElement('style');
@@ -371,7 +374,7 @@ async function topEdgeColor(page: Page) {
   });
 }
 
-test('the status bar color never changes with popups', async ({ page }) => {
+test('the status bar is the page color, and dims with a popup', async ({ page }) => {
   await signIn(page);
   const paper = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(await topEdgeColor(page)).toBe(paper);
@@ -385,11 +388,19 @@ test('the status bar color never changes with popups', async ({ page }) => {
   // WebKit skips edge elements 10px tall or less.
   expect((await page.locator('.status-tint').boundingBox())!.height).toBeGreaterThan(12);
 
-  // While the add sheet opens, stays open and closes, the top edge keeps the page color.
+  // While the add sheet is open the top edge is the dimmed page color; it is the page color again as soon as it closes.
+  const dimmed = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'var(--paper-dimmed)';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+  expect(dimmed).not.toBe(paper);
   await openAddSheet(page);
-  expect(await topEdgeColor(page)).toBe(paper);
+  await expect.poll(() => topEdgeColor(page)).toBe(dimmed);
   await page.locator('.modal .close').click();
-  expect(await topEdgeColor(page)).toBe(paper);
   await expect(page.locator('.modal')).toHaveCount(0);
   expect(await topEdgeColor(page)).toBe(paper);
 });
