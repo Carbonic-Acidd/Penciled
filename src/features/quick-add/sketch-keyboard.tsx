@@ -681,7 +681,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
   ro.observe(box);
   // The sheet slides up as it opens (fab-morph.ts); measure again once it has settled.
   const settle = () => !presses.size && measure();
-  timers.push(window.setTimeout(settle, 0), window.setTimeout(settle, 700));
+  timers.push(window.setTimeout(settle, 0), window.setTimeout(settle, 800));
   measure();
   refresh();
 

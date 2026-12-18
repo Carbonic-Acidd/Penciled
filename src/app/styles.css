@@ -229,8 +229,14 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 .tag.warn { background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
 .color-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--ink-faint)); flex: none; }
 
-/* Squiggle loader: the logo's graphite squiggle draws itself; hidden for the first 300ms so quick loads show nothing. */
-.squiggle { display: grid; place-items: center; gap: 6px; padding: 48px 16px; color: var(--ink-soft); font-size: var(--text-sm); animation: fade 1ms 300ms both; }
+/* Squiggle loader: the logo's graphite squiggle draws itself; hidden for the first 300ms so quick loads show nothing.
+   It sits in the middle of the screen (on a laptop, the middle of the page beside the sidebar). */
+.squiggle {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  display: grid; place-content: center; justify-items: center; gap: 6px;
+  color: var(--ink-soft); font-size: var(--text-sm); animation: fade 1ms 300ms both;
+}
+@media (min-width: 760px) { .app .squiggle { left: var(--sidebar-w); } }
 .squiggle svg { width: 72px; height: 24px; stroke: var(--graphite); stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 120; animation: squiggle 1.1s var(--ease-draw) infinite; }
 @keyframes squiggle { 0% { stroke-dashoffset: 120; } 55% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -120; } }
 
@@ -909,7 +915,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .added-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; animation: draw-tick var(--dur) var(--ease-draw) 120ms both; }
 @keyframes blob-pop { from { transform: scale(0.3) rotate(-30deg); } }
 /* Laptop: the + turns into a × while the sheet is open, and the sheet's × arrives turning. Phone: the + itself becomes
-   the sheet's × and travels with it (fab-morph.ts), so it is hidden while the sheet is open. */
+   the sheet's × and pulls the sheet up with it (fab-morph.ts), so it is hidden while the sheet is open. */
 .add-anything .plus .icon { transition: transform var(--dur-slow) cubic-bezier(0.3, 1.5, 0.5, 1); }
 .add-anything.open .plus .icon { transform: rotate(135deg); }
 .fab.open { visibility: hidden; }
