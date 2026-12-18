@@ -1,4 +1,4 @@
-import { UNCLEAR_MESSAGE, type QuickAddDonePlan, type QuickAddParse, type QuickAddPlan, type QuickAddResult } from '../../shared/quick-add.js';
+import { TEST_SUMMARY, UNCLEAR_MESSAGE, type QuickAddDonePlan, type QuickAddParse, type QuickAddPlan, type QuickAddResult, type QuickAddTestResult } from '../../shared/quick-add.js';
 import { classOccurrences } from '../../shared/recurrence.js';
 import { daysBetween, todayIn, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
@@ -123,6 +123,12 @@ async function planDone(db: Db, userId: string, text: string, parsed: QuickAddPa
   const { type, id, title, date, startsAt, perOccurrence } = pick;
   const label = type === 'class' ? shortName(title) : title;
   return { action: 'done', type, id, title, date, startsAt, perOccurrence, summary: summarize({ title: `Marked done: ${label}`, date }, today, tz) };
+}
+
+/** The Shortcut's "test": writes nothing, but sends the same push a real quick add would, so notifications get checked too. */
+export async function quickAddTest(userId: string): Promise<QuickAddTestResult> {
+  await getPushSender().send(userId, { title: TEST_SUMMARY, body: '', url: '/settings/shortcut' });
+  return { action: 'test', summary: TEST_SUMMARY };
 }
 
 /**
