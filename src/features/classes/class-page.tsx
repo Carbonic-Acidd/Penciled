@@ -85,6 +85,8 @@ export function ClassPage({ id }: { id: string }) {
   if (error) return <div className="page"><p className="error">{error}</p></div>;
   if (!cls || !tz) return <Squiggle />;
   const { code, title } = splitName(cls.name);
+  const titleHead = title.slice(0, title.lastIndexOf(' ') + 1);
+  const titleEnd = title.slice(titleHead.length);
   const meetings = cls.class_patterns.filter((p) => p.kind === 'meeting');
   const officeHours = cls.class_patterns.filter((p) => p.kind === 'office_hours');
   const todoCount = coursework.filter((w) => !w.is_completed).length;
@@ -100,13 +102,15 @@ export function ClassPage({ id }: { id: string }) {
 
       <div className="class-layout">
         <aside className="class-about" aria-label="About this class">
-          <div className="class-name-row">
-            <h1 className="class-title display">
-              {code && <span className="class-code">{code} </span>}
-              {title}
-            </h1>
-            <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
-          </div>
+          {/* Edit rides on the name's last word, so it follows the name however it wraps; the heading is named without it. */}
+          <h1 className="class-title display" aria-label={code ? `${code} ${title}` : title}>
+            {code && <span className="class-code">{code} </span>}
+            {titleHead}
+            <span className="class-title-end">
+              {titleEnd}
+              <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
+            </span>
+          </h1>
           <button type="button" className="about-toggle" aria-expanded={aboutOpen} aria-controls="class-details" onClick={() => setAboutOpen(!aboutOpen)}>
             {/* Folded, the meeting times (or the room) stand in for the details. With neither, or open, the label moves left. */}
             {!aboutOpen && (meetings.length > 0 || cls.location) && (

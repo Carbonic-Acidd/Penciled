@@ -1459,10 +1459,10 @@ code, .secret {
 /* Class page: details on the left (on top on phones), coursework on the right. */
 .class-bar { gap: 4px; }
 .class-bar .back-link { margin: 0 0 0 -6px; }
-/* Edit sits right after the class name. */
-.class-name-row { display: flex; align-items: flex-start; gap: 4px; }
-.class-name-row .icon-button { flex: none; margin-top: 18px; color: var(--ink-soft); }
-@media (hover: hover) { .class-name-row .icon-button:hover { color: var(--ink); } }
+/* Edit sits right after the class name's last word and never wraps onto a line of its own. */
+.class-title-end { display: inline-block; max-width: 100%; } /* one unit; a single over-long word can still break inside */
+.class-title .icon-button { margin: -6px 0 -6px 2px; vertical-align: middle; color: var(--ink-soft); }
+@media (hover: hover) { .class-title .icon-button:hover { color: var(--ink); } }
 .class-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 44px; align-items: start; }
 @media (min-width: 900px) { .class-layout { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
 .class-about, .class-details { display: flex; flex-direction: column; gap: 16px; }
