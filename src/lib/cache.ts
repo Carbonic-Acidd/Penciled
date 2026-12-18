@@ -223,6 +223,13 @@ export function subscribe(key: string, listener: () => void): () => void {
 
 export const read = <T,>(key: string): Snapshot<T> => (entries.get(key)?.snap ?? EMPTY) as Snapshot<T>;
 
+/** The most recently used key with data that passes `match` (a saved calendar month covering the week asked for). */
+export function findCached<T>(match: (key: string) => boolean): T | undefined {
+  let best: Entry | undefined;
+  for (const [k, e] of entries) if (e.json !== undefined && match(k) && (!best || e.usedAt > best.usedAt)) best = e;
+  return best?.snap.data as T | undefined;
+}
+
 /** A fetcher's error for a row that no longer exists: the cached copy is dropped rather than shown. */
 export const goneError = (message: string) => Object.assign(new Error(message), { gone: true });
 

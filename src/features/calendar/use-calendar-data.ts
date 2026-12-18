@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { addDays, zonedToUtc } from '../../../shared/time';
-import { useCached } from '../../lib/cache';
+import { findCached, NOT_SAVED, useCached } from '../../lib/cache';
 import { supabase } from '../../lib/supabase';
 import type { CalendarData } from './build-items';
 
@@ -31,5 +31,13 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
   // Moving to a range not loaded yet keeps the last one on screen until it arrives, so the grid doesn't blank.
   const [last, setLast] = useState<CalendarData | null>(null);
   if (data && data !== last) setLast(data);
-  return { data: data ?? last, error, reload };
+  // Offline, a range never saved itself (today's week or day, opened the next morning) draws from a saved range that
+  // covers it: the month around it has every item the week needs.
+  const covering = !data && error === NOT_SAVED
+    ? findCached<CalendarData>((k) => {
+      const [group, zone, f, t] = k.split(':');
+      return group === 'calendar' && zone === tz && f <= from && t >= to;
+    })
+    : undefined;
+  return { data: data ?? covering ?? last, error: covering ? null : error, reload };
 }

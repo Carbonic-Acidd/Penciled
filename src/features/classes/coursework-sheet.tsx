@@ -5,6 +5,7 @@ import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
+import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 
@@ -14,6 +15,8 @@ const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', e
 export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'coursework'>; color: string; tz: string; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Offline it still opens (from the saved class page), but nothing on it can change.
+  const offline = !useOnline();
   const start = new Date(work.due_at);
   const when = work.duration_minutes
     ? `${formatDateTime(start, tz)} – ${formatTime(new Date(start.getTime() + work.duration_minutes * 60_000), tz)}`
@@ -49,12 +52,13 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
         <Field label="Details">{work.details}</Field>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
-        <button type="button" className={`btn block done-btn${work.is_completed ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
+        <button type="button" className={`btn block done-btn${work.is_completed ? '' : ' primary'}`} disabled={busy || offline} onClick={toggleDone}>
           <Icon name="check" />{work.is_completed ? 'Mark not done' : 'Mark done'}
         </button>
         <div className="secondary">
-          <button type="button" className="btn" disabled={busy} onClick={() => navigate(`/coursework/${work.id}`)}><Icon name="edit" size={18} />Edit</button>
+          <button type="button" className="btn" disabled={busy || offline} onClick={() => navigate(`/coursework/${work.id}`)}><Icon name="edit" size={18} />Edit</button>
           {work.canvas_url && <a className="btn" href={work.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}
         </div>
       </div>

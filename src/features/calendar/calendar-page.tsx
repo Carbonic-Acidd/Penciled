@@ -89,8 +89,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     // Mostly sideways only: a slightly slanted scroll must not change the month.
     if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(view, step(view, anchor, dx < 0 ? 1 : -1));
   };
-  const toggle = (type: string) =>
-    void updateProfile({ hidden_types: hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type] });
+  const showTypes = (hidden_types: string[]) => void updateProfile({ hidden_types }).catch((e: Error) => setToast({ text: isOnline() ? `Couldn’t save that. ${e.message}` : OFFLINE_EDIT }));
+  const toggle = (type: string) => showTypes(hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type]);
   const open = (i: CalendarItem) => setSelectedKey(i.key);
   const closeToast = useCallback(() => setToast(null), []);
 
@@ -212,7 +212,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {hidden.length > 0 && (
         <p className="hidden-note">
           Hiding {hidden.map((t) => TYPE_LABELS[t].toLowerCase()).join(', ')}
-          <button type="button" className="text-button" onClick={() => void updateProfile({ hidden_types: [] })}>Show all</button>
+          <button type="button" className="text-button" onClick={() => showTypes([])}>Show all</button>
         </p>
       )}
       {error && <p className="error">{error}</p>}

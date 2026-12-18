@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
+import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 
@@ -13,6 +14,8 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Phones type on the app's notebook keyboard (src/app/phone-keyboard.tsx); set here too, since the pad opens focused.
   const ownKeys = useMediaQuery(OWN_KEYS);
+  // Offline the note can be read (from the saved copy) but not changed: the change couldn't be saved.
+  const offline = !useOnline();
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -36,7 +39,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     // Flush a pending save rather than drop it.
     if (status === 'saving') {
       clearTimeout(timer.current);
-      void updateProfile({ scratch_pad: text });
+      updateProfile({ scratch_pad: text }).catch(() => {});
     }
     setOpen(false);
   }
@@ -59,9 +62,10 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
             // Start typing after the existing note, not before it.
             onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
             value={text}
+            readOnly={offline}
             onChange={(e) => change(e.target.value)}
           />
-          <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved. Check your connection.' : 'Saved'}</p>
+          <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved. Check your connection.' : offline ? OFFLINE_EDIT : 'Saved'}</p>
         </Modal>
       )}
     </>

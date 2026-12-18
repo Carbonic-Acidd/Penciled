@@ -50,6 +50,20 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   await expect(page.locator('.month .bar')).toHaveCount(bars);
   await expect(page.locator('.page.sketching')).toHaveCount(0);
 
+  // This week was never opened, but the saved month covers it.
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await expect(page).toHaveURL(/view=week/);
+  await expect(page.locator('.agenda-day').first()).toBeVisible();
+  await expect(page.getByText('isn’t saved on this device')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  await expect(page.locator('.month .bar')).toHaveCount(bars);
+
+  // The scratch pad can be read, not changed: the change couldn't be saved.
+  await page.getByRole('button', { name: 'Scratch pad' }).click();
+  await expect(page.getByRole('textbox', { name: 'Scratch pad' })).toHaveAttribute('readonly', '');
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('You’re offline. Editing comes back when you are.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+
   // A quick add waits on the device, and says so.
   await page.locator('.fab').click();
   await page.getByLabel('Quick add').fill(`${TITLE} tomorrow at noon`);

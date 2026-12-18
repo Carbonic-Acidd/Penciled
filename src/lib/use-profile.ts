@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { Tables, TablesUpdate } from '../../shared/database.types';
 import { read, revalidate, setCached, useCached } from './cache';
+import { isOnline, OFFLINE_EDIT } from './online';
 import { nudgeStatusBar } from './status-bar';
 import { supabase } from './supabase';
 
@@ -38,13 +39,22 @@ export function useProfileTheme(): void {
   useEffect(() => void (theme && applyTheme(theme)), [theme]);
 }
 
+/**
+ * Changes the profile everywhere at once, then saves it. Offline it changes nothing and throws OFFLINE_EDIT (the
+ * saved copy on the device must never hold a change the server doesn't have); a failed save puts the old values back.
+ */
 export async function updateProfile(changes: TablesUpdate<'profiles'>): Promise<void> {
+  if (!isOnline()) throw new Error(OFFLINE_EDIT);
   if (!read<Profile>(KEY).data) await revalidate(KEY);
   const current = read<Profile>(KEY).data;
   if (!current) throw new Error('Couldn’t load your settings.');
+  const before = Object.fromEntries(Object.keys(changes).map((k) => [k, current[k as keyof Profile]]));
   setCached<Profile>(KEY, (p) => ({ ...p!, ...changes }));
   const { error } = await supabase.from('profiles').update(changes).eq('user_id', current.user_id);
-  if (error) throw error;
+  if (error) {
+    setCached<Profile>(KEY, (p) => ({ ...p!, ...before }));
+    throw new Error(isOnline() ? error.message : OFFLINE_EDIT);
+  }
   // A refetch that started before the save landed may have brought the old values back: put the change on top again.
   setCached<Profile>(KEY, (p) => ({ ...p!, ...changes }));
 }

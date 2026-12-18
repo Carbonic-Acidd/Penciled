@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCache, goneError, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
+import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
 import { isOnline, trackedFetch } from './online';
 
 /** The device storage, as a Map. */
@@ -191,6 +191,18 @@ describe('saved on the device', () => {
     await tick();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(read('class:1').data).toBe('fresh');
+  });
+
+  it('finds a saved range that covers one never saved itself', async () => {
+    show('calendar:tz:2026-11-29:2027-01-02', async () => 'december', { keep: 3 });
+    show('calendar:tz:2026-10-25:2026-12-05', async () => 'november', { keep: 3 });
+    await tick();
+    const covers = (from: string, to: string) => (k: string) => {
+      const [, , f, t] = k.split(':');
+      return f <= from && t >= to;
+    };
+    expect(findCached(covers('2026-12-13', '2026-12-19'))).toBe('december');
+    expect(findCached(covers('2027-01-10', '2027-01-16'))).toBeUndefined();
   });
 
   it('a deleted class drops its copy instead of showing it', async () => {

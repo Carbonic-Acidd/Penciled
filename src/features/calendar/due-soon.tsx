@@ -32,10 +32,13 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
     if (error) throw error;
     return data as Due[];
   }, [tz, today]);
-  // Shared cache, saved on the device for offline (today's list only).
-  const loaded = useCached(tz ? `due-soon:${tz}:${today}` : null, load, { keep: 1 }).data;
+  // Shared cache, saved on the device for offline. One key whatever the day, so opening offline the next morning
+  // still finds the list; it's narrowed to today's window here (and refetched once the app is back online).
+  const loaded = useCached(tz ? `due-soon:${tz}` : null, load, { keep: 1 }).data;
   const gone = useHiddenItems();
-  const items = loaded && loaded.filter((i) => !gone.has(i.id));
+  const from = tz && zonedToUtc(addDays(today!, -OVERDUE_DAYS), '00:00', tz).toISOString();
+  const until = tz && zonedToUtc(addDays(today!, AHEAD_DAYS + 1), '00:00', tz).toISOString();
+  const items = loaded && loaded.filter((i) => !gone.has(i.id) && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
 
   if (!tz || !today || !items) return null;
   const now = new Date();

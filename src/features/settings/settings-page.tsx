@@ -6,6 +6,7 @@ import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
 import { erase } from '../../lib/erase';
+import { isOnline } from '../../lib/online';
 import { signOut } from '../../lib/sign-out';
 import { supabase } from '../../lib/supabase';
 import { updateProfile, useProfile } from '../../lib/use-profile';
@@ -102,10 +103,16 @@ export function SettingsPage() {
   const { colors, remove } = useSavedColors();
   const [email, setEmail] = useState('');
   const [themeError, setThemeError] = useState('');
+  const [zoneError, setZoneError] = useState('');
+  const failed = (e: Error) => (isOnline() ? 'Couldn’t save this. Check your connection and try again.' : e.message);
   function setTheme(theme: 'light' | 'dark') {
     setThemeError('');
-    // updateProfile applies it right away; a failed save leaves it on here and says so.
-    updateProfile({ theme }).catch(() => setThemeError('Couldn’t save this to your account, so it only applies here for now. Try again later.'));
+    // updateProfile applies it right away; a failed save (or offline) puts it back and says so.
+    updateProfile({ theme }).catch((e: Error) => setThemeError(failed(e)));
+  }
+  function setZone(timezone: string) {
+    setZoneError('');
+    updateProfile({ timezone }).catch((e: Error) => setZoneError(failed(e)));
   }
   // From the saved session, not the server, so it shows offline too.
   useEffect(() => void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? '')), []);
@@ -147,7 +154,7 @@ export function SettingsPage() {
           {themeError && <p className="error" role="alert">{themeError}</p>}
           <label className="pref-row">
             <span className="pref-label">Time zone</span>
-            <select value={profile.timezone} onChange={(e) => void updateProfile({ timezone: e.target.value })}>
+            <select value={profile.timezone} onChange={(e) => setZone(e.target.value)}>
               <optgroup label="Suggested">
                 {[...new Set([profile.timezone, deviceZone])].map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
               </optgroup>
@@ -156,6 +163,7 @@ export function SettingsPage() {
               </optgroup>
             </select>
           </label>
+          {zoneError && <p className="error" role="alert">{zoneError}</p>}
           <NotificationSettings />
           <div className="pref-item">
             <div className="pref-row">

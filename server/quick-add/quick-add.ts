@@ -137,7 +137,6 @@ export function typedNow(typedAt: string | undefined, now = new Date()): Date {
  * Carry out one sentence for `userId` immediately (quick adds skip review): add the item, or mark the matched one done.
  * `push` sends the confirmation notification; the in-app bar turns it off since it shows a toast.
  */
-
 export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true } = {}): Promise<QuickAddResult> {
   const plan = await planQuickAdd(db, userId, text, { now });
   const { title, date, summary } = plan;
