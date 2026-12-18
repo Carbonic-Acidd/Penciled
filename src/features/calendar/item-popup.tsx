@@ -5,6 +5,7 @@ import { Modal } from '../../components/modal';
 import { eraseItem } from '../../lib/erase';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
+import { todayIn } from '../../../shared/time';
 import { Link, navigate } from '../../lib/router';
 import type { CalendarItem } from './build-items';
 import { canUndoQuickAdd, undoQuickAdd } from './actions';
@@ -120,6 +121,12 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
         <div className="secondary">
           {item.type === 'class' && (
             <button type="button" className="btn" onClick={() => navigate(`/classes/${item.itemId}`)}><Icon name="book" size={18} />Open class</button>
+          )}
+          {item.type === 'class' && item.time && item.cls && item.cls.end_date >= todayIn(tz) && (
+            // An exam or quiz in this meeting takes its place: the form opens with the meeting picked.
+            <button type="button" className="btn" disabled={locked} onClick={() => navigate(`/coursework/new?class=${item.itemId}&date=${item.date}&time=${item.time}&kind=exam`)}>
+              <Icon name="plus" size={18} />Exam or quiz
+            </button>
           )}
           <button type="button" className="btn" disabled={locked} onClick={() => navigate(editPath)}><Icon name="edit" size={18} />Edit</button>
           {cw?.canvas_url && <a className="btn" href={cw.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}

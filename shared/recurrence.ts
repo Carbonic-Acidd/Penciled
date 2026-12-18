@@ -35,6 +35,8 @@ export type Occurrence = {
   startsAt: Date;
   endsAt: Date;
   location?: string | null;
+  /** The class meeting pattern it comes from. */
+  patternId?: string;
   /** Class meetings: local start time "HH:MM", which with `date` names the meeting (per-meeting completion key). */
   time?: string;
 };
@@ -55,6 +57,7 @@ export function classOccurrences(cls: RecurringClass, from: string, to: string, 
         startsAt: zonedToUtc(date, p.start_time, tz),
         endsAt: zonedToUtc(date, p.end_time, tz),
         location: p.location,
+        patternId: p.id,
         time: p.start_time.slice(0, 5),
       });
     }

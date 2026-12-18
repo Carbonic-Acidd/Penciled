@@ -1,6 +1,7 @@
 import { useCallback, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Tables } from '../../../shared/database.types';
+import { importKeepsTime, snapToMeeting, timeChanged } from '../../../shared/replace-class';
 import type { ReviewResult } from '../../../shared/review';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
@@ -18,6 +19,7 @@ import { useProfile } from '../../lib/use-profile';
 
 type Item = Tables<'review_items'> & { classes: { name: string; color: string } | null };
 type P = Record<string, unknown>;
+type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
 // One user action's decisions, so the toast can undo all of them; `title` names a single decided item.
 type Step = { approved: number; rejected: number; ids: string[]; title?: string };
@@ -38,13 +40,19 @@ function UnmatchedNote({ n }: { n: number }) {
   );
 }
 
-function Summary({ item, tz }: { item: Item; tz: string }) {
+/** `item.payload` is the edited payload while editing; `original` the one queued. */
+function Summary({ item, original, tz, classes }: { item: Item; original: P; tz: string; classes: ClassRow[] }) {
   const p = item.payload as P;
   const prev = item.previous as P | null;
   const due = (v: unknown) => formatDateTime(new Date(String(v)), tz);
   switch (item.kind) {
     case 'coursework_new':
-    case 'coursework_change':
+    case 'coursework_change': {
+      // Show where approving will put it: an exam or quiz on a class day takes the class's slot (server/review/apply.ts).
+      const cls = classes.find((c) => c.id === (p.class_id ?? item.class_id));
+      const keepTime = timeChanged(original.due_at, p.due_at, tz) || importKeepsTime(item.source, p, tz);
+      const slot = cls && snapToMeeting({ kind: String(p.kind), due_at: String(p.due_at), duration_minutes: (p.duration_minutes as number | null) ?? null }, { ...cls, patterns: cls.class_patterns }, tz, keepTime);
+      const when = slot ? slot.due_at : p.due_at;
       return (
         <>
           <span className="review-title">
@@ -52,11 +60,12 @@ function Summary({ item, tz }: { item: Item; tz: string }) {
             {prev && prev.title !== p.title && <span className="was"> was “{String(prev.title)}”</span>}
           </span>
           <span className="review-when">
-            {kindLabel(p.kind)}, {p.kind === 'exam' ? '' : 'due '}<strong>{due(p.due_at)}</strong>
-            {prev && prev.due_at !== p.due_at && <span className="was"> was {due(prev.due_at)}</span>}
+            {kindLabel(p.kind)}, {p.kind === 'exam' || slot ? '' : 'due '}<strong>{due(when)}</strong>{slot && ', in place of class'}
+            {prev && Date.parse(String(prev.due_at)) !== Date.parse(String(when)) && <span className="was"> was {due(prev.due_at)}</span>}
           </span>
         </>
       );
+    }
     case 'office_hours':
       return (
         <span className="review-when">
@@ -125,12 +134,12 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
   );
 }
 
-const NO_CLASSES: { id: string; name: string }[] = [];
+const NO_CLASSES: ClassRow[] = [];
 
 async function fetchReview() {
   const [r, c, u] = await Promise.all([
     supabase.from('review_items').select('*, classes(name, color)').eq('status', 'pending').order('created_at'),
-    supabase.from('classes').select('id, name').order('name'),
+    supabase.from('classes').select('id, name, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)').order('name'),
     supabase.from('canvas_courses').select('id', { count: 'exact', head: true }).is('class_id', null),
   ]);
   const failed = r.error ?? c.error ?? u.error;
@@ -325,7 +334,7 @@ export function ReviewPage() {
                       {tags.map((t) => <span key={t} className="tag">{t}</span>)}
                     </div>
                   )}
-                  <div className="review-summary" id={desc}><Summary item={{ ...item, payload: (edit ?? item.payload) as Item['payload'] }} tz={tz} /></div>
+                  <div className="review-summary" id={desc}><Summary item={{ ...item, payload: (edit ?? item.payload) as Item['payload'] }} original={item.payload as P} tz={tz} classes={classes} /></div>
                   {edit && <Editor item={item} tz={tz} classes={classes} value={edit} onChange={(v) => setEditing({ ...editing, [item.id]: v })} />}
                   <div className="actions">
                     {item.is_likely_duplicate ? (

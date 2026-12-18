@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { addDays, todayIn, zonedToUtc } from '../../shared/time';
+import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
@@ -172,6 +172,27 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Check Canvas now/ })).toBeVisible();
 });
 
+test('Inbox shows a Canvas quiz on a class day at the class’s time', async ({ page }) => {
+  // CS 3500 meets Mondays 11:45am–1:25pm; Canvas says the quiz is due 11:59pm.
+  let mon = addDays(todayIn('America/New_York'), 2);
+  while (weekdayOf(mon) !== 1) mon = addDays(mon, 1);
+  const key = 'canvas:e2e-class-day-quiz';
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', key);
+  await service.from('review_items').insert({
+    user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: 'c0000000-0000-0000-0000-000000000001', external_key: key, fingerprint: key,
+    payload: { title: 'E2E Quiz 9', kind: 'quiz', class_id: 'c0000000-0000-0000-0000-000000000001', due_at: zonedToUtc(mon, '23:59', 'America/New_York').toISOString() },
+  });
+  try {
+    await signIn(page);
+    await page.getByRole('link', { name: /^Inbox/ }).first().click();
+    const card = page.locator('.review-item', { hasText: 'E2E Quiz 9' });
+    await expect(card).toContainText(/Quiz, Mon, \w+ \d+, 11:45\s?am, in place of class/);
+    await expect(card).not.toContainText('11:59');
+  } finally {
+    await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', key);
+  }
+});
+
 test('settings, scratch pad and keyboard add', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   await signIn(page);
@@ -286,6 +307,91 @@ test('week view: 11:59pm work stays on its day, overnight and multi-day events',
   } finally {
     await cleanWork();
     await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  }
+});
+
+test('a quiz in class takes the class’s place; deleting it brings the class back', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());
+  await cleanWork();
+  // The next day MATH 2331 meets (Mon/Wed/Thu 10:30–11:35); the quiz says 10:40, a time inside class.
+  const MATH_ID = 'c0000000-0000-0000-0000-000000000002';
+  let day = addDays(todayIn(NY), 1);
+  while (![1, 3, 4].includes(weekdayOf(day))) day = addDays(day, 1);
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: `${WORK} quiz`, due_at: zonedToUtc(day, '10:40', NY).toISOString(), source: 'manual' });
+  try {
+    await signIn(page);
+    await page.goto(`/?view=day&date=${day}`);
+    const item = (text: string) => page.locator('.hg-block, .agenda-item', { hasText: text }); // laptop grid, phone list
+    const slot = /10:30am.*11:35am/;
+    const quiz = item(`${WORK} quiz`);
+    await expect(quiz).toContainText(slot);
+    await expect(item('MATH 2331')).toHaveCount(0);
+    await expect(item('CS 3500').first()).toBeVisible(); // other classes stay
+
+    await quiz.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('button', { name: /Delete quiz/ }).click();
+    await expect(page).not.toHaveURL(/\/coursework\//);
+    await page.goto(`/?view=day&date=${day}`);
+    await expect(item('MATH 2331')).toContainText(slot);
+    await expect(item(`${WORK} quiz`)).toHaveCount(0);
+  } finally {
+    await cleanWork();
+  }
+});
+
+test('manual exam or quiz: pick a class meeting, or start from the class on the calendar', async ({ page }) => {
+  await cleanWork();
+  const MATH_ID = 'c0000000-0000-0000-0000-000000000002'; // Mon/Wed/Thu 10:30–11:35
+  let day = todayIn(NY);
+  while (![1, 3, 4].includes(weekdayOf(day))) day = addDays(day, 1);
+  const stored = async (title: string) => (await service.from('coursework').select('due_at, duration_minutes').eq('user_id', DEV_USER_ID).eq('title', title).single()).data!;
+  const item = (text: string) => page.locator('.hg-block, .agenda-item', { hasText: text }); // laptop grid, phone list
+  try {
+    await signIn(page);
+    // On a class day, an exam's untouched time is the class's.
+    await page.goto(`/coursework/new?class=${MATH_ID}&date=${day}`);
+    await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Exam' }).click();
+    await expect(page.getByLabel('Start time')).toHaveValue('10:30');
+    // Clearing the date (or typing half of it) leaves the form standing.
+    await page.getByLabel('Exam date').fill('');
+    await expect(page.getByRole('heading', { level: 1, name: 'New coursework' })).toBeVisible();
+    await page.getByLabel('Exam date').fill(day);
+    await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Assignment' }).click();
+    await expect(page.getByLabel('Due time')).toHaveValue('23:59');
+
+    // The form: a quiz for MATH 2331, then the first of its coming meetings.
+    await page.goto(`/coursework/new?class=${MATH_ID}`);
+    await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Quiz' }).click();
+    const meetings = page.getByRole('group', { name: 'In place of class' });
+    await meetings.getByRole('button').first().click();
+    await expect(meetings.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Due time')).toHaveValue('10:30');
+    await page.getByLabel('Title').fill(`${WORK} quiz`);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/coursework\//);
+    expect(new Date((await stored(`${WORK} quiz`)).due_at).getTime()).toBe(zonedToUtc(day, '10:30', NY).getTime());
+    await page.goto(`/?view=day&date=${day}`);
+    await expect(item(`${WORK} quiz`)).toContainText(/10:30am.*11:35am/);
+    await expect(item('MATH 2331')).toHaveCount(0);
+    await cleanWork();
+
+    // The calendar: the class's sheet opens the form with that meeting picked; a time typed inside class still takes it.
+    await page.reload();
+    await item('MATH 2331').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Exam or quiz' }).click();
+    await expect(page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Exam' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Start time')).toHaveValue('10:30');
+    await expect(page.getByLabel('Length (minutes)')).toHaveValue('65');
+    await page.getByLabel('Title').fill(`${WORK} exam`);
+    await page.getByLabel('Start time').fill('10:40');
+    await expect(page.getByRole('group', { name: 'In place of class' }).getByRole('button', { pressed: true })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/coursework\//);
+    const exam = await stored(`${WORK} exam`);
+    expect([new Date(exam.due_at).getTime(), exam.duration_minutes]).toEqual([zonedToUtc(day, '10:30', NY).getTime(), 65]);
+  } finally {
+    await cleanWork();
   }
 });
 
@@ -604,6 +710,48 @@ test('phone: opening the add sheet never scrolls the page behind it', async ({ p
   await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('dialog', { name: 'Add' })).toBeHidden();
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
+});
+
+test('a class that meets twice a day: a quiz in the 3pm meeting takes only that one', async ({ page }) => {
+  const NAME = 'E2E Twice Quiz Class';
+  const day = addDays(todayIn(NY), 1);
+  await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  const { data: cls, error } = await service.from('classes')
+    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
+    .select('id').single();
+  if (error) throw error;
+  await service.from('class_patterns').insert([
+    { user_id: DEV_USER_ID, class_id: cls.id, weekdays: [weekdayOf(day)], start_time: '09:00', end_time: '10:00' },
+    { user_id: DEV_USER_ID, class_id: cls.id, weekdays: [weekdayOf(day)], start_time: '15:00', end_time: '16:00' },
+  ]);
+  try {
+    await signIn(page);
+    await page.goto(`/?view=day&date=${day}`);
+    const meetings = page.getByRole('button', { name: new RegExp(`${NAME}(?! quiz)`) });
+    await expect(meetings).toHaveCount(2);
+    await meetings.last().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Exam or quiz' }).click();
+    // Both of that day's meetings are offered; the 3pm one is picked.
+    const chips = page.getByRole('group', { name: 'In place of class' });
+    await expect(chips.getByRole('button', { name: /, 9am$/ }).first()).toBeVisible();
+    await expect(chips.getByRole('button', { pressed: true })).toHaveText(/, 3pm$/);
+    await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Quiz' }).click();
+    await page.getByLabel('Title').fill(`${NAME} quiz`);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/coursework\//);
+
+    await page.goto(`/?view=day&date=${day}`);
+    await expect(page.getByRole('button', { name: new RegExp(`${NAME} quiz`) })).toBeVisible();
+    await expect(meetings).toHaveCount(1); // the 9am meeting
+    // "Canceled tomorrow" now marks only the 9am meeting: the 3pm one is the quiz.
+    await openAddSheet(page);
+    await page.getByLabel('Quick add').fill(`${NAME} class canceled tomorrow`);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(page.locator('.toast')).toContainText('Marked done');
+    await expect.poll(async () => (await service.from('occurrence_completions').select('occurrence_time').eq('class_id', cls.id)).data).toEqual([{ occurrence_time: '09:00:00' }]);
+  } finally {
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  }
 });
 
 test('a class that meets twice a day: Mark done (the main button) marks only the meeting tapped', async ({ page }) => {

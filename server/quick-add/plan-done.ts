@@ -1,5 +1,6 @@
 import type { QuickAddDonePlan, QuickAddParse } from '../../shared/quick-add.js';
 import { classOccurrences, eventOccurrences, type Occurrence, type RecurringClass, type RecurringEvent } from '../../shared/recurrence.js';
+import { replacesMeeting } from '../../shared/replace-class.js';
 import { addDays, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { Db } from '../supabase.js';
@@ -8,7 +9,7 @@ import { classMatchScore, rankClasses, withoutClassNumbers } from './match-class
 import { dateReadings, detectKind, isEmptyDoneTitle, normalizeWords, parseRule } from './parse-rule.js';
 
 export type CurrentClass = RecurringClass & { name: string };
-export type DoneCoursework = { id: string; title: string; kind: string; class_id: string; due_at: string; is_completed: boolean };
+export type DoneCoursework = { id: string; title: string; kind: string; class_id: string; due_at: string; is_completed: boolean; duration_minutes?: number | null };
 export type DoneEvent = RecurringEvent & { title: string; is_completed: boolean };
 export type DoneCompletion = { class_id: string | null; event_id: string | null; occurrence_date: string; occurrence_time?: string | null };
 
@@ -79,6 +80,9 @@ export function chooseDone(input: DoneInput): Candidate {
   const pastTense = PAST.test(text);
   const dateBonus = (date: string) => (!dates.length ? 0 : date === dates[0] ? 3 : dates.includes(date) ? 1.5 : 0);
   const isDone = (id: string, date: string) => input.completions.some((x) => (x.class_id ?? x.event_id) === id && x.occurrence_date === date);
+  // A meeting an exam or quiz took the place of isn't on the calendar, so there's nothing to cancel.
+  const takenBy = (cls: RecurringClass, o: Occurrence) => input.coursework.find((cw) => replacesMeeting({ ...cw, duration_minutes: cw.duration_minutes ?? null }, cls.id, o));
+  const meetingsOn = (cls: RecurringClass, date: string) => classOccurrences(cls, date, date, tz).filter((o) => !takenBy(cls, o));
   const meetingDone = (id: string, date: string, time: string) =>
     input.completions.some((x) => x.class_id === id && x.occurrence_date === date && !!x.occurrence_time && x.occurrence_time.slice(0, 5) === time);
   // Words that name the class ("statics", "diff eq", "3500") aren't expected in a coursework or event title.
@@ -150,7 +154,7 @@ export function chooseDone(input: DoneInput): Candidate {
   const vague = said.every((w) => STOP_WORDS.has(w) || WEAK_WORDS.has(w) || isSessionWord(w));
   let several = 0;
   if (!classes.length && session && vague && dates.length && kind === 'event') {
-    const meeting = (input.allClasses ?? []).filter((c) => c.end_date >= dates[0] && classOccurrences(c, dates[0], dates[0], tz).length);
+    const meeting = (input.allClasses ?? []).filter((c) => c.end_date >= dates[0] && meetingsOn(c, dates[0]).length);
     if (meeting.length === 1) classes.push(meeting[0]);
     several = meeting.length;
   }
@@ -163,20 +167,22 @@ export function chooseDone(input: DoneInput): Candidate {
     if (kind !== 'event' && !session) score -= 3;
     // A day said ("canceled Monday") means every meeting of the class that day; no day, just the meeting picked.
     const add = (o: Occurrence, bonus: number, wholeDay: boolean) => {
-      const times = wholeDay ? classOccurrences(cls, o.date, o.date, tz).map((m) => m.time!) : [o.time!];
+      const times = wholeDay ? meetingsOn(cls, o.date).map((m) => m.time!) : [o.time!];
       found.push({
         type: 'class', id: cls.id, title: cls.name, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: true, times,
         done: times.every((t) => meetingDone(cls.id, o.date, t)), score: score + bonus, full: true,
       });
     };
     if (dates.length) {
-      for (const date of dates) {
-        const o = classOccurrences(cls, date, date, tz)[0];
+      // The likeliest day's meetings are all exams or quizzes: say so (below) rather than pick the same day another week.
+      const taken = classOccurrences(cls, dates[0], dates[0], tz).length > 0 && !meetingsOn(cls, dates[0]).length;
+      for (const date of taken ? [] : dates) {
+        const o = meetingsOn(cls, date)[0];
         if (o) add(o, dateBonus(date), true);
       }
     } else {
       // No day said: the next meeting that hasn't ended ("cancel my diff eq class"), or in the past tense the last one that started.
-      const all = classOccurrences(cls, addDays(today, -7), addDays(today, 7), tz);
+      const all = classOccurrences(cls, addDays(today, -7), addDays(today, 7), tz).filter((x) => !takenBy(cls, x));
       const o = pastTense ? all.filter((x) => x.startsAt <= now).at(-1) : all.find((x) => x.endsAt > now);
       if (o) add(o, 0, false);
     }
@@ -243,6 +249,8 @@ export function chooseDone(input: DoneInput): Candidate {
 
   // The class was clearly meant but doesn't meet on the day said: say so rather than "couldn't find".
   const cls = classes[0];
+  const exam = cls && dates.length && (session || kind === 'event') ? classOccurrences(cls, dates[0], dates[0], tz).map((o) => takenBy(cls, o)).find(Boolean) : undefined;
+  if (exam) throw new HttpError(422, `${shortName(cls.name)} has ${exam.title} in place of class on ${dayLabel(dates[0])}, so nothing was marked done.`);
   if (cls && dates.length && (session || kind === 'event')) {
     throw new HttpError(422, `${shortName(cls.name)} doesn’t meet on ${dayLabel(dates[0])}, so nothing was marked done.`);
   }
@@ -304,7 +312,7 @@ export async function findDone(
   const from = sorted[0] ?? addDays(today, -7);
   const to = sorted.at(-1) ?? addDays(today, LOOK_AHEAD_DAYS);
   const [coursework, events, completions] = await Promise.all([
-    db.from('coursework').select('id, title, kind, class_id, due_at, is_completed').eq('user_id', userId)
+    db.from('coursework').select('id, title, kind, class_id, due_at, duration_minutes, is_completed').eq('user_id', userId)
       .gte('due_at', zonedToUtc(addDays(today, -180), '00:00', tz).toISOString())
       .lt('due_at', zonedToUtc(addDays(today, 365), '00:00', tz).toISOString()),
     db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, is_completed').eq('user_id', userId)

@@ -1,6 +1,7 @@
 import type { Tables } from '../../../shared/database.types';
 import { completionSet, isOccurrenceCompleted } from '../../../shared/completion';
-import { classOccurrences, eventOccurrences } from '../../../shared/recurrence';
+import { classOccurrences, eventOccurrences, type Occurrence } from '../../../shared/recurrence';
+import { replacedMeetings, slotSpan } from '../../../shared/replace-class';
 import { addDays, utcToZoned, zonedToUtc } from '../../../shared/time';
 
 export type ItemType = 'class' | 'event' | 'assignment' | 'quiz' | 'exam' | 'project';
@@ -26,7 +27,7 @@ export type CalendarItem = {
   /** Class meetings: local start time "HH:MM" (with `date`, the meeting's completion key). */
   time?: string;
   startsAt: Date;
-  /** null for due-time markers (assignments, quizzes, projects). */
+  /** null for due-time markers (assignments, quizzes, projects), unless a quiz takes a class meeting's place. */
   endsAt: Date | null;
   isMarker: boolean;
   isCompleted: boolean;
@@ -44,8 +45,21 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
   const classById = new Map(data.classes.map((c) => [c.id, c]));
   const items: CalendarItem[] = [];
 
+  // An exam or quiz in a class meeting takes its place (even when done, or when exams are filtered out):
+  // the meeting isn't drawn and the exam or quiz fills its slot.
+  const slotOf = new Map<string, Occurrence>();
+  const replaced = new Set<string>();
+  for (const cw of data.coursework) {
+    const cls = classById.get(cw.class_id);
+    const meetings = cls ? replacedMeetings({ ...cls, patterns: cls.class_patterns }, cw, tz) : [];
+    if (!meetings.length) continue;
+    slotOf.set(cw.id, slotSpan(meetings)!);
+    for (const m of meetings) replaced.add(`${cw.class_id}:${m.startsAt.toISOString()}`);
+  }
+
   for (const cls of data.classes) {
     for (const o of classOccurrences({ ...cls, patterns: cls.class_patterns }, from, to, tz)) {
+      if (replaced.has(`${cls.id}:${o.startsAt.toISOString()}`)) continue;
       items.push({
         key: `class:${cls.id}:${o.startsAt.toISOString()}`,
         type: 'class',
@@ -88,7 +102,8 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
     const date = utcToZoned(due, tz).date;
     if (date < from || date > to) continue;
     const cls = classById.get(cw.class_id);
-    const isMarker = cw.kind !== 'exam';
+    const slot = slotOf.get(cw.id);
+    const isMarker = cw.kind !== 'exam' && !slot;
     // Coursework never runs past midnight: an exam "due" 11:59pm ends with its day.
     const dayEnd = zonedToUtc(addDays(date, 1), '00:00', tz).getTime();
     items.push({
@@ -98,11 +113,11 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
       title: cw.title,
       color: cls?.color ?? DEFAULT_COLOR,
       date,
-      startsAt: due,
-      endsAt: isMarker ? null : new Date(Math.min(due.getTime() + (cw.duration_minutes ?? 60) * 60_000, dayEnd)),
+      startsAt: slot?.startsAt ?? due,
+      endsAt: slot?.endsAt ?? (isMarker ? null : new Date(Math.min(due.getTime() + (cw.duration_minutes ?? 60) * 60_000, dayEnd))),
       isMarker,
       isCompleted: cw.is_completed,
-      location: null,
+      location: slot ? slot.location || cls?.location || null : null,
       cls,
       coursework: cw,
     });
