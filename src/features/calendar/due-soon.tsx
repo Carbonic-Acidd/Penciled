@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
-import { useDataChanged } from '../../lib/data-events';
+import { useDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -19,7 +19,9 @@ const AHEAD_DAYS = 7;
  */
 export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const tz = useProfile()?.timezone;
-  const [items, setItems] = useState<Due[] | null>(null);
+  const [loaded, setItems] = useState<Due[] | null>(null);
+  const gone = useHiddenItems();
+  const items = loaded && loaded.filter((i) => !gone.has(i.id));
 
   const load = useCallback(async () => {
     if (!tz) return;
