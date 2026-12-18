@@ -250,9 +250,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       )}
       <p className="sr-only" role="status">{said}</p>
       {toast && (
-        <Toast onClose={closeToast} ms={6000}>
+        <Toast onClose={closeToast} undo={toast.undo && undoToast}>
           <span>{toast.text}</span>
-          {toast.undo && <button type="button" className="toast-action" onClick={undoToast}>Undo</button>}
         </Toast>
       )}
     </div>

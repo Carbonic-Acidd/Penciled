@@ -1,36 +1,15 @@
 import { UNCLEAR_MESSAGE, type QuickAddDonePlan, type QuickAddParse, type QuickAddPlan, type QuickAddResult } from '../../shared/quick-add.js';
-import { classOccurrences, eventOccurrences, type RecurringClass } from '../../shared/recurrence.js';
-import { addDays, daysBetween, todayIn, utcToZoned, zonedToUtc } from '../../shared/time.js';
+import { classOccurrences } from '../../shared/recurrence.js';
+import { daysBetween, todayIn, utcToZoned, zonedToUtc } from '../../shared/time.js';
+import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
-import { colorChoices, learnDefaults, normalizeTitle } from './learned-defaults.js';
-import { parseRule } from './parse-rule.js';
+import { colorChoices, learnDefaults } from './learned-defaults.js';
+import { matchClass } from './match-class.js';
+import { parseRule, doneFallback } from './parse-rule.js';
 import { parseQuickAdd } from './parser.js';
-
-const GENERIC_WORDS = new Set(['intro', 'introduction', 'first', 'year', 'design', 'object', 'oriented', 'fundamentals', 'principles', 'class', 'course', 'section']);
-
-/**
- * Find the class a sentence refers to: by course code ("CS 3500", "cs3500"), an abbreviation of two name words
- * in a row ("diff eq", "lin alg") or a distinctive name word ("Physics").
- */
-export function matchClass<T extends { id: string; name: string }>(text: string, classes: T[]): T | undefined {
-  const squashed = text.toLowerCase().replace(/\s+/g, '');
-  const said: string[] = text.toLowerCase().match(/\p{L}+/gu) ?? [];
-  const nameWords = (c: T) => c.name.toLowerCase().match(/\p{L}+/gu) ?? [];
-  // Two words so one shared word ("Design club") never counts as an abbreviation.
-  const abbreviates = (name: string[]) =>
-    // A short second name word ("Introduction to") doesn't count, so "intro to programming" matches by "programming".
-    said.some((w, i) => w.length >= 3 && said[i + 1]?.length >= 2 && name.some((n, j) => name[j + 1]?.length >= 3 && n.startsWith(w) && name[j + 1].startsWith(said[i + 1])));
-  return (
-    classes.find((c) => {
-      const code = c.name.match(/^([A-Za-z]{2,5})\s*(\d{4})/);
-      return code && squashed.includes(`${code[1]}${code[2]}`.toLowerCase());
-    }) ??
-    classes.find((c) => abbreviates(nameWords(c))) ??
-    classes.find((c) => nameWords(c).some((w) => w.length >= 5 && !GENERIC_WORDS.has(w) && said.includes(w)))
-  );
-}
+import { findDone, prepareDone, shortName, type CurrentClass } from './plan-done.js';
 
 /**
  * Short line for the toast and push: "Lunch with Sam at Tatte 3–4pm", "Statics homework due Thu 11:59pm",
@@ -53,8 +32,6 @@ export function summarize(
   return [item.title, item.location && `at ${item.location}`, item.due && 'due', day, time].filter(Boolean).join(' ');
 }
 
-type CurrentClass = RecurringClass & { name: string };
-
 /**
  * Work out what one sentence would add or mark done for `userId`, without writing anything.
  * `rulesOnly` skips Gemini (the live preview runs on every pause in typing; free-tier quota is for real adds).
@@ -69,13 +46,26 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
   ]);
   const tz = profile?.timezone ?? 'America/New_York';
   const today = todayIn(tz, now);
-  const classes: CurrentClass[] = (allClasses ?? []).filter((c) => c.end_date >= today).map(({ class_patterns, ...c }) => ({ ...c, patterns: class_patterns }));
-  const parsed = rulesOnly
+  const everyClass: CurrentClass[] = (allClasses ?? []).map(({ class_patterns, ...c }) => ({ ...c, patterns: class_patterns }));
+  const classes = everyClass.filter((c) => c.end_date >= today);
+  let parsed = rulesOnly
     ? parseRule(text, now, tz)
     : await parseQuickAdd(text, now, tz, colorChoices(saved ?? [], past ?? []), classes.map(({ id, name }) => ({ id, name })));
+  const rule = rulesOnly ? parsed : parseRule(text, now, tz);
+  // Gemini never gets the last word on "unclear" for a sentence that says done and names a class ("cancle my statcs calss").
+  if (parsed.intent === 'unclear' && rule.intent === 'done' && matchClass(text, classes)) parsed = rule;
   if (parsed.intent === 'unclear') throw new HttpError(422, UNCLEAR_MESSAGE);
+  if (parsed.intent === 'done') {
+    try {
+      return await planDone(db, userId, text, parsed, rule, everyClass, tz, today, now);
+    } catch (e) {
+      // A weak cue that matched nothing ("Skip day party saturday") is an add.
+      const asAdd = e instanceof HttpError && e.status === 422 && e.message.startsWith('Couldn’t find') ? doneFallback(text, now, tz) : null;
+      if (!asAdd) throw e;
+      parsed = asAdd;
+    }
+  }
   const cls = classes.find((c) => c.id === parsed.classId) ?? matchClass(text, classes);
-  if (parsed.intent === 'done') return planDone(db, userId, parsed, cls, tz, today, now);
 
   if (parsed.kind !== 'event' && cls) {
     const date = parsed.date ?? today;
@@ -94,6 +84,12 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
   }
 
   const learned = learnDefaults(parsed.title, past ?? [], tz);
+  // The rule parser can't tell gibberish ("blorp zing") from a name: with no day, time or past event to go on, add nothing
+  // (the same rule as when Gemini is down).
+  const rulesRead = rulesOnly || !geminiEnabled();
+  if (rulesRead && !parsed.date && !parsed.time && !parsed.location && !parsed.durationMinutes && !Object.keys(learned).length) {
+    throw new HttpError(422, UNCLEAR_MESSAGE);
+  }
   const filled: string[] = [];
   const pick = <T>(given: T | null, guess: T | undefined, field: string, fallback: T): T => {
     if (given !== null) return given;
@@ -120,71 +116,12 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
   };
 }
 
-const STOP_WORDS = new Set(['the', 'and', 'with', 'for', 'class', 'meeting']);
-const titleWords = (s: string) => normalizeTitle(s).split(' ').filter((w) => (w.length >= 3 || /\d/.test(w)) && !STOP_WORDS.has(w));
-
-/**
- * The one existing item a "done" sentence means: the class's coursework of that kind, the class meeting that day,
- * or an event sharing a title word (on the date said, else the next 7 days). Most shared title words wins, then open
- * over done, then the occurrence nearest to now.
- */
-async function planDone(db: Db, userId: string, parsed: QuickAddParse, cls: CurrentClass | undefined, tz: string, today: string, now: Date): Promise<QuickAddDonePlan> {
-  type Candidate = Omit<QuickAddDonePlan, 'action' | 'summary'> & { done: boolean; score: number };
-  const said = titleWords(parsed.title);
-  const overlap = (title: string) => titleWords(title).filter((w) => said.includes(w)).length;
-  const found: Candidate[] = [];
-
-  if (cls && parsed.kind !== 'event') {
-    const { data, error } = await db.from('coursework').select('id, title, due_at, is_completed').eq('user_id', userId).eq('class_id', cls.id).eq('kind', parsed.kind);
-    if (error) throw error;
-    for (const c of data) {
-      const due = new Date(c.due_at);
-      const date = utcToZoned(due, tz).date;
-      // The day only ranks: Gemini sometimes fills in today for "finished my statics homework".
-      found.push({ type: 'coursework', id: c.id, title: c.title, date, startsAt: due.toISOString(), perOccurrence: false, done: c.is_completed, score: overlap(c.title) + (date === parsed.date ? 0.5 : 0) });
-    }
-  } else {
-    const from = parsed.date ?? today;
-    const to = parsed.date ?? addDays(today, 7);
-    const { data: completions, error } = await db.from('occurrence_completions').select('class_id, event_id, occurrence_date').eq('user_id', userId).gte('occurrence_date', from).lte('occurrence_date', to);
-    if (error) throw error;
-    const isDone = (id: string, date: string) => completions.some((x) => (x.class_id ?? x.event_id) === id && x.occurrence_date === date);
-
-    const meeting = () => {
-      const o = cls && classOccurrences(cls, from, from, tz)[0];
-      if (cls && o) found.push({ type: 'class', id: cls.id, title: cls.name, date: from, startsAt: o.startsAt.toISOString(), perOccurrence: true, done: isDone(cls.id, from), score: 0 });
-    };
-    // "Diff eq class canceled" is the class; "Physics club canceled" tries same-named events before the Physics class.
-    if (cls && /\b(class|lecture|lab|recitation)\b/i.test(parsed.title)) meeting();
-    else {
-      const windowStart = zonedToUtc(addDays(from, -3), '00:00', tz).toISOString();
-      const { data: events, error: eventsError } = await db
-        .from('events')
-        .select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, is_completed')
-        .eq('user_id', userId)
-        .lt('starts_at', zonedToUtc(addDays(to, 1), '00:00', tz).toISOString())
-        .or(`repeat.eq.weekly,starts_at.gte."${windowStart}"`);
-      if (eventsError) throw eventsError;
-      for (const e of events) {
-        const score = overlap(e.title);
-        if (!score) continue;
-        const weekly = e.repeat === 'weekly';
-        for (const o of eventOccurrences(e, from, to, tz)) {
-          found.push({ type: 'event', id: e.id, title: e.title, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: weekly, done: weekly ? isDone(e.id, o.date) : e.is_completed, score });
-        }
-      }
-      if (!found.length) meeting();
-    }
-  }
-
-  const distance = (c: Candidate) => Math.abs(Date.parse(c.startsAt) - now.getTime());
-  found.sort((a, b) => b.score - a.score || Number(a.done) - Number(b.done) || distance(a) - distance(b));
-  const pick = found[0];
-  if (!pick) throw new HttpError(422, `Couldn’t find ${parsed.title} to mark done.`);
+/** The one existing item a "done" sentence means (see `chooseDone`). */
+async function planDone(db: Db, userId: string, text: string, parsed: QuickAddParse, rule: QuickAddParse, everyClass: CurrentClass[], tz: string, today: string, now: Date): Promise<QuickAddDonePlan> {
+  const pick = await findDone(db, userId, prepareDone(text, parsed, rule, everyClass, tz, now));
   if (pick.done) throw new HttpError(409, `${pick.title} is already done.`);
   const { type, id, title, date, startsAt, perOccurrence } = pick;
-  // Non-breaking space so a phone toast never splits "CS 3500".
-  const label = type === 'class' ? (title.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0].replace(/\s+/, ' ') ?? title) : title;
+  const label = type === 'class' ? shortName(title) : title;
   return { action: 'done', type, id, title, date, startsAt, perOccurrence, summary: summarize({ title: `Marked done: ${label}`, date }, today, tz) };
 }
 
@@ -204,7 +141,8 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
       : await db.from(type === 'event' ? 'events' : 'coursework').update({ is_completed: true, completed_at: now.toISOString() }).eq('id', id).eq('user_id', userId);
     if (error) throw error;
     const open = type === 'class' ? `class:${id}:${startsAt}` : type === 'event' ? `event:${id}:${date}` : `coursework:${id}`;
-    return finish(userId, push, { action: 'done', type, id, title, date, summary, filled: [], perOccurrence, url: `/?view=day&date=${date}&open=${open}` });
+    const color = await itemColor(db, userId, type, id);
+    return finish(userId, push, { action: 'done', type, id, title, date, summary, filled: [], perOccurrence, color, url: `/?view=day&date=${date}&open=${open}` });
   }
 
   const { type, filled } = plan;
@@ -218,7 +156,8 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
       .select('id')
       .single();
     if (error) throw error;
-    return finish(userId, push, { action: 'add', type, id: data.id, title, date, summary, filled, perOccurrence: false, url: `/?view=day&date=${date}&open=coursework:${data.id}` });
+    const color = await itemColor(db, userId, 'class', plan.class!.id);
+    return finish(userId, push, { action: 'add', type, id: data.id, title, date, summary, filled, perOccurrence: false, color, url: `/?view=day&date=${date}&open=coursework:${data.id}` });
   }
 
   const { data, error } = await db
@@ -230,7 +169,24 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
     .select('id')
     .single();
   if (error) throw error;
-  return finish(userId, push, { action: 'add', type, id: data.id, title, date, summary, filled, perOccurrence: false, url: `/?view=day&date=${date}&open=event:${data.id}:${date}` });
+  return finish(userId, push, { action: 'add', type, id: data.id, title, date, summary, filled, perOccurrence: false, color: plan.color, url: `/?view=day&date=${date}&open=event:${data.id}:${date}` });
+}
+
+/**
+ * The item's color as the calendar draws it: an event's own, a class's, or a coursework item's class's. Null means
+ * the default pencil yellow. Read here, not from the page, because the item may be hidden (a full month cell).
+ */
+async function itemColor(db: Db, userId: string, type: QuickAddResult['type'], id: string): Promise<string | null> {
+  if (type === 'event') {
+    const { data } = await db.from('events').select('color').eq('id', id).eq('user_id', userId).maybeSingle();
+    return data?.color ?? null;
+  }
+  if (type === 'coursework') {
+    const { data } = await db.from('coursework').select('classes(color)').eq('id', id).eq('user_id', userId).maybeSingle();
+    return data?.classes?.color ?? null;
+  }
+  const { data } = await db.from('classes').select('color').eq('id', id).eq('user_id', userId).maybeSingle();
+  return data?.color ?? null;
 }
 
 async function finish(userId: string, push: boolean, result: QuickAddResult): Promise<QuickAddResult> {

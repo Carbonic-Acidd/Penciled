@@ -355,13 +355,12 @@ export function ReviewPage() {
         </div>
       )}
       {toast && (
-        <Toast key={toast.ids.join()} onClose={closeToast} ms={8000}>
+        <Toast key={toast.ids.join()} onClose={closeToast} undo={undo}>
           <span>
             {toast.title
               ? `${toast.approved ? 'Approved' : 'Rejected'}: ${toast.title}`
               : [toast.approved && `${toast.approved} approved`, toast.rejected && `${toast.rejected} rejected`].filter(Boolean).join(', ')}
           </span>
-          <button type="button" className="toast-action" onClick={undo}>Undo</button>
         </Toast>
       )}
     </div>

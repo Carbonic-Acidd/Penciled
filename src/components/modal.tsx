@@ -5,24 +5,21 @@ import { Icon } from './icon';
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Bottom sheet on phones, centered dialog on wider screens. Escape, the backdrop and the close button dismiss it.
+ * Bottom sheet on phones, centered dialog on wider screens. Only its × closes it: a tap on the backdrop or anywhere
+ * inside the sheet, and Escape, leave it open (the owner may still close it itself, e.g. after saving).
  * Focus moves into the sheet, Tab stays inside it, and focus goes back to whatever opened it.
+ * The page behind doesn't scroll while it's open; html's scrollbar-gutter (styles.css) keeps the page from shifting
+ * sideways when its scrollbar goes away.
  */
 export function Modal({ title, onClose, children, head, className }: { title?: string; onClose: () => void; children: ReactNode; head?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
   // Read during the first render: by the time effects run, an autoFocus field inside already has focus.
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
-  useEffect(() => {
-    close.current = onClose;
-  }, [onClose]);
-
   useEffect(() => {
     const dialog = ref.current!;
     // An autoFocus field inside wins; otherwise focus the dialog itself so screen readers start inside it.
     if (!dialog.contains(document.activeElement)) dialog.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return close.current();
       if (e.key !== 'Tab') return;
       const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
       if (!items.length) return;
@@ -48,8 +45,8 @@ export function Modal({ title, onClose, children, head, className }: { title?: s
   }, [opener]);
 
   return createPortal(
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className={`modal${className ? ` ${className}` : ''}`} ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop">
+      <div className={`modal${className ? ` ${className}` : ''}`} ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-grip" aria-hidden />
         <div className="modal-head">
           {head ?? (title && <h2>{title}</h2>)}

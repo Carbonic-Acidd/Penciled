@@ -1,9 +1,17 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Icon } from './icon';
 
-// One toast at a time: a new one closes the one before, so an older Undo is never hidden underneath it.
-let closeCurrent: (() => void) | null = null;
+/** How long every notification stays: its action button's fill (or the bar under a plain message) runs out over it. */
+export const TOAST_MS = 6000;
+
+// Notifications stack in one column at the bottom of the screen, newest on top (CSS), oldest nearest the edge.
+const host = document.createElement('div');
+host.className = 'toasts';
+document.body.append(host);
+
+// One toast per lane: a new one closes the one before, so an older Undo is never left under a newer one. The Inbox
+// notice has its own lane, so it and an Undo stack instead of closing each other.
+const current = new Map<string, () => void>();
 
 // One live region that is always in the page: screen readers miss regions that arrive already filled.
 const live = document.createElement('div');
@@ -21,13 +29,29 @@ export function announce(text: string) {
 
 const UNDO_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Command Z' : 'Control Z';
 
+type Props = {
+  children: ReactNode;
+  onClose: () => void;
+  /** An Undo button; Ctrl/⌘+Z presses it from anywhere. */
+  undo?: () => void;
+  /** Any other action, such as View; pressing it closes the toast. */
+  action?: { label: string; onClick: () => void };
+  /** The action button's fill; the yellow accent when unset. */
+  color?: string;
+  lane?: 'inbox';
+  ms?: number;
+};
+
 /**
- * A message at the bottom of the screen. It waits while it has focus or the pointer, and Ctrl/⌘+Z presses its
- * action (Undo), so it never has to be reached in time.
+ * A notification at the bottom of the screen. Its action button (Undo, View) fills up and runs out over `ms`, then
+ * the notification closes; a plain message runs out as a thin bar under it. There's no close button: only time takes
+ * it away. While it has the pointer or focus, or a sheet covers it, it waits full, then runs out from the start again.
+ * Ctrl/⌘+Z presses the newest Undo, so it never has to be reached in time.
  */
-export function Toast({ children, onClose, ms = 10_000 }: { children: ReactNode; onClose: () => void; ms?: number }) {
+export function Toast({ children, onClose, undo, action, color, lane, ms = TOAST_MS }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const restart = useRef(() => {});
   const said = useRef('');
   const undone = useRef(false);
   useEffect(() => {
@@ -35,66 +59,102 @@ export function Toast({ children, onClose, ms = 10_000 }: { children: ReactNode;
   }, [onClose]);
 
   useEffect(() => {
+    const key = lane ?? 'main';
     const mine = () => close.current();
-    closeCurrent?.();
-    closeCurrent = mine;
+    current.get(key)?.();
+    current.set(key, mine);
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || t.closest('input, textarea, [contenteditable]')) return;
-      const action = ref.current?.querySelector<HTMLButtonElement>('.toast-action');
-      if (!action) return;
+      // Only the newest Undo answers.
+      if ([...host.querySelectorAll('.toast[data-undo]')].pop() !== ref.current) return;
       e.preventDefault();
-      action.click();
+      ref.current?.querySelector<HTMLButtonElement>('.toast-action')?.click();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      if (closeCurrent === mine) closeCurrent = null;
+      if (current.get(key) === mine) current.delete(key);
       // An Undo that closes the toast still says so.
       if (undone.current) announce('Undone.');
     };
-  }, []);
+  }, [lane]);
 
+  // The countdown: the CSS fill and this timer start together, and while held the fill shows full (data-held).
   useEffect(() => {
     const el = ref.current!;
-    let timer = setTimeout(onClose, ms);
-    const hold = () => clearTimeout(timer);
-    const resume = () => {
-      if (el.matches(':hover, :focus-within')) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pointer = false;
+    const held = () => pointer || el.contains(document.activeElement) || !!document.querySelector('.modal-backdrop');
+    let wasHeld = held();
+    const start = () => {
       clearTimeout(timer);
-      timer = setTimeout(onClose, ms);
+      // Off and on again replays the fill from full.
+      el.setAttribute('data-held', '');
+      void el.offsetWidth;
+      if (held()) return;
+      el.removeAttribute('data-held');
+      timer = setTimeout(() => close.current(), ms);
     };
-    const blur = () => setTimeout(resume);
-    el.addEventListener('pointerenter', hold);
-    el.addEventListener('focusin', hold);
-    el.addEventListener('pointerleave', resume);
+    const update = () => {
+      const now = held();
+      if (now === wasHeld) return;
+      wasHeld = now;
+      start();
+    };
+    const enter = () => ((pointer = true), update());
+    const leave = () => ((pointer = false), update());
+    const blur = () => setTimeout(update);
+    restart.current = start;
+    start();
+    // A sheet hides the toasts (CSS): they wait under it.
+    const sheets = new MutationObserver(update);
+    sheets.observe(document.body, { childList: true });
+    el.addEventListener('pointerenter', enter);
+    el.addEventListener('pointerleave', leave);
+    el.addEventListener('focusin', update);
     el.addEventListener('focusout', blur);
     return () => {
       clearTimeout(timer);
-      el.removeEventListener('pointerenter', hold);
-      el.removeEventListener('focusin', hold);
-      el.removeEventListener('pointerleave', resume);
+      sheets.disconnect();
+      el.removeEventListener('pointerenter', enter);
+      el.removeEventListener('pointerleave', leave);
+      el.removeEventListener('focusin', update);
       el.removeEventListener('focusout', blur);
     };
-  }, [onClose, ms]);
+  }, [ms]);
 
-  // Announce the message without its buttons, plus how to undo from anywhere.
+  // Announce the message without its buttons, plus how to undo from anywhere. New words start the countdown over.
   useEffect(() => {
     const copy = ref.current!.cloneNode(true) as HTMLElement;
     copy.querySelectorAll('button:not(.link)').forEach((b) => b.remove());
-    const hasAction = !!ref.current!.querySelector('.toast-action');
-    const text = `${copy.textContent?.trim() ?? ''}${hasAction ? `. Press ${UNDO_KEY} to undo.` : ''}`;
+    const text = `${copy.textContent?.trim() ?? ''}${undo ? `. Press ${UNDO_KEY} to undo.` : ''}`;
     if (said.current === text) return;
+    if (said.current) restart.current();
     said.current = text;
     undone.current = false; // the caller said what happened itself
     announce(text);
   });
 
+  const press = undo ?? action?.onClick;
   return createPortal(
-    <div className="toast" ref={ref} onClickCapture={(e) => { if ((e.target as Element).closest('.toast-action')) undone.current = true; }}>
+    <div className="toast" ref={ref} data-undo={undo ? '' : undefined} style={{ '--toast-ms': `${ms}ms` } as CSSProperties}>
       {children}
-      <button type="button" className="close" aria-label="Dismiss" onClick={onClose}><Icon name="close" size={18} /></button>
+      {press && (
+        <button
+          type="button"
+          className={`toast-action${color ? ' item-color' : ''}`}
+          style={color ? ({ '--c': color } as CSSProperties) : undefined}
+          onClick={() => {
+            if (undo) undone.current = true;
+            press();
+            if (!undo) close.current();
+          }}
+        >
+          {undo ? 'Undo' : action!.label}
+        </button>
+      )}
     </div>,
-    document.body,
+    host,
   );
 }

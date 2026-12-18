@@ -1,7 +1,11 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { POST } from '../../api/quick-add';
+import { HttpError } from '../../server/http';
+import { planQuickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
+import { UNCLEAR_MESSAGE } from '../../shared/quick-add';
+import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { accessToken, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
 const call = (auth: string, text: string, preview?: boolean) =>
@@ -11,9 +15,12 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   const service = supabaseUp ? createServiceClient() : null!;
   const created: string[] = [];
   const completions: string[] = [];
+  const startedAt = new Date().toISOString();
   afterAll(async () => {
     if (created.length) await service.from('events').delete().in('id', created);
     if (completions.length) await service.from('occurrence_completions').delete().in('id', completions);
+    // Also a CS 3500 completion a failed test wrote but never recorded.
+    await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).eq('class_id', 'c0000000-0000-0000-0000-000000000001').gte('created_at', startedAt);
   });
   const count = async (table: 'events' | 'coursework' | 'occurrence_completions') =>
     (await service.from(table).select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID)).count;
@@ -101,5 +108,172 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   it('validates the body', async () => {
     const other = await signIn('other@penciled.local');
     expect((await call(await accessToken(other), '')).status).toBe(400);
+  });
+});
+
+/** Seed IDs: CS 3500 meets Mon/Wed/Thu, MATH 2331 Mon/Wed/Thu. */
+const CS = 'c0000000-0000-0000-0000-000000000001';
+const LIN_ALG = 'c0000000-0000-0000-0000-000000000002';
+const SEMESTER = 'a0000000-0000-0000-0000-000000000001';
+const TZ = 'America/New_York';
+
+// Fixtures get names nothing else on the dev user shares, so other data (other agents, a manual test) can't steal a match.
+describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () => {
+  const service = supabaseUp ? createServiceClient() : null!;
+  const today = todayIn(TZ);
+  /** The first `weekday` on or after `from`. */
+  const onOrAfter = (weekday: number, from = today) => addDays(from, (weekday - weekdayOf(from) + 7) % 7);
+  const fridayThisWeek = addDays(today, 5 - weekdayOf(today)); // weeks start Sunday
+  const ids = { herp: '', geo: '', designProblem: '', fieldNotes: '', ortho: '' };
+  let token = '';
+
+  const post = async (text: string, preview?: boolean) => {
+    const res = await call(token, text, preview);
+    return { status: res.status, body: await res.json() };
+  };
+  const counts = async () =>
+    Promise.all((['events', 'coursework', 'occurrence_completions'] as const).map(async (t) => (await service.from(t).select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID)).count));
+  /** "December 7th" for 2026-12-07. */
+  const spoken = (date: string, withMonth = true) => {
+    const day = Number(date.slice(8));
+    const suffix = [11, 12, 13].includes(day) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[day % 10] ?? 'th';
+    const month = new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long' }).toLowerCase();
+    return withMonth ? `${month} ${day}${suffix}` : `the ${day}${suffix}`;
+  };
+
+  beforeAll(async () => {
+    token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const cls = async (name: string, weekdays: number[], start_time: string, end_time: string) => {
+      const { data, error } = await service.from('classes')
+        .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER, name, start_date: addDays(today, -90), end_date: addDays(today, 40) })
+        .select('id').single();
+      if (error) throw error;
+      const { error: patternError } = await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: data.id, weekdays, start_time, end_time });
+      if (patternError) throw patternError;
+      return data.id;
+    };
+    ids.herp = await cls('HERP 9001 Herpetology Practicum', [1, 4], '08:00', '09:05');
+    ids.geo = await cls('GEOM 9221 Geomechanics', [2, 5], '08:30', '09:35');
+    const work = async (class_id: string, title: string, date: string) => {
+      const { data, error } = await service.from('coursework')
+        .insert({ user_id: DEV_USER_ID, class_id, kind: 'assignment', title, due_at: zonedToUtc(date, '23:59', TZ).toISOString() })
+        .select('id').single();
+      if (error) throw error;
+      return data.id;
+    };
+    ids.designProblem = await work(ids.geo, 'Design Problem 47', fridayThisWeek);
+    ids.fieldNotes = await work(ids.herp, 'Field Notes 5', addDays(today, 3));
+    const { data, error } = await service.from('events')
+      .insert({ user_id: DEV_USER_ID, title: 'Orthodontist', starts_at: zonedToUtc(addDays(today, 2), '10:00', TZ).toISOString(), duration_minutes: 60 })
+      .select('id').single();
+    if (error) throw error;
+    ids.ortho = data.id;
+  });
+
+  // Undo whatever a test marked done, even when it failed halfway.
+  afterEach(async () => {
+    await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).in('class_id', [ids.herp, ids.geo, CS, LIN_ALG].filter(Boolean));
+    await service.from('coursework').update({ is_completed: false, completed_at: null }).in('id', [ids.designProblem, ids.fieldNotes].filter(Boolean));
+    if (ids.ortho) await service.from('events').update({ is_completed: false, completed_at: null }).eq('id', ids.ortho);
+  });
+
+  afterAll(async () => {
+    // Deleting the classes removes their patterns, coursework and completions.
+    await service.from('classes').delete().in('id', [ids.herp, ids.geo].filter(Boolean));
+    if (ids.ortho) await service.from('events').delete().eq('id', ids.ortho);
+  });
+
+  it('"cancel my … class for december 7th": a past day said without a year marks that past meeting', async () => {
+    const monday = onOrAfter(1, addDays(today, -13)); // a Monday 7–13 days ago
+    const { status, body } = await post(`cancel my herp practicum class for ${spoken(monday)}`);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ action: 'done', type: 'class', id: ids.herp, date: monday, perOccurrence: true, summary: expect.stringMatching(/^Marked done: HERP\s9001/) });
+    const { data } = await service.from('occurrence_completions').select('id').eq('class_id', ids.herp).eq('occurrence_date', monday);
+    expect(data).toHaveLength(1);
+  });
+
+  it('"… was canceled on the 7th": a bare day of the month, not a coursework number', async () => {
+    const monday = onOrAfter(1, addDays(today, -13));
+    const { body } = await post(`herpetology was canceled on ${spoken(monday, false)}`, true);
+    expect(body).toMatchObject({ action: 'done', type: 'class', id: ids.herp, date: monday });
+  });
+
+  it('"cancel my herpetolgy calss on monday": typos in the class name and "class"', async () => {
+    const { status, body } = await post('cancel my herpetolgy calss on monday', true);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ action: 'done', type: 'class', id: ids.herp, date: onOrAfter(1), perOccurrence: true });
+  });
+
+  it('"cancel/mark as done my design problem 47 geomechanics hw this friday" marks the assignment, and undo restores it', async () => {
+    const before = await counts();
+    const { status, body } = await post('cancel/mark as done my design problem 47 geomechanics hw this friday');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ action: 'done', type: 'coursework', id: ids.designProblem, title: 'Design Problem 47', date: fridayThisWeek, perOccurrence: false });
+    expect((await service.from('coursework').select('is_completed').eq('id', ids.designProblem).single()).data).toEqual({ is_completed: true });
+    expect(await counts()).toEqual(before); // nothing added
+    expect((await post('mark design problem 47 done')).status).toBe(409);
+  });
+
+  it('"turned in my geomechanics design problem 47" is not a location', async () => {
+    const { body } = await post('turned in my geomechanics design problem 47', true);
+    expect(body).toMatchObject({ action: 'done', type: 'coursework', id: ids.designProblem });
+  });
+
+  it('"mark herp hw done": a one-word shortening of the class plus the kind', async () => {
+    const { status, body } = await post('mark herp hw done', true);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ action: 'done', type: 'coursework', id: ids.fieldNotes, title: 'Field Notes 5' });
+  });
+
+  it('a different number never matches: "finished field notes 8" is Couldn’t find', async () => {
+    const { status, body } = await post('finished field notes 8');
+    expect(status).toBe(422);
+    expect(body.error).toBe('Couldn’t find Field notes 8 to mark done.');
+  });
+
+  it('"cancel my orthodontist appointment" finds the Orthodontist event', async () => {
+    const { body } = await post('cancel my orthodontist appointment', true);
+    expect(body).toMatchObject({ action: 'done', type: 'event', id: ids.ortho, date: addDays(today, 2) });
+  });
+
+  it('"no OOD lecture tomorrow" finds CS 3500 by its acronym, or says it doesn’t meet that day', async () => {
+    const tuesday = onOrAfter(2, addDays(today, 1));
+    const plan = await planQuickAdd(service, DEV_USER_ID, 'no OOD lecture tomorrow', { now: zonedToUtc(tuesday, '12:00', TZ), rulesOnly: true });
+    expect(plan).toMatchObject({ action: 'done', type: 'class', id: CS, date: addDays(tuesday, 1), perOccurrence: true });
+    const friday = onOrAfter(5, addDays(today, 1));
+    const err = await planQuickAdd(service, DEV_USER_ID, 'no OOD lecture tomorrow', { now: zonedToUtc(friday, '12:00', TZ), rulesOnly: true }).catch((e: HttpError) => e);
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).toMatchObject({ status: 422, message: expect.stringMatching(/^CS\s3500 doesn’t meet on Sat/) });
+  });
+
+  it('reads misspelled class names', async () => {
+    const lienar = await post('lienar algebra lecture canceled wednesday', true);
+    expect(lienar.body).toMatchObject({ action: 'done', type: 'class', id: LIN_ALG, date: onOrAfter(3) });
+    const geo = await post('cancle my geomechanis calss friday', true);
+    expect(geo.body).toMatchObject({ action: 'done', type: 'class', id: ids.geo, date: onOrAfter(5) });
+  });
+
+  it('"cancel my podiatrist appointment" with no such event: 422 Couldn’t find, nothing written', async () => {
+    const before = await counts();
+    const { status, body } = await post('cancel my podiatrist appointment');
+    expect(status).toBe(422);
+    expect(body.error).toBe('Couldn’t find Podiatrist appointment to mark done.');
+    expect(await counts()).toEqual(before);
+  });
+
+  it('gibberish: 422 unclear, nothing written', async () => {
+    const before = await counts();
+    for (const text of ['asdf qwer zxcv', 'uh okay so like', 'blorp zing']) {
+      const { status, body } = await post(text);
+      expect(status, text).toBe(422);
+      expect(body.error).toBe(UNCLEAR_MESSAGE);
+    }
+    expect(await counts()).toEqual(before);
+  });
+
+  it('adds still add: "Generate club meeting tomorrow", and weak cues that match nothing ("Skip day party saturday")', async () => {
+    expect((await post('Generate club meeting tomorrow', true)).body).toMatchObject({ action: 'add', type: 'event', title: 'Generate club meeting', date: addDays(today, 1) });
+    expect((await post('Skip day party saturday', true)).body).toMatchObject({ action: 'add', type: 'event', title: 'Skip day party', date: onOrAfter(6, addDays(today, 1)) });
+    expect((await post('Study session without laptop before lab tomorrow 4pm', true)).body).toMatchObject({ action: 'add', type: 'event' });
   });
 });
