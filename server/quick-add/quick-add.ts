@@ -126,6 +126,14 @@ async function planDone(db: Db, userId: string, text: string, parsed: QuickAddPa
   return { action: 'done', type, id, title, date, startsAt, perOccurrence, ...(times ? { times } : {}), summary: summarize({ title: `Marked done: ${label}`, date }, today, tz) };
 }
 
+/** A sentence queued offline is read as of when it was typed: up to a week back, never in the future. */
+export const TYPED_AT_MAX_AGE_MS = 7 * 86_400_000;
+export function typedNow(typedAt: string | undefined, now = new Date()): Date {
+  const t = typedAt ? new Date(typedAt) : null;
+  if (!t || Number.isNaN(t.getTime()) || t > now || now.getTime() - t.getTime() > TYPED_AT_MAX_AGE_MS) return now;
+  return t;
+}
+
 /** The Shortcut's "test": writes nothing, but sends the same push a real quick add would, so notifications get checked too. */
 export async function quickAddTest(userId: string): Promise<QuickAddTestResult> {
   await getPushSender().send(userId, { title: TEST_SUMMARY, body: '', url: '/settings/shortcut' });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { notifyDataChanged, useDataChanged } from '../lib/data-events';
+import { onBackOnline } from '../lib/online';
 import { supabase } from '../lib/supabase';
 
 /** On app open: background Canvas sync if the last one is over 6 hours old (the server decides). */
@@ -15,7 +16,7 @@ export function useSyncOnOpen(signedIn: boolean) {
 
 /**
  * Shows changes made on another device: Supabase Realtime announces row changes as they happen, and the tab also
- * reloads when it comes back into view (a sleeping phone or laptop can miss Realtime messages).
+ * reloads when it comes back into view (a sleeping phone or laptop can miss Realtime messages) or back online.
  */
 export function useLiveRefresh(signedIn: boolean) {
   useEffect(() => {
@@ -38,7 +39,10 @@ export function useLiveRefresh(signedIn: boolean) {
       .subscribe();
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
+    // Back online: what's on screen may be the saved copy, so fetch it fresh.
+    const offBack = onBackOnline(notifyDataChanged);
     return () => {
+      offBack();
       window.clearTimeout(timer);
       void supabase.removeChannel(channel);
       document.removeEventListener('visibilitychange', refresh);

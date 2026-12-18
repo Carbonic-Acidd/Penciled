@@ -4,7 +4,7 @@ import { addDays, todayIn, utcToZoned, weekdayOf } from '../../../shared/time';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { useDataChanged } from '../../lib/data-events';
+import { goneError, useCached } from '../../lib/cache';
 import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -16,6 +16,9 @@ import { SyllabusUpload } from './syllabus-upload';
 
 type ClassRow = Tables<'classes'> & { class_patterns: Tables<'class_patterns'>[] };
 type Work = Tables<'coursework'>;
+type ClassData = { cls: ClassRow; coursework: Work[] };
+/** Class pages saved on the device for offline: plenty for a semester or two. */
+const SAVED_CLASSES = 20;
 
 const days = (p: Tables<'class_patterns'>) => p.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ');
 const hours = (p: Tables<'class_patterns'>) => `${formatWallTime(p.start_time)} – ${formatWallTime(p.end_time)}`;
@@ -53,36 +56,39 @@ function workMeta(w: Work, tz: string): string {
 
 export function ClassPage({ id }: { id: string }) {
   const tz = useProfile()?.timezone;
-  const [cls, setCls] = useState<ClassRow | null>(null);
-  const [coursework, setCoursework] = useState<Work[]>([]);
-  const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);
   // In the URL, so Back from a coursework item returns to the same list.
   const showDone = useSearchParams().get('show') === 'done';
   const setShowDone = (done: boolean) => navigate(`/classes/${id}${done ? '?show=done' : ''}`, true);
-  const [now, setNow] = useState(0); // when coursework was loaded, for "Overdue" and the week groups
-  const [error, setError] = useState('');
   const [openId, setOpenId] = useState<string | null>(null); // the coursework shown in a sheet
   // Phones only: the details start folded so the coursework is on screen; on wide screens they always show (CSS).
   const [aboutOpen, setAboutOpen] = useState(false);
 
-  const load = useCallback(async () => {
+  const fetchClass = useCallback(async (): Promise<ClassData> => {
     const [c, w] = await Promise.all([
       supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single(),
       supabase.from('coursework').select('*').eq('class_id', id).order('due_at'),
     ]);
-    if (c.error) return (console.error(c.error), setError('Couldn’t open this class. Go back to Classes and try again.'));
-    setCls(c.data);
-    setCoursework(w.data ?? []);
-    setNow(Date.now());
-    if (c.data.syllabus_path) {
-      const signed = await supabase.storage.from('syllabi').createSignedUrl(c.data.syllabus_path, 3600);
-      setSyllabusUrl(signed.data?.signedUrl ?? null);
-    }
+    const message = 'Couldn’t open this class. Go back to Classes and try again.';
+    // PGRST116: no such row (deleted since): the cached copy goes too.
+    if (c.error?.code === 'PGRST116') throw goneError(message);
+    if (c.error || w.error) throw (console.error(c.error ?? w.error), new Error(message));
+    return { cls: c.data, coursework: w.data };
   }, [id]);
-  useEffect(() => void load(), [load]);
-  useDataChanged(load);
+  // Shared cache, saved on the device for offline. `now`: when it was loaded, for "Overdue" and the week groups.
+  const { data, error, at: now, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
+  const cls = data?.cls;
+  const coursework = data?.coursework ?? [];
+  // The syllabus link is signed for an hour, so it's asked for each visit rather than cached.
+  const syllabusPath = cls?.syllabus_path;
+  const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!syllabusPath) return setSyllabusUrl(null);
+    let live = true;
+    void supabase.storage.from('syllabi').createSignedUrl(syllabusPath, 3600).then((signed) => live && setSyllabusUrl(signed.data?.signedUrl ?? null));
+    return () => void (live = false);
+  }, [syllabusPath]);
 
-  if (error) return <div className="page"><p className="error">{error}</p></div>;
+  if (error && !cls) return <div className="page"><p className="error">{error}</p></div>;
   if (!cls || !tz) return <Squiggle />;
   const { code, title } = splitName(cls.name);
   const titleHead = title.slice(0, title.lastIndexOf(' ') + 1);
@@ -143,7 +149,7 @@ export function ClassPage({ id }: { id: string }) {
                 {syllabusUrl && (
                   <a href={syllabusUrl} target="_blank" rel="noreferrer" className="syllabus-link">{cls.syllabus_path!.split('/').pop()}</a>
                 )}
-                <SyllabusUpload classId={cls.id} hasFile={!!cls.syllabus_path} onUploaded={load} />
+                <SyllabusUpload classId={cls.id} hasFile={!!cls.syllabus_path} onUploaded={reload} />
               </span>
             </div>
           </div>

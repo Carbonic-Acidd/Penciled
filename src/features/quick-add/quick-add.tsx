@@ -6,6 +6,8 @@ import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard
 import { Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
+import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
+import { dequeue, enqueue, flushOutbox, useOutbox, type Queued } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
@@ -54,6 +56,11 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // The added item's color: the Undo button is filled with it.
   const [color, setColor] = useState('');
   const [error, setError] = useState('');
+  // A sentence typed offline, waiting on the device to be sent: its toast says so, and its Undo takes it back.
+  const [queuedAdd, setQueued] = useState<Queued | null>(null);
+  // Only while it's still waiting: once sent (by whichever add sheet sends, the phone's + on a laptop too) it leaves.
+  const outbox = useOutbox();
+  const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
   const hasError = useRef(false);
   useEffect(() => {
     hasError.current = !!error;
@@ -135,15 +142,50 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     return () => window.removeEventListener('keydown', onKey);
   }, [variant]);
 
+  // Offline adds wait on the device and are sent in order once there's a connection: when the app starts, comes back
+  // online or into view (iOS has no Background Sync). The phone's + is always mounted, so it does the sending.
+  useEffect(() => {
+    if (variant !== 'fab') return;
+    const flush = () => void flushOutbox(
+      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt }),
+      (_q, r) => {
+        notifyDataChanged();
+        setColor(r.color ?? '');
+        setResult(r);
+      },
+      (q, e) => {
+        setMessage(`Couldn’t add “${q.text}”: ${e}`);
+      },
+    );
+    if (isOnline()) flush();
+    const onVisible = () => document.visibilityState === 'visible' && isOnline() && flush();
+    document.addEventListener('visibilitychange', onVisible);
+    const off = onBackOnline(flush);
+    return () => (off(), document.removeEventListener('visibilitychange', onVisible));
+  }, [variant]);
+
+  async function wait(sentence: string) {
+    setPending('');
+    setResult(null);
+    setQueued(await enqueue(sentence));
+  }
+
+  function unqueue() {
+    if (queued) void dequeue(queued.id);
+    setQueued(null);
+  }
+
   async function add(sentence: string) {
     if (!sentence.trim()) return;
     const onCalendar = path === '/';
     setError('');
     setResult(null);
+    setQueued(null);
     // Close the sheet at once so you can move on; the + pencils a squiggle until the answer lands. A failure brings the sentence back.
     shut();
     setText('');
     setMessage('');
+    if (!isOnline()) return wait(sentence.trim());
     setPending(sentence.trim());
     announce('Penciling it in…');
     try {
@@ -160,6 +202,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setColor(r.color ?? '');
       setResult(r);
     } catch (e) {
+      // The connection dropped on the way: it waits like any offline add.
+      if (isNetworkError(e)) return wait(sentence.trim());
       setPending('');
       setText(sentence);
       setError((e as Error).message);
@@ -319,7 +363,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           </div>
         </Modal>
       )}
-      {(result || message) && (
+      {queued && (
+        <Toast onClose={() => setQueued(null)} undo={unqueue}>
+          <span className="added">
+            <span>Waiting to add “{queued.text}”<span className="muted"><br />It goes in once you’re back online.</span></span>
+          </span>
+        </Toast>
+      )}
+      {(result || message) && !queued && (
         // The check and the Undo button take the new item's color; the button runs out as the toast's time does.
         <Toast onClose={close} undo={result ? undo : undefined} color={result ? color || undefined : undefined}>
           {result ? (

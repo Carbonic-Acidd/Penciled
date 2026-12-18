@@ -57,6 +57,30 @@ test('sign in and move around the calendar', async ({ page }) => {
   await expect(page.locator('.month')).toBeVisible();
 });
 
+test('a tab seen before draws at once from the cache, with no loading squiggle', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'Classes' }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible();
+  await expect(page.locator('.notebook').first()).toBeVisible();
+
+  // From here on, note any loading state: the squiggle (in the page at once, though CSS shows it after 300ms) or
+  // the calendar's sketched-in empty grid.
+  await page.evaluate(() => {
+    const w = window as unknown as { loadingSeen: string[] };
+    w.loadingSeen = [];
+    const look = () => document.querySelector('.squiggle, .page.sketching') && w.loadingSeen.push(location.pathname);
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  });
+  await page.getByRole('link', { name: 'Calendar' }).first().click();
+  await expect(page.locator('.month')).toBeVisible();
+  await page.getByRole('link', { name: 'Classes' }).first().click();
+  await expect(page.locator('.notebook').first()).toBeVisible();
+  await page.getByRole('link', { name: 'Calendar' }).first().click();
+  await expect(page.locator('.month')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(await page.evaluate(() => (window as unknown as { loadingSeen: string[] }).loadingSeen)).toEqual([]);
+});
+
 test('add, edit, complete and delete an item', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   await signIn(page);

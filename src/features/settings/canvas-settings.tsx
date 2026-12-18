@@ -95,6 +95,7 @@ export function CanvasSettings() {
   const match = (courseId: string, classId: string) => run(async () => {
     const { error } = await supabase.from('canvas_courses').update({ class_id: classId || null }).eq('id', courseId);
     if (error) throw error;
+    notifyDataChanged(); // the Inbox counts courses not matched yet
     return classId ? sync() : 'Saved. This course won’t be imported.';
   });
 
