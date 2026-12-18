@@ -19,7 +19,8 @@ export function useSavedColors() {
       // Already saved: fine if it's this very color (a tap that raced the first), otherwise say so.
       const { data } = await supabase.from('saved_colors').select('name, hex');
       const same = data?.find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
-      if (same?.hex.toLowerCase() !== hex.toLowerCase()) throw new Error(`You already have a color named ${same?.name ?? name}.`);
+      if (!same) throw error;
+      if (same.hex.toLowerCase() !== hex.toLowerCase()) throw new Error(`You already have a color named ${same.name}.`);
     } else if (error) throw error;
     await load();
   };

@@ -40,6 +40,11 @@ describe('colorChoices', () => {
     ]);
   });
 
+  it('offers no empty names and keeps each name on one line', () => {
+    const past = [ev('  ', '2026-12-09T01:00:00Z', 90, null, '#000000')];
+    expect(colorChoices([{ name: ' ', hex: '#111111' }, { name: 'Late\nnight', hex: '#222222' }], past)).toEqual([{ source: 'saved', name: 'Late night', hex: '#222222' }]);
+  });
+
   it('leaves out an event named like a saved color, so every name answers to one color', () => {
     const past = [ev('parties', '2026-12-09T01:00:00Z', 90, null, '#000000')];
     expect(colorChoices([{ name: 'Parties', hex: '#9333ea' }], past)).toEqual([{ source: 'saved', name: 'Parties', hex: '#9333ea' }]);
@@ -57,5 +62,6 @@ describe('matchSavedColor (no Gemini)', () => {
     expect(matchSavedColor('Dance practice', saved)).toBeUndefined();
     expect(matchSavedColor('Dentist', saved)).toBeUndefined();
     expect(matchSavedColor('Dentist', [])).toBeUndefined();
+    expect(matchSavedColor('Lunch with me', [{ name: 'Me', hex: '#000000' }])).toBeUndefined();
   });
 });

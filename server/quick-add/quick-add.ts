@@ -105,9 +105,9 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
   const time = pick(parsed.time, learned.time, 'time', nextHour);
   const duration = pick(parsed.durationMinutes, learned.durationMinutes, 'duration', 60);
   const location = pick(parsed.location, learned.location, 'location', null);
-  // An exact same-name match wins; then Gemini's pick from saved colors (by meaning) and similar past events;
-  // then, when Gemini didn't pick, a saved color whose name is in the title ("Party at Nate's" → Parties).
-  const color = learned.color ?? parsed.color ?? matchSavedColor(parsed.title, saved ?? []) ?? null;
+  // An exact same-name match wins; then Gemini's pick from saved colors (by meaning) and similar past events.
+  // Only when Gemini didn't answer (off, or down: the rule parser never sets color), a saved color named in the title.
+  const color = learned.color ?? (parsed.color !== undefined ? parsed.color : matchSavedColor(parsed.title, saved ?? [])) ?? null;
   if (color) filled.push('color');
   const start = zonedToUtc(date, time, tz);
   const end = new Date(start.getTime() + duration * 60_000);

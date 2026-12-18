@@ -23,16 +23,19 @@ function mostCommon<T>(values: T[]): T | undefined {
  * have a color (an event named like a saved color is left out: the saved color already answers to that name).
  */
 export function colorChoices(saved: { name: string; hex: string }[], past: PastEvent[]): ColorChoice[] {
-  const seen = new Set(saved.map((c) => normalizeTitle(c.name)));
+  // One line each in the prompt, and never an empty enum value (Gemini would reject the schema).
+  const oneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
+  const named = saved.filter((c) => normalizeTitle(c.name));
+  const seen = new Set(named.map((c) => normalizeTitle(c.name)));
   const events = past.filter((e) => {
     const key = normalizeTitle(e.title);
-    if (!e.color || seen.has(key)) return false;
+    if (!e.color || !key || seen.has(key)) return false;
     seen.add(key);
     return true;
   });
   return [
-    ...saved.map((c) => ({ source: 'saved' as const, name: c.name.trim(), hex: c.hex.toLowerCase() })),
-    ...events.slice(0, 30).map((e) => ({ source: 'event' as const, name: e.title.trim(), hex: e.color!.toLowerCase() })),
+    ...named.map((c) => ({ source: 'saved' as const, name: oneLine(c.name), hex: c.hex.toLowerCase() })),
+    ...events.slice(0, 30).map((e) => ({ source: 'event' as const, name: oneLine(e.title), hex: e.color!.toLowerCase() })),
   ];
 }
 
@@ -47,12 +50,13 @@ function forms(word: string): string[] {
 
 /**
  * Without Gemini: the saved color whose name's words all appear in the title, plural or singular ("Party at Nate's"
- * → "Parties", "Club meeting" → "Clubs"). Matching by meaning ("rock climbing" → "Exercise") is Gemini's job.
+ * → "Parties", "Club meeting" → "Clubs"). Words under 3 letters don't count, so a name like "A" matches nothing.
+ * Matching by meaning ("rock climbing" → "Exercise") is Gemini's job.
  */
 export function matchSavedColor(title: string, saved: { name: string; hex: string }[]): string | undefined {
   const words = new Set(normalizeTitle(title).split(' ').flatMap(forms));
   const hit = saved.find((c) => {
-    const name = normalizeTitle(c.name).split(' ').filter(Boolean);
+    const name = normalizeTitle(c.name).split(' ').filter((w) => w.length >= 3);
     return name.length > 0 && name.every((w) => forms(w).some((f) => words.has(f)));
   });
   return hit?.hex.toLowerCase();

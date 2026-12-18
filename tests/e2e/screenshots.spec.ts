@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { addDays, todayIn, weekdayOf } from '../../shared/time';
 
 // Picture proof for PRs: one shot of each main screen at phone and laptop width.
 // Writes to $SCREENSHOT_DIR (default screenshots/) as <project>-<screen>.png. Run alone with `npm run screenshots`;
@@ -7,10 +8,9 @@ import { createClient } from '@supabase/supabase-js';
 const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
 const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const DIR = process.env.SCREENSHOT_DIR || 'screenshots';
-// The next Monday (or today, if it is one): CS 3500 meets then in the seed.
-const monday = new Date();
-monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7));
-const MONDAY = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+// The next Monday in the dev user's timezone (or today, if it is one): CS 3500 meets then in the seed.
+const today = todayIn('America/New_York');
+const MONDAY = addDays(today, (8 - weekdayOf(today)) % 7);
 
 // `full` shoots the whole page instead of the first screenful.
 const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>, full?: boolean][] = [

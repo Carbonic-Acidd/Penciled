@@ -568,8 +568,20 @@ test('a class that meets twice a day: Mark done (the main button) marks only the
     await expect(sheet.locator('.done-btn.primary')).toHaveText(/Mark done/);
     await expect(sheet.locator('.secondary').getByRole('button', { name: 'Open class' })).toBeVisible();
     await sheet.locator('.done-btn').click();
-    await expect(page.getByRole('button', { name: new RegExp(`${NAME}.*done`) })).toHaveCount(1);
+    const done = page.getByRole('button', { name: new RegExp(`${NAME}.*done`) });
+    await expect(done).toHaveCount(1);
     await expect(meetings).toHaveCount(2);
+
+    // Quick add "canceled tomorrow" marks the rest of the day; its Undo takes back only that, not the 9am.
+    await openAddSheet(page);
+    await page.getByLabel('Quick add').fill(`${NAME} class canceled tomorrow`);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(done).toHaveCount(2);
+    await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    await expect(done).toHaveCount(1);
+    const { data: rows } = await service.from('occurrence_completions').select('occurrence_time').eq('class_id', cls.id);
+    expect(rows).toEqual([{ occurrence_time: '09:00:00' }]);
+
     // The 3pm meeting is still open.
     await meetings.last().click();
     await expect(sheet.locator('.done-btn')).toHaveText(/Mark done/);
