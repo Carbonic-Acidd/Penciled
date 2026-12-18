@@ -328,6 +328,8 @@ test('new class from its syllabus: the tile opens a filled form, Save attaches t
 
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+    // On phones the class details start folded behind a Details row.
+    if (phone(page)) await page.getByRole('button', { name: /Details/ }).click();
     await expect(page.getByRole('link', { name: 'e2e-syllabus.pdf' })).toBeVisible();
     const { data: cls } = await service.from('classes').select('id, class_patterns(kind, weekdays)').eq('user_id', DEV_USER_ID).eq('name', NAME).single();
     expect(cls!.class_patterns).toEqual(expect.arrayContaining([{ kind: 'meeting', weekdays: [1, 3, 5] }, { kind: 'office_hours', weekdays: [4] }]));

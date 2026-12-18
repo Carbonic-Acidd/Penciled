@@ -15,7 +15,7 @@ Live at https://penciledd.vercel.app (Vercel builds every push to `main`).
 - **File storage:** syllabus PDFs in a private Supabase Storage bucket, one folder per user.
 - **AI:** Gemini API, free tier — the only AI provider in v1 (quick-add parsing, syllabus extraction). Used only when `GEMINI_API_KEY` is set; otherwise quick add falls back to chrono-node (also the parser used in tests).
 - **Libraries:** unpdf (syllabus text), chrono-node (fallback date parsing), Zod (shared schemas). Recurrence and ICS output are hand-written.
-- **Tests:** Vitest for logic, one Playwright smoke test. Must include: user B can't read or change user A's rows; recurrence and ICS output across a daylight-saving change.
+- **Tests:** Vitest for logic and integration (against local Supabase), Playwright for e2e flows and screenshots. Must include: user B can't read or change user A's rows; recurrence and ICS output across a daylight-saving change.
 - **Package manager:** npm.
 - **Notifications:** Web Push from the PWA (iOS requires Home Screen install)
 - **Canvas:** per-user Canvas Calendar Feed link (Canvas → Calendar → Calendar Feed; never expires), encrypted at rest. No personal access token (Northeastern tokens expire every 30 days).
@@ -29,6 +29,86 @@ Live at https://penciledd.vercel.app (Vercel builds every push to `main`).
 - **Imports:** relative imports in `api/`, `server/` and `shared/` end in `.js` (`'../server/http.js'`), because Vercel runs them with Node's ESM loader. Browser code in `src/` stays extensionless.
 - **Env:** only `VITE_`-prefixed vars reach the browser, so secrets never get that prefix. Keep `.env.example` up to date.
 - **Before committing:** run `npm run check` (typecheck, lint, unit and integration tests). Tests write to the dev user's data; `npm run db:reset` restores the seed.
+
+## Run it
+
+Needs Node 22 and Docker. Full setup and production notes: `README.md`.
+
+```sh
+npm ci
+npm run db:start        # local Supabase in Docker (first run pulls images)
+npm run env:local       # writes .env from local Supabase (skips if .env exists)
+npm run db:reset        # migrations + seed
+npm run dev             # http://localhost:5173, dev@penciled.local / password123
+```
+
+| What | Command |
+|---|---|
+| Typecheck + lint + unit + integration | `npm run check` |
+| Unit + integration only | `npm test` (integration skips if Supabase isn't running) |
+| Build | `npm run build` |
+| E2E (Playwright, phone + laptop) | `npm run e2e:install` once, then `npm run test:e2e` (`-- -g "name"` for one) |
+| Screenshots of the main screens | `npm run screenshots` → `screenshots/` (`SCREENSHOT_DIR=screenshots/before` to pick the folder) |
+
+CI (`.github/workflows/ci.yml`) runs all of these on every PR and push to main; the job is `check`. Its Playwright report and screenshots are uploaded as artifacts.
+
+## Workflow
+
+- **Never commit to `main`.** Every change goes through a PR; `main` requires the `check` job to pass and the branch to be up to date.
+- **Branches:** `fix/short-name`, `feat/short-name` or `chore/short-name` (2–4 kebab-case words).
+- **Commits:** Conventional Commits, one short line: `fix(calendar): keep 11:59pm work on its day`, `feat(quick-add): …`, `chore: …`, `test: …`, `docs: …`.
+- **Tests with every change:** add or update a test that fails without it. Never skip or weaken a test to get green.
+- **UI changes:** attach before/after screenshots as proof (`npm run screenshots` twice, then `scripts/publish-proof.sh <name> <dir>` to embed them; it pushes the images to the `pr-proof` branch, never to main).
+- **`/fix <description>`** (`.claude/skills/fix/`) runs the whole loop: branch, `researcher` agent, fix + tests, checks, screenshots, `reviewer` agent, PR. Agents live in `.claude/agents/`.
+- **Behind or conflicting PRs** are rebased onto main by `.github/workflows/pr-sync.yml` (Claude resolves conflicts when a Claude secret is set). If your branch was rebased, `git pull --rebase` before pushing again. Label a PR `no-auto-rebase` to opt out.
+
+### PR format
+
+Title: the commit line. Body: `.github/pull_request_template.md`, filled in briefly:
+
+- **Goal:** what we set out to do.
+- **Fix:** how it was fixed (short bullets).
+- **Why:** why this approach.
+- **Testing:** how it was tested.
+- **Proof:** before/after screenshots or a recording for UI changes; otherwise "No UI change."
+
+Example:
+
+```markdown
+fix(calendar): keep 11:59pm work on its day in week view
+
+## Goal
+Assignments due at 11:59pm showed on the next day in week view.
+
+## Fix
+- `hour-grid.tsx` places due-time items by their due minute, not due minute + block height.
+- Blocks that would cross midnight end at 11:59pm instead.
+
+## Why
+Coursework never crosses midnight (CLAUDE.md), so clamping the block is the rule, not a workaround.
+
+## Testing
+- New e2e step in `core.spec.ts`: an 11:59pm assignment stays on today's column.
+- `npm run check`, `npm run build`, `npm run test:e2e` all pass.
+
+## Proof
+| Before | After |
+|---|---|
+| ![before](https://github.com/Carbonic-Acidd/Penciled/blob/pr-proof/fix-week-overlap/before/desktop-week.png?raw=true) | ![after](https://github.com/Carbonic-Acidd/Penciled/blob/pr-proof/fix-week-overlap/after/desktop-week.png?raw=true) |
+```
+
+### Parallel sessions: one worktree per task
+
+Several Claude sessions can work at once if each has its own git worktree and branch:
+
+```sh
+git fetch origin main
+git worktree add ../penciled-week-overlap -b fix/week-overlap origin/main
+cd ../penciled-week-overlap && npm ci && cp ../Penciled/.env .env
+```
+
+- One task, one worktree, one branch. Remove it after merge: `git worktree remove ../penciled-week-overlap`.
+- All worktrees share one local Supabase and the dev user's data. Give each its own dev and e2e ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`), and run e2e or integration tests in one worktree at a time.
 
 ## Product decisions
 

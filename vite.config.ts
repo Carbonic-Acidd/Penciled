@@ -39,7 +39,7 @@ export default defineConfig(({ mode }) => {
     ],
     test: {
       include: ['**/*.test.ts'],
-      exclude: ['node_modules', 'tests/e2e/**', 'dist'],
+      exclude: ['node_modules', 'tests/e2e/**', 'dist', '.claude/**'],
       fileParallelism: false,
       passWithNoTests: true,
       // Tests always use the rule-based parsers, never the real Gemini API.
