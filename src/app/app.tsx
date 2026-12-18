@@ -18,6 +18,7 @@ import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { preloadCanvasSettings } from '../features/settings/canvas-settings';
 import { SettingsPage } from '../features/settings/settings-page';
+import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
 import { startCache } from '../lib/cache';
 import { useOnline } from '../lib/online';
 import { startOutbox, useOutbox } from '../lib/outbox';
@@ -46,6 +47,7 @@ const routes: Route[] = [
   ['/coursework/new', () => <CourseworkFormPage />],
   ['/coursework/:id', (p) => <CourseworkFormPage key={p.id} id={p.id} />],
   ['/settings', () => <SettingsPage />],
+  ['/settings/shortcut', () => <ShortcutSetupPage />],
   ['/review', () => <ReviewPage />],
 ];
 

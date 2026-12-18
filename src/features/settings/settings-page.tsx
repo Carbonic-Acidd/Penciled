@@ -1,7 +1,9 @@
-import { navigate } from '../../lib/router';
+import { Link, navigate } from '../../lib/router';
 import { useEffect, useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
+import { CopyBlock } from './copy-block';
 import { NotificationSettings } from './notification-settings';
+import { quickAddStatusText, useTokenStatus } from './use-token-status';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
@@ -24,76 +26,56 @@ function zoneLabel(zone: string) {
   }
 }
 
-/** A secret value in a box with a Copy button that says "Copied" for a moment. */
-function CopyBlock({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy(button: HTMLButtonElement) {
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      // Clipboard blocked: select the text so a long-press or Ctrl+C still works.
-      getSelection()?.selectAllChildren(button.previousElementSibling!);
-      return;
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
-  }
-  return (
-    <div className="copy-block">
-      <span className="secret" translate="no">{value}</span>
-      <button type="button" className={`btn small copy-button${copied ? ' copied' : ''}`} onClick={(e) => void copy(e.currentTarget)}>
-        {copied && (
-          <svg className="copy-tick" viewBox="0 0 24 24" aria-hidden>
-            <path d="M5 13.5l4.2 4.3L20 5.5" pathLength={30} />
-          </svg>
-        )}
-        <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
-      </button>
-    </div>
-  );
-}
-
-/** One row per token: what it's for and a Create button; the new value is shown once below (only its hash is stored). */
-function TokenReset({ purpose, title, help, label }: { purpose: 'quick_add' | 'ics'; title: string; help: string; label: string }) {
+/** The calendar subscription: a Create button; the new link is shown once below (only its token's hash is stored). */
+function IcsReset() {
+  const label = 'subscription link';
   const [issued, setIssued] = useState<{ token: string; url: string } | null>(null);
   const [error, setError] = useState('');
   async function reset() {
     if (!confirm(`Create a new ${label}? Any ${label} you made before stops working.`)) return;
     try {
-      setIssued(await api('/api/tokens', { purpose }));
+      setIssued(await api('/api/tokens', { purpose: 'ics' }));
     } catch (e) {
       setError((e as Error).message);
     }
   }
   return (
-    <div className="pref-item" id={purpose === 'ics' ? 'ics' : 'quick-add'}>
+    <div className="pref-item" id="ics">
       <div className="pref-row">
         <span className="pref-label">
-          <h3 className="pref-title">{title}</h3>
-          <span className="pref-sub">{help}</span>
+          <h3 className="pref-title">Calendar subscription</h3>
+          <span className="pref-sub">See your classes, coursework and events in Apple or Google Calendar. Finished items are left out.</span>
         </span>
         {!issued && <button type="button" className="btn small" onClick={reset}>Create {label}</button>}
       </div>
       {issued && (
         <div className="token-issued">
           <p className="setting-text"><strong>Copy it now.</strong> It won’t be shown again. If it ever leaks, come back and create a new one.</p>
-          {purpose === 'ics' ? (
-            <>
-              <CopyBlock value={issued.url} />
-              <p className="setting-text">
-                <a href={issued.url.replace(/^https?:/, 'webcal:')}>Subscribe in Apple Calendar</a>. In Google Calendar, choose Other calendars, then + and From URL, and paste the link.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="setting-text">Use these with the Penciled shortcut on your iPhone (setup steps in the shortcut guide).</p>
-              <div className="label">Address<CopyBlock value={issued.url} /></div>
-              <div className="label">Key<CopyBlock value={issued.token} /></div>
-            </>
-          )}
+          <CopyBlock value={issued.url} />
+          <p className="setting-text">
+            <a href={issued.url.replace(/^https?:/, 'webcal:')}>Subscribe in Apple Calendar</a>. In Google Calendar, choose Other calendars, then + and From URL, and paste the link.
+          </p>
         </div>
       )}
       {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+/** Quick add from the iPhone: its status, and the way into the setup page (which makes the key and checks it). */
+function QuickAddRow() {
+  const { status } = useTokenStatus();
+  const q = status?.quickAdd;
+  return (
+    <div className="pref-item" id="quick-add">
+      <div className="pref-row">
+        <span className="pref-label">
+          <h3 className="pref-title">Quick add from your iPhone</h3>
+          <span className="pref-sub">Hold the Action button and say a sentence: it’s on your calendar without opening the app.</span>
+          {q?.exists && <span className={`status-pill${q.lastUsedAt ? ' on' : ''}`}><span className={`status-dot${q.lastUsedAt ? ' on' : ''}`} aria-hidden />{quickAddStatusText(q)}</span>}
+        </span>
+        <Link to="/settings/shortcut" className="btn small">{q?.exists ? 'Manage' : 'Set up'}</Link>
+      </div>
     </div>
   );
 }
@@ -137,8 +119,8 @@ export function SettingsPage() {
           <section className="card setting-card" id="canvas"><CanvasSettings /></section>
           <section className="card setting-card">
             <div className="card-head"><h2 className="card-title">Other apps</h2></div>
-            <TokenReset purpose="ics" title="Calendar subscription" label="subscription link" help="See your classes, coursework and events in Apple or Google Calendar. Finished items are left out." />
-            <TokenReset purpose="quick_add" title="Quick add from your phone" label="quick-add key" help="Add things by typing or speaking a sentence on your iPhone, without opening the app." />
+            <IcsReset />
+            <QuickAddRow />
           </section>
         </div>
         <section className="card setting-card">

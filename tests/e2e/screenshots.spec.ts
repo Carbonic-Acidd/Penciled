@@ -8,29 +8,39 @@ const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
 const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const DIR = process.env.SCREENSHOT_DIR || 'screenshots';
 
-const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>][] = [
+// `full` shoots the whole page instead of the first screenful.
+const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>, full?: boolean][] = [
   ['month', '/?view=month', (p) => expect(p.locator('.month')).toBeVisible()],
   ['week', '/?view=week', (p) => expect(p).toHaveURL(/view=week/)],
   ['day', '/?view=day', (p) => expect(p).toHaveURL(/view=day/)],
   ['classes', '/classes', (p) => expect(p.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible()],
   ['inbox', '/review', (p) => expect(p.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible()],
   ['settings', '/settings', (p) => expect(p.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()],
+  // The "Other apps" rows, scrolled into view on a phone.
+  ['settings-apps', '/settings', (p) => p.locator('#quick-add').scrollIntoViewIfNeeded()],
+  ['shortcut', '/settings/shortcut', (p) => expect(p.getByRole('heading', { level: 1, name: 'Quick add from your iPhone' })).toBeVisible(), true],
+  // Right after making a key (resets the dev user's quick-add key).
+  ['shortcut-key', '/settings/shortcut', async (p) => {
+    await p.getByRole('button', { name: /^Make (my|a new) key$/ }).click();
+    await expect(p.getByLabel('Key', { exact: true })).toBeVisible();
+  }, true],
 ];
 
 test('screenshots of the main screens', async ({ page }, info) => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
+  page.on('dialog', (d) => void d.accept());
   await page.goto('/');
   await page.getByLabel('Email').fill('dev@penciled.local');
   await page.getByLabel('Password').fill('password123');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('.month')).toBeVisible();
 
-  for (const [name, path, ready] of SCREENS) {
+  for (const [name, path, ready, full] of SCREENS) {
     await test.step(name, async () => {
       await page.goto(path);
       await ready(page);
       await page.waitForLoadState('networkidle');
-      await page.screenshot({ path: `${DIR}/${info.project.name}-${name}.png`, animations: 'disabled' });
+      await page.screenshot({ path: `${DIR}/${info.project.name}-${name}.png`, animations: 'disabled', fullPage: full, style: full ? '.tabbar { visibility: hidden; }' : undefined }); // the fixed tab bar would land mid-page
     });
   }
 
