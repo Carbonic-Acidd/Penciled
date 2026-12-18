@@ -125,10 +125,6 @@ async function planDone(db: Db, userId: string, text: string, parsed: QuickAddPa
   return { action: 'done', type, id, title, date, startsAt, perOccurrence, summary: summarize({ title: `Marked done: ${label}`, date }, today, tz) };
 }
 
-/**
- * Carry out one sentence for `userId` immediately (quick adds skip review): add the item, or mark the matched one done.
- * `push` sends the confirmation notification; the in-app bar turns it off since it shows a toast.
- */
 /** A sentence queued offline is read as of when it was typed: up to a week back, never in the future. */
 export const TYPED_AT_MAX_AGE_MS = 7 * 86_400_000;
 export function typedNow(typedAt: string | undefined, now = new Date()): Date {
@@ -136,6 +132,11 @@ export function typedNow(typedAt: string | undefined, now = new Date()): Date {
   if (!t || Number.isNaN(t.getTime()) || t > now || now.getTime() - t.getTime() > TYPED_AT_MAX_AGE_MS) return now;
   return t;
 }
+
+/**
+ * Carry out one sentence for `userId` immediately (quick adds skip review): add the item, or mark the matched one done.
+ * `push` sends the confirmation notification; the in-app bar turns it off since it shows a toast.
+ */
 
 export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true } = {}): Promise<QuickAddResult> {
   const plan = await planQuickAdd(db, userId, text, { now });

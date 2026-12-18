@@ -23,7 +23,7 @@ import { useOnline } from '../lib/online';
 import { startOutbox, useOutbox } from '../lib/outbox';
 import { Link, matchPath, usePath } from '../lib/router';
 import '../lib/sign-out';
-import { useProfile } from '../lib/use-profile';
+import { useProfileTheme } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
 import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
@@ -61,7 +61,7 @@ const FOCUS = /^\/(events|coursework)\/|^\/classes\/(new|[^/]+\/edit)$/;
 
 /** Loads the profile on every signed-in page, so the saved light/dark choice applies (use-profile.ts sets it). */
 function ProfileTheme() {
-  useProfile();
+  useProfileTheme();
   return null;
 }
 
@@ -72,6 +72,8 @@ function ProfileTheme() {
  */
 function useSavedData(userId: string | undefined): boolean {
   const [ready, setReady] = useState<string | null>(null);
+  // Signed out: the next sign-in, even as the same user, waits for its saved copy again (sign-out cleared it).
+  if (!userId && ready) setReady(null);
   useEffect(() => {
     if (!userId) return;
     let live = true;

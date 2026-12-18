@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { Tables, TablesUpdate } from '../../shared/database.types';
 import { read, revalidate, setCached, useCached } from './cache';
 import { nudgeStatusBar } from './status-bar';
@@ -21,7 +22,6 @@ function applyTheme(theme: string) {
 async function fetchProfile(): Promise<Profile> {
   const { data, error } = await supabase.from('profiles').select('*').single();
   if (error) throw error;
-  if (data.theme) applyTheme(data.theme); // no column yet (migration not applied): keep the local choice
   return data;
 }
 
@@ -31,12 +31,20 @@ export function useProfile(): Profile | null {
   return useCached(KEY, fetchProfile, { keep: 1 }).data ?? null;
 }
 
+/** Keeps the page's light or dark in step with the profile (mounted once, by the app). */
+export function useProfileTheme(): void {
+  const theme = useProfile()?.theme;
+  // No column yet (migration not applied): keep the local choice.
+  useEffect(() => void (theme && applyTheme(theme)), [theme]);
+}
+
 export async function updateProfile(changes: TablesUpdate<'profiles'>): Promise<void> {
   if (!read<Profile>(KEY).data) await revalidate(KEY);
   const current = read<Profile>(KEY).data;
   if (!current) throw new Error('Couldn’t load your settings.');
   setCached<Profile>(KEY, (p) => ({ ...p!, ...changes }));
-  if (changes.theme) applyTheme(changes.theme);
   const { error } = await supabase.from('profiles').update(changes).eq('user_id', current.user_id);
   if (error) throw error;
+  // A refetch that started before the save landed may have brought the old values back: put the change on top again.
+  setCached<Profile>(KEY, (p) => ({ ...p!, ...changes }));
 }

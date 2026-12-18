@@ -64,3 +64,17 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   await expect(page.locator('.offline-tag')).toHaveCount(0);
   expect((await events()).map((e) => e.title)).toEqual([TITLE]);
 });
+
+test('the saved copy belongs to one user: sign-out clears it from the device', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Email').fill('dev@penciled.local');
+  await page.getByLabel('Password').fill('password123');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('.month')).toBeVisible();
+  await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);
+
+  await page.getByRole('link', { name: 'Settings' }).first().click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect(await saved(page)).toEqual([]);
+});

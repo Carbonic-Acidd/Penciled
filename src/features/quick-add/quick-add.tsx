@@ -7,7 +7,7 @@ import { Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
-import { dequeue, enqueue, flushOutbox, type Queued } from '../../lib/outbox';
+import { dequeue, enqueue, flushOutbox, useOutbox, type Queued } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
@@ -57,7 +57,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [color, setColor] = useState('');
   const [error, setError] = useState('');
   // A sentence typed offline, waiting on the device to be sent: its toast says so, and its Undo takes it back.
-  const [queued, setQueued] = useState<Queued | null>(null);
+  const [queuedAdd, setQueued] = useState<Queued | null>(null);
+  // Only while it's still waiting: once sent (by whichever add sheet sends, the phone's + on a laptop too) it leaves.
+  const outbox = useOutbox();
+  const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
   const hasError = useRef(false);
   useEffect(() => {
     hasError.current = !!error;
@@ -145,14 +148,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     if (variant !== 'fab') return;
     const flush = () => void flushOutbox(
       (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt }),
-      (q, r) => {
+      (_q, r) => {
         notifyDataChanged();
-        setQueued((w) => (w?.id === q.id ? null : w));
         setColor(r.color ?? '');
         setResult(r);
       },
       (q, e) => {
-        setQueued((w) => (w?.id === q.id ? null : w));
         setMessage(`Couldn’t add “${q.text}”: ${e}`);
       },
     );

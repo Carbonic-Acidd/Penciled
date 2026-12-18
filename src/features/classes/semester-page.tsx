@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { useCached } from '../../lib/cache';
+import { goneError, useCached } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -20,15 +20,19 @@ export function SemesterPage({ id }: { id: string }) {
 
   const fetchSemester = useCallback(async (): Promise<Semester> => {
     const { data, error } = await supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).eq('id', id).single();
-    if (error) throw (console.error(error), new Error('Couldn’t open this semester. Go back to Classes and try again.'));
+    const message = 'Couldn’t open this semester. Go back to Classes and try again.';
+    // PGRST116: no such row (deleted since): the cached copy goes too.
+    if (error?.code === 'PGRST116') throw goneError(message);
+    if (error) throw (console.error(error), new Error(message));
     return data;
   }, [id]);
   // `now`: when the classes were loaded, for "Next class" and "Overdue".
   const { data: semester, error: loadError, at: now } = useCached(`semester:${id}`, fetchSemester);
-  // The form follows the saved semester each time it loads.
-  const [formOf, setFormOf] = useState<Semester | undefined>(undefined);
-  if (semester && semester !== formOf) {
-    setFormOf(semester);
+  // The form follows the saved name and dates when they change (not when only its classes' coursework does).
+  const saved = semester && `${semester.name}\n${semester.start_date}\n${semester.end_date}`;
+  const [formOf, setFormOf] = useState<string | undefined>(undefined);
+  if (semester && saved !== formOf) {
+    setFormOf(saved);
     setForm({ name: semester.name, start: semester.start_date, end: semester.end_date });
   }
 

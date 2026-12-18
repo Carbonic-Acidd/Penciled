@@ -64,6 +64,10 @@ let owner: string | null = null;
 let started: Promise<void> | null = null;
 
 const groupOf = (key: string) => key.split(':')[0];
+/** supabase-js errors are plain objects with a message, not Errors. */
+const messageOf = (err: unknown) => (err && typeof err === 'object' && 'message' in err ? String(err.message) : String(err));
+/** Keys of one group kept in memory: calendar ranges pile up as you page through months. Ones on screen always stay. */
+const MEMORY_PER_GROUP = 24;
 const emit = (key: string) => listeners.get(key)?.forEach((l) => l());
 const emitAll = () => listeners.forEach((set) => set.forEach((l) => l()));
 
@@ -91,6 +95,8 @@ export function startCache(userId: string): Promise<void> {
       }
     }
     emitAll();
+    // Anything already on screen (its fetch was dropped with the old user's cache) is fetched for this user.
+    for (const key of fetchers.keys()) void revalidate(key);
   })();
   return started;
 }
@@ -121,6 +127,14 @@ function save(key: string, e: Entry) {
   }
 }
 
+function trim(group: string) {
+  const off = [...entries].filter(([k]) => groupOf(k) === group && !fetchers.has(k)).sort((a, b) => b[1].usedAt - a[1].usedAt);
+  for (const [k, x] of off.slice(MEMORY_PER_GROUP - 1)) {
+    x.gen++;
+    entries.delete(k); // still on the device if saved
+  }
+}
+
 /** Fetches a key on screen again; concurrent calls share one fetch. Keys not on screen are only marked stale. */
 export function revalidate(key: string): Promise<void> {
   const f = fetchers.get(key);
@@ -148,8 +162,18 @@ export function revalidate(key: string): Promise<void> {
       }
     } catch (err) {
       if (!current()) return;
+      if (isOnline() && (err as { gone?: boolean } | null)?.gone) {
+        // It's been deleted (a class or semester opened from Back or an old link): forget the copy, show the error.
+        e.json = undefined;
+        e.snap = { data: undefined, error: messageOf(err), at: Date.now() };
+        if (e.saved) {
+          e.saved = false;
+          void storage.remove(key);
+        }
+        return emit(key);
+      }
       // Offline: keep showing the saved copy (it stays stale, so it's fetched again next time it's needed).
-      const error = !isOnline() ? (e.json === undefined ? NOT_SAVED : null) : err instanceof Error ? err.message : String(err);
+      const error = !isOnline() ? (e.json === undefined ? NOT_SAVED : null) : messageOf(err);
       if (error !== e.snap.error) {
         e.snap = { ...e.snap, error };
         emit(key);
@@ -179,6 +203,7 @@ export function watch(key: string, fetch: () => Promise<unknown>, { keep }: { ke
   const e = entry(key);
   e.usedAt = Date.now();
   if (keep) e.keep = keep;
+  trim(groupOf(key));
   if (e.stale || Date.now() - e.fetchedAt > FRESH_MS) void revalidate(key);
   return () => {
     const f = fetchers.get(key);
@@ -190,10 +215,16 @@ export function subscribe(key: string, listener: () => void): () => void {
   let set = listeners.get(key);
   if (!set) listeners.set(key, (set = new Set()));
   set.add(listener);
-  return () => void set.delete(listener);
+  return () => {
+    set.delete(listener);
+    if (!set.size && listeners.get(key) === set) listeners.delete(key);
+  };
 }
 
 export const read = <T,>(key: string): Snapshot<T> => (entries.get(key)?.snap ?? EMPTY) as Snapshot<T>;
+
+/** A fetcher's error for a row that no longer exists: the cached copy is dropped rather than shown. */
+export const goneError = (message: string) => Object.assign(new Error(message), { gone: true });
 
 /** Changes a key's data at once (an optimistic edit); a fetch already on its way can't overwrite it. */
 export function setCached<T>(key: string, update: (old: T | undefined) => T): void {

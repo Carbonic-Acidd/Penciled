@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { addDays, zonedToUtc } from '../../../shared/time';
 import { useCached } from '../../lib/cache';
 import { supabase } from '../../lib/supabase';
@@ -28,5 +28,8 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
     return { classes: classes.data!, events: events.data!, coursework: coursework.data!, completions: completions.data! };
   }, [from, to, tz]);
   const { data, error, reload } = useCached(tz ? `calendar:${tz}:${from}:${to}` : null, fetch, { keep: SAVED_RANGES });
-  return { data: data ?? null, error, reload };
+  // Moving to a range not loaded yet keeps the last one on screen until it arrives, so the grid doesn't blank.
+  const [last, setLast] = useState<CalendarData | null>(null);
+  if (data && data !== last) setLast(data);
+  return { data: data ?? last, error, reload };
 }

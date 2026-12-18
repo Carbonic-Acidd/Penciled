@@ -141,7 +141,7 @@ async function fetchReview() {
 export function ReviewPage() {
   const tz = useProfile()?.timezone;
   // Shared cache (not saved for offline: approving needs the server anyway).
-  const { data } = useCached('review', fetchReview);
+  const { data, error: loadError } = useCached('review', fetchReview);
   const items = data?.items ?? null;
   const classes = data?.classes ?? NO_CLASSES;
   const unmatched = data?.unmatched ?? 0;
@@ -213,6 +213,7 @@ export function ReviewPage() {
     }
   }
 
+  if (loadError && !items) return <div className="page"><p className="error">{loadError}</p></div>;
   if (!items || !tz) return <Squiggle />;
   const dupes = items.filter((i) => i.is_likely_duplicate).map((i) => i.id);
   const rest = items.filter((i) => !i.is_likely_duplicate).map((i) => i.id);

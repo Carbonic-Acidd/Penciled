@@ -4,7 +4,7 @@ import { addDays, todayIn, utcToZoned, weekdayOf } from '../../../shared/time';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { useCached } from '../../lib/cache';
+import { goneError, useCached } from '../../lib/cache';
 import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -68,7 +68,10 @@ export function ClassPage({ id }: { id: string }) {
       supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single(),
       supabase.from('coursework').select('*').eq('class_id', id).order('due_at'),
     ]);
-    if (c.error || w.error) throw (console.error(c.error ?? w.error), new Error('Couldn’t open this class. Go back to Classes and try again.'));
+    const message = 'Couldn’t open this class. Go back to Classes and try again.';
+    // PGRST116: no such row (deleted since): the cached copy goes too.
+    if (c.error?.code === 'PGRST116') throw goneError(message);
+    if (c.error || w.error) throw (console.error(c.error ?? w.error), new Error(message));
     return { cls: c.data, coursework: w.data };
   }, [id]);
   // Shared cache, saved on the device for offline. `now`: when it was loaded, for "Overdue" and the week groups.

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCache, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
+import { clearCache, goneError, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
 import { isOnline, trackedFetch } from './online';
 
 /** The device storage, as a Map. */
@@ -146,6 +146,25 @@ describe('cache', () => {
     await tick();
     expect(read('semesters')).toMatchObject({ data: ['Fall 2026'], error: 'JWT expired' });
   });
+
+  it('shows the message of a supabase-js error, which is a plain object', async () => {
+    show('semesters', () => Promise.reject({ message: 'permission denied for table semesters', code: '42501' }));
+    await tick();
+    expect(read('semesters').error).toBe('permission denied for table semesters');
+  });
+
+  it('keeps at most a couple dozen calendar ranges in memory, never one on screen', async () => {
+    show('calendar:tz:now', async () => 'now');
+    for (let i = 0; i < 30; i++) {
+      unwatch.push(watch(`calendar:tz:${i}`, async () => i));
+      await tick();
+      unwatch.pop()!();
+    }
+    show('calendar:tz:last', async () => 'last');
+    expect(read('calendar:tz:now').data).toBe('now');
+    expect(read('calendar:tz:29').data).toBe(29);
+    expect(read('calendar:tz:0').data).toBeUndefined();
+  });
 });
 
 describe('saved on the device', () => {
@@ -172,6 +191,17 @@ describe('saved on the device', () => {
     await tick();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(read('class:1').data).toBe('fresh');
+  });
+
+  it('a deleted class drops its copy instead of showing it', async () => {
+    show('class:1', async () => 'Herpetology', { keep: 20 });
+    await tick();
+    hideAll();
+    show('class:1', () => Promise.reject(goneError('Couldn’t open this class.')), { keep: 20 });
+    invalidateAll();
+    await tick();
+    expect(read('class:1')).toMatchObject({ data: undefined, error: 'Couldn’t open this class.' });
+    expect(device.rows.has('class:1')).toBe(false);
   });
 
   it('another user never sees the saved copy, and sign-out clears it', async () => {

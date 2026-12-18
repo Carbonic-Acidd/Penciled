@@ -28,7 +28,7 @@ export function useSession(): Session | null | undefined {
   const [session, setSession] = useState<Session | null | undefined>(() => (isOnline() ? undefined : savedSession() ?? undefined));
   useEffect(() => {
     let answered = false;
-    const slow = setTimeout(() => !answered && setSession((s) => s ?? savedSession() ?? undefined), PATIENCE_MS);
+    const slow = setTimeout(() => !answered && setSession((s) => (s === undefined ? savedSession() ?? undefined : s)), PATIENCE_MS);
     supabase.auth.getSession().then(({ data }) => {
       answered = true;
       setSession(orSaved(data.session));

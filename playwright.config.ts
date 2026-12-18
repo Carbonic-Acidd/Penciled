@@ -45,7 +45,7 @@ export default defineConfig({
       env: { GEMINI_API_KEY: '', APP_URL: `http://localhost:${PORT}` },
     },
     {
-      command: `npx vite build && npx vite preview --port ${PREVIEW_PORT} --strictPort`,
+      command: `npx vite build && npx vite preview --port ${PREVIEW_PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${PREVIEW_PORT}/api/health`,
       reuseExistingServer: !CI,
       env: { PREVIEW_API: `http://localhost:${PORT}` },
