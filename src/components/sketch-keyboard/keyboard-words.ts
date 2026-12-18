@@ -1,4 +1,4 @@
-// Word smarts for the quick-add keyboard: completions, next-word guesses, conservative autocorrect and next-letter odds.
+// Word smarts for the quick-add keyboard: completions, next-word guesses, typo fixes to suggest and next-letter odds.
 // Shared with sketch-keyboard.tsx; keep the exported signatures in step with it.
 import { CALENDAR_WORDS, NAMES, WORDS } from './keyboard-wordlist';
 
@@ -493,7 +493,7 @@ export function suggest(lex: Lexicon, word: string, prev?: string): string[] {
 }
 
 /**
- * The correction to apply when the word ends (space or punctuation), or null to leave it alone. Conservative: never
+ * The likely fix for a typed word, offered in the suggestion bar (never applied by itself), or null. Conservative: never
  * touches the user's own words, numbers, times ("3pm", "11:59pm"), course codes ("CS3500") or words with capitals inside.
  */
 export function autocorrect(lex: Lexicon, word: string, prev?: string): string | null {
@@ -505,7 +505,7 @@ export function autocorrect(lex: Lexicon, word: string, prev?: string): string |
   return pick ? matchCase(w, displayOf(lex, pick)) : null;
 }
 
-/** The user kept a word (they undid its autocorrect): never correct it again on this device. */
+/** Treat a word as known on this device: never suggest a fix for it again. (Words kept before autocorrect was turned off still load.) */
 export function keep(lex: Lexicon, word: string): void {
   const w = normalize(word).replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, '');
   if (!w) return;

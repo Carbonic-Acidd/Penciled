@@ -63,6 +63,7 @@ export async function parseGemini(input: string, now: Date, tz: string, colors: 
     'not meant for a calendar (an accidental button press picking up a conversation). A short sentence naming a real activity ("Dentist") is "add".',
     'kind is "event" unless the sentence is clearly an assignment, quiz, exam or project. "test", "midterm", "final" → exam; "hw", "pset", "problem set" → assignment.',
     'title: the name only, without date, time, duration or location words, and without lead-ins like "I have a". Keep every word of the name, including words like "Generate".',
+    'The place goes only in location, never also in the title: "Party at nathans house friday" → title "Party", location "Nathan\'s house".',
     'Clean up title and location: fix obvious spelling mistakes (the input is often dictated), capitalize the first word and proper nouns,',
     'and write course codes in capitals ("cs 3500" → "CS 3500"). Title in sentence case ("club meeting" → "Club meeting");',
     'location as a proper place name ("snell library" → "Snell Library"). Don\'t add words, expand abbreviations or "correct" unfamiliar names.',
@@ -82,7 +83,7 @@ export async function parseGemini(input: string, now: Date, tz: string, colors: 
           ...(saved.length
             ? [
                 'Saved colors are the user\'s categories. When the item is a kind of thing a saved color names, pick it by meaning, not',
-                'only by matching words: "Party at Nate\'s house", "birthday party", "frat formal" → "Parties"; "rock climbing", "dance practice",',
+                'only by matching words: "house party", "birthday party", "frat formal" → "Parties"; "rock climbing", "dance practice",',
                 '"gym", "soccer", "run" → "Exercise"; "chess club meeting" → "Clubs"; "shift at the cafe" → "Work".',
                 'Saved colors:',
                 ...saved.map((c) => `- ${c.name}`),

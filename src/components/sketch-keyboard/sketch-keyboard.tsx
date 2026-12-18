@@ -8,7 +8,7 @@ type Words = typeof import('./keyboard-words');
 
 const LETTERS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 const SYMBOLS = ['1234567890', '-/:;()$&@"', ".,?!'#"];
-/** Punctuation that ends a word: the word gets its autocorrect first, and the mark pulls onto it after a suggestion. */
+/** Punctuation that ends a word: the mark pulls onto the word after a suggestion. */
 const MARKS = new Set([',', '.', '!', '?', ':', ';']);
 const REPEAT_AFTER = 400;
 const REPEAT_EVERY = 65;
@@ -26,7 +26,7 @@ const EDGE = 17;
 const BUBBLE_W = 50;
 const BUBBLE_H = 58;
 
-type Slot = { label: string; word: string; kind: 'word' | 'keep' | 'fix' };
+type Slot = { label: string; word: string };
 type Slots = readonly (Slot | null)[];
 const NO_SLOTS: Slots = [null, null, null];
 
@@ -34,7 +34,7 @@ const NO_SLOTS: Slots = [null, null, null];
 function slotStore() {
   let slots = NO_SLOTS;
   const subs = new Set<() => void>();
-  const same = (a: Slot | null, b: Slot | null) => a === b || (!!a && !!b && a.label === b.label && a.word === b.word && a.kind === b.kind);
+  const same = (a: Slot | null, b: Slot | null) => a === b || (!!a && !!b && a.label === b.label && a.word === b.word);
   return {
     get: () => slots,
     subscribe(f: () => void) {
@@ -64,7 +64,7 @@ type Props = {
   /** Absent without speech recognition in this browser (and in every field but quick add). */
   onMic?: () => void;
   listening?: boolean;
-  /** Links, phone numbers and fields that turn off capitals or autocorrect: no automatic capitals, suggestions or fixes. */
+  /** Links, phone numbers and fields that turn off capitals or autocorrect: no automatic capitals or suggestions. */
   plain?: boolean;
   /** Opens on the 123 page and stays there (phone numbers). */
   numbers?: boolean;
@@ -76,8 +76,8 @@ type Props = {
  * next finger lands (so fast two-thumb typing never loses a letter); a finger can slide to the right key before lifting;
  * every point on the page belongs to its nearest key, and likely next letters get slightly bigger invisible targets.
  * Shift comes on by itself at the start of a sentence (tap it off), double tap locks it; Delete repeats while held and
- * speeds up to whole words; dragging along the space bar moves the caret. A bar above the keys suggests words, and Space
- * applies the highlighted correction (Delete right after undoes it).
+ * speeds up to whole words; dragging along the space bar moves the caret. A bar above the keys suggests words (a
+ * likely fix for a typo in the middle), but nothing changes a word unless it is tapped: Space never autocorrects.
  *
  * Typing never re-renders the keys: touches are native listeners, and case, Shift and the press highlight are written
  * straight to the DOM. Only the suggestion bar and the sheet's own text state update per key.
@@ -122,8 +122,8 @@ const SuggestionBar = memo(function SuggestionBar({ store }: { store: SlotStore 
     <div className="key-bar" role="group" aria-label="Suggestions">
       {slots.map((s, i) => (
         <button
-          key={i} type="button" className={`slot${s?.kind === 'fix' ? ' fix' : ''}`} data-slot={i}
-          aria-hidden={!s} tabIndex={s ? undefined : -1} aria-label={s ? (s.kind === 'keep' ? `Keep ${s.word}` : s.word) : undefined}
+          key={i} type="button" className="slot" data-slot={i}
+          aria-hidden={!s} tabIndex={s ? undefined : -1} aria-label={s?.word}
         >
           {s && <span>{s.label}</span>}
         </button>
@@ -227,8 +227,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
   let symbolTyped = false;
   let words: Words | null = null;
   let lex: Lexicon | null = null;
-  // The last autocorrect, undone by a Delete right after it; the space a suggestion added, which punctuation pulls onto the word.
-  let undo: { value: string; at: number; from: number; typed: string; fixed: string } | null = null;
+  // The space a suggestion added, which punctuation pulls onto the word.
   let autoSpace: { value: string; at: number } | null = null;
   let written = '';
   let lastPointer = -Infinity;
@@ -364,7 +363,6 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     if (changed) Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set?.call(el, f.value);
     el.setSelectionRange(f.start, f.end);
     written = f.value;
-    undo = null;
     autoSpace = null;
     if (changed) props.current.onText(f.value);
     show(f);
@@ -394,8 +392,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     frame = 0;
     const f = field();
     if (f && f.value !== written) {
-      // Edited some other way (pasted, spoken, a hardware key): undo and the added space no longer apply.
-      undo = null;
+      // Edited some other way (pasted, spoken, a hardware key): the added space no longer applies.
       autoSpace = null;
       written = f.value;
     }
@@ -407,23 +404,12 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     if (!words || !lex || f.start !== f.end || listening() || plain()) return NO_SLOTS;
     const { word, from } = currentWord(f);
     const prev = prevWord(f.value, from);
+    // A likely fix for a typo is only offered: tapping it is the one way it replaces the word.
     const fix = word ? words.autocorrect(lex, word, prev) : null;
-    const list = words.suggest(lex, word, prev).filter((w) => w && w !== word);
-    const slot = (w: string | undefined): Slot | null => (w ? { label: w, word: w, kind: 'word' } : null);
-    if (fix && fix !== word) {
-      return [{ label: `“${word}”`, word, kind: 'keep' }, { label: fix, word: fix, kind: 'fix' }, slot(list.find((w) => w !== fix))];
-    }
+    const list = [...(fix && fix !== word ? [fix] : []), ...words.suggest(lex, word, prev)].filter((w, i, all) => w && w !== word && all.indexOf(w) === i);
+    const slot = (w: string | undefined): Slot | null => (w ? { label: w, word: w } : null);
     // The best guess goes in the middle, as on the iPhone.
     return [slot(list[1]), slot(list[0]), slot(list[2])];
-  }
-
-  /** The current word's autocorrect, applied before Space or punctuation ends it. */
-  function corrected(f: Field): { f: Field; fix: { from: number; typed: string; fixed: string } | null } {
-    if (!words || !lex || f.start !== f.end || plain()) return { f, fix: null };
-    const { word, from } = currentWord(f);
-    const fixed = word ? words.autocorrect(lex, word, prevWord(f.value, from)) : null;
-    if (!fixed || fixed === word) return { f, fix: null };
-    return { f: replaceWord(f, from, fixed, false), fix: { from, typed: word, fixed } };
   }
 
   function typeChar(ch: string) {
@@ -431,11 +417,8 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     if (!f || listening()) return;
     if (MARKS.has(ch)) {
       const afterAuto = !!autoSpace && autoSpace.value === f.value && autoSpace.at === f.start && f.start === f.end;
-      const { f: g, fix } = corrected(f);
       autoOff = false;
-      const next = punctuate(g, ch, afterAuto);
-      write(next);
-      if (fix) undo = { ...fix, value: next.value, at: next.start };
+      write(punctuate(f, ch, afterAuto));
     } else {
       const upper = /^[a-z]$/.test(ch) && capsFor(f);
       if (/^[a-z]$/.test(ch)) {
@@ -453,38 +436,24 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
   function typeSpace() {
     const f = field();
     if (!f || listening()) return;
-    const { f: g, fix } = corrected(f);
-    const spaced = insert(g, ' ');
-    const next = (!plain() && doubleSpacePeriod(spaced)) || spaced;
+    const spaced = insert(f, ' ');
     autoOff = false;
-    write(next);
-    if (fix) undo = { ...fix, value: next.value, at: next.start };
+    write((!plain() && doubleSpacePeriod(spaced)) || spaced);
     if (symbols && symbolTyped && !props.current.numbers) toLetters();
   }
 
-  /** Return: a new line, after the word's autocorrect (as Space does). */
+  /** Return: a new line. */
   function typeReturn() {
     const f = field();
     if (!f || listening()) return;
-    const { f: g, fix } = corrected(f);
-    const next = insert(g, '\n');
     autoOff = false;
-    write(next);
-    if (fix) undo = { ...fix, value: next.value, at: next.start };
+    write(insert(f, '\n'));
   }
 
   /** One Delete step (a word at a time once held long enough); false when there was nothing to delete. */
   function deleteStep(byWord: boolean): boolean {
     const f = field();
     if (!f || listening()) return false;
-    if (!byWord && undo && f.value === undo.value && f.start === f.end && f.start === undo.at) {
-      // Right after an autocorrect: put back what was typed, and never correct it again.
-      const { from, typed, fixed } = undo;
-      if (words && lex) words.keep(lex, typed);
-      const at = f.start - fixed.length + typed.length;
-      write({ value: f.value.slice(0, from) + typed + f.value.slice(from + fixed.length), start: at, end: at });
-      return true;
-    }
     if (f.start === 0 && f.end === 0) return false;
     autoOff = false;
     write(byWord ? deleteWord(f) : backspace(f));
@@ -527,8 +496,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     const { word, from } = currentWord(f);
     let w = s.word;
     // A prediction (nothing typed yet) at the start of a sentence starts with a capital.
-    if (!word && s.kind === 'word' && capsFor(f)) w = shift === 'lock' ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1);
-    if (s.kind === 'keep' && words && lex) words.keep(lex, s.word);
+    if (!word && capsFor(f)) w = shift === 'lock' ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1);
     if (shift === 'once') shift = 'off';
     autoOff = false;
     const next = replaceWord(f, from, w, true);
