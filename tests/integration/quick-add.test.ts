@@ -54,6 +54,18 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     const exam = await (await call(token, 'lin alg exam thursday', true)).json();
     expect(exam).toMatchObject({ action: 'add', type: 'coursework', kind: 'exam', time: '10:30', durationMinutes: 65, class: { name: 'MATH 2331 Linear Algebra' } });
 
+    // An exam or quiz on a class day takes the class's whole slot, whatever length is said; it says when, not "due".
+    const quiz = await (await call(token, 'lin alg quiz thursday', true)).json();
+    expect(quiz).toMatchObject({ kind: 'quiz', time: '10:30', durationMinutes: null, summary: expect.stringMatching(/ 10:30–11:35am$/) });
+    expect(quiz.summary).not.toContain('due');
+    const short = await (await call(token, 'lin alg exam thursday for 15 minutes', true)).json();
+    expect(short).toMatchObject({ kind: 'exam', time: '10:30', durationMinutes: 65 });
+    const inClass = await (await call(token, 'lin alg quiz thursday 11am', true)).json();
+    expect(inClass).toMatchObject({ kind: 'quiz', time: '10:30' });
+    // A time outside class (an evening midterm) is kept.
+    const evening = await (await call(token, 'lin alg exam thursday 7pm', true)).json();
+    expect(evening).toMatchObject({ kind: 'exam', time: '19:00' });
+
     const done = await (await call(token, 'cs 3500 class canceled thursday', true)).json();
     expect(done).toMatchObject({ action: 'done', type: 'class', id: 'c0000000-0000-0000-0000-000000000001', perOccurrence: true });
 

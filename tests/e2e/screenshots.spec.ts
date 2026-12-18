@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 
 // Picture proof for PRs: one shot of each main screen at phone and laptop width.
 // Writes to $SCREENSHOT_DIR (default screenshots/) as <project>-<screen>.png. Run alone with `npm run screenshots`;
@@ -7,6 +8,21 @@ import { createClient } from '@supabase/supabase-js';
 const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
 const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const DIR = process.env.SCREENSHOT_DIR || 'screenshots';
+const MATH_ID = 'c0000000-0000-0000-0000-000000000002'; // seeded MATH 2331, Mon/Wed/Thu 10:30–11:35
+const CS_ID = 'c0000000-0000-0000-0000-000000000001'; // seeded CS 3500, Mon/Thu 11:45–1:25
+
+/** The next date after today (New York) when MATH 2331 meets, its 10:30 start, and the next Monday. */
+function nextMathMeeting(): { date: string; start: string; monday: string } {
+  const today = todayIn('America/New_York');
+  let monday = addDays(today, 1);
+  while (weekdayOf(monday) !== 1) monday = addDays(monday, 1);
+  for (let i = 1; i <= 7; i++) {
+    const date = addDays(today, i);
+    if ([1, 3, 4].includes(weekdayOf(date))) return { date, start: zonedToUtc(date, '10:30', 'America/New_York').toISOString(), monday };
+  }
+  throw new Error('MATH 2331 never meets');
+}
+const QUIZ = nextMathMeeting();
 
 // `full` shoots the whole page instead of the first screenful.
 const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>, full?: boolean][] = [
@@ -15,6 +31,8 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
   ['day', '/?view=day', (p) => expect(p).toHaveURL(/view=day/)],
   ['classes', '/classes', (p) => expect(p.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible()],
   ['inbox', '/review', (p) => expect(p.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible()],
+  // A Canvas quiz due 11:59pm on a CS 3500 day (added for the shot, removed after): shown at the class's time.
+  ['inbox-quiz', '/review', (p) => expect(p.getByText('Screenshot Canvas quiz')).toBeVisible()],
   ['settings', '/settings', (p) => expect(p.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()],
   // The "Other apps" rows, scrolled into view on a phone.
   ['settings-apps', '/settings', (p) => p.locator('#quick-add').scrollIntoViewIfNeeded()],
@@ -24,10 +42,19 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
     await p.getByRole('button', { name: /^Make (my|a new) key$/ }).click();
     await expect(p.getByLabel('Key', { exact: true })).toBeVisible();
   }, true],
+  // A quiz on a MATH 2331 day takes the class's place (the quiz is added for this shot and removed after).
+  ['day-quiz', `/?view=day&date=${QUIZ.date}`, (p) => expect(p.getByText('Screenshot quiz').first()).toBeVisible()],
 ];
 
 test('screenshots of the main screens', async ({ page }, info) => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot quiz');
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: 'Screenshot quiz', due_at: QUIZ.start });
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', 'canvas:screenshot-quiz');
+  await service.from('review_items').insert({
+    user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: CS_ID, external_key: 'canvas:screenshot-quiz', fingerprint: 'canvas:screenshot-quiz',
+    payload: { title: 'Screenshot Canvas quiz', kind: 'quiz', class_id: CS_ID, due_at: zonedToUtc(QUIZ.monday, '23:59', 'America/New_York').toISOString() },
+  });
   page.on('dialog', (d) => void d.accept());
   await page.goto('/');
   await page.getByLabel('Email').fill('dev@penciled.local');
@@ -65,4 +92,6 @@ test('screenshots of the main screens', async ({ page }, info) => {
     await page.screenshot({ path: `${DIR}/${info.project.name}-month-offline.png`, animations: 'disabled' });
     await page.context().setOffline(false);
   });
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot quiz');
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', 'canvas:screenshot-quiz');
 });

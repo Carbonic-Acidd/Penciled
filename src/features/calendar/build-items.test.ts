@@ -58,3 +58,38 @@ describe('buildItems', () => {
     expect(buildItems(data, '2026-03-08', '2026-03-14', NY, ['class', 'event']).map((i) => i.type)).toEqual(['assignment']);
   });
 });
+
+describe('buildItems: an exam or quiz in class takes its place', () => {
+  const cw = (id: string, kind: string, due_at: string, extra: object = {}) => ({ ...data.coursework[0], id, kind, due_at, duration_minutes: null, is_completed: false, ...extra });
+  const classDays = (coursework: CalendarData['coursework'], hidden: string[] = []) =>
+    buildItems({ ...data, completions: [], coursework }, '2026-03-08', '2026-03-21', NY, hidden).filter((i) => i.type === 'class').map((i) => i.date);
+  // Algebra meets Mondays 10:30–11:35 (EDT after Mar 8): Mar 9 and Mar 16.
+
+  it('hides the class on the day of an exam in its slot, and only that day', () => {
+    expect(classDays([cw('x1', 'exam', '2026-03-09T14:30:00Z', { duration_minutes: 65 })])).toEqual(['2026-03-16']);
+  });
+
+  it('draws a quiz in class as a block filling the meeting, with its room', () => {
+    const items = buildItems({ ...data, completions: [], coursework: [cw('q1', 'quiz', '2026-03-09T14:40:00Z')] }, '2026-03-08', '2026-03-14', NY);
+    expect(items.some((i) => i.type === 'class')).toBe(false);
+    expect(items.find((i) => i.type === 'quiz')).toMatchObject({
+      isMarker: false, startsAt: new Date('2026-03-09T14:30:00Z'), endsAt: new Date('2026-03-09T15:35:00Z'), location: 'Richards',
+    });
+  });
+
+  it('draws a short exam in class over the whole meeting', () => {
+    const items = buildItems({ ...data, completions: [], coursework: [cw('x1', 'exam', '2026-03-09T14:45:00Z', { duration_minutes: 15 })] }, '2026-03-08', '2026-03-14', NY);
+    expect(items.find((i) => i.type === 'exam')).toMatchObject({ startsAt: new Date('2026-03-09T14:30:00Z'), endsAt: new Date('2026-03-09T15:35:00Z') });
+  });
+
+  it('keeps the class for an exam outside class time, another class’s exam, or an assignment', () => {
+    expect(classDays([cw('x1', 'exam', '2026-03-09T23:00:00Z', { duration_minutes: 120 })])).toEqual(['2026-03-09', '2026-03-16']);
+    expect(classDays([cw('x2', 'exam', '2026-03-09T14:30:00Z', { class_id: 'other' })])).toEqual(['2026-03-09', '2026-03-16']);
+    expect(classDays([cw('x3', 'assignment', '2026-03-09T14:30:00Z')])).toEqual(['2026-03-09', '2026-03-16']);
+  });
+
+  it('still hides the class when the exam is done or exams are filtered out', () => {
+    expect(classDays([cw('x1', 'exam', '2026-03-09T14:30:00Z', { is_completed: true })])).toEqual(['2026-03-16']);
+    expect(classDays([cw('x1', 'exam', '2026-03-09T14:30:00Z')], ['exam'])).toEqual(['2026-03-16']);
+  });
+});

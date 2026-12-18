@@ -81,7 +81,8 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
       kind: 'coursework_new',
       payload: {
         title: item.title, kind: item.kind, class_id: classId, due_at: zonedToUtc(item.date, item.time ?? DEFAULT_TIME[item.kind], tz).toISOString(),
-        duration_minutes: item.durationMinutes, ...(dup && { duplicate_title: dup.title }),
+        // Whether the syllabus gave a time: only then may an exam or quiz keep a time outside class when approved.
+        duration_minutes: item.durationMinutes, time_stated: item.time != null, ...(dup && { duplicate_title: dup.title }),
       },
       is_likely_duplicate: !!dup,
       duplicate_of_coursework_id: dup?.courseworkId ?? null,

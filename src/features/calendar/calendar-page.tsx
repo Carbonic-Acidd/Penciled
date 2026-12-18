@@ -148,7 +148,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     }
     notifyDataChanged();
     const day = formatDate(utcToZoned(start, tz).date, { weekday: 'short' });
-    setToast({ text: `Moved to ${day} ${formatTime(start, tz)}`, undo: () => moveItem(item, item.startsAt, !!(item.event ?? item.coursework)?.is_edited) });
+    setToast({ text: `Moved to ${day} ${formatTime(start, tz)}`, undo: () => moveItem(item, item.coursework ? new Date(item.coursework.due_at) : item.startsAt, !!(item.event ?? item.coursework)?.is_edited) }); // an exam in a class slot is drawn at the slot, not its stored time
   }
   async function undoToast() {
     if (!toast?.undo) return;
