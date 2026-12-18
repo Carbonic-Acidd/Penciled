@@ -84,6 +84,22 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     expect([await count('events'), await count('coursework'), await count('occurrence_completions')]).toEqual(before);
   });
 
+  it('an exam with no time on a twice-a-day class starts at the first meeting, even with a length said', async () => {
+    // MATH 2331 gets an extra 7–7:50am Thursday meeting for this test (it already meets 10:30–11:35).
+    const { data: extra } = await service.from('class_patterns').insert({
+      user_id: DEV_USER_ID, class_id: 'c0000000-0000-0000-0000-000000000002', kind: 'meeting', weekdays: [4], start_time: '07:00', end_time: '07:50',
+    }).select('id').single();
+    try {
+      const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+      const exam = await (await call(token, 'lin alg exam thursday for 2 hours', true)).json();
+      expect(exam).toMatchObject({ kind: 'exam', time: '07:00', durationMinutes: 50 });
+      // A time said in the second meeting goes there.
+      expect(await (await call(token, 'lin alg quiz thursday 11am', true)).json()).toMatchObject({ kind: 'quiz', time: '10:30' });
+    } finally {
+      await service.from('class_patterns').delete().eq('id', extra!.id);
+    }
+  });
+
   it('marks a canceled class meeting done for that date only', async () => {
     const token = await resetToken(service, DEV_USER_ID, 'quick_add');
     const res = await call(token, 'cs 3500 class canceled thursday');

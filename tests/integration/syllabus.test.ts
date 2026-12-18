@@ -80,15 +80,19 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
   });
 
   it('an approved exam or quiz on a class day takes the class slot unless the syllabus put it outside class', async () => {
-    // The class meets Thursdays 10:30–11:35am: Quiz 2 (Thu Mar 4, no time) starts with it; Midterm 1 (Thu Feb 18, 6pm) stays.
-    await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: CLASS_ID, kind: 'meeting', weekdays: [4], start_time: '10:30', end_time: '11:35' });
+    // The class meets Thursdays 8–8:50 and 9–9:50am: Quiz 2 (Thu Mar 4, no time, so 9am by default) starts with the first
+    // meeting, not the 9am one; Midterm 1 (Thu Feb 18, 6pm) stays.
+    await service.from('class_patterns').insert([
+      { user_id: DEV_USER_ID, class_id: CLASS_ID, kind: 'meeting', weekdays: [4], start_time: '08:00', end_time: '08:50' },
+      { user_id: DEV_USER_ID, class_id: CLASS_ID, kind: 'meeting', weekdays: [4], start_time: '09:00', end_time: '09:50' },
+    ]);
     const { data: items } = await service.from('review_items').select('id, payload').eq('user_id', DEV_USER_ID).eq('class_id', CLASS_ID).eq('source', 'syllabus');
     const ids = items!.filter((i) => ['Quiz 2', 'Midterm 1'].includes((i.payload as { title: string }).title)).map((i) => i.id);
     expect(await decideReviews(createUserClient(jwt), DEV_USER_ID, 'approve', ids)).toMatchObject({ approved: 2, failed: [] });
     const { data: cw } = await service.from('coursework').select('title, due_at, duration_minutes').eq('user_id', DEV_USER_ID).eq('class_id', CLASS_ID).eq('source', 'syllabus').order('title');
     expect(cw!.map((c) => [c.title, new Date(c.due_at).toISOString(), c.duration_minutes])).toEqual([
       ['Midterm 1', '2027-02-18T23:00:00.000Z', 90],
-      ['Quiz 2', '2027-03-04T15:30:00.000Z', null],
+      ['Quiz 2', '2027-03-04T13:00:00.000Z', null],
     ]);
   });
 });

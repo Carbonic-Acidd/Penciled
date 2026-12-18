@@ -57,6 +57,8 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
     await p.getByRole('button', { name: /^Make (my|a new) key$/ }).click();
     await expect(p.getByLabel('Key', { exact: true })).toBeVisible();
   }, true],
+  // A new exam for MATH 2331 opened from a class meeting: the meeting's chip is picked under "In place of class".
+  ['coursework-in-class', `/coursework/new?class=${MATH_ID}&date=${QUIZ.date}&time=10:30&kind=exam`, (p) => expect(p.getByRole('heading', { level: 1, name: 'New coursework' })).toBeVisible()],
   // A quiz on a MATH 2331 day takes the class's place (the quiz is added for this shot and removed after).
   ['day-quiz', `/?view=day&date=${QUIZ.date}`, (p) => expect(p.getByText('Screenshot quiz').first()).toBeVisible()],
 ];

@@ -23,22 +23,24 @@ const classes = [
   klass('film', 'ARTH 2210 Film Noir', [[[2], '18:00', '20:40']]),
 ];
 const work = (id: string, class_id: string, kind: string, title: string, due_at: string): DoneCoursework => ({ id, class_id, kind, title, due_at, is_completed: false });
+// Exams and quizzes sit outside class time (7pm): one in a class meeting takes its place, and these sentences are about
+// cancelling the class itself (that case is tested in plan-done.test.ts).
 const coursework = [
   work('bio:lab report 2', 'bio', 'assignment', 'Lab Report 2', at('2026-12-18', '23:59')),
   work('bio:homework 6', 'bio', 'assignment', 'Homework 6', at('2026-12-21', '23:59')),
-  work('calc:quiz 2', 'calc', 'quiz', 'Quiz 2', at('2026-12-21', '10:30')),
+  work('calc:quiz 2', 'calc', 'quiz', 'Quiz 2', at('2026-12-21', '19:00')),
   work('calc:lab 3', 'calc', 'assignment', 'Lab 3', at('2026-12-19', '17:00')),
   work('psych:quiz 2', 'psych', 'quiz', 'Quiz 2', at('2026-12-22', '13:00')),
   work('psych:research paper', 'psych', 'assignment', 'Research Paper', at('2026-12-23', '23:59')),
-  work('orgo:final exam', 'orgo', 'exam', 'Final Exam', at('2026-12-22', '08:00')),
-  work('la:final exam', 'la', 'exam', 'Final exam', at('2027-01-06', '12:00')),
+  work('orgo:final exam', 'orgo', 'exam', 'Final Exam', at('2026-12-22', '19:00')),
+  work('la:final exam', 'la', 'exam', 'Final exam', at('2027-01-06', '19:00')),
   work('psych:reflection 3', 'psych', 'assignment', 'Psychology Reflection 3', at('2026-12-18', '23:59')),
   work('bio:prelab 7', 'bio', 'assignment', 'Prelab 7', at('2026-12-21', '23:59')),
   work('calc:webassign 9', 'calc', 'assignment', 'Webassign 9', at('2026-12-18', '23:59')),
   work('geol:rock lab report 3', 'geol', 'assignment', 'Rock lab report 3', at('2026-12-28', '23:59')),
   work('geol:midterm', 'geol', 'exam', 'Midterm', at('2026-12-22', '15:00')),
-  work('bio:quiz 3', 'bio', 'quiz', 'Quiz 3', at('2026-12-22', '09:00')),
-  work('la:vocab quiz 3', 'la', 'quiz', 'Vocab quiz 3', at('2026-12-23', '12:00')),
+  work('bio:quiz 3', 'bio', 'quiz', 'Quiz 3', at('2026-12-22', '19:00')),
+  work('la:vocab quiz 3', 'la', 'quiz', 'Vocab quiz 3', at('2026-12-23', '19:00')),
 ];
 const event = (id: string, title: string, starts_at: string, more: Partial<DoneEvent> = {}): DoneEvent => ({
   id, title, starts_at, duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null, is_completed: false, ...more,

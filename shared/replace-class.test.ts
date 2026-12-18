@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RecurringClass } from './recurrence.js';
-import { importKeepsTime, replacedMeetings, replacesMeeting, slotSpan, snapToMeeting, timeChanged } from './replace-class.js';
+import { importKeepsTime, meetingChoices, replacedMeetings, replacesMeeting, slotSpan, snapToMeeting, timeChanged } from './replace-class.js';
 import { zonedToUtc } from './time.js';
 
 const NY = 'America/New_York';
@@ -37,6 +37,15 @@ describe('snapToMeeting', () => {
     expect(snapToMeeting(work('exam', at('2026-03-03', '09:00')), cls, NY, false)).toBeNull();
     expect(snapToMeeting(work('exam', at('2026-04-27', '09:00')), cls, NY, false)).toBeNull(); // after the last class
     expect(snapToMeeting(work('assignment', at('2026-03-02', '23:59')), cls, NY, false)).toBeNull();
+  });
+
+  it('twice a day: an exam over both meetings keeps both, a quiz in the second meeting goes there', () => {
+    // Mondays 10:30–11:35 and 2–3pm: an exam 10:30am–3:40pm covers both and runs to 3pm.
+    expect(snapToMeeting(work('exam', at('2026-03-02', '10:30'), 310), cls, NY, true)).toMatchObject({ due_at: at('2026-03-02', '10:30'), duration_minutes: 270 });
+    expect(snapToMeeting(work('quiz', at('2026-03-02', '14:30')), cls, NY, true)?.due_at).toBe(at('2026-03-02', '14:00'));
+    // No time given: the first meeting, never the second, whatever default time or length it came with.
+    expect(snapToMeeting(work('exam', at('2026-03-02', '09:00'), 360), cls, NY, false)).toMatchObject({ due_at: at('2026-03-02', '10:30'), duration_minutes: 65 });
+    expect(snapToMeeting(work('quiz', at('2026-03-02', '14:30')), cls, NY, false)?.due_at).toBe(at('2026-03-02', '10:30'));
   });
 
   it('uses the local meeting time on both sides of the March DST change', () => {
@@ -92,5 +101,35 @@ describe('importKeepsTime and timeChanged', () => {
     expect(timeChanged(at('2026-03-02', '23:59'), at('2026-03-05', '23:59'), NY)).toBe(false);
     expect(timeChanged(at('2026-03-02', '23:59'), at('2026-03-02', '19:00'), NY)).toBe(true);
     expect(timeChanged(at('2026-03-02', '23:59'), undefined, NY)).toBe(false);
+  });
+});
+
+describe('meetingChoices', () => {
+  const morning = new Date(at('2026-03-02', '08:00'));
+
+  it('lists the next two weeks of meetings, both of a twice-a-day Monday', () => {
+    const list = meetingChoices(cls, '2026-03-02', morning, NY);
+    expect(list).toHaveLength(6); // Mon ×2, Thu, Mon ×2, Thu
+    expect(list.slice(0, 3).map((o) => [o.date, o.patternId])).toEqual([['2026-03-02', 'p1'], ['2026-03-02', 'p2'], ['2026-03-05', 'p3']]);
+  });
+
+  it('leaves out today’s meetings that are over, unless today is the chosen date', () => {
+    const noon = new Date(at('2026-03-02', '12:00'));
+    expect(meetingChoices(cls, '2026-03-05', noon, NY)[0].patternId).toBe('p2');
+    expect(meetingChoices(cls, '2026-03-02', noon, NY)[0].patternId).toBe('p1');
+  });
+
+  it('always has the chosen date’s meetings, even past the cap or two weeks out', () => {
+    // Twice a day, every weekday: 20 meetings in two weeks, capped at 8; a date 10 days out still shows both of its.
+    const busy: RecurringClass = { ...cls, patterns: [
+      { id: 'a', kind: 'meeting', weekdays: [1, 2, 3, 4, 5], start_time: '09:00', end_time: '09:50' },
+      { id: 'b', kind: 'meeting', weekdays: [1, 2, 3, 4, 5], start_time: '13:00', end_time: '13:50' },
+    ] };
+    const list = meetingChoices(busy, '2026-03-12', morning, NY);
+    expect(list).toHaveLength(8);
+    expect(list.filter((o) => o.date === '2026-03-12').map((o) => o.patternId)).toEqual(['a', 'b']);
+    const far = meetingChoices(cls, '2026-04-06', morning, NY);
+    expect(far.slice(-2).map((o) => [o.date, o.patternId])).toEqual([['2026-04-06', 'p1'], ['2026-04-06', 'p2']]);
+    expect(meetingChoices(cls, '2026-04-26', new Date(at('2026-04-20', '08:00')), NY).map((o) => o.date)).toEqual(['2026-04-20', '2026-04-20', '2026-04-23']); // class ends Apr 24
   });
 });

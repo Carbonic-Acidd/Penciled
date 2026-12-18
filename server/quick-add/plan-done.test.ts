@@ -155,4 +155,21 @@ describe('chooseDone (rule parser)', () => {
     const morning = [{ class_id: 'st', event_id: null, occurrence_date: '2026-12-22', occurrence_time: '08:30:00' }];
     expect(pick('statics class canceled tuesday', morning)).toMatchObject({ done: false });
   });
+
+  it('skips a meeting an exam or quiz took the place of', () => {
+    const twice = classes.map((c) => (c.id === 'st' ? { ...c, patterns: [...c.patterns, { kind: 'meeting', weekdays: [2, 5], start_time: '14:00', end_time: '15:05' }] } : c));
+    const pick = (text: string, extra: typeof coursework) => {
+      const parsed = parseRule(text, now, tz);
+      return chooseDone({ ...prepareDone(text, parsed, parsed, twice, tz, now), coursework: [...coursework, ...extra], events, completions: [] });
+    };
+    // A quiz in Tuesday's 2pm meeting: "canceled Tuesday" marks only the morning one.
+    const lab = cw('q1', 'st', 'quiz', 'Quiz 4', at('2026-12-22', '14:00'));
+    expect(pick('statics class canceled tuesday', [lab])).toMatchObject({ id: 'st', times: ['08:30'], startsAt: at('2026-12-22', '08:30') });
+    // Today's 2pm meeting is an exam: with no day said, the next meeting left is Tuesday morning.
+    const exam = { ...cw('x1', 'st', 'exam', 'Midterm', at('2026-12-18', '14:00')), duration_minutes: 65 };
+    expect(pick('skip statics class', [exam])).toMatchObject({ id: 'st', date: '2026-12-22', times: ['08:30'] });
+    // Both of Tuesday's meetings are exams: nothing to cancel, and it says why.
+    const both = [lab, { ...cw('x2', 'st', 'exam', 'Lab practical', at('2026-12-22', '08:30')), duration_minutes: 60 }];
+    expect(() => pick('statics class canceled tuesday', both)).toThrow(/has (Quiz 4|Lab practical) in place of class on Tue/);
+  });
 });

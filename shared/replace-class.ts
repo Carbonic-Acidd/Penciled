@@ -1,5 +1,5 @@
 import { classOccurrences, type Occurrence, type RecurringClass } from './recurrence.js';
-import { utcToZoned } from './time.js';
+import { addDays, utcToZoned } from './time.js';
 
 // An exam or quiz held in a class meeting takes that meeting's place: the class isn't shown that day and the
 // exam or quiz fills the meeting's slot. Nothing is stored for this; delete or move the exam and the class is back.
@@ -30,9 +30,11 @@ export function replacedMeetings(cls: RecurringClass, cw: ClassWork, tz: string)
 }
 
 /**
- * Where an imported or quick-added exam or quiz goes when the class meets that day: the meeting's start, and for an
- * exam its length, whatever time or length it came with ("quiz, 15 minutes" still takes the whole class).
- * `keepTime`: the time was really given (not a default), so a time outside every meeting (an evening midterm) stays.
+ * Where an exam or quiz goes when the class meets that day: the start of the meeting it falls in, and for an exam the
+ * meeting's length, whatever time or length it came with ("quiz, 15 minutes" still takes the whole class). An exam over
+ * two meetings (a lecture and the lab after it) runs from the first's start to the last's end.
+ * `keepTime`: the time was really given. Then a time outside every meeting (an evening midterm) stays. Without it the
+ * time is only a default (Canvas's due time, a syllabus or sentence with no time), so it goes to the day's first meeting.
  * Returns null when nothing changes: not an exam or quiz, or no meeting that day (a final in exam week).
  */
 export function snapToMeeting(
@@ -44,11 +46,21 @@ export function snapToMeeting(
   if (!isTest(cw.kind)) return null;
   const date = utcToZoned(new Date(cw.due_at), tz).date;
   const meetings = classOccurrences(cls, date, date, tz);
-  const hit = meetings.find((o) => replacesMeeting({ ...cw, class_id: cls.id }, cls.id, o));
-  const meeting = hit ?? (keepTime ? undefined : meetings[0]);
+  const meeting = slotSpan(keepTime ? meetings.filter((o) => replacesMeeting({ ...cw, class_id: cls.id }, cls.id, o)) : meetings.slice(0, 1));
   if (!meeting) return null;
   const minutes = (meeting.endsAt.getTime() - meeting.startsAt.getTime()) / 60_000;
   return { due_at: meeting.startsAt.toISOString(), duration_minutes: cw.kind === 'exam' ? minutes : null, meeting };
+}
+
+/**
+ * Meetings to offer in the coursework form's "In place of class": those not over yet in the next two weeks from `now`,
+ * at most `max`, plus every meeting of the chosen date (so the one picked always shows), in time order.
+ */
+export function meetingChoices(cls: RecurringClass, chosenDate: string, now: Date, tz: string, max = 8): Occurrence[] {
+  const today = utcToZoned(now, tz).date;
+  const chosen = classOccurrences(cls, chosenDate, chosenDate, tz);
+  const soon = classOccurrences(cls, today, addDays(today, 13), tz).filter((o) => o.endsAt > now && o.date !== chosenDate);
+  return [...soon.slice(0, Math.max(0, max - chosen.length)), ...chosen].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 }
 
 /**
