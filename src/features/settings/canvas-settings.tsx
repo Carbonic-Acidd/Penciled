@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { Icon } from '../../components/icon';
 import { api } from '../../lib/api';
+import { timeAgo } from '../../lib/format';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -9,15 +10,6 @@ import { useProfile } from '../../lib/use-profile';
 
 type Status = { connected: boolean; usingFixtures: boolean; hint: string | null };
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
-
-/** "just now", "5 min ago", "3 hr ago", else a short date: short enough to sit beside Sync now. */
-function lastChecked(iso: string): string {
-  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 24 * 60) return `${Math.round(minutes / 60)} hr ago`;
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
 
 type Loaded = { status: Status | null; courses: Tables<'canvas_courses'>[]; classes: { id: string; name: string }[] };
 
@@ -119,7 +111,7 @@ export function CanvasSettings() {
       )}
       <span className="spacer" />
       <span className="canvas-sync">
-        {(syncedAt ?? profile?.last_canvas_sync_at) && <span className="checked">Checked {lastChecked((syncedAt ?? profile!.last_canvas_sync_at)!)}</span>}
+        {(syncedAt ?? profile?.last_canvas_sync_at) && <span className="checked">Checked {timeAgo((syncedAt ?? profile!.last_canvas_sync_at)!)}</span>}
         <button type="button" className="text-button sync-button" disabled={busy || status === undefined} onClick={syncNow}><Icon name="sync" size={18} />Sync now</button>
       </span>
     </div>

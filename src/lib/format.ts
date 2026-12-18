@@ -39,3 +39,12 @@ export function keepLength(oldStart: string, oldEnd: string, newStart: string): 
   const end = Math.min(mins(newStart) + length, 23 * 60 + 59);
   return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
 }
+
+/** "just now", "5 min ago", "3 hr ago", else a short date ("Dec 14"): short enough to sit beside a button. */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const minutes = Math.round((now - new Date(iso).getTime()) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.round(minutes / 60)} hr ago`;
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
