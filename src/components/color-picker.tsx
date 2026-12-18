@@ -56,6 +56,10 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(initial));
   const [hexText, setHexText] = useState(initial);
   const [name, setName] = useState('');
+  // A ref, not just state: a fast double tap lands before the re-render that disables the button.
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const wheel = useRef<HTMLDivElement>(null);
   const hex = hsvToHex(hsv);
   const set = (next: Hsv) => (setHsv(next), setHexText(hsvToHex(next)));
@@ -78,6 +82,21 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
     if (!moves[e.key]) return;
     e.preventDefault();
     set({ ...hsv, ...moves[e.key] });
+  }
+
+  async function save() {
+    if (saving.current || !onSave) return;
+    saving.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await onSave(name.trim(), hex);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   }
 
   const rad = (hsv.h * Math.PI) / 180;
@@ -126,10 +145,11 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
       </div>
       {onSave && (
         <div className="save-color">
-          <input aria-label="Name to save this color as" placeholder="Name it to save, e.g. Clubs" value={name} onChange={(e) => setName(e.target.value)} />
-          <button type="button" className="btn small" disabled={!name.trim()} onClick={() => void onSave(name.trim(), hex)}>Save and use</button>
+          <input aria-label="Name to save this color as" placeholder="Name it to save, e.g. Clubs" value={name} onChange={(e) => (setName(e.target.value), setError(''))} />
+          <button type="button" className="btn small" disabled={!name.trim() || busy} onClick={() => void save()}>Save and use</button>
         </div>
       )}
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }

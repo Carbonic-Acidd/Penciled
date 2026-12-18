@@ -28,7 +28,7 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     await one('class_patterns', { class_id: ids.classes, weekdays: [1], start_time: '09:00', end_time: '10:00' });
     await one('coursework', { class_id: ids.classes, kind: 'assignment', title: 'RLS hw', due_at: '2026-02-01T15:00:00Z' });
     await one('events', { title: 'RLS event', starts_at: '2026-02-01T15:00:00Z' });
-    await one('occurrence_completions', { class_id: ids.classes, occurrence_date: '2026-01-05' });
+    await one('occurrence_completions', { class_id: ids.classes, occurrence_date: '2026-01-05', occurrence_time: '09:00' });
     await one('saved_colors', { name: 'RLS color', hex: '#123456' });
     await one('canvas_courses', { canvas_course_id: 999001, name: 'RLS course', class_id: ids.classes });
     await one('review_items', { source: 'canvas', kind: 'coursework_new', payload: { title: 'x' } });

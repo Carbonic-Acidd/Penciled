@@ -1,8 +1,12 @@
+import { z } from 'zod';
 import { quickAddParseSchema, stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
 import { utcToZoned } from '../../shared/time.js';
 import { geminiJson } from '../gemini.js';
 import type { ColorChoice } from './learned-defaults.js';
 import type { ClassChoice } from './parser.js';
+
+/** Gemini's reply: like a parse, but `color` is a color's name from the list it was given. */
+const geminiReply = quickAddParseSchema.extend({ color: z.string().nullable().optional() });
 
 const baseSchema = {
   type: 'OBJECT',
@@ -20,17 +24,22 @@ const baseSchema = {
 
 /**
  * Gemini parser. Returns null on any failure so the caller can fall back to the rule parser.
- * `colors` are the only colors it may pick (saved colors and past event colors); `classes` the only classIds.
+ * `colors` are the only colors it may pick (saved colors and past event colors, answered by name and returned as
+ * the hex); `classes` the only classIds.
  */
 export async function parseGemini(input: string, now: Date, tz: string, colors: ColorChoice[] = [], classes: ClassChoice[] = []): Promise<QuickAddParse | null> {
   const local = utcToZoned(now, tz);
   const weekday = new Date(`${local.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
-  const hexes = [...new Set(colors.map((c) => c.hex))];
+  // Gemini answers with a color's name, not its hex: it picks a category ("Exercise") far more reliably than a code.
+  const colorByName = new Map(colors.map((c) => [c.name, c.hex.toLowerCase()]));
+  const names = [...colorByName.keys()];
+  const saved = colors.filter((c) => c.source === 'saved');
+  const pastEvents = colors.filter((c) => c.source === 'event');
   const ids = classes.map((c) => c.id);
   const properties: Record<string, object> = { ...baseSchema.properties };
   const required = [...baseSchema.required];
-  if (hexes.length) {
-    properties.color = { type: 'STRING', nullable: true, enum: hexes };
+  if (names.length) {
+    properties.color = { type: 'STRING', nullable: true, enum: names, description: 'name of one of the colors listed, or null' };
     required.push('color');
   }
   if (ids.length) {
@@ -67,21 +76,35 @@ export async function parseGemini(input: string, now: Date, tz: string, colors: 
           ...classes.map((c) => `- ${c.id}: ${c.name}`),
         ]
       : []),
-    ...(hexes.length
+    ...(names.length
       ? [
-          'color: pick one of the colors below only if the item clearly belongs with it: the same activity, group or person as a past event',
-          '(e.g. "Barkada" goes with "Barkada practice"), or it fits a saved color\'s name (a party fits "Parties"). Otherwise null.',
-          ...colors.map((c) => `- ${c.label}: ${c.hex}`),
+          'color: the name of one color below, or null.',
+          ...(saved.length
+            ? [
+                'Saved colors are the user\'s categories. When the item is a kind of thing a saved color names, pick it by meaning, not',
+                'only by matching words: "Party at Nate\'s house", "birthday party", "frat formal" → "Parties"; "rock climbing", "dance practice",',
+                '"gym", "soccer", "run" → "Exercise"; "chess club meeting" → "Clubs"; "shift at the cafe" → "Work".',
+                'Saved colors:',
+                ...saved.map((c) => `- ${c.name}`),
+              ]
+            : []),
+          ...(pastEvents.length
+            ? [
+                `${saved.length ? 'Otherwise, a' : 'A'} past event's color when the item is the same activity, group or person ("Barkada" → "Barkada practice").`,
+                'Past events:',
+                ...pastEvents.map((c) => `- ${c.name}`),
+              ]
+            : []),
+          `${saved.length ? 'Prefer a fitting saved color over a past event. ' : ''}null only when nothing fits.`,
         ]
       : []),
     `Sentence: ${stripTrigger(input)}`,
   ].join('\n');
   const raw = await geminiJson(prompt, schema);
-  const parsed = quickAddParseSchema.safeParse(raw);
+  const parsed = geminiReply.safeParse(raw);
   if (raw && !parsed.success) console.error('[gemini] quick-add output didn’t match the schema; using the rule parser', parsed.error.issues);
   if (!parsed.success) return null;
   // Never trust a color or class outside the offered list.
-  const color = parsed.data.color?.toLowerCase();
   const classId = parsed.data.classId;
-  return { ...parsed.data, color: color && hexes.includes(color) ? color : null, classId: classId && ids.includes(classId) ? classId : null };
+  return { ...parsed.data, color: colorByName.get(parsed.data.color ?? '') ?? null, classId: classId && ids.includes(classId) ? classId : null };
 }

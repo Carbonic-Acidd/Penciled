@@ -1,16 +1,19 @@
 import { supabase } from '../../lib/supabase';
 import type { CalendarItem } from './build-items';
 
-/** Complete or un-complete an item: per date for classes and weekly events, whole item otherwise. */
+/** Complete or un-complete an item: per meeting for classes, per date for weekly events, whole item otherwise. */
 export async function setCompleted(item: CalendarItem, completed: boolean): Promise<void> {
   const completed_at = completed ? new Date().toISOString() : null;
-  const perDate = item.type === 'class' || item.event?.repeat === 'weekly';
-  if (perDate) {
-    const column = item.type === 'class' ? 'class_id' : 'event_id';
-    const row = item.type === 'class' ? { class_id: item.itemId } : { event_id: item.itemId };
+  if (item.type === 'class') {
+    // Only the meeting tapped: a class that meets twice a day keeps its other meeting.
     const { error } = completed
-      ? await supabase.from('occurrence_completions').insert({ ...row, occurrence_date: item.date })
-      : await supabase.from('occurrence_completions').delete().eq(column, item.itemId).eq('occurrence_date', item.date);
+      ? await supabase.from('occurrence_completions').insert({ class_id: item.itemId, occurrence_date: item.date, occurrence_time: item.time })
+      : await supabase.from('occurrence_completions').delete().eq('class_id', item.itemId).eq('occurrence_date', item.date).eq('occurrence_time', item.time!);
+    if (error) throw error;
+  } else if (item.event?.repeat === 'weekly') {
+    const { error } = completed
+      ? await supabase.from('occurrence_completions').insert({ event_id: item.itemId, occurrence_date: item.date })
+      : await supabase.from('occurrence_completions').delete().eq('event_id', item.itemId).eq('occurrence_date', item.date);
     if (error) throw error;
   } else if (item.type === 'event') {
     const { error } = await supabase.from('events').update({ is_completed: completed, completed_at }).eq('id', item.itemId);
