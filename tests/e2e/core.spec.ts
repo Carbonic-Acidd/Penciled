@@ -140,6 +140,37 @@ test('add, edit, complete and delete an item', async ({ page }) => {
   });
 });
 
+test('Canvas card: steps to connect, then rows once connected', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  const card = page.locator('#canvas');
+  // Not connected: the title and status only up top, three steps, the link field with Connect.
+  await expect(card.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(card.locator('.card-head').getByRole('button')).toHaveCount(0);
+  await expect(card.locator('.canvas-steps > li')).toHaveText([/open Calendar/, /choose Calendar Feed and copy the link/, /Paste it here/]);
+  await expect(card.getByLabel('Calendar Feed link')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Connect' })).toBeDisabled();
+  await card.getByLabel('Calendar Feed link').fill('https://example.instructure.com/feeds/calendars/user_abc.ics');
+  await expect(card.getByRole('button', { name: 'Connect' })).toBeEnabled();
+
+  // Connected (a real link needs Canvas, so the status call is faked): Sync, the masked link with Replace, Disconnect.
+  await page.route('**/api/canvas-feed', (r) => r.request().method() === 'GET'
+    ? r.fulfill({ json: { connected: true, usingFixtures: false, hint: 'example.instructure.com/feeds/calendars/…c123.ics' } })
+    : r.fallback());
+  await page.reload();
+  await expect(card.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(card.locator('.canvas-steps')).toHaveCount(0);
+  await expect(card.locator('.pref-row').filter({ hasText: 'Sync' }).getByRole('button', { name: 'Sync now' })).toBeVisible();
+  const link = card.locator('.pref-row').filter({ hasText: 'Calendar Feed link' });
+  await expect(link).toContainText('example.instructure.com/feeds/calendars/…c123.ics');
+  await expect(card.getByRole('button', { name: 'Disconnect Canvas' })).toBeVisible();
+  await link.getByRole('button', { name: 'Replace' }).click();
+  await expect(card.getByLabel('New Calendar Feed link')).toBeFocused();
+  await expect(card.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card.getByRole('button', { name: 'Replace' })).toBeVisible();
+});
+
 test('review list: reject, undo, reject all', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   // A fresh Canvas state, so Sync now finds the 8 built-in sample items.

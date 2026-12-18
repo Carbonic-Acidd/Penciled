@@ -103,58 +103,77 @@ export function CanvasSettings() {
   const courses = data?.courses ?? [];
   const classes = data?.classes ?? [];
   const connected = !!status?.connected;
+  const sample = !connected && !!status?.usingFixtures; // local dev only: Sync now reads built-in sample items
   const imported = courses.filter((c) => c.class_id).length;
+  const checkedAt = syncedAt ?? profile?.last_canvas_sync_at ?? null;
   const head = (
     <div className="card-head">
       <h2 className="card-title">Canvas</h2>
       {status !== undefined && (
         <span className={`status-pill${connected ? ' on' : ''}`}><span className="status-dot" aria-hidden />{connected ? 'Connected' : 'Not connected'}</span>
       )}
-      <span className="spacer" />
-      <span className="canvas-sync">
-        {(syncedAt ?? profile?.last_canvas_sync_at) && <span className="checked">Checked {timeAgo((syncedAt ?? profile!.last_canvas_sync_at)!)}</span>}
-        <button type="button" className="text-button sync-button" disabled={busy || status === undefined} onClick={syncNow}><Icon name="sync" size={18} />Sync now</button>
-      </span>
     </div>
   );
   if (status === undefined) return head;
+
+  const syncRow = (connected || sample) && (
+    <div className="pref-row">
+      <span className="pref-label">
+        <span>{sample ? 'Sample data' : 'Sync'}</span>
+        <span className="pref-sub">
+          {sample ? 'Built-in Canvas items on this computer, until you connect.' : 'New and changed work goes to your Inbox.'}
+          {checkedAt && ` Checked ${timeAgo(checkedAt)}.`}
+        </span>
+      </span>
+      <button type="button" className="btn small" disabled={busy} onClick={syncNow}><Icon name="sync" size={18} />Sync now</button>
+    </div>
+  );
+  const note = message && (
+    <p className="setting-text sync-note" role="status">
+      {message} {message.includes('Synced') && <Link to="/review">Open Inbox</Link>}
+    </p>
+  );
+  const linkForm = (
+    <form className="feed-form" onSubmit={save}>
+      <label className="feed-label" htmlFor="canvas-feed">{connected ? 'New Calendar Feed link' : 'Calendar Feed link'}</label>
+      <div className="feed-form-row">
+        <input id="canvas-feed" type="password" name="canvas-feed" autoComplete="off" spellCheck={false} autoFocus={replacing} placeholder="https://….instructure.com/feeds/calendars/user_….ics" value={feedUrl} onChange={(e) => setFeedUrl(e.target.value)} />
+        <button type="submit" className="btn primary small" disabled={busy || feedUrl.trim().length < 20}>{connected ? 'Save' : 'Connect'}</button>
+        {replacing && <button type="button" className="text-button" onClick={() => (setReplacing(false), setFeedUrl(''))}>Cancel</button>}
+      </div>
+      <p className="pref-sub feed-note">The link doesn’t expire. Keep it private: anyone with it can see your Canvas calendar.</p>
+    </form>
+  );
   return (
     <>
       {head}
-      {!connected && status?.usingFixtures && <p className="setting-text small">Using built-in sample data on this computer.</p>}
-      {message && (
-        <p className="setting-text sync-note" role="status">
-          {message} {message.includes('Synced') && <Link to="/review">Open Inbox</Link>}
-        </p>
-      )}
-      {connected && !replacing ? (
-        <div className="feed-saved">
-          <span className="field-label">Calendar Feed link</span>
-          <div className="feed-saved-row">
-            <span className="secret masked" translate="no">{status?.hint ?? 'Saved'}</span>
-            <button type="button" className="btn small" disabled={busy} onClick={() => setReplacing(true)}>Replace</button>
-            <button type="button" className="text-button danger" disabled={busy} onClick={() => confirm('Disconnect Canvas? Work already imported stays on your calendar.') && run(async () => (await api('/api/canvas-feed', { url: null }), 'Disconnected.'))}>Disconnect</button>
-          </div>
-        </div>
+      {connected ? (
+        <>
+          {syncRow}
+          {note}
+          {replacing ? <div className="canvas-block">{linkForm}</div> : (
+            <div className="pref-row">
+              <span className="pref-label">
+                <span>Calendar Feed link</span>
+                <span className="pref-sub feed-hint" translate="no">{status?.hint ?? 'Saved'}</span>
+              </span>
+              <button type="button" className="btn small" disabled={busy} onClick={() => setReplacing(true)}>Replace</button>
+            </div>
+          )}
+        </>
       ) : (
         <>
-          <details className="how-to" open={!connected}>
-            <summary>Where to find the link</summary>
-            <p className="setting-text">
-              In Canvas, open <strong>Calendar</strong>, choose <strong>Calendar Feed</strong> at the bottom of the page and copy the link. It doesn’t expire.
-              Keep it private: anyone with it can see your Canvas calendar. Canvas doesn’t say what you’ve submitted, so mark work done here.
-            </p>
-          </details>
-          <form className="form feed-form" onSubmit={save}>
-            <label>
-              {connected ? 'New Calendar Feed link' : 'Calendar Feed link'}
-              <input type="password" name="canvas-feed" autoComplete="off" spellCheck={false} autoFocus={replacing} placeholder="https://….instructure.com/feeds/calendars/user_….ics" value={feedUrl} onChange={(e) => setFeedUrl(e.target.value)} />
-            </label>
-            <div className="actions">
-              <button type="submit" className="btn primary small" disabled={busy || feedUrl.trim().length < 20}>Save link</button>
-              {replacing && <button type="button" className="text-button" onClick={() => (setReplacing(false), setFeedUrl(''))}>Cancel</button>}
-            </div>
-          </form>
+          <div className="canvas-block">
+            <p className="setting-text">Bring in your assignments, quizzes and exams. New work waits in your Inbox until you approve it. Canvas doesn’t share what you’ve turned in, so mark work done here.</p>
+            <ol className="canvas-steps">
+              <li><span className="setup-step-n" aria-hidden>1</span><span>In Canvas, open <strong>Calendar</strong>.</span></li>
+              <li><span className="setup-step-n" aria-hidden>2</span><span>At the bottom of the page, choose <strong>Calendar Feed</strong> and copy the link.</span></li>
+              <li><span className="setup-step-n" aria-hidden>3</span><span>Paste it here.</span></li>
+            </ol>
+            {linkForm}
+          </div>
+          {syncRow}
+          {note}
         </>
       )}
       {courses.length > 0 && (
@@ -176,6 +195,11 @@ export function CanvasSettings() {
             </div>
           ))}
         </details>
+      )}
+      {connected && (
+        <div className="canvas-foot">
+          <button type="button" className="text-button danger" disabled={busy} onClick={() => confirm('Disconnect Canvas? Work already imported stays on your calendar.') && run(async () => (await api('/api/canvas-feed', { url: null }), setReplacing(false), setFeedUrl(''), 'Disconnected.'))}>Disconnect Canvas</button>
+        </div>
       )}
     </>
   );

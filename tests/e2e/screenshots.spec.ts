@@ -103,6 +103,18 @@ test('screenshots of the main screens', async ({ page }, info) => {
     });
   }
 
+  // The Canvas card once a feed link is saved (a real link needs Canvas, so the status call is faked).
+  await test.step('settings-canvas-connected', async () => {
+    await page.route('**/api/canvas-feed', (r) => r.request().method() === 'GET'
+      ? r.fulfill({ json: { connected: true, usingFixtures: false, hint: 'northeastern.instructure.com/feeds/calendars/…a1b2.ics' } })
+      : r.fallback());
+    await page.goto('/settings');
+    await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: `${DIR}/${info.project.name}-settings-canvas-connected.png`, animations: 'disabled' });
+    await page.unroute('**/api/canvas-feed');
+  });
+
   // No signal: the built app (the preview server; the dev server's service worker saves nothing) was opened once,
   // then it's opened again offline.
   await test.step('month offline', async () => {
