@@ -14,7 +14,7 @@ Where to find the rest:
 - **[PRD.md](PRD.md):** what the app should do.
 - **[CLAUDE.md](CLAUDE.md):** the stack, conventions and rules.
 - **[DECISIONS.md](DECISIONS.md):** why things work the way they do.
-- **[docs/ios-shortcut.md](docs/ios-shortcut.md):** the iPhone action-button shortcut.
+- **[docs/ios-shortcut.md](docs/ios-shortcut.md):** the iPhone action-button shortcut (students set it up in the app: Settings → Quick add from your phone → Set up).
 
 ## How it works
 
@@ -65,7 +65,8 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
 - **Vercel** builds every push to `main` on GitHub (Carbonic-Acidd/Penciled). Environment variables are set in Vercel → Settings → Environment Variables; the full list is in `.env.example`. In production:
   - `APP_URL` is the live URL;
   - `CANVAS_USE_FIXTURES` is `false`;
-  - `TOKEN_ENCRYPTION_KEY` and `CRON_SECRET` are separate from the local ones.
+  - `TOKEN_ENCRYPTION_KEY` and `CRON_SECRET` are separate from the local ones;
+  - `VITE_SHORTCUT_URL` is the shared shortcut's iCloud link, once it's made ([docs/ios-shortcut.md](docs/ios-shortcut.md#the-shared-shortcut-maintainer-once)). Without it, the in-app setup shows how to build the shortcut by hand.
 
   Changes to environment variables need a redeploy.
 - **Supabase** project `uhvvnmbjmrhyurefjyek`.

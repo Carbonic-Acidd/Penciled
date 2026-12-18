@@ -92,3 +92,15 @@ export const UNCLEAR_MESSAGE = 'Didn’t catch that, so nothing was added.';
 export function stripTrigger(text: string): string {
   return text.trim().replace(/^(add|create|schedule)\b[\s:,-]*/i, '').trim();
 }
+
+/** What a quick-add key gets back for the sentence "test": proof that the Shortcut reached Penciled. Nothing is written. */
+export type QuickAddTestResult = { action: 'test'; summary: string };
+export const TEST_SUMMARY = 'Penciled is connected. Nothing was added.';
+
+/**
+ * "test", "Testing.", "test Penciled" (dictation adds the period): the Shortcut's connection check, answered without
+ * adding anything. Only whole sentences, so "diff eq test Friday" is still an exam.
+ */
+export function isTestSentence(text: string): boolean {
+  return /^(test|testing)( penciled)?[\s.!?]*$/i.test(stripTrigger(text));
+}

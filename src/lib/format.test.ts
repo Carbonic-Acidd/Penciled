@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDateTime, formatTime, keepLength } from './format';
+import { formatDateTime, formatTime, keepLength, timeAgo } from './format';
 
 describe('time formatting', () => {
   it('reads like 2pm / 11:45am, matching class times', () => {
@@ -18,4 +18,14 @@ describe('keepLength', () => {
     expect(keepLength('14:00', '13:00', '09:00')).toBe('13:00');
   });
 });
+});
+
+describe('timeAgo', () => {
+  const now = new Date('2026-12-18T15:00:00Z').getTime();
+  it('says how long ago, then falls back to a short date', () => {
+    expect(timeAgo('2026-12-18T14:59:40Z', now)).toBe('just now');
+    expect(timeAgo('2026-12-18T14:55:00Z', now)).toBe('5 min ago');
+    expect(timeAgo('2026-12-18T12:00:00Z', now)).toBe('3 hr ago');
+    expect(timeAgo('2026-12-14T12:00:00Z', now)).toBe('Dec 14');
+  });
 });
