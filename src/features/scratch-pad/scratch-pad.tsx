@@ -35,11 +35,19 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     setOpen(true);
   }
 
-  function close() {
-    // Flush a pending save rather than drop it.
-    if (status === 'saving') {
-      clearTimeout(timer.current);
-      updateProfile({ scratch_pad: text }).catch(() => {});
+  async function close() {
+    clearTimeout(timer.current);
+    // Mid-typing: flush the pending save rather than drop it (the sheet closes at once).
+    if (status === 'saving') updateProfile({ scratch_pad: text }).catch(() => {});
+    // An earlier save failed: try once more, and ask before losing the text if it still can't be saved.
+    if (status === 'error') {
+      setStatus('saving');
+      try {
+        await updateProfile({ scratch_pad: text });
+      } catch {
+        setStatus('error');
+        if (!confirm('Your note couldn’t be saved. Close it anyway and lose the changes? (Copy them first to keep them.)')) return;
+      }
     }
     setOpen(false);
   }
@@ -52,7 +60,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
         <button type="button" className="side-link" disabled={!profile} onClick={openPad}><Icon name="note" />Scratch pad</button>
       )}
       {open && (
-        <Modal title="Scratch pad" onClose={close}>
+        <Modal title="Scratch pad" onClose={() => void close()}>
           <textarea
             className="scratch"
             aria-label="Scratch pad"

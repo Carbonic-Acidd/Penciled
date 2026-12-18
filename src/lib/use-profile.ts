@@ -39,6 +39,11 @@ export function useProfileTheme(): void {
   useEffect(() => void (theme && applyTheme(theme)), [theme]);
 }
 
+// Saves still on their way, per field: the newest call that changed it, and the value the server is known to hold.
+let calls = 0;
+const newest = new Map<keyof Profile, number>();
+const confirmed = new Map<keyof Profile, unknown>();
+
 /**
  * Changes the profile everywhere at once, then saves it. Offline it changes nothing and throws OFFLINE_EDIT (the
  * saved copy on the device must never hold a change the server doesn't have); a failed save puts the old values back.
@@ -48,13 +53,29 @@ export async function updateProfile(changes: TablesUpdate<'profiles'>): Promise<
   if (!read<Profile>(KEY).data) await revalidate(KEY);
   const current = read<Profile>(KEY).data;
   if (!current) throw new Error('Couldn’t load your settings.');
-  const before = Object.fromEntries(Object.keys(changes).map((k) => [k, current[k as keyof Profile]]));
+  const id = ++calls;
+  const keys = Object.keys(changes) as (keyof Profile)[];
+  for (const k of keys) {
+    if (!newest.has(k)) confirmed.set(k, current[k]);
+    newest.set(k, id);
+  }
   setCached<Profile>(KEY, (p) => ({ ...p!, ...changes }));
   const { error } = await supabase.from('profiles').update(changes).eq('user_id', current.user_id);
+  // Only fields no later call has changed since are this call's to settle.
+  const mine = keys.filter((k) => newest.get(k) === id);
+  const settle = (values: Partial<Profile>) => {
+    setCached<Profile>(KEY, (p) => ({ ...p!, ...values }));
+    for (const k of mine) {
+      newest.delete(k);
+      confirmed.delete(k);
+    }
+  };
   if (error) {
-    setCached<Profile>(KEY, (p) => ({ ...p!, ...before }));
+    settle(Object.fromEntries(mine.map((k) => [k, confirmed.get(k)])));
     throw new Error(isOnline() ? error.message : OFFLINE_EDIT);
   }
+  // A newer change to the same field is still out: if it fails, it goes back to this one, which the server now has.
+  for (const k of keys) if (newest.get(k) !== id) confirmed.set(k, changes[k]);
   // A refetch that started before the save landed may have brought the old values back: put the change on top again.
-  setCached<Profile>(KEY, (p) => ({ ...p!, ...changes }));
+  settle(Object.fromEntries(mine.map((k) => [k, changes[k]])));
 }

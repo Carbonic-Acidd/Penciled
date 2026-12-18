@@ -50,12 +50,11 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   await expect(page.locator('.month .bar')).toHaveCount(bars);
   await expect(page.locator('.page.sketching')).toHaveCount(0);
 
-  // This week was never opened, but the saved month covers it.
-  await page.getByRole('button', { name: 'Week', exact: true }).click();
-  await expect(page).toHaveURL(/view=week/);
-  await expect(page.locator('.agenda-day').first()).toBeVisible();
+  // This week was never opened, but the saved month covers it: opened cold (no month still on screen), it fills in.
+  await page.goto('/?view=week');
+  await expect(page.locator('.agenda-item').first()).toBeVisible();
   await expect(page.getByText('isn’t saved on this device')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  await page.goto('/?view=month');
   await expect(page.locator('.month .bar')).toHaveCount(bars);
 
   // The scratch pad can be read, not changed: the change couldn't be saved.

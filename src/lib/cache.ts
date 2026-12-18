@@ -146,6 +146,11 @@ export function revalidate(key: string): Promise<void> {
   if (e.inflight?.gen === e.gen) return e.inflight.promise;
   const gen = e.gen;
   const current = () => entries.get(key) === e && e.gen === gen;
+  // Known to be offline with nothing saved: say so now (supabase-js retries a failed request for several seconds).
+  if (!isOnline() && e.json === undefined && e.snap.error !== NOT_SAVED) {
+    e.snap = { ...e.snap, error: NOT_SAVED };
+    emit(key);
+  }
   const promise = (async () => {
     try {
       const data = await f.fetch();
