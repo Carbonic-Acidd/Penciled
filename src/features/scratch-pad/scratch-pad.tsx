@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
+import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 
 /** One running note, opened from a quiet button (calendar header on phone, sidebar on laptop); saves itself as you type. */
@@ -10,6 +11,8 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const [text, setText] = useState('');
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Phones type on the app's notebook keyboard (src/app/phone-keyboard.tsx); set here too, since the pad opens focused.
+  const ownKeys = useMediaQuery(OWN_KEYS);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -52,6 +55,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
             aria-label="Scratch pad"
             placeholder="Anything to remember…"
             autoFocus
+            inputMode={ownKeys ? 'none' : undefined}
             // Start typing after the existing note, not before it.
             onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
             value={text}

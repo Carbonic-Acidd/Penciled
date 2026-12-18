@@ -21,6 +21,7 @@ import { SettingsPage } from '../features/settings/settings-page';
 import { Link, matchPath, usePath } from '../lib/router';
 import { useProfile } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
+import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
 import { InboxNotice } from './inbox-notice';
@@ -133,6 +134,7 @@ export function App() {
         </nav>
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
+      <PhoneKeyboard />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
   );
