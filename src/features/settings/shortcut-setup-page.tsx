@@ -44,6 +44,8 @@ export function ShortcutSetupPage() {
   const testRun = useRef(0);
   const sending = useRef(false);
   const [heard, setHeard] = useState(false);
+  // Making a key or sending a test starts the 10 minutes of checking over.
+  const [pollFrom, setPollFrom] = useState(0);
   const q = status?.quickAdd;
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export function ShortcutSetupPage() {
     const timer = setInterval(() => (Date.now() - started > POLL_FOR_MS ? clearInterval(timer) : void check()), POLL_MS);
     document.addEventListener('visibilitychange', check);
     return () => (clearInterval(timer), document.removeEventListener('visibilitychange', check));
-  }, [waiting, refresh]);
+  }, [waiting, refresh, pollFrom]);
 
   async function makeKey() {
     if (q?.exists && !confirm('Make a new key? The shortcut stops working until you give it the new key.')) return;
@@ -78,6 +80,7 @@ export function ShortcutSetupPage() {
       setIssued(made);
       setTest(null);
       setHeard(false);
+      setPollFrom((n) => n + 1);
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -102,9 +105,11 @@ export function ShortcutSetupPage() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? `Penciled answered ${res.status}.`);
       const next = await refresh();
-      if (run === testRun.current) known.current = next?.quickAdd.lastUsedAt ?? known.current;
+      // Without a fresh status, forget what's known: the next status that loads becomes the baseline, never "heard".
+      if (run === testRun.current) known.current = next ? next.quickAdd.lastUsedAt : undefined;
       testRun.current++; // a check that started during the test may have seen its stamp before `known` did
       setTest({ state: 'ok', message: body.summary ?? TEST_SUMMARY });
+      setPollFrom((n) => n + 1);
     } catch (e) {
       setTest({ state: 'fail', message: `The test didn’t get through: ${(e as Error).message}` });
     } finally {
