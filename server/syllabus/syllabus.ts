@@ -18,8 +18,11 @@ export function findDuplicate(item: { date: string; kind: string }, canvas: Cour
 
 const DEFAULT_TIME = { exam: '09:00', quiz: '09:00', assignment: '23:59', project: '23:59' } as const;
 
-/** Read an uploaded syllabus and queue everything found in the review list. Re-uploads don't re-queue items. */
-export async function processSyllabus(db: Db, userId: string, classId: string, path: string): Promise<SyllabusResult> {
+/**
+ * Read an uploaded syllabus and queue everything found in the review list. Re-uploads don't re-queue items.
+ * `section`: the student's picked section(s), so only their exams and due dates come through where those differ by section.
+ */
+export async function processSyllabus(db: Db, userId: string, classId: string, path: string, section?: string): Promise<SyllabusResult> {
   if (!path.startsWith(`${userId}/${classId}/`)) throw new HttpError(400, 'File is not in this class’s folder');
   const [{ data: cls }, { data: profile }] = await Promise.all([
     db.from('classes').select('id, name, start_date, end_date, teacher, teacher_email, teacher_phone').eq('id', classId).eq('user_id', userId).single(),
@@ -32,7 +35,7 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
   if (file.error) throw new HttpError(404, 'Syllabus file not found');
   const bytes = new Uint8Array(await file.data.arrayBuffer());
 
-  let found: SyllabusExtraction | null = geminiEnabled() ? await extractGemini(bytes, cls.name, cls.start_date, cls.end_date) : null;
+  let found: SyllabusExtraction | null = geminiEnabled() ? await extractGemini(bytes, cls.name, cls.start_date, cls.end_date, section) : null;
   if (!found) {
     let text: string;
     try {
@@ -40,7 +43,7 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
     } catch {
       throw new HttpError(400, 'Could not read that PDF');
     }
-    found = extractRule(text, cls.start_date);
+    found = extractRule(text, cls.start_date, section);
   }
 
   const [{ data: existing }, { data: canvasCw }, { data: canvasPending }, { data: patterns }] = await Promise.all([

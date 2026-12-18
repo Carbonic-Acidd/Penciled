@@ -463,6 +463,31 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
 .pattern:first-of-type { border-top: none; padding-top: 0; }
 .pattern .add-chips { margin-bottom: 14px; }
 .pattern-title { font-size: var(--text-sm); font-weight: 800; color: var(--ink); margin: 0 0 4px; }
+/* "Which section is yours?" (a syllabus listing every section): one card per section, its times underneath. The pick is
+   pencil-yellow with the charcoal outline and bold, like a picked weekday, so it never rests on color alone. */
+.section-question { font-size: var(--text-md); font-weight: 700; color: var(--ink); margin: 0 0 8px; }
+/* One card per row at every width: any number of sections lines up, and the form's width keeps a card readable. */
+.section-options { display: grid; gap: 8px; margin: 0 0 14px; }
+.section-option {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; min-height: 52px; padding: 8px 12px;
+  border: 1.5px solid var(--rule); border-radius: var(--r-control); background: var(--paper); color: var(--ink); text-align: left;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.section-option strong { font-weight: 700; font-size: var(--text-md); }
+.section-option-times { color: var(--ink-soft); font-size: var(--text-sm); }
+/* Days, a time range, a room or a sentence of the question: each wraps to the next line whole, never split mid-phrase. */
+.section-unit { display: inline-block; }
+@media (hover: hover) { .section-option:hover { border-color: var(--graphite); } }
+.section-option:active { transform: scale(0.98); }
+.section-option[aria-checked='true'] { padding: 7.5px 11.5px; background: var(--accent); color: var(--on-accent); border: var(--line) solid var(--outline); box-shadow: var(--drop); }
+.section-option[aria-checked='true'] strong { font-weight: 800; }
+.section-option[aria-checked='true'] .section-option-times { color: var(--on-accent); }
+.section-options[aria-invalid='true'] .section-option:not([aria-checked='true']) { border-color: var(--danger); }
+.section-group + .section-group { margin-top: 20px; }
+.section-group > .error { margin-top: -4px; }
+/* "None of these" answers the whole picker, so it sits under a rule after every group, not inside the last one. */
+.section-none { display: flex; align-items: center; margin: 4px 0 14px; padding-top: 6px; border-top: 1.5px dashed var(--rule); }
+.section-none .text-button { min-height: 44px; }
 /* Errors: the field or days at fault get a red edge; the message sits next to them and gets focus. */
 .form [aria-invalid='true'], .pattern.no-days .weekdays button { border-color: var(--danger); }
 .form .error { margin: 0 0 14px; font-weight: 600; font-size: var(--text-md); scroll-margin: 88px; }
