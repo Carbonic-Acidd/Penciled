@@ -6,14 +6,27 @@ Object.assign(process.env, { ...loadEnv('development', process.cwd(), ''), ...pr
 
 // Its own dev server on 5174 with Gemini switched off (real env vars beat .env), so quick add uses the
 // deterministic rule parser and tests never spend the Gemini quota. Tests share the dev user's data: one worker.
-const PORT = 5174;
+// E2E_PORT gives each git worktree its own server (otherwise a second worktree would reuse the first one's).
+const PORT = Number(process.env.E2E_PORT) || 5174;
+const CI = !!process.env.CI;
 
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60_000,
   workers: 1,
   fullyParallel: false,
-  use: { baseURL: `http://localhost:${PORT}` },
+  forbidOnly: CI,
+  retries: CI ? 1 : 0,
+  // CI keeps the HTML report (uploaded as an artifact); locally a plain list.
+  reporter: CI ? [['list'], ['html', { open: 'never' }], ['github']] : [['list'], ['html', { open: 'never' }]],
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    // A screenshot of every failure lands in test-results/ and the HTML report. Proof shots: `npm run screenshots`.
+    screenshot: 'only-on-failure',
+    trace: 'off',
+    // Optional: point at a Chromium that's already installed instead of `npm run e2e:install`.
+    launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
+  },
   projects: [
     { name: 'mobile', use: { viewport: { width: 390, height: 844 }, hasTouch: true } },
     // The smoke test drives the phone layout (the "+" button); the core flows cover the laptop layout.
@@ -22,7 +35,7 @@ export default defineConfig({
   webServer: {
     command: `npm run dev -- --port ${PORT} --strictPort --bypass-lock`,
     url: `http://localhost:${PORT}/api/health`,
-    reuseExistingServer: true,
+    reuseExistingServer: !CI,
     // APP_URL too, so the subscription link the smoke test fetches points at this server.
     env: { GEMINI_API_KEY: '', APP_URL: `http://localhost:${PORT}` },
   },

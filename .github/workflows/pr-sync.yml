@@ -1,0 +1,167 @@
+name: Keep PRs up to date
+
+# When main moves (or a PR opens), every open PR that is behind main is rebased onto it.
+# A clean rebase is pushed straight away. If the rebase hits conflicts, Claude resolves them
+# (needs the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret); without a secret the PR gets a comment instead.
+# After any push, CI is started on the branch so the required "check" runs again.
+# Skipped: drafts, PRs from forks, and PRs labeled "no-auto-rebase".
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number (leave blank for every open PR)
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: pr-sync
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    outputs:
+      prs: ${{ steps.scan.outputs.prs }}
+    steps:
+      - id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ONLY: ${{ inputs.pr || github.event.pull_request.number || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ONLY" ]; then numbers="$ONLY"; else
+            numbers=$(gh api "repos/$REPO/pulls?state=open&base=main&per_page=100" --jq '.[].number')
+          fi
+          prs='[]'
+          for n in $numbers; do
+            pr=$(gh api "repos/$REPO/pulls/$n")
+            skip=$(jq -r --arg repo "$REPO" '
+              .state != "open" or .draft or .base.ref != "main" or .head.repo.full_name != $repo
+              or ([.labels[].name] | index("no-auto-rebase") != null)' <<<"$pr")
+            if [ "$skip" = "true" ]; then echo "#$n: skipped"; continue; fi
+            branch=$(jq -r .head.ref <<<"$pr")
+            behind=$(gh api "repos/$REPO/compare/main...$(jq -r .head.sha <<<"$pr")" --jq .behind_by)
+            if [ "$behind" -gt 0 ]; then
+              echo "#$n ($branch): $behind commit(s) behind main"
+              prs=$(jq -c --argjson n "$n" --arg b "$branch" '. + [{number: $n, branch: $b}]' <<<"$prs")
+            else
+              echo "#$n ($branch): up to date"
+            fi
+          done
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  rebase:
+    needs: scan
+    if: ${{ needs.scan.outputs.prs != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        pr: ${{ fromJSON(needs.scan.outputs.prs) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ matrix.pr.branch }}
+      PR: ${{ matrix.pr.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.pr.branch }}
+          fetch-depth: 0
+
+      - name: Rebase onto main
+        id: rebase
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          before=$(git rev-parse HEAD)
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          if git rebase origin/main; then
+            git push --force-with-lease="$BRANCH:$before" origin "HEAD:$BRANCH"
+            echo "result=rebased" >> "$GITHUB_OUTPUT"
+          else
+            git rebase --abort
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check for a Claude secret
+        id: claude
+        if: steps.rebase.outputs.result == 'conflict'
+        env:
+          HAS_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+        run: echo "available=$HAS_SECRET" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        if: steps.claude.outputs.available == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.claude.outputs.available == 'true'
+        run: npm ci
+
+      - name: Claude resolves the conflicts
+        id: resolve
+        if: steps.claude.outputs.available == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          claude_args: >-
+            --max-turns 60
+            --allowedTools "Read,Edit,Write,Grep,Glob,Bash(git:*),Bash(npm run typecheck),Bash(npm run lint),Bash(npm test),Bash(npm run check),Bash(npx vitest:*)"
+          prompt: |
+            PR #${{ matrix.pr.number }} (branch `${{ matrix.pr.branch }}`) has merge conflicts with main. Rebase it onto main and resolve them.
+
+            1. Read CLAUDE.md. Run `git rebase origin/main` (git user is already configured).
+            2. For each conflict, read both sides and the commits that made them. Keep the intent of both: main's change and the PR's change.
+               Never drop a side just to make the conflict go away. Then `git add` the files and `git rebase --continue`.
+            3. When the rebase is done, run `npm run check` (integration tests skip here; that's expected). Fix anything the merge broke.
+               If you change code beyond the conflict markers, amend it into the last commit.
+            4. Push: `git push --force-with-lease origin HEAD:${{ matrix.pr.branch }}`.
+            5. If you can't resolve a conflict with confidence, run `git rebase --abort`, push nothing, and say which files and why.
+
+            Finish with two short lines: what conflicted and how you resolved it.
+
+      - name: Run CI on the new branch head
+        id: pushed
+        # Pushes made with the workflow token don't start other workflows, so start CI explicitly.
+        run: |
+          git fetch origin "$BRANCH"
+          head=$(git rev-parse "origin/$BRANCH")
+          if [ "$head" = "${{ steps.rebase.outputs.before }}" ]; then
+            echo "Branch not changed; CI not started."
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+          else
+            gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref="$BRANCH"
+            echo "CI started on $BRANCH at ${head:0:7}."
+            echo "moved=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Comment when it needs a person
+        if: steps.rebase.outputs.result == 'conflict' && steps.pushed.outputs.moved != 'true'
+        run: |
+          marker="<!-- pr-sync:conflict:$(git rev-parse origin/main) -->"
+          if grep -qF "$marker" <<<"$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq '.[].body')"; then exit 0; fi
+          if [ "${{ steps.claude.outputs.available }}" = "true" ]; then
+            why="Claude couldn't resolve them with confidence; see the workflow run."
+          else
+            why="Add a \`CLAUDE_CODE_OAUTH_TOKEN\` (or \`ANTHROPIC_API_KEY\`) repo secret to let Claude resolve conflicts automatically."
+          fi
+          body="This branch has merge conflicts with \`main\`. $why"$'\n\n'"Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"$'\n'"$marker"
+          gh api "repos/$REPO/issues/$PR/comments" -f body="$body"
