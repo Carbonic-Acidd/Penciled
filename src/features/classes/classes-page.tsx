@@ -24,9 +24,14 @@ export type Semester = Tables<'semesters'> & { classes: ClassSummary[] };
 
 export const ARCHIVE_CONFIRM = 'Archive this semester? Its tab moves to Archived and its classes stay on the calendar.';
 
+/** ["Sep 2", "Dec 18, 2026"]; ["Dec 1, 2026", "Apr 30, 2027"] when the years differ. */
+const semesterDateHalves = (s: Pick<Tables<'semesters'>, 'start_date' | 'end_date'>) => [
+  formatDate(s.start_date, { month: 'short', day: 'numeric', ...(s.start_date.slice(0, 4) !== s.end_date.slice(0, 4) && { year: 'numeric' }) }),
+  formatDate(s.end_date, { month: 'short', day: 'numeric', year: 'numeric' }),
+] as const;
+
 /** "Sep 2 – Dec 18, 2026"; "Dec 1, 2026 – Apr 30, 2027" when the years differ. */
-export const semesterDates = (s: Pick<Tables<'semesters'>, 'start_date' | 'end_date'>) =>
-  `${formatDate(s.start_date, { month: 'short', day: 'numeric', ...(s.start_date.slice(0, 4) !== s.end_date.slice(0, 4) && { year: 'numeric' }) })} – ${formatDate(s.end_date, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+export const semesterDates = (s: Pick<Tables<'semesters'>, 'start_date' | 'end_date'>) => semesterDateHalves(s).join(' – ');
 
 export const SEMESTER_DATES_ERROR = 'The end date has to be on or after the start date.';
 /** Never show raw database text; say what to do next. */
@@ -128,6 +133,7 @@ export function ClassesPage() {
     ?? current.find((s) => s.start_date <= today && today <= s.end_date)
     ?? current.find((s) => s.start_date > today)
     ?? current[current.length - 1];
+  const [start, end] = selected ? semesterDateHalves(selected) : [];
 
   async function archive(s: Semester) {
     if (!confirm(ARCHIVE_CONFIRM)) return;
@@ -163,13 +169,13 @@ export function ClassesPage() {
       </div>
 
       {selected && (
-        // The selected semester's header: name, dates and its options on the left; New class (into this semester) on the right.
+        // The selected semester's header, one compact row: its dates on the left, its "…" options and New class on the right.
+        // The tab already shows the name, so the heading is for screen readers only.
         <div className="semester-row">
-          <div className="semester-row-name">
-            <h2 className="display">{selected.name}</h2>
-            <span className="semester-row-dates">{semesterDates(selected)}</span>
-          </div>
-          <Menu label={`${selected.name} options`} button={<Icon name="more" />} className="menu-start">
+          <h2 className="sr-only">{selected.name}</h2>
+          {/* Each date stays whole, so a long range breaks after the dash. */}
+          <span className="semester-row-dates"><span>{start} –</span> <span>{end}</span></span>
+          <Menu label={`${selected.name} options`} button={<Icon name="more" />}>
             {(close) => (
               <>
                 <Link to={`/semesters/${selected.id}`} className="menu-item rich">
@@ -188,8 +194,7 @@ export function ClassesPage() {
               </>
             )}
           </Menu>
-          <span className="spacer" />
-          <Link to={`/classes/new?semester=${selected.id}`} className="btn primary"><Icon name="plus" size={18} />New class</Link>
+          <Link to={`/classes/new?semester=${selected.id}`} className="btn primary small"><Icon name="plus" size={18} />New class</Link>
         </div>
       )}
       {error && !adding && <p className="error" role="alert">{error}</p>}

@@ -1437,15 +1437,16 @@ code, .secret {
 @media (hover: hover) { .semester-tab:hover { color: var(--ink); } }
 /* Phone: the tabs get their own row under the title and buttons, and scroll sideways. */
 @media (max-width: 759px) { .semester-tabs { order: 1; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; } }
-/* The selected semester's header over its notebooks: name, dates and "…" on the left, New class on the right. */
-.semester-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; margin: -4px 0 20px; }
-.semester-row-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
-.semester-row-name h2 { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.02em; }
-.semester-row-dates { color: var(--ink-soft); font-size: var(--text-sm); font-weight: 600; }
-/* Phone: the name gets its own line, so "…" starts at the left edge and its menu opens on screen. */
-@media (max-width: 759px) { .semester-row-name { flex-basis: 100%; } }
+/* The selected semester's header over its notebooks, one row at every width: its dates on the left; "…" and New class
+   (small, like "+ Coursework" on the class page) on the right. The menu is positioned from the row, so its panel opens
+   under the row's right edge and stays on screen on a phone. Long dates wrap at the dash, never under the buttons. */
+.semester-row { position: relative; display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0 18px; }
+.semester-row-dates { flex: 1; min-width: 0; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 600; }
+.semester-row-dates > span { white-space: nowrap; }
+.semester-row .menu { position: static; }
+.semester-row .menu .icon-button { color: var(--ink-soft); }
+.semester-row .menu-panel { width: max-content; min-width: min(290px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
 /* Rich menu rows: an icon tile, a label and a one-line hint; a rule sets off actions that aren't about this item. */
-.menu-start .menu-panel { left: 0; right: auto; width: max-content; min-width: min(290px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
 .menu-item.rich { gap: 12px; min-height: 56px; padding: 6px 10px; }
 .menu-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--sheet-2); color: var(--ink); }
 .menu-text { display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }

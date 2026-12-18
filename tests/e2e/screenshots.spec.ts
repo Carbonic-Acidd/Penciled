@@ -18,6 +18,11 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
   ['week', '/?view=week', (p) => expect(p).toHaveURL(/view=week/)],
   ['day', '/?view=day', (p) => expect(p).toHaveURL(/view=day/)],
   ['classes', '/classes', (p) => expect(p.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible()],
+  // The selected semester's "…" menu, open.
+  ['classes-menu', '/classes', async (p) => {
+    await p.getByRole('button', { name: /options$/ }).click();
+    await expect(p.locator('.menu-panel')).toBeVisible();
+  }],
   ['inbox', '/review', (p) => expect(p.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible()],
   // A class's sheet, opened from the day view.
   ['class-sheet', `/?view=day&date=${MONDAY}`, async (p) => {
