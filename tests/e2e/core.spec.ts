@@ -246,9 +246,20 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
 
   await test.step('settings sections and the subscription link', async () => {
     await page.getByRole('link', { name: 'Settings' }).first().click();
-    for (const name of ['Canvas', 'Other apps', 'Calendar subscription', 'Preferences']) {
+    for (const name of ['Canvas', 'Other apps', 'Calendar subscription', 'Preferences', 'Account']) {
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     }
+    // The top bar is the title only; the email and Sign out share one row in the Account card.
+    await expect(page.locator('.settings-bar').getByRole('button')).toHaveCount(0);
+    const account = page.locator('.setting-card', { has: page.getByRole('heading', { name: 'Account', exact: true }) });
+    const email = account.getByText('dev@penciled.local');
+    const signOut = account.getByRole('button', { name: 'Sign out' });
+    await expect(email).toBeVisible();
+    await expect(signOut).toBeVisible();
+    const [e, s] = [(await email.boundingBox())!, (await signOut.boundingBox())!];
+    expect(e.x + e.width).toBeLessThanOrEqual(s.x);
+    expect(e.y).toBeLessThan(s.y + s.height);
+    expect(s.y).toBeLessThan(e.y + e.height);
     await page.getByRole('button', { name: 'Create subscription link' }).click();
     await expect(page.locator('#ics .secret')).toContainText('/api/ics');
     await expect(page.getByLabel('Time zone')).toHaveValue('America/New_York');

@@ -60,6 +60,8 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
   ['settings', '/settings', (p) => expect(p.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()],
   // The "Other apps" rows, scrolled into view on a phone.
   ['settings-apps', '/settings', (p) => p.locator('#quick-add').scrollIntoViewIfNeeded()],
+  // The signed-in email and Sign out, scrolled into view on a phone.
+  ['settings-account', '/settings', (p) => p.getByRole('button', { name: 'Sign out' }).scrollIntoViewIfNeeded()],
   ['shortcut', '/settings/shortcut', (p) => expect(p.getByRole('heading', { level: 1, name: 'Quick add from your iPhone' })).toBeVisible(), true],
   // Right after making a key (resets the dev user's quick-add key).
   ['shortcut-key', '/settings/shortcut', async (p) => {
