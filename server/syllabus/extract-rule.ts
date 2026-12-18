@@ -63,10 +63,10 @@ const COURSEWORK = /\b(homework|hw|assignment|problem set|pset|paper|essay|lab r
 const ymdOf = (s: chrono.ParsedComponents) => `${s.get('year')}-${pad(s.get('month')!)}-${pad(s.get('day')!)}`;
 const hhmmOf = (s: chrono.ParsedComponents) => (s.isCertain('hour') ? `${pad(s.get('hour')!)}:${pad(s.get('minute') ?? 0)}` : null);
 
-function exams(lines: string[], reference: Date): SyllabusExtraction['exams'] {
+function exams(lines: string[], reference: Date, mine: (line: string) => boolean): SyllabusExtraction['exams'] {
   const out: SyllabusExtraction['exams'] = [];
   for (const line of lines) {
-    if (!/\b(midterm|final|exam|test)\b/i.test(line) || /%/.test(line)) continue;
+    if (!/\b(midterm|final|exam|test)\b/i.test(line) || /%/.test(line) || !mine(line)) continue;
     if (COURSEWORK.test(line) && !EXAM_WORD.test(line)) continue; // "Final project" is coursework
 
     const colon = line.indexOf(':');
@@ -89,11 +89,11 @@ function exams(lines: string[], reference: Date): SyllabusExtraction['exams'] {
 }
 
 /** Dated non-exam work: "Homework 3: due Feb 5 at 11:59pm", "Quiz 2 on March 4". The first keyword picks the kind. */
-function coursework(lines: string[], reference: Date): SyllabusExtraction['coursework'] {
+function coursework(lines: string[], reference: Date, mine: (line: string) => boolean): SyllabusExtraction['coursework'] {
   const out: SyllabusExtraction['coursework'] = [];
   for (const line of lines) {
     const keyword = line.match(COURSEWORK);
-    if (!keyword || EXAM_WORD.test(line) || /%/.test(line)) continue;
+    if (!keyword || EXAM_WORD.test(line) || /%/.test(line) || !mine(line)) continue;
     const colon = line.indexOf(':');
     const head = colon > 0 && COURSEWORK.test(line.slice(0, colon)) ? line.slice(0, colon).trim() : null;
     const rest = head ? line.slice(colon + 1) : line.replace(keyword[0], ' '); // keep "Homework 3"'s number out of the date
@@ -108,8 +108,30 @@ function coursework(lines: string[], reference: Date): SyllabusExtraction['cours
   return out;
 }
 
-/** Rule-based syllabus reading (used without a Gemini key). `termStart` anchors dates without a year. */
-export function extractRule(text: string, termStart: string): SyllabusExtraction {
+/**
+ * Whether a dated line is for the picked section(s) (`section`, as POST /api/syllabus gets it): true unless the line
+ * names a section ("Sec 01 Final Exam", "Midterm (Section 02)") and none of the picked ones. "All sections" is for everyone.
+ */
+function forSection(section: string | undefined): (line: string) => boolean {
+  if (!section) return () => true;
+  const picked = new Set(labelsIn(section).map((l) => l.key));
+  // A bare id at the end of a pick ("Recitation R05", from a Gemini label) counts too.
+  for (const part of section.split(',')) {
+    const id = part.trim().split(/\s+/).pop() ?? '';
+    if (/^[a-z]?\d{1,3}[a-z]?$/i.test(id) || /^[A-Z]$/.test(id)) picked.add(labelKey('section', id));
+  }
+  if (!picked.size) return () => true;
+  return (line) => {
+    const keys = labelsIn(line).map((l) => l.key);
+    return !keys.length || /\ball\s+sections\b/i.test(line) || keys.some((k) => picked.has(k));
+  };
+}
+
+/**
+ * Rule-based syllabus reading (used without a Gemini key). `termStart` anchors dates without a year. `section`: the
+ * picked section(s); exam and due-date lines naming only other sections are skipped.
+ */
+export function extractRule(text: string, termStart: string, section?: string): SyllabusExtraction {
   const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const [y, m, d] = termStart.split('-').map(Number);
   const reference = new Date(y, m - 1, d, 12);
@@ -120,8 +142,8 @@ export function extractRule(text: string, termStart: string): SyllabusExtraction
     teacherEmail: text.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0] ?? null,
     teacherPhone: text.match(/\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/)?.[0] ?? null,
     officeHours: officeHours(lines),
-    exams: exams(lines, reference),
-    coursework: coursework(lines, reference),
+    exams: exams(lines, reference, forSection(section)),
+    coursework: coursework(lines, reference, forSection(section)),
   };
 }
 
@@ -139,8 +161,9 @@ function weekdaysIn(text: string): number[] {
 }
 
 // Section labels: "Section 01", "Sec. 2", "Sec02", "Section R1", "Section A" (a capital letter), "CRN 34567", "CRN: 34567".
+// Not "Section 4.2" (a textbook section).
 const LABELS = [
-  /\b(section|sec(?![a-z])\.?)\s*#?\s*([a-z]?\d{1,3}[a-z]?)\b/gi,
+  /\b(section|sec(?![a-z])\.?)\s*#?\s*([a-z]?\d{1,3}[a-z]?)\b(?!\.\d)/gi,
   /\b([Ss]ection|SECTION|[Ss]ec\.?|SEC\.?)\s+([A-Z])\b/g,
   /\b(CRN)\s*:?\s*#?\s*(\d{5})\b/gi,
 ];
@@ -148,24 +171,50 @@ const KIND = /\b(lecture|recitation|lab)s?\b/i;
 // What may come before a section label on its line: a course code, a kind of meeting, punctuation ("PHYS 1151 Lecture (Sec 02)").
 const LEAD = /\b[A-Z]{2,5}\s?\d{4}[A-Z]?\b|\b(?:lecture|recitation|lab|class|discussion|seminar|studio)s?\b|[^a-z0-9]/gi;
 const OFFICE_HOURS = /office\s+hours?/i;
-const NOT_A_SECTION = /office\s+hours?|\b(?:midterms?|finals?|exams?|tests?|quiz(?:zes)?|due)\b/i;
+const DUE_WORD = /\b(?:midterms?|finals?|exams?|tests?|quiz(?:zes)?|due)\b/i;
+const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
+// A calendar date: "February 18", "Feb. 18th", "18 Feb", "2/18".
+const DATED = new RegExp(`\\b${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?![a-z])|\\b\\d{1,2}/\\d{1,2}\\b`, 'i');
+/** An exam or due date ("Midterm 1: Thursday, February 18, 7-9pm (all sections)"), not a weekly meeting; "exams in class" alone doesn't count. */
+const datedItem = (line: string) => DUE_WORD.test(line) && DATED.test(line);
+
+/** "Section 01" = "Sec 1" = "section 1" → "1"; "Section R01" → "r1"; "CRN 34567" → "crn:34567". */
+const labelKey = (word: string, id: string) => (/^crn$/i.test(word) ? `crn:${id}` : id.toLowerCase().replace(/^([a-z]?)0+(?=\d)/, '$1'));
+
+/** The section labels in a line, in order. A reference ("Section 3 of the handbook") isn't one. */
+function labelsIn(line: string): { label: string; key: string; index: number }[] {
+  return LABELS.flatMap((re) => [...line.matchAll(re)])
+    .filter((m) => !/^\s*of\b/i.test(line.slice(m.index + m[0].length)))
+    .sort((a, b) => a.index - b.index)
+    .map((m) => ({ label: `${m[1].replace(/\s+/g, '')} ${m[2]}`, key: labelKey(m[1].replace(/\W/g, ''), m[2]), index: m.index }));
+}
 
 /** The line's first section label ("Sec. 2", "CRN 34567"), when it opens the line (after at most a course code and a kind of meeting). */
-function sectionLabel(line: string): string | null {
-  const first = LABELS.flatMap((re) => [...line.matchAll(re)]).sort((a, b) => a.index - b.index)[0];
-  if (!first || line.slice(0, first.index).replace(LEAD, '') !== '') return null;
-  return `${first[1].replace(/\s+/g, '')} ${first[2]}`;
+function sectionLabel(line: string): { label: string; key: string } | null {
+  const first = labelsIn(line)[0];
+  return first && line.slice(0, first.index).replace(LEAD, '') === '' ? first : null;
 }
 const withoutLabels = (line: string) => LABELS.reduce((text, re) => text.replace(re, ' '), line);
 
-/** A meeting on this line: weekdays and a time range, plus "in <room>". Labels are left out first so "Sec. 2" isn't read as a day or room. */
+/**
+ * A meeting on this line: weekdays and a time range, plus "in <room>". Labels are left out first so "Sec. 2" isn't
+ * read as a day or room, nor "Section 01 - 9:15am" as a time from 1am.
+ */
 function meetingIn(line: string): Weekly | null {
-  const range = timeRange(line);
-  const rest = withoutLabels(line).replace(RANGE, ' ');
+  const text = withoutLabels(line);
+  const range = timeRange(text);
+  const rest = text.replace(RANGE, ' ');
   const weekdays = weekdaysIn(rest);
   if (!range || !weekdays.length) return null;
   const room = rest.match(ROOM);
   return { weekdays, startTime: range[0], endTime: range[1], location: room ? room[1].trim() : null };
+}
+
+/** Nothing but weekdays, a time and a room: "Tuesdays and Thursdays 11:45am-1:25pm in Richards 300". */
+function bareMeeting(line: string): boolean {
+  let rest = withoutLabels(line).replace(RANGE, ' ').replace(ROOM, ' ');
+  for (const [re] of DAYS) rest = rest.replace(new RegExp(re.source, 'gi'), ' ');
+  return rest.replace(/\b[MTWRF]{2,5}\b/g, ' ').replace(/\b(?:and|every|on|from|at)\b|[^a-z0-9]/gi, '') === '';
 }
 
 const kindIn = (text: string) => {
@@ -176,46 +225,49 @@ const kindIn = (text: string) => {
 /**
  * "Lectures: MWF 10:30-11:35am in Snell Library 108" → one weekly meeting every student attends. A meeting line that
  * opens with a section label ("Section 01: MWF 9:15-10:20am", "CRN 34567 TR 1:35-3:15pm"), or a line holding only a
- * label followed by the meeting on the next line, is a section instead. `group` is the kind of meeting ("Lecture",
- * "Recitation", "Lab") only when the sections mix kinds. Office-hours lines are skipped; a labelled exam or due-date
- * line is not a section.
+ * label above a meeting line (one naming a lecture, class, lab… on either line, or holding just days, time and room),
+ * is a section instead. Lines for the same section ("Sec 01 Lab: Tue …" after "Section 01: MWF …") merge into it.
+ * `group` is the kind of meeting ("Lecture", "Recitation", "Lab") only when the sections mix kinds; sections naming
+ * no kind next to ones that do are the lectures. Office-hours lines and exam or due-date lines with a date are skipped.
  * Sections are returned as found; the caller folds lone ones into meetings (foldSections).
  */
 function meetings(lines: string[]): Pick<ClassDraft, 'meetings' | 'sections'> {
   const out: Weekly[] = [];
-  const found: { kind: string | null; label: string; meeting: Weekly }[] = [];
+  const found: { kind: string | null; label: string; key: string; meeting: Weekly }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (OFFICE_HOURS.test(line)) continue;
+    if (OFFICE_HOURS.test(line) || datedItem(line)) continue;
     const label = sectionLabel(line);
     if (label) {
-      if (NOT_A_SECTION.test(line)) continue;
       const same = meetingIn(line);
       if (same) {
-        found.push({ kind: kindIn(line), label, meeting: same });
+        found.push({ kind: kindIn(line), ...label, meeting: same });
         continue;
       }
       const next = lines[i + 1] ?? '';
       const onlyLabel = withoutLabels(line).replace(LEAD, '') === '';
-      const below = onlyLabel && !NOT_A_SECTION.test(next) && !sectionLabel(next) ? meetingIn(next) : null;
+      const meetingLike = MEETING_WORD.test(withoutLabels(line)) || MEETING_WORD.test(withoutLabels(next)) || bareMeeting(next);
+      const below = onlyLabel && meetingLike && !OFFICE_HOURS.test(next) && !DATED.test(next) && !sectionLabel(next) ? meetingIn(next) : null;
       if (below) {
-        found.push({ kind: kindIn(line) ?? kindIn(next), label, meeting: below });
+        found.push({ kind: kindIn(line) ?? kindIn(next), ...label, meeting: below });
         i++;
       }
       continue;
     }
-    const meeting = MEETING_WORD.test(line) ? meetingIn(line) : null;
+    const meeting = MEETING_WORD.test(withoutLabels(line)) ? meetingIn(line) : null;
     if (meeting) out.push(meeting);
   }
-  const mixed = new Set(found.map((f) => f.kind).filter(Boolean)).size > 1;
-  const sections: ClassDraft['sections'] = [];
-  for (const { kind, label, meeting } of found) {
-    const group = mixed ? kind : null;
-    const same = sections.find((s) => s.group === group && s.label === label);
-    if (same) same.meetings.push(meeting); // the same section listed again, e.g. its lab
-    else sections.push({ group, label, meetings: [meeting] });
+  // The same section listed again (its lab, say) adds to it; the first spelling of its label stays.
+  const merged: { kind: string | null; label: string; key: string; meetings: Weekly[] }[] = [];
+  for (const f of found) {
+    const same = merged.find((m) => m.key === f.key && (!m.kind || !f.kind || m.kind === f.kind));
+    if (!same) merged.push({ kind: f.kind, label: f.label, key: f.key, meetings: [f.meeting] });
+    else if (!same.meetings.some((m) => JSON.stringify(m) === JSON.stringify(f.meeting))) same.meetings.push(f.meeting);
   }
-  return { meetings: out, sections };
+  const named = merged.some((m) => m.kind);
+  const groupOf = (kind: string | null) => kind ?? (named ? 'Lecture' : null);
+  const mixed = new Set(merged.map((m) => groupOf(m.kind))).size > 1;
+  return { meetings: out, sections: merged.map((m) => ({ group: mixed ? groupOf(m.kind) : null, label: m.label, meetings: m.meetings })) };
 }
 
 /** "PHYS 1151 Physics for Engineering - Spring 2027" → "PHYS 1151 Physics for Engineering"; null without a course code near the top. */

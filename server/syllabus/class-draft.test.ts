@@ -75,6 +75,11 @@ describe('foldSections', () => {
     expect(foldSections([{ ...MWF9, location: null }, MWF10, LAB, LAB], sections)).toEqual({ meetings: [LAB], sections });
   });
 
+  it('compares group names ignoring case and spaces, showing the first spelling', () => {
+    const r = foldSections([], [{ group: 'Lecture', label: 'Sec 1', meetings: [MWF9] }, { group: ' lecture ', label: 'Sec 2', meetings: [MWF10] }]);
+    expect(r).toEqual({ meetings: [], sections: [{ group: 'Lecture', label: 'Sec 1', meetings: [MWF9] }, { group: 'Lecture', label: 'Sec 2', meetings: [MWF10] }] });
+  });
+
   it('drops sections without meetings and names unlabelled ones', () => {
     expect(foldSections([], [{ group: '', label: 'Sec 1', meetings: [] }, { group: ' ', label: ' ', meetings: [MWF9] }, { group: null, label: 'Sec 2', meetings: [TR1] }]).sections).toEqual([
       { group: null, label: 'Section 1', meetings: [MWF9] }, { group: null, label: 'Sec 2', meetings: [TR1] },
@@ -93,6 +98,13 @@ describe('completeDraft', () => {
     const d = completeDraft({ ...base, sections: [{ group: null, label: 'Sec 1', meetings: [TR1] }, { group: null, label: 'Sec 2', meetings: [meet([5], '09:00', '10:00')] }] }, '2027-01-11', '2027-04-30', []);
     expect(d).toMatchObject({ startDate: '2027-01-12', endDate: '2027-04-30', datesFitted: { start: true, end: true }, color: BLUE });
     expect(d.sections).toHaveLength(2);
+  });
+
+  it('takes the room from the meetings left after folding when none is stated, a lone section’s included', () => {
+    expect(completeDraft({ ...base, sections: [{ group: null, label: 'Sec 1', meetings: [MWF9] }] }, '2027-01-11', '2027-04-30', []).location).toBe('Snell 108');
+    expect(completeDraft({ ...base, location: 'Richards 300', meetings: [MWF9] }, '2027-01-11', '2027-04-30', []).location).toBe('Richards 300');
+    const twoSections = completeDraft({ ...base, sections: [{ group: null, label: 'Sec 1', meetings: [MWF9] }, { group: null, label: 'Sec 2', meetings: [MWF10] }] }, '2027-01-11', '2027-04-30', []);
+    expect(twoSections.location).toBeNull();
   });
 
   it('keeps stated dates and folds lone sections before fitting', () => {

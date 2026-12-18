@@ -61,6 +61,12 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
     expect(await res.json()).toMatchObject({ skipped: 8 });
   });
 
+  it('reads as usual with a blank section', async () => {
+    const res = await call({ classId: CLASS_ID, path, section: '  ' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ exams: 3, coursework: 3, skipped: 8 });
+  });
+
   it('refuses a path outside the class folder', async () => {
     const res = await call({ classId: CLASS_ID, path: `${DEV_USER_ID}/other-class/x.pdf` });
     expect(res.status).toBe(400);

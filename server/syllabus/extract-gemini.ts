@@ -54,6 +54,16 @@ const schema = {
   required: ['teacher', 'teacherEmail', 'teacherPhone', 'officeHours', 'exams', 'coursework'],
 };
 
+const weeklyEntry = classSectionSchema.shape.meetings.element;
+const padHour = (t: unknown) => (typeof t === 'string' && /^\d:\d{2}$/.test(t.trim()) ? `0${t.trim()}` : t);
+/** A list of weekly meetings where one bad entry (no weekdays, "TBA" for a time) is dropped instead of failing the whole read. "9:00" reads as "09:00". */
+const lenientWeekly = z.array(z.unknown()).transform((items) => items.flatMap((item) => {
+  const entry = item && typeof item === 'object' ? { ...item, startTime: padHour((item as { startTime?: unknown }).startTime), endTime: padHour((item as { endTime?: unknown }).endTime) } : item;
+  const parsed = weeklyEntry.safeParse(entry);
+  return parsed.success ? [parsed.data] : [];
+}));
+const extractionReadSchema = syllabusExtractionSchema.extend({ officeHours: lenientWeekly });
+
 /** Gemini reads the PDF itself. Returns null on any failure so the caller falls back to rules. */
 export async function extractGemini(pdf: Uint8Array, className: string, termStart: string, termEnd: string, section?: string): Promise<SyllabusExtraction | null> {
   const prompt = [
@@ -68,7 +78,7 @@ export async function extractGemini(pdf: Uint8Array, className: string, termStar
     'Skip items without a specific date and grading-weight lines. Use the term dates to fill in missing years. Use null for anything not stated.',
   ].join(' ');
   const raw = await geminiJson(prompt, schema, pdf);
-  const parsed = syllabusExtractionSchema.safeParse(raw);
+  const parsed = extractionReadSchema.safeParse(raw);
   if (raw && !parsed.success) console.error('[gemini] syllabus output didn’t match the schema; using the rule parser', parsed.error.issues);
   return parsed.success ? parsed.data : null;
 }
@@ -105,10 +115,13 @@ const classSchema = {
 
 /**
  * What the class read gives the server: the class form without `datesFitted` (the server fits the dates). A section
- * may come back without a label or meetings; foldSections names or drops those rather than losing the whole read.
+ * may come back without a label or meetings, and any meeting may be malformed; bad meetings are dropped here and
+ * foldSections names or drops such sections, rather than losing the whole read.
  */
 const classReadSchema = classDraftSchema.omit({ datesFitted: true }).extend({
-  sections: z.array(classSectionSchema.extend({ label: z.string(), meetings: z.array(classSectionSchema.shape.meetings.element) })),
+  meetings: lenientWeekly,
+  officeHours: lenientWeekly,
+  sections: z.array(classSectionSchema.extend({ label: z.string(), meetings: lenientWeekly })),
 });
 type ClassRead = z.infer<typeof classReadSchema>;
 

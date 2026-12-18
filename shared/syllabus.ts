@@ -53,8 +53,12 @@ export const classDraftRequestSchema = z.object({ path: z.string().min(3).max(50
 
 /**
  * `section`: the sections the student picked on the New class form, as one short line ("Lecture Sec 02, Recitation R05"),
- * so reading keeps only that section's exams and due dates where the syllabus gives them per section.
+ * so reading keeps only that section's exams and due dates where the syllabus gives them per section. Blank = none.
  */
-export const syllabusRequestSchema = z.object({ classId: z.guid(), path: z.string().min(3).max(500), section: z.string().trim().min(1).max(200).optional() });
+export const syllabusRequestSchema = z.object({
+  classId: z.guid(),
+  path: z.string().min(3).max(500),
+  section: z.string().trim().max(200).optional().transform((s) => s || undefined),
+});
 
 export type SyllabusResult = { exams: number; coursework: number; officeHours: number; contact: boolean; duplicates: number; skipped: number };

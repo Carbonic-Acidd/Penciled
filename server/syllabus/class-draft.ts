@@ -42,16 +42,17 @@ const slots = (ms: Weekly[]) => [...new Set(ms.map((m) => `${slot(m)} ${m.locati
  * meetings and duplicates (same group, same meetings) are dropped; a group left with one section (so every section in
  * it was identical) folds into `meetings`; a shared meeting at the same days and times as a meeting inside a remaining
  * section is dropped (Gemini sometimes lists it in both), as are repeated shared meetings. Groups keep their order of
- * first appearance, sections their syllabus order.
+ * first appearance (group names compared ignoring case), sections their syllabus order.
  */
 export function foldSections(meetings: Weekly[], sections: ClassSection[]): Pick<ClassDraft, 'meetings' | 'sections'> {
-  const groups = new Map<string | null, ClassSection[]>();
+  const groups = new Map<string | null, ClassSection[]>(); // keyed by the group in lowercase; sections carry its first spelling
   for (const s of sections) {
     if (!s.meetings.length) continue;
-    const group = s.group?.trim() || null;
-    const list = groups.get(group) ?? [];
+    const key = s.group?.trim().toLowerCase() || null;
+    const list = groups.get(key) ?? [];
+    const group = list[0]?.group ?? (s.group?.trim() || null);
     if (!list.some((o) => slots(o.meetings) === slots(s.meetings))) list.push({ ...s, group, label: s.label.trim() || `Section ${list.length + 1}` });
-    groups.set(group, list);
+    groups.set(key, list);
   }
   const kept = [...groups.values()].filter((list) => list.length > 1).flat();
   const shared = [...meetings, ...[...groups.values()].filter((list) => list.length === 1).flatMap((list) => list[0].meetings)];
@@ -69,14 +70,15 @@ export function foldSections(meetings: Weekly[], sections: ClassSection[]): Pick
 /**
  * A read finished into the class form: sections folded, a color that suits it, and the dates the syllabus doesn't
  * state fitted to the semester over the weekdays of every meeting, sections included (the form re-fits once a section
- * is picked, using `datesFitted`).
+ * is picked, using `datesFitted`). Without a stated room, the first room of the meetings left after folding (a lone
+ * section's room included).
  */
 export function completeDraft(found: Omit<ClassDraft, 'datesFitted'>, semesterStart: string, semesterEnd: string, used: string[]): ClassDraft {
   const { meetings, sections } = foldSections(found.meetings, found.sections);
   const weekdays = [...meetings, ...sections.flatMap((s) => s.meetings)].flatMap((m) => m.weekdays);
   const fit = fitDates(semesterStart, semesterEnd, weekdays);
   return {
-    ...found, meetings, sections,
+    ...found, meetings, sections, location: found.location ?? meetings.find((m) => m.location)?.location ?? null,
     startDate: found.startDate ?? fit.startDate, endDate: found.endDate ?? fit.endDate, datesFitted: { start: !found.startDate, end: !found.endDate },
     color: pickColor(found.name ?? '', used, found.color),
   };

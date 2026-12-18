@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_SYLLABUS } from '../../tests/fixtures/make-pdf.js';
+import { completeDraft } from './class-draft.js';
 import { extractClassRule, extractRule, mergeOfficeHours, timeRange } from './extract-rule.js';
 
 describe('timeRange', () => {
@@ -49,6 +50,30 @@ describe('extractRule', () => {
 
   it('returns empty results for text with nothing in it', () => {
     expect(extractRule('Welcome to the course!', '2027-01-07')).toEqual({ teacher: null, teacherEmail: null, teacherPhone: null, officeHours: [], exams: [], coursework: [] });
+  });
+
+  describe('with a picked section', () => {
+    const text = [
+      'Sec 01 Final Exam: Dec 14 1-3pm', 'Sec 02 Final Exam: Dec 15 1-3pm', 'Sec 03 Final Exam: Dec 16 1-3pm',
+      'Midterm Exam (Section 01): March 3', 'Midterm Exam (Section 02): March 4', 'Midterm 2: April 1 (all sections)',
+      'Quiz 3 (Section 01): Feb 9', 'Homework 2: read Section 4.1 of the text, due Feb 5', 'Project proposal: due April 9',
+    ].join('\n');
+    const titles = (section?: string) => {
+      const r = extractRule(text, '2027-01-07', section);
+      return [...r.exams, ...r.coursework].map((i) => i.title);
+    };
+
+    it('skips exam and due-date lines naming only other sections, in any label spelling', () => {
+      const mine = ['Sec 02 Final Exam', 'Midterm Exam (Section 02)', 'Midterm 2', 'Homework 2', 'Project proposal'];
+      expect(titles('Sec 02')).toEqual(mine);
+      expect(titles('Section 2')).toEqual(mine);
+      expect(titles('Lecture Section 02, Recitation R05')).toEqual(mine);
+    });
+
+    it('keeps every line without a pick, or when the pick has no label it knows', () => {
+      expect(titles()).toHaveLength(9);
+      expect(titles('TR lecture')).toHaveLength(9);
+    });
   });
 });
 
@@ -139,6 +164,59 @@ describe('extractClassRule sections', () => {
 
   it('finds one section for a single labelled line (draftClass folds it into the meetings)', () => {
     expect(read(['Section 01: MWF 9:15-10:20am']).sections).toEqual([{ group: null, label: 'Section 01', meetings: [meet([1, 3, 5], '09:15', '10:20')] }]);
+  });
+
+  it('reads a labelled meeting line that mentions exams or quizzes but has no date (fix: these used to be dropped)', () => {
+    const sections = (lines: string[]) => read(lines).sections;
+    expect(read(['Section 01: TR 1:35-3:15pm in Snell 108 (exams in class)']).sections).toEqual([{ group: null, label: 'Section 01', meetings: [meet([2, 4], '13:35', '15:15', 'Snell 108')] }]);
+    expect(sections(['Section 01 meets TR 9:15-10:20am in Snell 108; quizzes in class'])).toEqual([{ group: null, label: 'Section 01', meetings: [meet([2, 4], '09:15', '10:20', 'Snell 108')] }]);
+    expect(sections(['Section 01: MWF 9:15-10:20am in Richards 300 (final exam also here)', 'Section 02: MWF 10:30-11:35am in Richards 300']).map((s) => s.label)).toEqual(['Section 01', 'Section 02']);
+  });
+
+  it('never takes a dated exam line for a meeting, shared or not', () => {
+    const r = read(['Lectures: MWF 9-10am in Snell 108', 'Midterm 1: Thursday, February 18, 7-9pm (all sections)', 'Section 01 midterm: Tuesday 2/16 7-9pm', 'Final exam Monday 18 April 1-3pm, all sections']);
+    expect(r).toMatchObject({ meetings: [meet([1, 3, 5], '09:00', '10:00', 'Snell 108')], sections: [] });
+  });
+
+  it('takes a label alone above a line only when that line is a meeting', () => {
+    expect(read(['Section 5', 'Project presentations Monday 1-3pm in Richards 300'])).toMatchObject({ meetings: [], sections: [] });
+    expect(read(['Section 5', 'Review lecture on Monday, Feb 8 1-3pm']).sections).toEqual([]); // a dated one-off
+    expect(read(['Section 5', 'Lecture Mondays 1-3pm in Richards 300']).sections).toEqual([{ group: null, label: 'Section 5', meetings: [meet([1], '13:00', '15:00', 'Richards 300')] }]);
+  });
+
+  it('does not take a reference ("Section 3 of …") for a section', () => {
+    expect(read(['Section 3 of the course policies: class Monday 6-7pm review sessions are optional.']).sections).toEqual([]);
+    expect(read(['Please see Section 3 of the handbook before the Monday 2-3pm review.']).meetings).toEqual([]);
+  });
+
+  it('groups sections naming no kind as lectures when others are recitations', () => {
+    const r = read(['Section 01: MWF 9:15-10:20am', 'Section 02: MWF 10:30-11:35am', 'Recitation Section R1: Thursday 2-3pm', 'Recitation Section R2: Friday 2-3pm']);
+    expect(r.sections.map((s) => [s.group, s.label])).toEqual([['Lecture', 'Section 01'], ['Lecture', 'Section 02'], ['Recitation', 'Section R1'], ['Recitation', 'Section R2']]);
+    const r2 = read(['Lecture Sec 01: MWF 9:15-10:20am', 'Sec 02: MWF 10:30-11:35am', 'Recitation Sec R01: Thursday 2-3pm', 'Recitation Sec R02: Friday 2-3pm']);
+    expect(r2.sections.map((s) => [s.group, s.label])).toEqual([['Lecture', 'Sec 01'], ['Lecture', 'Sec 02'], ['Recitation', 'Sec R01'], ['Recitation', 'Sec R02']]);
+    expect(read(['Sec 01: MWF 9:15-10:20am', 'Lecture Sec 02: MWF 10:30-11:35am']).sections.map((s) => s.group)).toEqual([null, null]);
+  });
+
+  it('merges lines for the same section however its label is spelled, keeping the first spelling', () => {
+    const r = read(['Section 01: MWF 9:15-10:20am', 'Section 02: MWF 10:30-11:35am', 'Sec 01 Lab: Tue 2-4pm', 'Sec 2 Lab: Thu 2-4pm', 'section 1: MWF 9:15-10:20am']);
+    expect(r.sections).toEqual([
+      { group: null, label: 'Section 01', meetings: [meet([1, 3, 5], '09:15', '10:20'), meet([2], '14:00', '16:00')] },
+      { group: null, label: 'Section 02', meetings: [meet([1, 3, 5], '10:30', '11:35'), meet([4], '14:00', '16:00')] },
+    ]);
+    // Named kinds that differ stay apart: lab sections numbered like the lectures are a choice of their own.
+    const r2 = read(['Lecture Section 01: MWF 9:15-10:20am', 'Lecture Section 02: MWF 10:30-11:35am', 'Lab Section 01: Tue 2-4pm', 'Lab Section 02: Thu 2-4pm']);
+    expect(r2.sections.map((s) => [s.group, s.label])).toEqual([['Lecture', 'Section 01'], ['Lecture', 'Section 02'], ['Lab', 'Section 01'], ['Lab', 'Section 02']]);
+  });
+
+  it('keeps the section number out of the time', () => {
+    expect(read(['Section 01 - 9:15am-10:20am MWF', 'Section 02 - 11:45am-1:25pm TR', 'CRN 34567 - 8-9:05am MWF']).sections.map((s) => s.meetings)).toEqual([
+      [meet([1, 3, 5], '09:15', '10:20')], [meet([2, 4], '11:45', '13:25')], [meet([1, 3, 5], '08:00', '09:05')],
+    ]);
+  });
+
+  it('keeps the room of a single-section syllabus once folded', () => {
+    const d = completeDraft({ ...read(['MATH 2341 Differential Equations', 'Section 01: MWF 9:15-10:20am in Snell Engineering 168']), color: '' }, '2027-01-11', '2027-04-30', []);
+    expect(d).toMatchObject({ location: 'Snell Engineering 168', meetings: [meet([1, 3, 5], '09:15', '10:20', 'Snell Engineering 168')], sections: [] });
   });
 
   it('does not take prose, exam lines or office hours for sections', () => {

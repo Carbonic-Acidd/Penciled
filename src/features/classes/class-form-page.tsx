@@ -17,26 +17,35 @@ import { useSavedColors } from '../../lib/use-saved-colors';
 import { groupKey, groupsOf, pickedSections, pickMessage, SectionPicker, sectionLine, type Picks } from './section-picker';
 
 // showRoom is UI-only: the office hours' Location field was opened. Meetings use the class's Location (a meeting
-// room saved before is kept as it is, just not shown); the teacher's phone likewise. section is UI-only too: the
-// group of the picked section a meeting row came from, so picking another section of that group swaps just its rows.
-type Pattern = { kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string; showRoom?: boolean; section?: string };
+// room saved before is kept as it is, just not shown); the teacher's phone likewise. A meeting read from a syllabus
+// keeps its own room where it isn't the class's Location (a recitation in another building), so the calendar shows it
+// there: room is UI-only, the syllabus's room for that row, and location is set from it (placeRoom). section is UI-only
+// too: the group of the picked section a meeting row came from, so picking another section of that group swaps just its rows.
+type Pattern = {
+  kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string;
+  showRoom?: boolean; room?: string; section?: string;
+};
 type State = {
   semesterId: string; name: string; teacher: string; teacherEmail: string; teacherPhone: string; location: string;
   color: string; startDate: string; endDate: string; patterns: Pattern[];
 };
 
 /**
- * A syllabus listing several sections waits for the student's pick. fitted: the draft fitted that date to the semester
- * (over every section's weekdays) and it hasn't been edited, so a pick re-fits it. autoLocation: what the draft or the
- * last pick put in Location, which a pick may replace; baseRoom: the draft's own room, for a section with none.
+ * A syllabus listing several sections waits for the student's pick. autoLocation: what the draft or the last pick put
+ * in Location, which a pick may replace; baseRoom: the draft's own room, for a section with none; file: the PDF's name.
  */
-type SectionChoice = { sections: ClassSection[]; picks: Picks; fitted: ClassDraft['datesFitted']; autoLocation: string; baseRoom: string };
+type SectionChoice = { sections: ClassSection[]; picks: Picks; autoLocation: string; baseRoom: string; file: string };
 
 const emptyPattern = (kind: Pattern['kind']): Pattern => ({ kind, weekdays: [], start_time: '10:00', end_time: '11:00', location: '' });
-// Meetings take the class's Location; only office hours keep a place of their own.
 const toPattern = (kind: Pattern['kind'], section?: string) => (p: ClassDraft['meetings'][number]): Pattern => ({
-  kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: kind === 'meeting' ? '' : (p.location ?? ''), section,
+  kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: p.location ?? '', ...(kind === 'meeting' && { room: p.location ?? '' }), section,
 });
+const sameRoom = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+// A meeting read from the syllabus shows its own room only where it isn't the class's Location; there it follows the Location.
+const placeRoom = (location: string) => (p: Pattern): Pattern => (p.room === undefined ? p : { ...p, location: p.room.trim() && !sameRoom(p.room, location) ? p.room : '' });
+// An "Add meeting time" row nobody filled in yet: a pick or "None of these" drops it, so it can't block Save.
+const isFresh = (p: Pattern) => p.kind === 'meeting' && p.section === undefined && p.room === undefined && !p.weekdays.length && !p.location.trim() && p.start_time === '10:00' && p.end_time === '11:00';
+const filledText = (file: string) => `Filled in from ${file}. Check it, then Save. Its exams and due dates go to your Inbox after you save.`;
 // The unanswered-section message sits by the picker (badPattern -1 puts it at the bottom, 0+ by that meeting time).
 const AT_PICKER = -2;
 // Office hours opened and left as they came are ignored on save, so they never block saving.
@@ -67,6 +76,8 @@ export function ClassFormPage({ id }: { id?: string }) {
   const [draftPath, setDraftPath] = useState('');
   const [fill, setFill] = useState({ busy: false, text: '' });
   const [choice, setChoice] = useState<SectionChoice | null>(null);
+  // The draft fitted that date to the semester and meeting weekdays and it hasn't been edited, so a pick or another semester re-fits it.
+  const [fitted, setFitted] = useState<ClassDraft['datesFitted']>({ start: false, end: false });
   const formRef = useRef<HTMLFormElement>(null);
 
   // Stable (setters only), so a PDF dropped on the Classes page can start it once the form has loaded.
@@ -88,11 +99,12 @@ export function ClassFormPage({ id }: { id?: string }) {
         teacherEmail: d.teacherEmail ?? s.teacherEmail,
         startDate: d.startDate ?? s.startDate, endDate: d.endDate ?? s.endDate,
         patterns: [
-          ...(d.meetings.length || hasSections ? d.meetings.map(toPattern('meeting')) : s.patterns.filter((p) => p.kind === 'meeting')),
+          ...(d.meetings.length || hasSections ? d.meetings.map(toPattern('meeting')).map(placeRoom(room || s.location)) : s.patterns.filter((p) => p.kind === 'meeting')),
           ...d.officeHours.map(toPattern('office_hours')),
         ],
       });
-      setChoice(hasSections ? { sections: d.sections, picks: {}, fitted: d.datesFitted, autoLocation: room, baseRoom: room } : null);
+      setChoice(hasSections ? { sections: d.sections, picks: {}, autoLocation: room, baseRoom: room, file: file.name } : null);
+      setFitted(d.datesFitted);
       setDirty(true);
       setDraftPath(path);
       // The filled fields glow one after another, top to bottom, once they have rendered.
@@ -101,8 +113,7 @@ export function ClassFormPage({ id }: { id?: string }) {
         el.classList.add('glow');
         setTimeout(() => el.classList.remove('glow'), 1200 + i * 60);
       }));
-      const ask = hasSections ? 'Pick your section, check the rest' : 'Check it';
-      setFill({ busy: false, text: `Filled in from ${file.name}. ${ask}, then Save. Its exams and due dates go to your Inbox after you save.` });
+      setFill({ busy: false, text: hasSections ? `Filled in from ${file.name}. Pick your section, check the rest, then Save. Its exams and due dates go to your Inbox after you save.` : filledText(file.name) });
     } catch (err) {
       console.error(err);
       setFill({ busy: false, text: 'Couldn’t read that PDF. Try another file, or fill the class in yourself.' });
@@ -168,48 +179,75 @@ export function ClassFormPage({ id }: { id?: string }) {
     errorRef.current?.scrollIntoView({ block: 'center' });
   }
 
+  // Location still holds what the draft or the last pick put there (or nothing), so a pick may replace it.
+  const autoLocation = (c: SectionChoice) => !state.location.trim() || sameRoom(state.location, c.autoLocation);
+
   // A picked section fills the meeting rows: the shared ones, then each group's pick (another pick in a group swaps its
-  // rows, leaving the rest as edited). Fitted dates and an untouched Location follow the pick.
+  // rows, leaving the rest as edited). Fitted dates and an untouched Location follow the pick; while Location follows,
+  // every syllabus row's own room is placed against it again, so a row in another room keeps that room.
   function pick(index: number) {
     if (!state || !choice) return;
     const picked = choice.sections[index];
     const key = groupKey(picked);
     const picks = { ...choice.picks, [key]: index };
-    const meetings = state.patterns.filter((p) => p.kind === 'meeting');
-    const rows = [
-      ...meetings.filter((p) => p.section === undefined),
-      ...groupsOf(choice.sections).flatMap((g) => (g === key ? picked.meetings.map(toPattern('meeting', key)) : meetings.filter((p) => p.section === g))),
-    ];
+    const meetings = state.patterns.filter((p) => p.kind === 'meeting' && !isFresh(p));
+    const untouched = autoLocation(choice);
     const room = pickedSections(choice.sections, picks).flatMap((s) => s.meetings).find((m) => m.location)?.location ?? choice.baseRoom;
-    const untouched = !state.location.trim() || state.location === choice.autoLocation;
-    set({ patterns: [...rows, ...state.patterns.filter((p) => p.kind !== 'meeting')], location: untouched ? room : state.location, ...refit(rows) });
+    const location = untouched ? room : state.location;
+    const place = placeRoom(location);
+    const rows = [
+      ...meetings.filter((p) => p.section === undefined).map((p) => (untouched ? place(p) : p)),
+      ...groupsOf(choice.sections).flatMap((g) => (g === key
+        ? picked.meetings.map(toPattern('meeting', key)).map(place)
+        : meetings.filter((p) => p.section === g).map((p) => (untouched ? place(p) : p)))),
+    ];
+    set({ patterns: [...rows, ...state.patterns.filter((p) => p.kind !== 'meeting')], location, ...refit(rows, state.semesterId, openSections(choice.sections, picks)) });
     setChoice({ ...choice, picks, autoLocation: untouched ? room : choice.autoLocation });
+    if (!pickMessage(choice.sections, picks)) setFill({ busy: false, text: filledText(choice.file) });
     if (badPattern === AT_PICKER) setError('');
   }
 
-  // "None of these": every section becomes meeting rows (as if there were no sections) and the picker goes.
+  // "None of these": every section becomes meeting rows (as if there were no sections) and the picker goes. An untouched
+  // Location takes the draft's room, or else the first room among the sections.
   function pickNone() {
     if (!state || !choice) return;
-    const rows = [...state.patterns.filter((p) => p.kind === 'meeting' && p.section === undefined), ...choice.sections.flatMap((s) => s.meetings.map(toPattern('meeting')))];
-    const location = state.location === choice.autoLocation ? choice.baseRoom : state.location;
-    set({ patterns: [...rows, ...state.patterns.filter((p) => p.kind !== 'meeting')], location, ...refit(rows) });
+    const untouched = autoLocation(choice);
+    const location = untouched ? choice.baseRoom || (choice.sections.flatMap((s) => s.meetings).find((m) => m.location)?.location ?? '') : state.location;
+    const place = placeRoom(location);
+    const rows = [
+      ...state.patterns.filter((p) => p.kind === 'meeting' && p.section === undefined && !isFresh(p)).map((p) => (untouched ? place(p) : p)),
+      ...choice.sections.flatMap((s) => s.meetings.map(toPattern('meeting')).map(place)),
+    ];
+    set({ patterns: [...rows, ...state.patterns.filter((p) => p.kind !== 'meeting')], location, ...refit(rows, state.semesterId, []) });
     setChoice(null);
+    setFill({ busy: false, text: filledText(choice.file) });
     if (badPattern === AT_PICKER) setError('');
   }
 
-  // The fitted first/last meeting, fitted again to the weekdays of the meetings actually kept.
-  function refit(rows: Pattern[]): Partial<State> {
-    const sem = semesters.find((s) => s.id === state!.semesterId);
-    if (!sem || !choice || !(choice.fitted.start || choice.fitted.end)) return {};
-    const f = fitDates(sem.start_date, sem.end_date, rows.flatMap((p) => p.weekdays));
-    return { ...(choice.fitted.start && { startDate: f.startDate }), ...(choice.fitted.end && { endDate: f.endDate }) };
+  // The sections of the groups not answered yet: any of them may still be the student's, so fitted dates count their weekdays.
+  const openSections = (sections: ClassSection[], picks: Picks) => sections.filter((s) => picks[groupKey(s)] === undefined);
+
+  // The fitted first/last meeting, fitted again to the semester and the weekdays still possible: the meeting rows and
+  // the open sections (every section before a pick).
+  function refit(rows: Pattern[], semesterId: string, open: ClassSection[]): Partial<State> {
+    const sem = semesters.find((s) => s.id === semesterId);
+    if (!sem || !(fitted.start || fitted.end)) return {};
+    const weekdays = [...rows.filter((p) => p.kind === 'meeting').flatMap((p) => p.weekdays), ...open.flatMap((s) => s.meetings.flatMap((m) => m.weekdays))];
+    const f = fitDates(sem.start_date, sem.end_date, weekdays);
+    return { ...(fitted.start && { startDate: f.startDate }), ...(fitted.end && { endDate: f.endDate }) };
   }
 
-  // An edited date is the student's, so a later pick leaves it alone.
+  // Another semester re-fits the dates the draft fitted (and nobody edited) to it.
+  const setSemester = (semesterId: string) => set({ semesterId, ...refit(state.patterns, semesterId, choice ? openSections(choice.sections, choice.picks) : []) });
+
+  // An edited date is the student's, so a later pick or semester leaves it alone.
   const setDate = (patch: Partial<State>, which: 'start' | 'end') => {
     set(patch);
-    if (choice?.fitted[which]) setChoice({ ...choice, fitted: { ...choice.fitted, [which]: false } });
+    if (fitted[which]) setFitted({ ...fitted, [which]: false });
   };
+
+  // The section line names only the picks whose meeting rows are still there (a removed pick isn't the student's after all).
+  const keptPicks = (c: SectionChoice): Picks => Object.fromEntries(Object.entries(c.picks).filter(([g]) => state.patterns.some((p) => p.kind === 'meeting' && p.section === g)));
 
   // The draft becomes the class's syllabus; its exams and due dates are read into the review list in the background
   // (only the picked section's, where the syllabus gives them per section).
@@ -254,7 +292,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       return fail('Couldn’t save the meeting times. Check your connection and try again.');
     }
     if (oldPatternIds.length) await supabase.from('class_patterns').delete().in('id', oldPatternIds);
-    if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, choice.picks) : '');
+    if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, keptPicks(choice)) : '');
     setBusy(false);
     notifyDataChanged();
     allowLeave();
@@ -335,7 +373,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       {semesters.length > 1 && (
         <label>
           Semester
-          <select value={state.semesterId} onChange={(e) => set({ semesterId: e.target.value })}>
+          <select value={state.semesterId} onChange={(e) => setSemester(e.target.value)}>
             {semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
