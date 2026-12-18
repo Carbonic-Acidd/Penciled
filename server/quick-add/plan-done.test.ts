@@ -69,8 +69,8 @@ describe('chooseDone (rule parser)', () => {
     expect(plan('no diff eq class monday')).toMatchObject({ id: 'de', date: '2026-12-21' });
     expect(plan('diff eq class was canceled on monday')).toMatchObject({ id: 'de', date: '2026-12-14' });
     // The coming Monday is already done: say so instead of quietly canceling last Monday.
-    expect(() => plan('no diff eq class monday', [{ class_id: 'de', event_id: null, occurrence_date: '2026-12-21' }])).not.toThrow();
-    expect(plan('no diff eq class monday', [{ class_id: 'de', event_id: null, occurrence_date: '2026-12-21' }])).toMatchObject({ date: '2026-12-21', done: true });
+    expect(() => plan('no diff eq class monday', [{ class_id: 'de', event_id: null, occurrence_date: '2026-12-21', occurrence_time: '08:00:00' }])).not.toThrow();
+    expect(plan('no diff eq class monday', [{ class_id: 'de', event_id: null, occurrence_date: '2026-12-21', occurrence_time: '08:00:00' }])).toMatchObject({ date: '2026-12-21', done: true, times: ['08:00'] });
   });
 
   it('marks coursework done by title words, class, kind and number', () => {
@@ -140,5 +140,19 @@ describe('chooseDone (rule parser)', () => {
     const hw = 'mark as done my design problem 4 statics hw';
     const geminiHw = { ...parseRule(hw, now, tz), kind: 'event' as const, title: 'Design problem four' };
     expect(chooseDone({ ...prepareDone(hw, geminiHw, parseRule(hw, now, tz), classes, tz, now), coursework, events, completions: [] })).toMatchObject({ id: 'dp4' });
+  });
+
+  it('a class that meets twice a day: a day said marks both meetings, no day just the next one', () => {
+    // Statics also meets at 2pm on Tuesdays and Fridays; it is 10am Friday, after the 8:30 meeting.
+    const twice = classes.map((c) => (c.id === 'st' ? { ...c, patterns: [...c.patterns, { kind: 'meeting', weekdays: [2, 5], start_time: '14:00', end_time: '15:05' }] } : c));
+    const pick = (text: string, completions: DoneCompletion[] = []) => {
+      const parsed = parseRule(text, now, tz);
+      return chooseDone({ ...prepareDone(text, parsed, parsed, twice, tz, now), coursework, events, completions });
+    };
+    expect(pick('statics class canceled tuesday')).toMatchObject({ id: 'st', date: '2026-12-22', times: ['08:30', '14:00'], done: false });
+    expect(pick('skip statics class')).toMatchObject({ id: 'st', date: '2026-12-18', times: ['14:00'] });
+    // One of the two meetings done already: the day isn't done yet.
+    const morning = [{ class_id: 'st', event_id: null, occurrence_date: '2026-12-22', occurrence_time: '08:30:00' }];
+    expect(pick('statics class canceled tuesday', morning)).toMatchObject({ done: false });
   });
 });

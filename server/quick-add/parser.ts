@@ -7,7 +7,7 @@ import { parseRule } from './parse-rule.js';
 /** A class Gemini may match the sentence to (current classes only). */
 export type ClassChoice = { id: string; name: string };
 
-/** Gemini when GEMINI_API_KEY is set (falling back on any failure), chrono rules otherwise. Only Gemini picks colors and classId. */
+/** Gemini when GEMINI_API_KEY is set (falling back on any failure), chrono rules otherwise. Only Gemini picks classId and colors by meaning. */
 export async function parseQuickAdd(text: string, now: Date, tz: string, colors: ColorChoice[] = [], classes: ClassChoice[] = []): Promise<QuickAddParse> {
   if (!geminiEnabled()) return parseRule(text, now, tz);
   const parsed = await parseGemini(text, now, tz, colors, classes);

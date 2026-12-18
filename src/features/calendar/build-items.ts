@@ -24,6 +24,8 @@ export type CalendarItem = {
   color: string;
   /** Local date the item starts on (completion key for recurring items). */
   date: string;
+  /** Class meetings: local start time "HH:MM" (with `date`, the meeting's completion key). */
+  time?: string;
   startsAt: Date;
   /** null for due-time markers (assignments, quizzes, projects), unless a quiz takes a class meeting's place. */
   endsAt: Date | null;
@@ -65,10 +67,11 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
         title: cls.name,
         color: cls.color,
         date: o.date,
+        time: o.time,
         startsAt: o.startsAt,
         endsAt: o.endsAt,
         isMarker: false,
-        isCompleted: isOccurrenceCompleted({ source: 'class' }, cls.id, o.date, done),
+        isCompleted: isOccurrenceCompleted({ source: 'class' }, cls.id, o.date, done, o.time),
         location: o.location || cls.location,
         cls,
       });

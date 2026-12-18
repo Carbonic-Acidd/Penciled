@@ -18,7 +18,7 @@ export const quickAddParseSchema = z.object({
   time: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
   durationMinutes: z.number().int().positive().nullable(),
   location: z.string().min(1).nullable(),
-  /** Only Gemini sets this, choosing from the user's saved colors and past event colors. */
+  /** Only Gemini sets this: the hex of the saved color or past event color it picked (it answers by name). */
   color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
 });
 export type QuickAddParse = z.infer<typeof quickAddParseSchema>;
@@ -67,6 +67,8 @@ export type QuickAddDonePlan = {
   startsAt: string;
   /** True when completion is stored per date (classes, weekly events) rather than as is_completed. */
   perOccurrence: boolean;
+  /** Classes: local start times ("HH:MM") of the meetings to mark done; every meeting that day when a day was said. */
+  times?: string[];
   /** "Marked done: MATH 2341 Mon" */
   summary: string;
 };
@@ -84,6 +86,8 @@ export type QuickAddResult = {
   filled: string[];
   /** For "done": completion is per date (Undo deletes the occurrence_completions row) rather than is_completed. */
   perOccurrence: boolean;
+  /** For a class marked done: the meetings (local "HH:MM" start times) this request marked, which Undo un-marks. */
+  times?: string[];
   /** The item's calendar color (an event's own, else its class's); null for the default yellow. Fills the Undo button. */
   color: string | null;
   /** Calendar URL that opens the item (used by notifications and the toast). */

@@ -9,7 +9,7 @@ export async function icsForUser(service: Db, userId: string, now = new Date()):
     service.from('classes').select('id, name, location, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)').eq('user_id', userId),
     service.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, location, notes, link, is_completed').eq('user_id', userId),
     service.from('coursework').select('id, title, kind, due_at, duration_minutes, details, canvas_url, is_completed, class_id').eq('user_id', userId), // done ones too: a done exam still takes its class's place
-    service.from('occurrence_completions').select('class_id, event_id, occurrence_date').eq('user_id', userId),
+    service.from('occurrence_completions').select('class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId),
   ]);
   for (const r of [profile, classes, events, coursework, completions]) if (r.error) throw r.error;
   const classNames = new Map(classes.data!.map((c) => [c.id, c.name]));
