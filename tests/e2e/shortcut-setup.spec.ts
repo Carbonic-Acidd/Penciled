@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 
-// Settings → Quick add from your phone → Set up: make the key, send a test, and see the iPhone's first request arrive.
+// Settings → Quick add from your iPhone → Set up: make the key, send a test, and see the iPhone's first request arrive.
 const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
 const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const countEvents = async () => (await service.from('events').select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID)).count;
@@ -41,10 +41,18 @@ test('set up quick add from the iPhone: make a key, send a test, see the shortcu
     expect(dialogs).toEqual([]);
   });
 
-  await test.step('Send a test: connected, nothing added', async () => {
+  await test.step('Send a test: connected, nothing added, and not mistaken for the phone', async () => {
     const before = await countEvents();
+    // Hold the answer for longer than one status check, so a check runs after the test's stamp but before the page hears back.
+    await page.route('**/api/quick-add', async (route) => {
+      const response = await route.fetch();
+      await new Promise((r) => setTimeout(r, 5000));
+      await route.fulfill({ response });
+    });
     await page.getByRole('button', { name: 'Send a test' }).click();
-    await expect(page.getByText('Penciled is connected. Nothing was added.')).toBeVisible();
+    await expect(page.getByText('Penciled is connected. Nothing was added.')).toBeVisible({ timeout: 15_000 });
+    await page.unroute('**/api/quick-add');
+    await page.waitForTimeout(4500); // one more status check
     await expect(page.getByText('Your shortcut reached Penciled')).toHaveCount(0); // that was this page, not the phone
     expect(await countEvents()).toBe(before);
   });

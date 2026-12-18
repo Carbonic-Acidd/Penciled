@@ -14,7 +14,7 @@ Where to find the rest:
 - **[PRD.md](PRD.md):** what the app should do.
 - **[CLAUDE.md](CLAUDE.md):** the stack, conventions and rules.
 - **[DECISIONS.md](DECISIONS.md):** why things work the way they do.
-- **[docs/ios-shortcut.md](docs/ios-shortcut.md):** the iPhone action-button shortcut (students set it up in the app: Settings → Quick add from your phone → Set up).
+- **[docs/ios-shortcut.md](docs/ios-shortcut.md):** the iPhone action-button shortcut (students set it up in the app: Settings → Quick add from your iPhone → Set up).
 
 ## How it works
 

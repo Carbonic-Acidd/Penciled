@@ -4,7 +4,7 @@ Adds an item, or marks one done, by voice without opening Penciled.
 
 ## For students: set it up in the app
 
-Open **Settings → Quick add from your phone → Set up** (`/settings/shortcut`). The page walks through four steps:
+Open **Settings → Quick add from your iPhone → Set up** (`/settings/shortcut`). The page walks through four steps:
 
 1. **Make your key.** The key is shown only on that page, right after it's made (only its hash is stored). Making a new one stops the old one at once.
 2. **Add the shortcut.** When the shared Penciled shortcut is configured (`VITE_SHORTCUT_URL`), tap **Get the Penciled shortcut**, then **Set Up Shortcut**, and paste the key when it asks. Otherwise the page shows how to build it (below), with the address and the `Bearer …` header value ready to copy.
@@ -30,7 +30,7 @@ On the iPhone, in **Shortcuts → +**, name it "Penciled" and add:
 A shortcut can only be shared from an iPhone, iPad or Mac: there's no API to create an iCloud shortcut link, and a `.shortcut` file must be signed with `shortcuts sign`, which runs only on macOS. So this step is done by hand, once:
 
 1. Build the shortcut as above, but put a **Text** action first that holds the key, and set the header to `Bearer ` followed by that *Text* variable.
-2. Shortcut details (ⓘ) → **Setup** → **Add New Question** → pick the Text action's text. Question: "Paste your Penciled key from Settings → Quick add from your phone." No default answer.
+2. Shortcut details (ⓘ) → **Setup** → **Add New Question** → pick the Text action's text. Question: "Paste your Penciled key from Settings → Quick add from your iPhone." No default answer.
 3. **Share → Copy iCloud Link**. Set it as `VITE_SHORTCUT_URL` in Vercel (Production) and redeploy. It's public, not a secret.
 
 An iCloud link is a snapshot: after changing the shortcut, copy a new link and update `VITE_SHORTCUT_URL`. Until it's set, the setup page shows the build-it-yourself steps instead.

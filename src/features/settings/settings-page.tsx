@@ -68,7 +68,7 @@ function QuickAddRow() {
     <div className="pref-item" id="quick-add">
       <div className="pref-row">
         <span className="pref-label">
-          <h3 className="pref-title">Quick add from your phone</h3>
+          <h3 className="pref-title">Quick add from your iPhone</h3>
           <span className="pref-sub">Hold the Action button and say a sentence: it’s on your calendar without opening the app.</span>
           {q?.exists && <span className={`status-pill${q.lastUsedAt ? ' on' : ''}`}><span className={`status-dot${q.lastUsedAt ? ' on' : ''}`} aria-hidden />{quickAddStatusText(q)}</span>}
         </span>

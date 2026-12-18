@@ -67,7 +67,7 @@ Renamed from "Review" in the navigation (it's where things wait for you). Header
 
 ## Settings
 
-Grouped sections in the order a new student needs them: Canvas (status, link, Sync now, course matching) · Calendar subscription link · Quick add from your phone · Notifications · Saved colors · Time zone · Sign out.
+Grouped sections in the order a new student needs them: Canvas (status, link, Sync now, course matching) · Calendar subscription link · Quick add from your iPhone · Notifications · Saved colors · Time zone · Sign out.
 
 ## Kept, moved, removed
 
