@@ -12,9 +12,15 @@ export function useSavedColors() {
   }, []);
   useEffect(() => void load(), [load]);
 
+  /** Names are unique per user (case and spaces ignored), so a second tap can't add the same color twice. */
   const save = async (name: string, hex: string) => {
     const { error } = await supabase.from('saved_colors').insert({ name, hex });
-    if (error) throw error;
+    if (error?.code === '23505') {
+      // Already saved: fine if it's this very color (a tap that raced the first), otherwise say so.
+      const { data } = await supabase.from('saved_colors').select('name, hex');
+      const same = data?.find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
+      if (same?.hex.toLowerCase() !== hex.toLowerCase()) throw new Error(`You already have a color named ${same?.name ?? name}.`);
+    } else if (error) throw error;
     await load();
   };
   const remove = async (id: string) => {

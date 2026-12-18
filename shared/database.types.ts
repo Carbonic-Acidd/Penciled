@@ -119,14 +119,14 @@ isOneToOne: false
                   ]
                 },"occurrence_completions": {
                   Row: {
-                    "class_id": string | null,"created_at": string,"event_id": string | null,"id": string,"occurrence_date": string,"user_id": string
+                    "class_id": string | null,"created_at": string,"event_id": string | null,"id": string,"occurrence_date": string,"occurrence_time": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "class_id"?: string | null,"created_at"?: string,"event_id"?: string | null,"id"?: string,"occurrence_date": string,"user_id"?: string
+                    "class_id"?: string | null,"created_at"?: string,"event_id"?: string | null,"id"?: string,"occurrence_date": string,"occurrence_time"?: string | null,"user_id"?: string
                   }
                   Update: {
-                    "class_id"?: string | null,"created_at"?: string,"event_id"?: string | null,"id"?: string,"occurrence_date"?: string,"user_id"?: string
+                    "class_id"?: string | null,"created_at"?: string,"event_id"?: string | null,"id"?: string,"occurrence_date"?: string,"occurrence_time"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {

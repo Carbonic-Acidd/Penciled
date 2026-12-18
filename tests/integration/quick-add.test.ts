@@ -38,6 +38,18 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     expect(data).toEqual({ user_id: DEV_USER_ID, source: 'quick_add', location: 'Curry Student Center', duration_minutes: 60 });
   });
 
+  it('colors an event with the saved color its title names, without Gemini', async () => {
+    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const res = await call(token, "party at nate's house friday 9pm");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    created.push(body.id);
+    // The seed's saved "Parties" color.
+    expect(body).toMatchObject({ type: 'event', color: '#9333ea', filled: expect.arrayContaining(['color']) });
+    const { data } = await service.from('events').select('color').eq('id', body.id).single();
+    expect(data?.color).toBe('#9333ea');
+  });
+
   it('preview returns the plan and writes nothing', async () => {
     const before = [await count('events'), await count('coursework'), await count('occurrence_completions')];
     const token = await resetToken(service, DEV_USER_ID, 'quick_add');
@@ -68,9 +80,10 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     expect(body).toMatchObject({ action: 'done', type: 'class', perOccurrence: true, summary: expect.stringMatching(/^Marked done: CS\s3500/) });
     expect(new Date(`${body.date}T00:00:00Z`).getUTCDay()).toBe(4);
     expect(body.url).toMatch(new RegExp(`open=class:c0000000-0000-0000-0000-000000000001:${body.date}T\\d{2}:45:00\\.000Z`));
-    const { data } = await service.from('occurrence_completions').select('id, user_id, class_id, occurrence_date').eq('class_id', 'c0000000-0000-0000-0000-000000000001').eq('occurrence_date', body.date).single();
+    const { data } = await service.from('occurrence_completions').select('id, user_id, class_id, occurrence_date, occurrence_time').eq('class_id', 'c0000000-0000-0000-0000-000000000001').eq('occurrence_date', body.date).single();
     completions.push(data!.id);
-    expect(data).toMatchObject({ user_id: DEV_USER_ID, occurrence_date: body.date });
+    expect(data).toMatchObject({ user_id: DEV_USER_ID, occurrence_date: body.date, occurrence_time: '11:45:00' });
+    expect(body.times).toEqual(['11:45']);
     expect((await call(token, 'cs 3500 class canceled thursday')).status).toBe(409);
   });
 

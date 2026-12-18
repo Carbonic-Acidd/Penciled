@@ -170,14 +170,16 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function undo() {
     if (!result) return;
     const table = result.type === 'event' ? 'events' : 'coursework';
-    const column = result.type === 'class' ? 'class_id' : 'event_id';
     // Undoing an add: the toast goes and an eraser rubs the new item off the calendar first.
     if (result.action === 'add') setResult(null);
     const restore = result.action === 'add' ? await eraseItem(result.id) : () => {};
     // Done → revert the completion (per date for classes and weekly events); add → delete the new item.
     const { error } = result.action === 'done'
       ? result.perOccurrence
-        ? await supabase.from('occurrence_completions').delete().eq(column, result.id).eq('occurrence_date', result.date)
+        ? result.type === 'class'
+          // Only the meetings this quick add marked; one already done before stays done.
+          ? await supabase.from('occurrence_completions').delete().eq('class_id', result.id).eq('occurrence_date', result.date).in('occurrence_time', result.times ?? [])
+          : await supabase.from('occurrence_completions').delete().eq('event_id', result.id).eq('occurrence_date', result.date)
         : await supabase.from(table).update({ is_completed: false, completed_at: null }).eq('id', result.id)
       : await supabase.from(table).delete().eq('id', result.id).eq('source', 'quick_add').eq('is_edited', false);
     if (error) restore();

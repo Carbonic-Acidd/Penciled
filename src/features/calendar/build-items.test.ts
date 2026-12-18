@@ -24,7 +24,7 @@ const data: CalendarData = {
       progress: null, is_completed: true, completed_at: null, source: 'canvas', is_edited: false, canvas_assignment_id: 5, canvas_url: null, canvas_fingerprint: null,
     },
   ],
-  completions: [{ id: 'x', user_id: 'u', created_at: '', class_id: 'c1', event_id: null, occurrence_date: '2026-03-09' }],
+  completions: [{ id: 'x', user_id: 'u', created_at: '', class_id: 'c1', event_id: null, occurrence_date: '2026-03-09', occurrence_time: '10:30:00' }],
 };
 
 describe('buildItems', () => {
@@ -35,6 +35,12 @@ describe('buildItems', () => {
     expect(cls.map((i) => [i.date, i.isCompleted])).toEqual([['2026-03-09', true]]);
     const hw = items.find((i) => i.type === 'assignment')!;
     expect(hw).toMatchObject({ date: '2026-03-09', isMarker: true, isCompleted: true, color: '#16a34a', endsAt: null });
+  });
+
+  it('marks only the meeting done when a class meets twice that day', () => {
+    const twice = { ...data.classes[0], class_patterns: [...data.classes[0].class_patterns, { ...data.classes[0].class_patterns[0], id: 'p2', start_time: '15:00:00', end_time: '16:05:00' }] };
+    const cls = buildItems({ ...data, classes: [twice] }, '2026-03-09', '2026-03-09', NY).filter((i) => i.type === 'class');
+    expect(cls.map((i) => [i.time, i.isCompleted])).toEqual([['10:30', true], ['15:00', false]]);
   });
 
   it('shows a multi-day event on each day it covers', () => {

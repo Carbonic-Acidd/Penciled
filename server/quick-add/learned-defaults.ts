@@ -2,7 +2,8 @@ import { utcToZoned } from '../../shared/time.js';
 
 export type PastEvent = { title: string; starts_at: string; duration_minutes: number; location: string | null; color: string | null };
 export type Learned = { location?: string; durationMinutes?: number; time?: string; color?: string };
-export type ColorChoice = { label: string; hex: string };
+/** A color quick add may pick: a saved color (the user's own category, by name) or a past event's color (by its title). */
+export type ColorChoice = { source: 'saved' | 'event'; name: string; hex: string };
 
 export function normalizeTitle(title: string): string {
   return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -17,9 +18,12 @@ function mostCommon<T>(values: T[]): T | undefined {
   return best;
 }
 
-/** Colors Gemini may pick from: saved colors by name, then up to 30 recent distinct event names that have a color. */
+/**
+ * Colors Gemini may pick from, each by a distinct name: saved colors, then up to 30 recent distinct event names that
+ * have a color (an event named like a saved color is left out: the saved color already answers to that name).
+ */
 export function colorChoices(saved: { name: string; hex: string }[], past: PastEvent[]): ColorChoice[] {
-  const seen = new Set<string>();
+  const seen = new Set(saved.map((c) => normalizeTitle(c.name)));
   const events = past.filter((e) => {
     const key = normalizeTitle(e.title);
     if (!e.color || seen.has(key)) return false;
@@ -27,9 +31,31 @@ export function colorChoices(saved: { name: string; hex: string }[], past: PastE
     return true;
   });
   return [
-    ...saved.map((c) => ({ label: `Saved color "${c.name}"`, hex: c.hex.toLowerCase() })),
-    ...events.slice(0, 30).map((e) => ({ label: `Past event "${e.title}"`, hex: e.color!.toLowerCase() })),
+    ...saved.map((c) => ({ source: 'saved' as const, name: c.name.trim(), hex: c.hex.toLowerCase() })),
+    ...events.slice(0, 30).map((e) => ({ source: 'event' as const, name: e.title.trim(), hex: e.color!.toLowerCase() })),
   ];
+}
+
+/** "parties" → parties, partie, parti, party: enough to match a plural or singular saved color name. */
+function forms(word: string): string[] {
+  const out = [word];
+  if (word.endsWith('ies')) out.push(`${word.slice(0, -3)}y`);
+  if (word.endsWith('es')) out.push(word.slice(0, -2));
+  if (word.endsWith('s') && !word.endsWith('ss')) out.push(word.slice(0, -1));
+  return out;
+}
+
+/**
+ * Without Gemini: the saved color whose name's words all appear in the title, plural or singular ("Party at Nate's"
+ * → "Parties", "Club meeting" → "Clubs"). Matching by meaning ("rock climbing" → "Exercise") is Gemini's job.
+ */
+export function matchSavedColor(title: string, saved: { name: string; hex: string }[]): string | undefined {
+  const words = new Set(normalizeTitle(title).split(' ').flatMap(forms));
+  const hit = saved.find((c) => {
+    const name = normalizeTitle(c.name).split(' ').filter(Boolean);
+    return name.length > 0 && name.every((w) => forms(w).some((f) => words.has(f)));
+  });
+  return hit?.hex.toLowerCase();
 }
 
 /**

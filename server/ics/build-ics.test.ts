@@ -35,10 +35,22 @@ describe('buildIcs: classes', () => {
 
   it('keeps 2pm local on both sides of the March DST change (wall time + TZID, no UTC drift)', () => {
     const ics = unfold(buildIcs({ ...base, completions: [
-      { class_id: 'c1', event_id: null, occurrence_date: '2026-03-04' }, // before DST (EST)
-      { class_id: 'c1', event_id: null, occurrence_date: '2026-03-09' }, // after DST (EDT)
+      { class_id: 'c1', event_id: null, occurrence_date: '2026-03-04', occurrence_time: '14:00:00' }, // before DST (EST)
+      { class_id: 'c1', event_id: null, occurrence_date: '2026-03-09', occurrence_time: '14:00:00' }, // after DST (EDT)
     ] }));
     expect(ics).toContain('EXDATE;TZID=America/New_York:20260304T140000,20260309T140000');
+  });
+
+  it('excludes only the meeting marked done when a class meets twice that day', () => {
+    const twice = { ...base.classes[0], class_patterns: [
+      { id: 'p1', kind: 'meeting', weekdays: [1], start_time: '10:00:00', end_time: '11:00:00', location: null },
+      { id: 'p3', kind: 'meeting', weekdays: [1], start_time: '15:00:00', end_time: '16:00:00', location: null },
+    ] };
+    const [morning, afternoon] = events(buildIcs({ ...base, classes: [twice], completions: [
+      { class_id: 'c1', event_id: null, occurrence_date: '2026-03-09', occurrence_time: '10:00:00' },
+    ] }));
+    expect(morning).toContain('EXDATE;TZID=America/New_York:20260309T100000');
+    expect(afternoon).not.toContain('EXDATE');
   });
 
   it('starts on the first matching weekday on or after the class start', () => {
