@@ -26,7 +26,18 @@ async function fetchProfile(): Promise<Profile> {
   return data;
 }
 
-supabase.auth.onAuthStateChange((event) => event === 'SIGNED_OUT' && applyTheme('light'));
+// Saves still on their way, per field: the newest call that changed it, and the value the server is known to hold.
+let calls = 0;
+const newest = new Map<keyof Profile, number>();
+const confirmed = new Map<keyof Profile, unknown>();
+
+supabase.auth.onAuthStateChange((event) => {
+  if (event !== 'SIGNED_OUT') return;
+  applyTheme('light');
+  // Saves still out belong to the user who left.
+  newest.clear();
+  confirmed.clear();
+});
 
 export function useProfile(): Profile | null {
   return useCached(KEY, fetchProfile, { keep: 1 }).data ?? null;
@@ -38,11 +49,6 @@ export function useProfileTheme(): void {
   // No column yet (migration not applied): keep the local choice.
   useEffect(() => void (theme && applyTheme(theme)), [theme]);
 }
-
-// Saves still on their way, per field: the newest call that changed it, and the value the server is known to hold.
-let calls = 0;
-const newest = new Map<keyof Profile, number>();
-const confirmed = new Map<keyof Profile, unknown>();
 
 /**
  * Changes the profile everywhere at once, then saves it. Offline it changes nothing and throws OFFLINE_EDIT (the
@@ -64,7 +70,8 @@ export async function updateProfile(changes: TablesUpdate<'profiles'>): Promise<
   // Only fields no later call has changed since are this call's to settle.
   const mine = keys.filter((k) => newest.get(k) === id);
   const settle = (values: Partial<Profile>) => {
-    setCached<Profile>(KEY, (p) => ({ ...p!, ...values }));
+    // Signed out (maybe someone else in) while it was out: never write one user's fields into another's profile.
+    if (read<Profile>(KEY).data?.user_id === current.user_id) setCached<Profile>(KEY, (p) => ({ ...p!, ...values }));
     for (const k of mine) {
       newest.delete(k);
       confirmed.delete(k);
