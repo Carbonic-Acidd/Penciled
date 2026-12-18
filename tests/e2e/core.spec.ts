@@ -326,6 +326,44 @@ test('classes page and class page: notebooks, then to-do and done work apart', a
   }
 });
 
+test('classes page: the semester header is one compact row, and its menu opens on screen', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/classes');
+  // The tab names the semester; the row under it holds its dates, "…" and New class, side by side at every width.
+  await expect(page.getByRole('heading', { level: 2, name: 'Current semester' })).toBeAttached();
+  const row = page.locator('.semester-row');
+  const dates = row.locator('.semester-row-dates');
+  const more = row.getByRole('button', { name: 'Current semester options' });
+  const add = row.getByRole('link', { name: 'New class' });
+  await expect(add).toBeVisible();
+  const middle = async (l: typeof row) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };
+  const center = await middle(more);
+  expect(Math.abs((await middle(dates)) - center)).toBeLessThan(8);
+  expect(Math.abs((await middle(add)) - center)).toBeLessThan(8);
+  expect((await row.boundingBox())!.height).toBeLessThanOrEqual(52);
+  // Long dates wrap; they never run under the buttons, even on a small phone.
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const half of await dates.locator('span').all()) {
+    const b = (await half.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual((await more.boundingBox())!.x);
+  }
+  const addBox = (await add.boundingBox())!;
+  expect(addBox.x + addBox.width).toBeLessThanOrEqual(320);
+  expect((await row.boundingBox())!.height).toBeLessThanOrEqual(52);
+  // New class matches "+ Coursework" on the class page.
+  await expect(add).toHaveClass(/\bbtn primary small\b/);
+
+  await more.click();
+  const panel = row.locator('.menu-panel');
+  await expect(panel.getByRole('button', { name: /Archive semester/ })).toBeVisible();
+  await expect(panel.getByRole('button', { name: /Add semester/ })).toBeVisible();
+  const box = (await panel.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await panel.getByRole('link', { name: /Edit semester/ }).click();
+  await expect(page).toHaveURL(/\/semesters\/a0000000-0000-0000-0000-000000000001$/);
+});
+
 test('new class from its syllabus: the tile opens a filled form, Save attaches the file and queues its dates', async ({ page }) => {
   const NAME = 'ZZZZ 9999 E2E Physics';
   const cleanup = async () => {
