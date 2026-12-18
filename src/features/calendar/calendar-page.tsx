@@ -4,8 +4,10 @@ import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
-import { notifyDataChanged, useDataChanged, useHiddenItems } from '../../lib/data-events';
+import { useCached } from '../../lib/cache';
+import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
+import { isOnline, OFFLINE_EDIT } from '../../lib/online';
 import { markRecent } from '../../lib/recent';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -24,6 +26,13 @@ import { useCalendarData } from './use-calendar-data';
 const TYPE_LABELS: Record<string, string> = { class: 'Classes', assignment: 'Assignments', quiz: 'Quizzes', exam: 'Exams', project: 'Projects', event: 'Events' };
 /** Days of agenda under the phone month grid, starting at the selected day. */
 const AGENDA_DAYS = 7;
+
+/** Classes in any semester: none at all means first run, and the calendar points to the Classes page. */
+async function countClasses(): Promise<number> {
+  const { count, error } = await supabase.from('classes').select('id', { count: 'exact', head: true });
+  if (error) throw error;
+  return count ?? 0;
+}
 
 export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const profile = useProfile();
@@ -46,14 +55,12 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   useEffect(() => setSelectedKey(openParam), [openParam]);
   const hidden = useMemo(() => profile?.hidden_types ?? [], [profile?.hidden_types]);
   // First run: no classes at all (any semester), so the calendar points to the Classes page.
-  const [classCount, setClassCount] = useState<number | null>(null);
+  const classCount = useCached('class-count', countClasses, { keep: 1 }).data ?? null;
   const [spinning, setSpinning] = useState(false);
-  const countClasses = useCallback(() => void supabase.from('classes').select('id', { count: 'exact', head: true }).then(({ count }) => setClassCount(count)), []);
-  useEffect(countClasses, [countClasses]);
-  useDataChanged(countClasses);
 
-  // First load: the empty grid is sketched in (.sketching), then the items ink in once (.inking).
-  const [loaded, setLoaded] = useState(false);
+  // First load: the empty grid is sketched in (.sketching), then the items ink in once (.inking). Data already in the
+  // cache (coming back to the calendar) is just there.
+  const [loaded, setLoaded] = useState(!!data);
   const [inking, setInking] = useState(false);
   if (data && !loaded) {
     setLoaded(true);
@@ -82,8 +89,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     // Mostly sideways only: a slightly slanted scroll must not change the month.
     if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(view, step(view, anchor, dx < 0 ? 1 : -1));
   };
-  const toggle = (type: string) =>
-    void updateProfile({ hidden_types: hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type] });
+  const showTypes = (hidden_types: string[]) => void updateProfile({ hidden_types }).catch((e: Error) => setToast({ text: isOnline() ? `Couldn’t save that. ${e.message}` : OFFLINE_EDIT }));
+  const toggle = (type: string) => showTypes(hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type]);
   const open = (i: CalendarItem) => setSelectedKey(i.key);
   const closeToast = useCallback(() => setToast(null), []);
 
@@ -119,6 +126,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   }
 
   async function complete(item: CalendarItem, done: boolean) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
       await setCompleted(item, done);
     } catch {
@@ -131,6 +139,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
   }
   async function move(item: CalendarItem, start: Date) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
       await moveItem(item, start);
     } catch {
@@ -203,7 +212,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {hidden.length > 0 && (
         <p className="hidden-note">
           Hiding {hidden.map((t) => TYPE_LABELS[t].toLowerCase()).join(', ')}
-          <button type="button" className="text-button" onClick={() => void updateProfile({ hidden_types: [] })}>Show all</button>
+          <button type="button" className="text-button" onClick={() => showTypes([])}>Show all</button>
         </p>
       )}
       {error && <p className="error">{error}</p>}

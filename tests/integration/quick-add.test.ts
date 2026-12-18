@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { POST } from '../../api/quick-add';
 import { HttpError } from '../../server/http';
-import { planQuickAdd } from '../../server/quick-add/quick-add';
+import { planQuickAdd, typedNow } from '../../server/quick-add/quick-add';
 import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { UNCLEAR_MESSAGE } from '../../shared/quick-add';
@@ -108,6 +108,36 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   it('validates the body', async () => {
     const other = await signIn('other@penciled.local');
     expect((await call(await accessToken(other), '')).status).toBe(400);
+    const bad = await POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { Authorization: `Bearer ${await accessToken(other)}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Lunch tomorrow', typedAt: 'yesterday' }) }));
+    expect(bad.status).toBe(400);
+  });
+
+  it('reads a sentence queued offline as of when it was typed', async () => {
+    const other = await signIn('other@penciled.local');
+    const tz = 'America/New_York';
+    const typedAt = new Date(Date.now() - 2 * 86_400_000);
+    const res = await POST(new Request('http://localhost/api/quick-add', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await accessToken(other)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Queued lunch tomorrow at noon', typedAt: typedAt.toISOString() }),
+    }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    created.push(body.id);
+    // "Tomorrow" from two days ago is yesterday, not tomorrow.
+    expect(body.date).toBe(addDays(todayIn(tz, typedAt), 1));
+  });
+});
+
+describe('typedNow', () => {
+  const now = new Date('2026-12-18T15:00:00Z');
+  it('uses the typed time within the last week', () => {
+    expect(typedNow('2026-12-16T12:00:00Z', now).toISOString()).toBe('2026-12-16T12:00:00.000Z');
+  });
+  it('ignores a missing, future or over-a-week-old time', () => {
+    expect(typedNow(undefined, now)).toBe(now);
+    expect(typedNow('2026-12-19T12:00:00Z', now)).toBe(now);
+    expect(typedNow('2026-12-10T12:00:00Z', now)).toBe(now);
   });
 });
 

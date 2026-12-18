@@ -19,8 +19,12 @@ import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { preloadCanvasSettings } from '../features/settings/canvas-settings';
 import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
+import { startCache } from '../lib/cache';
+import { useOnline } from '../lib/online';
+import { startOutbox, useOutbox } from '../lib/outbox';
 import { Link, matchPath, usePath } from '../lib/router';
-import { useProfile } from '../lib/use-profile';
+import '../lib/sign-out';
+import { useProfileTheme } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
 import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
@@ -59,12 +63,44 @@ const FOCUS = /^\/(events|coursework)\/|^\/classes\/(new|[^/]+\/edit)$/;
 
 /** Loads the profile on every signed-in page, so the saved light/dark choice applies (use-profile.ts sets it). */
 function ProfileTheme() {
-  useProfile();
+  useProfileTheme();
   return null;
+}
+
+/**
+ * Loads what this user has saved on the device (the screens' last data, quick adds waiting to be sent) before the
+ * pages draw, so they open from it at once, offline too. Also asks the browser to keep it: Safari can clear a site's
+ * storage after 7 days without a visit, and a Home Screen app is more likely to be granted persistent storage.
+ */
+function useSavedData(userId: string | undefined): boolean {
+  const [ready, setReady] = useState<string | null>(null);
+  // Signed out: the next sign-in, even as the same user, waits for its saved copy again (sign-out cleared it).
+  if (!userId && ready) setReady(null);
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    void Promise.all([startCache(userId), startOutbox(userId)]).then(() => live && setReady(userId));
+    void navigator.storage?.persist?.().catch(() => {});
+    return () => void (live = false);
+  }, [userId]);
+  return !!userId && ready === userId;
+}
+
+/** A small, quiet tag while there's no connection: the screens show the saved copy and changes wait. */
+function OfflineTag({ className }: { className: string }) {
+  const online = useOnline();
+  const waiting = useOutbox().length;
+  if (online) return null;
+  return (
+    <span className={`offline-tag ${className}`} role="status" title="Showing what’s saved on this device. Quick adds wait until you’re back online.">
+      Offline{waiting > 0 && <span className="offline-waiting"> · {waiting} waiting</span>}
+    </span>
+  );
 }
 
 export function App() {
   const session = useSession();
+  const saved = useSavedData(session?.user.id);
   const path = usePath();
   useSyncOnOpen(!!session);
   useLiveRefresh(!!session);
@@ -80,7 +116,7 @@ export function App() {
   const active = tabs.findIndex((t) => t.match.test(path));
   const [tabWas, setTabWas] = useState({ now: active, prev: -1 });
   if (tabWas.now !== active) setTabWas({ now: active, prev: tabWas.now });
-  if (session === undefined) return <Squiggle />;
+  if (session === undefined || (session && !saved)) return <Squiggle />;
   if (!session) return <LoginPage />;
 
   let page: ReactNode = (
@@ -107,6 +143,7 @@ export function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={36} /><span className="wordmark display">penciled</span></div>
+        <OfflineTag className="side" />
         {wide && <QuickAdd variant="sidebar" />}
         <nav aria-label="Main">
           {tabs.map((t, i) => {
@@ -121,6 +158,7 @@ export function App() {
         {wide && <DueSoon variant="side" />}
         <div className="side-foot"><ScratchPad variant="side" /></div>
       </aside>
+      <OfflineTag className="float" />
       <main className="main" id="main" tabIndex={-1}>{page}</main>
       {!focus && (
         <nav className="tabbar" aria-label="Main">

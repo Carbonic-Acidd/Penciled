@@ -18,7 +18,8 @@ export default defineConfig(({ mode }) => {
         // A new version waits until src/app/auto-update.ts says it's a good moment to reload.
         registerType: 'prompt',
         // Push + notification-click handlers live in plain JS next to the generated worker.
-        workbox: { importScripts: ['/push-sw.js'], navigateFallbackDenylist: [/^\/api\//] },
+        // The whole app shell is saved, the font and images too, so it opens offline (the data: src/lib/cache.ts).
+        workbox: { importScripts: ['/push-sw.js'], navigateFallbackDenylist: [/^\/api\//], globPatterns: ['**/*.{js,css,html,woff2,png,svg,ico}'] },
         devOptions: { enabled: true },
         includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
         manifest: {
@@ -37,6 +38,8 @@ export default defineConfig(({ mode }) => {
         },
       }),
     ],
+    // The offline e2e test runs the built app (the dev service worker saves nothing); its /api calls go to the dev server.
+    preview: process.env.PREVIEW_API ? { proxy: { '/api': process.env.PREVIEW_API } } : {},
     test: {
       include: ['**/*.test.ts'],
       exclude: ['node_modules', 'tests/e2e/**', 'dist', '.claude/**'],

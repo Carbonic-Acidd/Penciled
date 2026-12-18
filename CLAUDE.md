@@ -108,7 +108,7 @@ cd ../penciled-week-overlap && npm ci && cp ../Penciled/.env .env
 ```
 
 - One task, one worktree, one branch. Remove it after merge: `git worktree remove ../penciled-week-overlap`.
-- All worktrees share one local Supabase and the dev user's data. Give each its own dev and e2e ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`), and run e2e or integration tests in one worktree at a time.
+- All worktrees share one local Supabase and the dev user's data. Give each its own dev and e2e ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`; e2e also uses the next port, 5182, for the built app), and run e2e or integration tests in one worktree at a time.
 
 ## Product decisions
 
@@ -131,6 +131,7 @@ cd ../penciled-week-overlap && npm ci && cp ../Penciled/.env .env
 - Per-user timezone, default America/New_York. Weeks start Sunday.
 - ICS: classes and weekly events use RRULE + EXDATE (EXDATE removes completed occurrences).
 - PWA manifest and service worker now; push subscriptions stored; push sending is stubbed to the log until VAPID keys are set.
+- Screens share one cache (`src/lib/cache.ts`): a screen seen before draws at once and refreshes quietly. The last calendar ranges, Due soon, Classes and class pages are saved on the device (IndexedDB) for offline, with an "Offline" tag; offline, other edits are disabled. The saved copy belongs to one user and is cleared on sign-out.
 
 - Popups (sheets and dialogs) close only with their ×, never on a backdrop click or Escape.
 - In-app notifications are one toast format at the bottom: no close button; they leave when the countdown in their action button (Undo, View) runs out, and hover or focus refills and holds it. Quick-add Undo takes the item's color; everything else is the base yellow.
@@ -139,7 +140,7 @@ cd ../penciled-week-overlap && npm ci && cp ../Penciled/.env .env
 
 - **$0 only.** Don't add paid services or anything that needs a paid tier.
 - **Multi-user from day one.** Every user-owned row has a `user_id`; every query is scoped to the signed-in user.
-- **Imports never write to the calendar directly.** Canvas and syllabus results go to the review list. Quick adds write immediately and support undo.
+- **Imports never write to the calendar directly.** Canvas and syllabus results go to the review list. Quick adds write immediately and support undo; offline they wait in a queue on the device and are sent once back online.
 - **Show only filled fields** in popups and pages.
 - **Completion:** completed items render faded and are excluded from the ICS feed. Class completion is per occurrence date.
 - **Classes are stored as recurring patterns**, not one row per meeting.

@@ -8,6 +8,12 @@ export function notifyDataChanged(): void {
   window.dispatchEvent(new Event(EVENT));
 }
 
+/** Outside React (the shared cache): runs `callback` on every announced change. */
+export function onDataChanged(callback: () => void): () => void {
+  window.addEventListener(EVENT, callback);
+  return () => window.removeEventListener(EVENT, callback);
+}
+
 export function useDataChanged(callback: () => void): void {
   useEffect(() => {
     window.addEventListener(EVENT, callback);
