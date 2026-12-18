@@ -55,6 +55,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [pending, setPending] = useState('');
   // The added item's color: the Undo button is filled with it.
   const [color, setColor] = useState('');
+  // The toast names the fields copied from past events, but not the color: it already shows on the check and Undo.
+  const shownFilled = result?.filled.filter((f) => f !== 'color') ?? [];
   const [error, setError] = useState('');
   // A sentence typed offline, waiting on the device to be sent: its toast says so, and its Undo takes it back.
   const [queuedAdd, setQueued] = useState<Queued | null>(null);
@@ -385,7 +387,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               </svg>
               <span>
               <button type="button" className="link" onClick={() => (navigate(result.url), close())}>{result.action === 'done' ? result.summary : `Added ${result.summary}`}</button>
-              {result.filled.length > 0 && <span className="muted"><br />Filled in from past events: {result.filled.join(', ')}</span>}
+              {shownFilled.length > 0 && <span className="muted"><br />Filled in from past events: {shownFilled.join(', ')}</span>}
               </span>
             </span>
           ) : (
