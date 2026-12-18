@@ -1,26 +1,22 @@
-import { useEffect, useState } from 'react';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
+import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { CLASS_FIELDS, ClassGrid, semesterDates, type Semester } from './classes-page';
+import { ClassGrid, semesterDates, useSemesters } from './classes-page';
 
 export function ArchivePage() {
   const tz = useProfile()?.timezone;
-  const [semesters, setSemesters] = useState<Semester[] | null>(null);
-  const [version, setVersion] = useState(0);
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).order('start_date', { ascending: false })
-      .then(({ data }) => (setSemesters(data ?? []), setNow(Date.now())));
-  }, [version]);
+  // `now`: when the classes were loaded, for "Next class" and "Overdue".
+  const { data: semesters, at: now } = useSemesters();
   if (!tz || !semesters) return <Squiggle />;
-  const archived = semesters.filter((s) => s.is_archived);
+  // Newest first.
+  const archived = semesters.filter((s) => s.is_archived).reverse();
 
   async function restore(id: string) {
     await supabase.from('semesters').update({ is_archived: false }).eq('id', id);
-    setVersion((v) => v + 1);
+    notifyDataChanged();
   }
 
   return (

@@ -1,15 +1,13 @@
-import { useEffect, useSyncExternalStore } from 'react';
 import type { Tables, TablesUpdate } from '../../shared/database.types';
+import { read, revalidate, setCached, useCached } from './cache';
 import { nudgeStatusBar } from './status-bar';
 import { supabase } from './supabase';
 
 export type Profile = Tables<'profiles'>;
 
-// One shared copy of the signed-in user's profile, so a change in Settings shows everywhere.
-let current: Profile | null = null;
-let loading: Promise<void> | null = null;
-const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+// One shared copy of the signed-in user's profile (in the shared cache, saved on the device so the timezone and
+// settings are there offline), so a change in Settings shows everywhere.
+const KEY = 'profile';
 
 /** Light or dark on <html> (styles.css keys off data-theme) and the browser bar, mirrored for index.html's pre-paint script. */
 function applyTheme(theme: string) {
@@ -20,41 +18,25 @@ function applyTheme(theme: string) {
   nudgeStatusBar(); // the strip changed color with no fade: have the iPhone status bar read it
 }
 
-function load() {
-  loading ??= (async () => {
-    const { data } = await supabase.from('profiles').select('*').single();
-    current = data;
-    if (data?.theme) applyTheme(data.theme); // no column yet (migration not applied): keep the local choice
-    emit();
-  })();
-  return loading;
+async function fetchProfile(): Promise<Profile> {
+  const { data, error } = await supabase.from('profiles').select('*').single();
+  if (error) throw error;
+  if (data.theme) applyTheme(data.theme); // no column yet (migration not applied): keep the local choice
+  return data;
 }
 
-supabase.auth.onAuthStateChange((event) => {
-  if (event === 'SIGNED_OUT' || event === 'SIGNED_IN') {
-    if (event === 'SIGNED_OUT') applyTheme('light');
-    current = null;
-    loading = null;
-    emit();
-  }
-});
+supabase.auth.onAuthStateChange((event) => event === 'SIGNED_OUT' && applyTheme('light'));
 
 export function useProfile(): Profile | null {
-  const profile = useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => current,
-  );
-  useEffect(() => {
-    if (!current) void load();
-  }, [profile]);
-  return profile;
+  return useCached(KEY, fetchProfile, { keep: 1 }).data ?? null;
 }
 
 export async function updateProfile(changes: TablesUpdate<'profiles'>): Promise<void> {
-  if (!current) await load();
-  current = { ...current!, ...changes };
+  if (!read<Profile>(KEY).data) await revalidate(KEY);
+  const current = read<Profile>(KEY).data;
+  if (!current) throw new Error('Couldn’t load your settings.');
+  setCached<Profile>(KEY, (p) => ({ ...p!, ...changes }));
   if (changes.theme) applyTheme(changes.theme);
-  emit();
   const { error } = await supabase.from('profiles').update(changes).eq('user_id', current.user_id);
   if (error) throw error;
 }

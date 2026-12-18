@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Tables } from '../../../shared/database.types';
 import type { ReviewResult } from '../../../shared/review';
@@ -9,7 +9,8 @@ import { Toast } from '../../components/toast';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
 import { erase } from '../../lib/erase';
-import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
+import { useCached } from '../../lib/cache';
+import { notifyDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -124,36 +125,39 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
   );
 }
 
+const NO_CLASSES: { id: string; name: string }[] = [];
+
+async function fetchReview() {
+  const [r, c, u] = await Promise.all([
+    supabase.from('review_items').select('*, classes(name, color)').eq('status', 'pending').order('created_at'),
+    supabase.from('classes').select('id, name').order('name'),
+    supabase.from('canvas_courses').select('id', { count: 'exact', head: true }).is('class_id', null),
+  ]);
+  const failed = r.error ?? c.error ?? u.error;
+  if (failed) throw failed;
+  return { items: r.data as Item[], classes: c.data, unmatched: u.count ?? 0 };
+}
+
 export function ReviewPage() {
   const tz = useProfile()?.timezone;
-  const [items, setItems] = useState<Item[] | null>(null);
-  const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
+  // Shared cache (not saved for offline: approving needs the server anyway).
+  const { data } = useCached('review', fetchReview);
+  const items = data?.items ?? null;
+  const classes = data?.classes ?? NO_CLASSES;
+  const unmatched = data?.unmatched ?? 0;
   const [editing, setEditing] = useState<Record<string, P>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [syncMessage, setSyncMessage] = useState('');
   // True when the list empties while the page is open, so the empty-state check draws itself only then.
   const [cleared, setCleared] = useState(false);
-  const [unmatched, setUnmatched] = useState(0);
-  const count = useRef<number | null>(null);
+  const [seen, setSeen] = useState(items);
+  if (items !== seen) {
+    setSeen(items);
+    setCleared(!!seen?.length && !items?.length);
+  }
   const [toast, setToast] = useState<Step | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
-
-  const load = useCallback(async () => {
-    const [r, c, u] = await Promise.all([
-      supabase.from('review_items').select('*, classes(name, color)').eq('status', 'pending').order('created_at'),
-      supabase.from('classes').select('id, name').order('name'),
-      supabase.from('canvas_courses').select('id', { count: 'exact', head: true }).is('class_id', null),
-    ]);
-    setUnmatched(u.count ?? 0);
-    const rows = (r.data ?? []) as Item[];
-    setCleared(!!count.current && !rows.length);
-    count.current = rows.length;
-    setItems(rows);
-    setClasses(c.data ?? []);
-  }, []);
-  useEffect(() => void load(), [load]);
-  useDataChanged(load);
 
   // Shows the result in an Undo toast; `prev` merges an earlier step in ("Approve all" makes two calls).
   async function decide(action: 'approve' | 'reject', ids: string[], withEdits = false, prev: Step = NO_STEP): Promise<Step> {
@@ -201,7 +205,6 @@ export function ReviewPage() {
     try {
       const r = await api<SyncResult>('/api/canvas-sync', {});
       notifyDataChanged();
-      if (r.connected) setUnmatched(r.unmatchedCourses);
       setSyncMessage(!r.connected ? 'Canvas is not connected. Add your Calendar Feed link in Settings.' : `Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
     } catch (e) {
       setSyncMessage((e as Error).message);

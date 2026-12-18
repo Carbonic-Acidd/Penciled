@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
+import { useCached } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -17,18 +18,21 @@ export function SemesterPage({ id }: { id: string }) {
   const [deleting, setDeleting] = useState(false); // step 1 of 2: the delete box is open
   const [typed, setTyped] = useState(''); // step 2: the semester's name, typed to confirm
 
-  const [semester, setSemester] = useState<Semester | null>(null);
-  const [now, setNow] = useState(0);
-  const load = useCallback(async () => {
+  const fetchSemester = useCallback(async (): Promise<Semester> => {
     const { data, error } = await supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).eq('id', id).single();
-    if (error) return (console.error(error), setError('Couldn’t open this semester. Go back to Classes and try again.'));
-    setSemester(data);
-    setNow(Date.now());
-    setForm({ name: data.name, start: data.start_date, end: data.end_date });
+    if (error) throw (console.error(error), new Error('Couldn’t open this semester. Go back to Classes and try again.'));
+    return data;
   }, [id]);
-  useEffect(() => void load(), [load]);
+  // `now`: when the classes were loaded, for "Next class" and "Overdue".
+  const { data: semester, error: loadError, at: now } = useCached(`semester:${id}`, fetchSemester);
+  // The form follows the saved semester each time it loads.
+  const [formOf, setFormOf] = useState<Semester | undefined>(undefined);
+  if (semester && semester !== formOf) {
+    setFormOf(semester);
+    setForm({ name: semester.name, start: semester.start_date, end: semester.end_date });
+  }
 
-  if (error && !semester) return <div className="page"><p className="error">{error}</p></div>;
+  if (loadError && !semester) return <div className="page"><p className="error">{loadError}</p></div>;
   if (!semester || !tz) return <Squiggle />;
   const archived = semester.is_archived;
   const n = semester.classes.length;
@@ -39,7 +43,7 @@ export function SemesterPage({ id }: { id: string }) {
     const { error } = await supabase.from('semesters').update(patch).eq('id', id);
     if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
     setMessage(done);
-    void load();
+    notifyDataChanged(); // Classes and Archived show it too
   }
 
   async function remove() {

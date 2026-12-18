@@ -24,7 +24,12 @@ export const quickAddParseSchema = z.object({
 export type QuickAddParse = z.infer<typeof quickAddParseSchema>;
 
 /** `preview: true` returns the plan without writing (rule parser only, so typing never spends Gemini quota). */
-export const quickAddRequestSchema = z.object({ text: z.string().trim().min(1).max(500), preview: z.boolean().optional() });
+// typedAt: when a sentence typed offline was typed (it's sent later), so "tomorrow" means the day after that.
+export const quickAddRequestSchema = z.object({
+  text: z.string().trim().min(1).max(500),
+  preview: z.boolean().optional(),
+  typedAt: z.iso.datetime({ offset: true }).optional(),
+});
 
 /** What a quick add would do: add an item, or mark an existing one done. */
 export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan;

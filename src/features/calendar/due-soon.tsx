@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
-import { useDataChanged, useHiddenItems } from '../../lib/data-events';
+import { useCached } from '../../lib/cache';
+import { useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -19,27 +20,24 @@ const AHEAD_DAYS = 7;
  */
 export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const tz = useProfile()?.timezone;
-  const [loaded, setItems] = useState<Due[] | null>(null);
-  const gone = useHiddenItems();
-  const items = loaded && loaded.filter((i) => !gone.has(i.id));
-
+  const today = tz && todayIn(tz);
   const load = useCallback(async () => {
-    if (!tz) return;
-    const today = todayIn(tz);
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('coursework')
       .select('*, classes(name, color)')
       .eq('is_completed', false)
-      .gte('due_at', zonedToUtc(addDays(today, -OVERDUE_DAYS), '00:00', tz).toISOString())
-      .lt('due_at', zonedToUtc(addDays(today, AHEAD_DAYS + 1), '00:00', tz).toISOString())
+      .gte('due_at', zonedToUtc(addDays(today!, -OVERDUE_DAYS), '00:00', tz!).toISOString())
+      .lt('due_at', zonedToUtc(addDays(today!, AHEAD_DAYS + 1), '00:00', tz!).toISOString())
       .order('due_at');
-    setItems((data ?? []) as Due[]);
-  }, [tz]);
-  useEffect(() => void load(), [load]);
-  useDataChanged(load);
+    if (error) throw error;
+    return data as Due[];
+  }, [tz, today]);
+  // Shared cache, saved on the device for offline (today's list only).
+  const loaded = useCached(tz ? `due-soon:${tz}:${today}` : null, load, { keep: 1 }).data;
+  const gone = useHiddenItems();
+  const items = loaded && loaded.filter((i) => !gone.has(i.id));
 
-  if (!tz || !items) return null;
-  const today = todayIn(tz);
+  if (!tz || !today || !items) return null;
   const now = new Date();
   const when = (due: Date) => {
     const date = utcToZoned(due, tz).date;

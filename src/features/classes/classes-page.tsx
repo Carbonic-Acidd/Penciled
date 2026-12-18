@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { todayIn, utcToZoned } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
-import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
+import { useCached } from '../../lib/cache';
+import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate } from '../../lib/format';
 import { Link, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -98,23 +99,25 @@ export function ClassGrid({ classes, tz, now, addTo }: { classes: ClassSummary[]
   );
 }
 
+async function fetchSemesters(): Promise<Semester[]> {
+  const { data, error } = await supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).order('start_date');
+  if (error) throw error;
+  return data;
+}
+
+/** Every semester with its classes, oldest first: shared by Classes and Archived, and saved on the device for offline. */
+export const useSemesters = () => useCached('semesters', fetchSemesters, { keep: 1 });
+
 export function ClassesPage() {
   const tz = useProfile()?.timezone;
   const picked = useSearchParams().get('semester');
-  const [semesters, setSemesters] = useState<Semester[] | null>(null);
-  const [now, setNow] = useState(0); // when the classes were loaded, for "Next class" and "Overdue"
+  // `now`: when the classes were loaded, for "Next class" and "Overdue".
+  const { data: semesters, error: loadError, at: now } = useSemesters();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: '', start: '', end: '' });
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    const { data } = await supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).order('start_date');
-    setSemesters(data ?? []);
-    setNow(Date.now());
-  }, []);
-  useEffect(() => void load(), [load]);
-  useDataChanged(load);
-
+  if (loadError && !semesters) return <div className="page"><p className="error">{loadError}</p></div>;
   if (!tz || !semesters) return <Squiggle />;
   const today = todayIn(tz);
   // Every semester gets a tab, by start date, until it's archived by hand.
@@ -132,7 +135,6 @@ export function ClassesPage() {
     if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
     setError('');
     notifyDataChanged();
-    void load();
   }
 
   async function addSemester(e: FormEvent) {
@@ -143,7 +145,7 @@ export function ClassesPage() {
     setAdding(false);
     setError('');
     setForm({ name: '', start: '', end: '' });
-    void load();
+    notifyDataChanged();
   }
 
   return (

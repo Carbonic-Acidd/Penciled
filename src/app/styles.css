@@ -384,6 +384,22 @@ html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not
   .side-foot { margin-top: auto; }
 }
 
+/* Offline: a small penciled tag, pinned on the tab bar's top edge on phones (clear of every page's header buttons and
+   the +), under the logo on laptops. Quiet: no color, no motion. */
+.offline-tag {
+  display: inline-flex; align-items: center; gap: 2px; width: fit-content;
+  padding: 2px 9px; border: 1.5px dashed var(--graphite); border-radius: 999px;
+  background: var(--sheet); color: var(--ink-soft);
+  font-size: var(--text-xs); font-weight: 700; line-height: 1.4; white-space: nowrap;
+}
+.offline-tag.float { position: fixed; z-index: 16; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) - 11px); }
+.app.focus .offline-tag.float { bottom: calc(env(safe-area-inset-bottom) + 12px); }
+.offline-tag.side { margin: -12px 0 14px 8px; }
+.offline-waiting { font-weight: 600; }
+@media (min-width: 760px) { .offline-tag.float { display: none; } }
+/* What can't be done offline, said where it would be done (the item sheet). */
+.offline-note { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-sm); }
+
 /* === section: page layout, lists, fields (shared: orchestrator) === */
 .page { max-width: 640px; }
 .page.wide { max-width: none; }
