@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { QuickAddResult } from '../../../shared/quick-add';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
@@ -182,7 +182,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       : await supabase.from(table).delete().eq('id', result.id).eq('source', 'quick_add').eq('is_edited', false);
     if (error) restore();
     setResult(null);
-    setMessage(error ? error.message : result.action === 'done' ? 'Not done again.' : '');
+    // Undoing a done says nothing: the item turning back on the calendar is enough.
+    setMessage(error ? error.message : '');
     notifyDataChanged();
   }
 
@@ -317,11 +318,15 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         </Modal>
       )}
       {(result || message) && (
-        // The Undo button is filled with the new item's color, running out as the toast's time does.
+        // The check and the Undo button take the new item's color; the button runs out as the toast's time does.
         <Toast onClose={close} undo={result ? undo : undefined} color={result ? color || undefined : undefined}>
           {result ? (
             <span className="added">
-              <svg className="added-check" width="28" height="28" viewBox="0 0 30 30" aria-hidden>
+              <svg
+                className={`added-check${color ? ' item-color' : ''}`}
+                style={color ? ({ '--c': color } as CSSProperties) : undefined}
+                width="28" height="28" viewBox="0 0 30 30" aria-hidden
+              >
                 <path className="blob" d="M15 2.5c7 0 12.5 4.6 12.5 12S22.3 27.5 15 27.5 2.5 22 2.5 15.2 8 2.5 15 2.5z" />
                 <path className="mark" d="M9 15.5l4 4 8-9" />
               </svg>
