@@ -1,6 +1,6 @@
 import { PRESET_NAMES, PRESETS } from '../../shared/colors.js';
-import type { ClassDraft } from '../../shared/syllabus.js';
-import { addDays, weekdayOf } from '../../shared/time.js';
+import type { ClassDraft, ClassSection } from '../../shared/syllabus.js';
+import { fitDates } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import type { Db } from '../supabase.js';
@@ -33,17 +33,55 @@ export function pickColor(name: string, used: string[], suggested?: string | nul
   return ranked.find((c) => !taken.has(c)) ?? ranked[0];
 }
 
+type Weekly = ClassDraft['meetings'][number];
+const slot = (m: Weekly) => `${[...new Set(m.weekdays)].sort().join('')} ${m.startTime}-${m.endTime}`;
+const slots = (ms: Weekly[]) => [...new Set(ms.map((m) => `${slot(m)} ${m.location?.trim().toLowerCase() ?? ''}`))].sort().join('|');
+
 /**
- * First and last class: the first and last days inside the semester that fall on a meeting weekday (the semester's
- * own dates when there are no meetings, or none land inside it).
+ * Tidies the sections a read found so the student is only asked to choose where there is a choice. Sections without
+ * meetings and duplicates (same group, same meetings) are dropped; a group left with one section (so every section in
+ * it was identical) folds into `meetings`; a shared meeting at the same days and times as a meeting inside a remaining
+ * section is dropped (Gemini sometimes lists it in both), as are repeated shared meetings. Groups keep their order of
+ * first appearance (group names compared ignoring case), sections their syllabus order.
  */
-export function fitDates(semesterStart: string, semesterEnd: string, weekdays: number[]): { startDate: string; endDate: string } {
-  const days = new Set(weekdays);
-  let start = semesterStart;
-  let end = semesterEnd;
-  for (let i = 0; i < 7 && !days.has(weekdayOf(start)) && start < semesterEnd; i++) start = addDays(start, 1);
-  for (let i = 0; i < 7 && !days.has(weekdayOf(end)) && end > semesterStart; i++) end = addDays(end, -1);
-  return days.size && days.has(weekdayOf(start)) && start <= end ? { startDate: start, endDate: end } : { startDate: semesterStart, endDate: semesterEnd };
+export function foldSections(meetings: Weekly[], sections: ClassSection[]): Pick<ClassDraft, 'meetings' | 'sections'> {
+  const groups = new Map<string | null, ClassSection[]>(); // keyed by the group in lowercase; sections carry its first spelling
+  for (const s of sections) {
+    if (!s.meetings.length) continue;
+    const key = s.group?.trim().toLowerCase() || null;
+    const list = groups.get(key) ?? [];
+    const group = list[0]?.group ?? (s.group?.trim() || null);
+    if (!list.some((o) => slots(o.meetings) === slots(s.meetings))) list.push({ ...s, group, label: s.label.trim() || `Section ${list.length + 1}` });
+    groups.set(key, list);
+  }
+  const kept = [...groups.values()].filter((list) => list.length > 1).flat();
+  const shared = [...meetings, ...[...groups.values()].filter((list) => list.length === 1).flatMap((list) => list[0].meetings)];
+  const inSection = new Set(kept.flatMap((s) => s.meetings.map(slot)));
+  const out: Weekly[] = [];
+  for (const m of shared) {
+    if (inSection.has(slot(m))) continue;
+    const same = out.find((o) => slot(o) === slot(m));
+    if (!same) out.push({ ...m });
+    else same.location ??= m.location;
+  }
+  return { meetings: out, sections: kept };
+}
+
+/**
+ * A read finished into the class form: sections folded, a color that suits it, and the dates the syllabus doesn't
+ * state fitted to the semester over the weekdays of every meeting, sections included (the form re-fits once a section
+ * is picked, using `datesFitted`). Without a stated room, the first room of the meetings left after folding (a lone
+ * section's room included).
+ */
+export function completeDraft(found: Omit<ClassDraft, 'datesFitted'>, semesterStart: string, semesterEnd: string, used: string[]): ClassDraft {
+  const { meetings, sections } = foldSections(found.meetings, found.sections);
+  const weekdays = [...meetings, ...sections.flatMap((s) => s.meetings)].flatMap((m) => m.weekdays);
+  const fit = fitDates(semesterStart, semesterEnd, weekdays);
+  return {
+    ...found, meetings, sections, location: found.location ?? meetings.find((m) => m.location)?.location ?? null,
+    startDate: found.startDate ?? fit.startDate, endDate: found.endDate ?? fit.endDate, datesFitted: { start: !found.startDate, end: !found.endDate },
+    color: pickColor(found.name ?? '', used, found.color),
+  };
 }
 
 /** Read a syllabus uploaded to the user's drafts folder into a filled class form. Writes nothing. */
@@ -61,7 +99,7 @@ export async function draftClass(db: Db, userId: string, path: string, semesterI
   const bytes = new Uint8Array(await file.data.arrayBuffer());
 
   const usedNames = used.map((c) => PRESET_NAMES[PRESETS.indexOf(c.toLowerCase())]).filter(Boolean);
-  let found: ClassDraft | null = geminiEnabled() ? await extractClassGemini(bytes, semester.start_date, semester.end_date, usedNames) : null;
+  let found: Omit<ClassDraft, 'datesFitted'> | null = geminiEnabled() ? await extractClassGemini(bytes, semester.start_date, semester.end_date, usedNames) : null;
   if (!found) {
     let text: string;
     try {
@@ -71,7 +109,5 @@ export async function draftClass(db: Db, userId: string, path: string, semesterI
     }
     found = { ...extractClassRule(text, semester.start_date), color: '' };
   }
-  // Dates the syllabus doesn't state come from the semester and the meeting days.
-  const fit = fitDates(semester.start_date, semester.end_date, found.meetings.flatMap((m) => m.weekdays));
-  return { ...found, startDate: found.startDate ?? fit.startDate, endDate: found.endDate ?? fit.endDate, color: pickColor(found.name ?? '', used, found.color) };
+  return completeDraft(found, semester.start_date, semester.end_date, used);
 }

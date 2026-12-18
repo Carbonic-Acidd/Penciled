@@ -116,6 +116,7 @@ v1 has these item types: **classes**, **coursework** (assignments, quizzes, exam
 
 - Uploading a syllabus to a class page stores the file and reads it for exam dates, office hours and teacher contact details.
 - Everything found goes to the review list for confirmation.
+- When a syllabus lists several sections, a new class asks which section is yours and keeps only its meeting times, exam dates and due dates.
 
 ### Review list
 
