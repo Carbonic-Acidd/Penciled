@@ -718,6 +718,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 @media (max-height: 700px) and (max-width: 759px) { .month.compact .month-cell { min-height: 50px; } }
 .agenda-day.quiet { margin-bottom: 12px; }
 .agenda-day.quiet .agenda-date:not(.is-today) .day-name { color: var(--ink-soft); font-weight: 600; }
+/* A day that empties out (an erased item) grays along with the list closing up, not in one step. */
+.agenda-date .day-name { transition: color 240ms ease-out; }
 .agenda-day.quiet .agenda-date .when::after { content: 'Nothing planned'; margin-left: 10px; color: var(--ink-faint); font-weight: 400; }
 .week, .day-view { max-width: 640px; }
 /* First load: the calendar's shape is sketched in moving pencil hatching (from 300ms on, so quick loads show
