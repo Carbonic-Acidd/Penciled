@@ -27,3 +27,5 @@ export function useMediaQuery(media: string): boolean {
 }
 
 export const WIDE = '(min-width: 760px)';
+/** Touch phones type on the app's own keyboard (src/components/sketch-keyboard) instead of the system one. */
+export const OWN_KEYS = '(max-width: 759px) and (pointer: coarse)';
