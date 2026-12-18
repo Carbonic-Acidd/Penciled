@@ -4,7 +4,7 @@ import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
-import { notifyDataChanged, useDataChanged } from '../../lib/data-events';
+import { notifyDataChanged, useDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { markRecent } from '../../lib/recent';
 import { Link, navigate, useSearchParams } from '../../lib/router';
@@ -65,7 +65,9 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     return () => clearTimeout(timer);
   }, [inking]);
 
-  const items = useMemo(() => (data ? buildItems(data, from, to, tz, hidden) : []), [data, from, to, tz, hidden]);
+  // An erased quick add leaves at once, before its delete is back from the server.
+  const gone = useHiddenItems();
+  const items = useMemo(() => (data ? buildItems(data, from, to, tz, hidden).filter((i) => !gone.has(i.itemId)) : []), [data, from, to, tz, hidden, gone]);
   const byDate = useMemo(() => groupByDate(items, from, to, tz), [items, from, to, tz]);
   const selected = items.find((i) => i.key === selectedKey) ?? null;
 

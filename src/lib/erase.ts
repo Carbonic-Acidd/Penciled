@@ -1,5 +1,6 @@
 import { bringIntoView, itemElements } from './land';
-import { settleNextRedraw } from './settle';
+import { setItemHidden } from './data-events';
+import { settle } from './settle';
 
 const REDUCED = '(prefers-reduced-motion: reduce)';
 
@@ -20,10 +21,8 @@ const ERASER_SVG = '<svg viewBox="0 0 50 30" aria-hidden="true"><g transform="ro
 const TIP = { x: 5, y: 24 };
 const SET_DOWN_MS = 110;
 const LIFT_MS = 260;
-const CLOSE_MS = 380;
 // Each pass eases in and out, so the eraser slows into every turn like a hand does.
 const STROKE_EASE = 'cubic-bezier(0.37, 0, 0.63, 1)';
-const CLOSE_EASE = 'cubic-bezier(0.32, 0, 0.15, 1)';
 
 type Box = { left: number; top: number; right: number; bottom: number };
 export type ScrubPoint = { t: number; x: number; y: number };
@@ -79,13 +78,20 @@ const MASK_PROPS = ['-webkit-mask-image', 'mask-image', '-webkit-mask-size', 'ma
 /**
  * Undoing a quick add: an eraser sets down on the item and scrubs it out in a few quick passes, back and forth like a
  * hand would (the first pass takes most of it, the rest clean up the smear), shedding crumbs at each turn, then lifts
- * away as the gap closes. Other places the item shows (a month bar, the Due soon row) fade and close with it, and the
- * lists around it settle smoothly once the calendar redraws without it.
- * Resolves once it's gone, ready for the delete; if the delete fails, call the returned restore().
+ * away. Other places the item shows (a month bar, the Due soon row) fade with it. When the scrub ends the item is taken
+ * off the page at once and everything around it closes up in one spring (src/lib/settle.ts).
+ * Resolves then, ready for the delete in the background; if the delete fails, call the returned restore(), which
+ * brings the item back the same way.
  */
 export async function eraseItem(id: string): Promise<() => void> {
   const els = itemElements(id);
-  if (!els.length || matchMedia(REDUCED).matches) return () => {};
+  // Taking it off the page (at once here, after the scrub below); bringing it back if the delete fails.
+  const hide = () => settle(() => setItemHidden(id, true));
+  const unhide = () => settle(() => setItemHidden(id, false));
+  if (!els.length || matchMedia(REDUCED).matches) {
+    hide();
+    return unhide;
+  }
   const main = els[0];
   // An hour-grid block can sit under the grid's sticky day headings; its scroll-margin keeps it clear of them.
   if (main.matches('.hg-block')) main.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -175,32 +181,17 @@ export async function eraseItem(id: string): Promise<() => void> {
     }, p.t - 30));
   });
 
-  // As it lifts, the gap closes behind it (min-height too, or rows with one would never shut). Absolutely placed
-  // hour-grid blocks just stay rubbed out; their neighbours slide over once the grid redraws.
-  const shutAt = end - 40;
-  timers.push(setTimeout(() => {
-    for (const el of els) {
-      const cs = getComputedStyle(el);
-      if (cs.position === 'absolute') continue;
-      anims.push(el.animate(
-        [
-          { height: `${el.offsetHeight}px`, minHeight: cs.minHeight },
-          { height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderTopWidth: '0px' },
-        ],
-        { duration: CLOSE_MS, easing: CLOSE_EASE, fill: 'forwards' },
-      ));
-    }
-  }, shutAt));
-
-  await new Promise((r) => setTimeout(r, Math.max(total, shutAt + CLOSE_MS)));
-  // From here the delete and redraw take over: what changes size around the gap closes smoothly instead of jumping.
-  const stopSettling = settleNextRedraw();
+  // As soon as the last pass ends (while the eraser lifts away), the item leaves the page and everything around it
+  // closes up in one spring: rows slide up, lists shrink, "Nothing planned" fades in. No waiting for the server: the
+  // caller deletes it in the background.
+  await new Promise((r) => setTimeout(r, end));
+  hide();
 
   return () => {
-    stopSettling();
     timers.forEach(clearTimeout);
     anims.forEach((a) => a.cancel());
     layer.forEach((n) => n.remove());
     for (const p of MASK_PROPS) main.style.removeProperty(p);
+    unhide();
   };
 }
