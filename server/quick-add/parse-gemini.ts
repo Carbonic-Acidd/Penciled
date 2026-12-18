@@ -41,10 +41,17 @@ export async function parseGemini(input: string, now: Date, tz: string, colors: 
   const prompt = [
     'Turn this sentence into one calendar item. Make your best guess; never ask questions.',
     `Now is ${weekday} ${local.date} ${local.time} (${tz}). Dates and times you return are local to that zone; bare weekdays mean the next one.`,
-    'intent: "add" for a new item. "done" when the sentence says a class or event was canceled, or work was finished, submitted or turned in',
-    '(title = that item, e.g. "Diff eq class"; date = the day it refers to, null unless a day is named — never assume today). "unclear" when it isn\'t a calendar request:',
-    'gibberish, random words, filler, a fragment with no recognisable activity, or speech clearly not meant for a calendar (an accidental',
-    'button press picking up a conversation). A short sentence naming a real activity ("Dentist") is "add".',
+    'intent: "add" for a new item. "done" when the sentence asks to cancel, skip, mark done/complete, check off or cross off an existing class,',
+    'event or piece of coursework, or says it was canceled, is off, isn\'t happening ("no OOD lecture tomorrow", "I don\'t have physics Monday"),',
+    'or that work was finished, submitted or turned in. Read through typos and shorthand: "cancle", "calss", "differnetial", "statcs", "hw",',
+    '"cancel/mark as done". A sentence that names a class or coursework and any of these is ALWAYS "done", never "unclear".',
+    'For "done": title = the item to mark done, without the verb, "my" or the day ("Diff eq class", "Design problem 4 statics homework");',
+    'kind = its coursework kind if it is homework/an assignment, quiz, exam or project, else "event" (classes and events);',
+    'date = the day it refers to, null unless a day is named — never assume today. A day said without a year means the nearest such day,',
+    'past or future ("december 7th" in mid-December is the one just gone); a bare weekday means the coming one unless the sentence is in the',
+    'past tense ("was canceled Monday" → the Monday just gone).',
+    '"unclear" when it isn\'t a calendar request: gibberish, random words, filler, a fragment with no recognisable activity, or speech clearly',
+    'not meant for a calendar (an accidental button press picking up a conversation). A short sentence naming a real activity ("Dentist") is "add".',
     'kind is "event" unless the sentence is clearly an assignment, quiz, exam or project. "test", "midterm", "final" → exam; "hw", "pset", "problem set" → assignment.',
     'title: the name only, without date, time, duration or location words, and without lead-ins like "I have a". Keep every word of the name, including words like "Generate".',
     'Clean up title and location: fix obvious spelling mistakes (the input is often dictated), capitalize the first word and proper nouns,',
@@ -54,8 +61,9 @@ export async function parseGemini(input: string, now: Date, tz: string, colors: 
     'For coursework, set time only when an exact clock time is said ("night", "tonight", "end of day", "by Thursday" → null); an exam or quiz with no time → null.',
     ...(ids.length
       ? [
-          'classId: the class below the sentence refers to by name, course code, nickname or abbreviation ("diff eq" → Differential Equations',
-          'and Linear Algebra, "OOD" → Object-Oriented Design, "lin alg" → Linear Algebra). Otherwise null.',
+          'classId: the class below the sentence refers to by name, course code, nickname, abbreviation or a misspelling ("diff eq" or',
+          '"differnetial equations" → Differential Equations and Linear Algebra, "OOD" → Object-Oriented Design, "lin alg" → Linear Algebra,',
+          '"statcs" → Statics). Otherwise null.',
           ...classes.map((c) => `- ${c.id}: ${c.name}`),
         ]
       : []),

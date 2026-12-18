@@ -79,6 +79,8 @@ export type QuickAddResult = {
   filled: string[];
   /** For "done": completion is per date (Undo deletes the occurrence_completions row) rather than is_completed. */
   perOccurrence: boolean;
+  /** The item's calendar color (an event's own, else its class's); null for the default yellow. Fills the Undo button. */
+  color: string | null;
   /** Calendar URL that opens the item (used by notifications and the toast). */
   url: string;
 };

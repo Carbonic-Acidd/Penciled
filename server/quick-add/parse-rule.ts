@@ -1,6 +1,7 @@
 import * as chrono from 'chrono-node';
 import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
-import { utcToZoned } from '../../shared/time.js';
+import { addDays, daysBetween, utcToZoned, weekdayOf } from '../../shared/time.js';
+import { editDistance, isTypo } from './fuzzy.js';
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
 
@@ -24,49 +25,247 @@ function parseDuration(text: string): { minutes: number | null; rest: string } {
 
 const COURSEWORK_WORDS: [RegExp, QuickAddParse['kind']][] = [
   [/\b(quiz|quizzes)\b/i, 'quiz'],
+  // Before exams, so "final project" is a project.
+  [/\b(projects?)\b/i, 'project'],
   [/\b(exam|midterm|final exam|final|tests?)\b/i, 'exam'],
-  [/\b(project)\b/i, 'project'],
-  [/\b(assignment|homework|hw|essay|problem set|pset|lab report|paper)\b/i, 'assignment'],
+  [/\b(assignments?|homeworks?|hws?|hmwk|hwk|essay|problem sets?|psets?|lab report|paper|worksheet)\b/i, 'assignment'],
 ];
 
 export function detectKind(text: string): QuickAddParse['kind'] {
-  return COURSEWORK_WORDS.find(([re]) => re.test(text))?.[1] ?? 'event';
+  const kind = COURSEWORK_WORDS.find(([re]) => re.test(text))?.[1];
+  if (kind) return kind;
+  // Long kind words survive a typo ("homwork", "assigment").
+  const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+  return words.some((w) => isTypo(w, 'homework') || isTypo(w, 'assignment')) ? 'assignment' : 'event';
 }
 
-// "no" only before "class", so "No diff eq class Monday" keeps the class name.
-const DONE = /\b(cancell?ed|cancel|finished|done(?: with)?|completed|submitted|turned in|handed in)\b|\bno\b(?=.*\bclass\b)/i;
-const DONE_WORDS = /\b(cancell?ed|cancel|finished|done(?: with)?|completed|submitted|turned in|handed in|no|i've|i|was|is|got|been|has|have|just|already|my)\b/gi;
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = ['january', 'february', 'april', 'august', 'september', 'october', 'november', 'december'];
+const VERBS = ['cancel', 'canceled', 'cancelled', 'canceling', 'cancelling', 'finished', 'submitted', 'completed', 'complete', 'turned', 'handed'];
+/** Short forms chrono doesn't read. */
+const DAY_ABBREVIATIONS: Record<string, string> = { tues: 'tuesday', weds: 'wednesday', wednes: 'wednesday', thrs: 'thursday', satur: 'saturday' };
+/** Real words one or two slips away from a weekday, month or done verb: never "corrected". */
+const REAL_WORDS = new Set([
+  'competed', 'compete', 'competes', 'completely', 'completion', 'completing', 'completes', 'augusta', 'sundae', 'sundays', 'fished',
+  'finishes', 'finisher', 'monde', 'submitter', 'tuned', 'turner', 'turnip', 'turnips', 'turnout', 'handled', 'hander', 'handel',
+  'marcher', 'marches', 'frida', 'fridge', 'satyr', 'thursby', 'canceler', 'mayday', 'junebug', 'julie',
+]);
+
+/**
+ * A slip of the finger rather than another word: a letter missing or extra, or two letters swapped ("wensday",
+ * "finsihed", "cnacel"), never one letter replaced ("sundae" stays "sundae", "cancer" stays "cancer").
+ */
+function isSlip(said: string, word: string, budget?: number): boolean {
+  if (said === word || REAL_WORDS.has(said) || said[0] !== word[0]) return false;
+  // A done verb is only ever misspelled, not lengthened: "completely" is not "completed".
+  if (!budget && said.length > word.length) return false;
+  // Day and month names may take two slips from 6 letters ("wensday" for "wednesday").
+  const close = budget ? Math.abs(said.length - word.length) <= budget && editDistance(said, word) <= budget : isTypo(said, word);
+  if (!close) return false;
+  if (said.length !== word.length) return true;
+  return [...said].sort().join('') === [...word].sort().join('');
+}
+
+/**
+ * Spell out misspelled or shortened weekdays and months ("wendsday", "tues", "febuary") and done verbs ("cnacel",
+ * "compelted"), so the date parser and the done cues read them. Everything else is left as typed.
+ */
+export function normalizeWords(text: string): string {
+  return normalizeWithOriginals(text).text;
+}
+
+/** `normalizeWords`, plus each spelled-out word with what was typed, so a title keeps the user's own words. */
+function normalizeWithOriginals(text: string): { text: string; originals: Map<string, string> } {
+  const originals = new Map<string, string>();
+  const normalized = text.replace(/\p{L}+/gu, (word) => {
+    const w = word.toLowerCase();
+    let fix: string | undefined = DAY_ABBREVIATIONS[w];
+    if (!fix && w.length >= 5 && ![...WEEKDAYS, ...MONTHS, ...VERBS].includes(w)) {
+      fix = [...WEEKDAYS, ...MONTHS].find((c) => isSlip(w, c, w.length >= 6 ? 2 : 1)) ?? VERBS.find((c) => isSlip(w, c));
+    }
+    if (!fix) return word;
+    originals.set(fix, word);
+    return fix;
+  });
+  return { text: normalized, originals };
+}
+
+// Cancel and its usual typos: cancel(l)ed, cancle(d), canel, cancelling, cancellation. Not "cancer" or "canal".
+const CANCEL = /\bcan(?:cel|cle|el|cl)l?(?:s|e?d|ing|ation)?\b/i;
+// A class, lecture, practice… "no" counts only before one of these, so "No diff eq class Monday" keeps the class name.
+const SESSION = /\b(?:class(?:es)?|calss|clas|lecture|lectures|lab|recitation|seminar|discussion|section|practice|meeting|lesson)\b/i;
+/** Cues that always mean "mark something done": with no match the answer is "Couldn't find", never an add. */
+const STRONG_DONE: RegExp[] = [
+  CANCEL,
+  /\b(?:finished|done|completed|submitted|turned in|handed in|check(?:ed)? off|cross(?:ed)? off|called off|skipped|did (?:my|the)|not happening|isn'?t happening|won'?t happen)\b/i,
+  // "mark statics hw complete", "mark as done my design problem", "mark it as finished"
+  /\bmark(?:ed|ing)?\b.*\b(?:done|complete|completed|finished|off)\b/i,
+  /\bmark(?:ed|ing)?\s+(?:it\s+|that\s+)?as\b/i,
+  new RegExp(`\\bno\\b(?=.*${SESSION.source})`, 'i'),
+  /\b(?:don'?t|do not|won'?t|will not|doesn'?t|does not|not)\s+(?:have|having|meet|meeting|happen|happening)\b/i,
+  /\b(?:is|are|'s)\s+off\b/i,
+  new RegExp(`${SESSION.source}\\s+(?:is\\s+|are\\s+)?off\\b`, 'i'), // "macro class off on tuesday"
+];
+/**
+ * Cues that usually mean done but also start ordinary event names ("Skip day party", "No Shave November kickoff"):
+ * marked done when something matches, otherwise added as an event.
+ */
+const WEAK_DONE: RegExp[] = [
+  /\bskip(?:ping)?\b/i,
+  /^no\s+\p{L}/iu,
+  /\boff\s+(?:on\s+|this\s+|next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|thur|thurs|fri|sat|sun)\b/i,
+];
+/** Words that say "mark it done" rather than name the item; stripped from a done title. */
+const DONE_WORDS: RegExp[] = [
+  /\bas\s+(?=(?:done|complete|completed|finished)\b)/gi, // "mark midterm 2 as done"
+  new RegExp(CANCEL.source, 'gi'),
+  /\bmark(?:ed|ing)?(?:\s+(?:it|that))?(?:\s+as)?\b/gi,
+  /\b(?:don'?t|do not|won'?t|will not|doesn'?t|does not|not)\s+(?:have|having|meet|meeting|happen|happening)\b/gi,
+  /\b(?:finished|done(?:\s+with)?|completed|complete|submitted|turned in|handed in|check(?:ed)? off|cross(?:ed)? off|called off|skip(?:ped|ping)?|isn'?t happening|won'?t happen|happening|off)\b/gi,
+  /\b(?:no|please|pls|go ahead and|can you|could you|i've|i'm|i|we|we're|you|was|were|is|are|got|been|has|have|had|just|already|my|our|the|did|it|that)\b/gi,
+];
+/** Past-tense cues: a bare weekday then means the one just gone ("class was canceled Monday"). */
+const PAST = /\b(?:was|were|got|had|did|didn'?t|wasn'?t|weren'?t|yesterday|ago|already|earlier)\b/i;
+
+/** "strong" or "weak" when the sentence marks something done (a class canceled, work finished); null for an add. */
+export function doneCue(text: string): 'strong' | 'weak' | null {
+  const t = normalizeWords(stripTrigger(text));
+  return STRONG_DONE.some((re) => re.test(t)) ? 'strong' : WEAK_DONE.some((re) => re.test(t)) ? 'weak' : null;
+}
+
+/** True when a done sentence's title is only command words ("cancel", "mark as done"): nothing was named. */
+export function isEmptyDoneTitle(title: string): boolean {
+  let rest = normalizeWords(title);
+  for (const re of DONE_WORDS) rest = rest.replace(re, ' ');
+  return !/[\p{L}\p{N}]/u.test(rest);
+}
+
+/** A name starting with two capitalized words ("No Frills cooking club", "Done Deal party"). */
+const CAPITALIZED_NAME = /^\p{Lu}\p{L}*[\s-]+\p{Lu}/u;
+
+/** True when the sentence marks something done rather than adding an item. */
+export function isDoneSentence(text: string): boolean {
+  return doneCue(text) !== null;
+}
+
 const LEAD_IN = /^(i\s+have|i've\s+got|i\s+got|i've|there's|there\s+is)\s+((a|an|my)\s+)?/i;
 const FILLER = new Set('um umm uh uhh hmm hm erm er ah oh ok okay like so yeah yes hey hi hello the a an and i you well'.split(' '));
+const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].flatMap((r) => [r, [...r].reverse().join('')]);
+/** Keyboard mashing: 4+ neighbouring keys ("asdf", "hjkl") or 5+ letters with no vowel ("sdfgx"). */
+const isMash = (w: string) => (w.length >= 4 && KEY_ROWS.some((r) => r.includes(w))) || (w.length >= 5 && !/[aeiouy]/.test(w));
 
-/** Rule-based parser (chrono-node). Used when no Gemini key is set, and in tests. */
-export function parseRule(input: string, now: Date, tz: string): QuickAddParse {
-  const text = stripTrigger(input).replace(/[.!]+$/, '');
-  // Only obvious noise; real gibberish ("asdf blorp") needs Gemini.
-  const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
-  if (words.every((w) => FILLER.has(w)) || (words.length === 1 && words[0].length < 3)) {
-    return { intent: 'unclear', title: input.trim() || '?', kind: 'event', date: null, time: null, durationMinutes: null, location: null };
-  }
-  const intent = DONE.test(text) ? 'done' : 'add';
-  const { minutes, rest } = parseDuration(text);
-
-  // chrono reads dates in the machine's zone, so give it a reference whose local fields are the user's wall time.
+/** chrono reads dates in the machine's zone, so give it a reference whose local fields are the user's wall time. */
+function wallClock(now: Date, tz: string): Date {
   const local = utcToZoned(now, tz);
   const [y, mo, d] = local.date.split('-').map(Number);
   const [hh, mm] = local.time.split(':').map(Number);
-  const ref = new Date(y, mo - 1, d, hh, mm);
-  const result = chrono.parse(rest, ref, { forwardDate: true })[0];
+  return new Date(y, mo - 1, d, hh, mm);
+}
 
+const pad = (n: number) => String(n).padStart(2, '0');
+const isoOf = (c: chrono.ParsedComponents) => `${c.get('year')}-${pad(c.get('month')!)}-${pad(c.get('day')!)}`;
+
+/** chrono, plus a bare day of the month ("on the 7th", "the 21st"), which it doesn't read on its own. */
+const dateParser = chrono.casual.clone();
+dateParser.parsers.push({
+  pattern: () => /(?:\bon\s+)?(?:\bthe\s+)?\b(\d{1,2})(?:st|nd|rd|th)\b/i,
+  extract: (_context, match) => {
+    const day = Number(match[1]);
+    return day >= 1 && day <= 31 ? { day } : null;
+  },
+});
+
+/** The months a bare day of the month could be in: this month, last month, next month (real dates only). */
+function dayOfMonthReadings(day: number, today: string): string[] {
+  const [y, m] = today.split('-').map(Number);
+  return [-1, 0, 1]
+    .map((offset) => {
+      const first = new Date(Date.UTC(y, m - 1 + offset, 1));
+      return `${first.getUTCFullYear()}-${pad(first.getUTCMonth() + 1)}-${pad(day)}`;
+    })
+    .filter((d) => addDays(d, 0) === d)
+    .sort((a, b) => Math.abs(daysBetween(today, a)) - Math.abs(daysBetween(today, b)));
+}
+
+const DAY_WORD = '(?:to|tomorrow|today|this|next|last|every|on|at|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)';
+const NAME_NIGHT = new RegExp(`(\\b(?!${DAY_WORD}\\b)\\p{L}+[\\s-]+)(nights?)\\b`, 'giu');
+
+/** chrono with forwardDate, except "last Monday", which forwardDate wrongly turns into next Monday. */
+function parseDate(input: string, ref: Date): chrono.ParsedResult | undefined {
+  // "night" after a name ("poetry night thu 8pm", "game night friday") is part of the name, not a time of day;
+  // after a day ("friday night", "tomorrow night") it is a time. Same length, so positions still line up.
+  const text = input.replace(NAME_NIGHT, (_m, before: string, night: string) => `${before}${night[0]}\u0131${night.slice(2)}`);
+  const forward = dateParser.parse(text, ref, { forwardDate: true })[0];
+  if (forward && /\b(?:last|past|previous)\b/i.test(forward.text)) return dateParser.parse(text, ref)[0] ?? forward;
+  return forward;
+}
+
+const isDayOnly = (c: chrono.ParsedComponents) => c.isCertain('day') && !c.isCertain('month') && !c.isCertain('weekday');
+
+/**
+ * Every date a "done" sentence could mean, likeliest first. Something is often canceled or finished after the fact, so:
+ * a bare weekday is the upcoming one, then the one just gone (the other way round in the past tense: "was canceled
+ * Monday"); a month and day with no year ("december 7th") is the nearest such day, past or future, then the next
+ * nearest. Anything else ("tomorrow", "last Monday", "Jan 5 2027") has one reading. Empty when no day is named.
+ */
+export function dateReadings(input: string, now: Date, tz: string): string[] {
+  const text = normalizeWords(stripTrigger(input));
+  const result = parseDate(text, wallClock(now, tz));
+  if (!result) return [];
+  const s = result.start;
+  const today = utcToZoned(now, tz).date;
+  if (s.isCertain('weekday') && !s.isCertain('day') && !/\b(?:last|past|previous|next|coming)\b/i.test(result.text)) {
+    const upcoming = addDays(today, (s.get('weekday')! - weekdayOf(today) + 7) % 7);
+    const previous = addDays(upcoming, -7);
+    const readings = PAST.test(text) ? [previous, upcoming] : [upcoming, previous];
+    // "friday" said on a Friday may mean next week's.
+    if (upcoming === today && !/\bthis\b/i.test(result.text)) readings.push(addDays(today, 7));
+    return readings;
+  }
+  // "on the 7th": the nearest 7th, past or future, then the next nearest.
+  if (isDayOnly(s)) return dayOfMonthReadings(s.get('day')!, today).slice(0, 2);
+  if (s.isCertain('month') && s.isCertain('day') && !s.isCertain('year')) {
+    const year = Number(today.slice(0, 4));
+    const md = `${pad(s.get('month')!)}-${pad(s.get('day')!)}`;
+    return [year - 1, year, year + 1]
+      .map((y) => `${y}-${md}`)
+      .filter((d) => addDays(d, 0) === d) // drops Feb 29 outside leap years
+      .sort((a, b) => Math.abs(daysBetween(today, a)) - Math.abs(daysBetween(today, b)))
+      .slice(0, 2);
+  }
+  return [isoOf(s)];
+}
+
+/**
+ * Rule-based parser (chrono-node). Used when no Gemini key is set, and in tests.
+ * `asAdd` reads the sentence as a new item even if it has a done cue (a weak cue whose item wasn't found).
+ */
+export function parseRule(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
+  const { text: normalized, originals } = normalizeWithOriginals(stripTrigger(input));
+  const text = normalized.replace(/[.!]+$/, '');
+  // Only obvious noise (filler, keyboard mashing); real gibberish ("asdf blorp") needs Gemini.
+  const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
+  const noise = words.every((w) => FILLER.has(w) || isMash(w));
+  if (noise || (words.length === 1 && words[0].length < 3)) {
+    return { intent: 'unclear', title: input.trim() || '?', kind: 'event', date: null, time: null, durationMinutes: null, location: null };
+  }
+  const intent = !asAdd && isDoneSentence(text) ? 'done' : 'add';
+  // "turned in my statics design problem 4" is not a place.
+  const { minutes, rest } = parseDuration(intent === 'done' ? text.replace(/\b(?:turned|handed)\s+in\b/gi, ' ') : text);
+
+  const result = parseDate(rest, wallClock(now, tz));
   let date: string | null = null;
   let time: string | null = null;
   let remaining = rest;
   if (result) {
     const s = result.start;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    date = `${s.get('year')}-${pad(s.get('month')!)}-${pad(s.get('day')!)}`;
+    // A bare day of the month means the next one on or after today ("party on the 7th" said on the 17th: Jan 7).
+    date = isDayOnly(s) ? (dayOfMonthReadings(s.get('day')!, utcToZoned(now, tz).date).filter((d) => d >= utcToZoned(now, tz).date).sort()[0] ?? isoOf(s)) : isoOf(s);
     if (s.isCertain('hour')) time = `${pad(s.get('hour')!)}:${pad(s.get('minute') ?? 0)}`;
     remaining = rest.slice(0, result.index) + ' ' + rest.slice(result.index + result.text.length);
   }
+  // A done sentence may mean a day already gone ("canceled december 7th").
+  if (intent === 'done' && date) date = dateReadings(text, now, tz)[0] ?? date;
   let duration = minutes;
   if (!duration && result?.end && result.end.isCertain('hour')) {
     duration = Math.round((result.end.date().getTime() - result.start.date().getTime()) / 60_000) || null;
@@ -80,10 +279,38 @@ export function parseRule(input: string, now: Date, tz: string): QuickAddParse {
     remaining = remaining.slice(0, loc.index);
   }
 
-  if (intent === 'done') remaining = remaining.replace(DONE_WORDS, ' ');
+  if (intent === 'done') {
+    for (const re of DONE_WORDS) remaining = remaining.replace(re, ' ');
+    // "cancel/mark as done my …" leaves stray separators; "for", "on", "and" can be left dangling at the start.
+    remaining = remaining.replace(/\s*[/,;&+|]+\s*/g, ' ').replace(/^[\s\p{P}]*(?:(?:and|or|then|for|on|of)\s+)*/iu, '');
+  }
   let title = remaining.replace(/\s+/g, ' ').trim().replace(LEAD_IN, '').replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim();
   title = title.replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim() || text;
+  // Spelling fixes are for reading the sentence only: the title keeps what was typed ("Completely Kids", "tues").
+  title = title.replace(/\p{L}+/gu, (w) => originals.get(w.toLowerCase()) ?? w);
   title = title[0].toUpperCase() + title.slice(1);
+  // A weak cue starting a capitalized name with a clock time is a new event ("No Frills cooking club thu 6pm").
+  if (intent === 'done' && time && doneCue(text) === 'weak' && CAPITALIZED_NAME.test(stripTrigger(input))) {
+    return parseRule(input, now, tz, { asAdd: true });
+  }
 
   return { intent, title, kind: detectKind(text), date, time, durationMinutes: duration, location };
+}
+
+/**
+ * When a done sentence matched nothing, the add it may have been instead (null: "Couldn't find" stands):
+ * - a weak cue ("Skip day party saturday", "No Shave November kickoff friday") that reads like an add: a day or time,
+ *   or a name of 2+ words ("No …" needs 4 words or a clock time, so "no gym tomorrow" stays a miss);
+ * - a done word starting a capitalized name, with a clock time ("Done Deal party friday 9pm", "Cancel Culture book
+ *   club monday 7pm"). "cancel my dentist 3pm" stays a miss.
+ */
+export function doneFallback(text: string, now: Date, tz: string): QuickAddParse | null {
+  const cue = doneCue(text);
+  if (!cue) return null;
+  const asAdd = parseRule(text, now, tz, { asAdd: true });
+  if (cue === 'strong') return asAdd.time && CAPITALIZED_NAME.test(stripTrigger(text)) ? asAdd : null;
+  const words = asAdd.title.split(' ').length;
+  // "No …" also starts plain misses ("no gym tomorrow"): an add needs a clock time or a long name.
+  const addable = /^no\s/i.test(asAdd.title) ? words >= 4 || !!asAdd.time : !!(asAdd.date || asAdd.time) || words >= 2;
+  return addable ? asAdd : null;
 }
