@@ -91,7 +91,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setError('');
   }, [shut]);
   useLayoutEffect(() => {
-    if (open && fab.current) morphOpen(fab.current.getBoundingClientRect());
+    if (!open) return;
+    if (fab.current) morphOpen(fab.current.getBoundingClientRect());
+    // Not autoFocus: iOS scrolls the page behind to reveal a field focused without preventScroll (WebKit bug 176896).
+    input.current?.focus({ preventScroll: true });
   }, [open]);
   // The sentence field grows to fit its text (wrapped onto new lines) and shrinks back when it's cleared; past
   // max-height (.add-input) it scrolls. It fits again whenever its width changes (sheet opening, rotation, resize).
@@ -264,7 +267,6 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               aria-label="Quick add"
               placeholder={listening ? 'Listening…' : 'Lunch with Sam Fri at noon'}
               readOnly={listening}
-              autoFocus
               enterKeyHint="done"
               autoComplete="off"
               value={text}

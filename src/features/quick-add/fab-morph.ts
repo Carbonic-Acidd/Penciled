@@ -11,7 +11,10 @@
 //
 // The page's dim clears with the press of the × (.leaving on the backdrop: a CSS fade over --undim, LET_GO_MS + FALL_MS,
 // which the iPhone status bar runs in the same frame, styles.css), and comes back the same way if the sheet is wanted
-// again mid-close.
+// again mid-close. Each switch nudges the status bar at once, so WebKit reads its strip in the frame the fade starts
+// (its transitionrun comes a frame later).
+
+import { nudgeStatusBar } from '../../lib/status-bar';
 
 // Perceptual durations in seconds, as in SwiftUI's .spring(duration:); a sheet presents in about half a second.
 const OPEN_S = 0.5;
@@ -133,6 +136,7 @@ export function morphOpen(fab: DOMRect) {
   running = play(p, ms, pose);
   // Reopened mid-close: the page (and the status bar with it) dims again from however far it had cleared.
   p.backdrop.classList.remove('leaving');
+  nudgeStatusBar();
 }
 
 /** The × carries the sheet down and lands as the +. Resolves once it has landed (at once without the sheet or with
@@ -157,6 +161,7 @@ export function morphClose(fab: DOMRect): Promise<void> {
   const ms = Math.max(LET_GO_MS + FALL_MS, settleMs(CLOSE_S, to.y - from.y));
   const animations = play(p, ms, pose, 'forwards');
   p.backdrop.classList.add('leaving');
+  nudgeStatusBar();
   running = animations;
   const me = {
     done: Promise.all(animations.map((a) => a.finished)).then(() => undefined).finally(() => {

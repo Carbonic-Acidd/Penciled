@@ -24,6 +24,10 @@
      sRGB, the way the dim blends, and drift from the page mid-fade. Dark paper is the dim's own color, so it stays. */
   --paper-dimmed: rgb(157.4 155.16 147.56);
   --undim: 340ms ease-in; /* the add sheet's dim clearing as it falls: LET_GO_MS + FALL_MS in fab-morph.ts */
+  /* The status bar strip runs one 60Hz frame ahead of the dim: WebKit's bar fades from the color it read last frame
+     (WKColorExtensionView), so it shows the strip one frame late, and this lead puts it on the page's color (WebKit paints
+     pages at 60fps by default, ProMotion phones included). */
+  --bar-lead: -17ms;
   --sheet: #fffdf7;
   --sheet-2: #f5efdf;
   --ink: var(--charcoal);
@@ -275,8 +279,10 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
    be stacked above it (z-index 2147483647).
    It is the page color, and while a popup is open the same dimmed color as the page under the dim, fading with the dim
    from the same frame, over the same time and curve: in with the backdrop's fade, out with the add sheet's .leaving
-   (instantly when any other popup closes, as its dim does). WebKit reads the strip only in a frame where a fixed element
-   goes in or out, so while it fades src/lib/status-bar.ts makes every frame such a frame (.status-nudge). */
+   (instantly when any other popup closes, as its dim does). Both are background-color transitions, so they run on the
+   same clock (an opacity fade on the dim ran on the compositor, ahead of the strip). WebKit reads the strip only in a
+   frame where a fixed element goes in or out, so while it fades src/lib/status-bar.ts makes every frame such a frame
+   (.status-nudge). The bar then shows each read a frame late, so the strip leads the dim by a frame (--bar-lead). */
 .status-tint {
   position: fixed; top: 0; left: 0; right: 0; z-index: 2147483647;
   height: max(16px, env(safe-area-inset-top));
@@ -285,8 +291,8 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 }
 /* Each transition is set on the state it goes to: dimming runs with the backdrop's 160ms fade, undimming with the add
    sheet's .leaving, and a popup that just goes undims at once, like its dim. */
-html:has(> body > .modal-backdrop:not(.leaving)) .status-tint { background-color: var(--paper-dimmed); transition: background-color 160ms ease-out; }
-html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not(.leaving))) .status-tint { transition: background-color var(--undim); }
+html:has(> body > .modal-backdrop:not(.leaving)) .status-tint { background-color: var(--paper-dimmed); transition: background-color 160ms ease-out var(--bar-lead); }
+html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not(.leaving))) .status-tint { transition: background-color var(--undim) var(--bar-lead); }
 /* Put in and taken out every frame while the strip fades (status-bar.ts), so WebKit reads it. 1px: never sampled itself. */
 .status-nudge { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none; }
 
@@ -564,11 +570,13 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
   position: fixed; inset: 0; z-index: 40;
   display: flex; align-items: flex-end; justify-content: center;
   background: rgb(37 37 35 / 0.44);
-  animation: fade 160ms ease-out;
-  /* background-color: only used when the add sheet comes back mid-close (.leaving goes). top and height: the phone's add
-     sheet following the keyboard (below). Every rule that sets a transition here lists all three, so none drops the others. */
+  /* background-color: the dim fading in (from @starting-style below), and back when the add sheet comes back mid-close
+     (.leaving goes). A color transition, not an opacity fade, so it runs on the main thread in the same frames as the
+     status bar's strip (.status-tint). top and height: the phone's add sheet following the keyboard (below). Every rule
+     that sets a transition here lists all three, so none drops the others. */
   transition: top 200ms var(--ease), height 200ms var(--ease), background-color 160ms ease-out;
 }
+@starting-style { .modal-backdrop { background-color: rgb(37 37 35 / 0); } }
 /* The add sheet's dim clearing as its × carries it down (fab-morph.ts), in step with the status bar (.status-tint, which
    uses the same --undim). rgb(37 37 35 / 0), not transparent: same color, only its alpha fades, so the page under it is
    always exactly --paper-dimmed mixed back toward --paper, the strip's own fade. */
