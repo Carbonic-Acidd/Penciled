@@ -79,6 +79,7 @@ describe('extractClassRule', () => {
         { weekdays: [1, 3, 5], startTime: '10:30', endTime: '11:35', location: 'Snell Library 108' },
         { weekdays: [2], startTime: '16:35', endTime: '18:15', location: 'Dana 200' },
       ],
+      sections: [],
       teacher: 'Dr. Priya Patel', teacherEmail: 'p.patel@northeastern.edu', teacherPhone: '(617) 373-2000',
       officeHours: [{ weekdays: [1, 3], startTime: '14:00', endTime: '15:30', location: 'Dana 210' }],
     });
@@ -91,5 +92,61 @@ describe('extractClassRule', () => {
 
   it('leaves the name empty without a course code', () => {
     expect(extractClassRule('Welcome to the course!', '2027-01-07')).toMatchObject({ name: null, meetings: [], location: null });
+  });
+});
+
+describe('extractClassRule sections', () => {
+  const read = (lines: string[]) => extractClassRule(lines.join('\n'), '2027-01-07');
+  const meet = (weekdays: number[], startTime: string, endTime: string, location: string | null = null) => ({ weekdays, startTime, endTime, location });
+
+  it('reads a meeting line that opens with a section label as a section', () => {
+    const r = read(['MATH 2341 Differential Equations', 'Section 01: MWF 9:15-10:20am in Snell 108', 'Sec. 2 MWF 10:30-11:35am in Snell 108', 'Sec03 TR 1:35-3:15pm']);
+    expect(r.meetings).toEqual([]);
+    expect(r.sections).toEqual([
+      { group: null, label: 'Section 01', meetings: [meet([1, 3, 5], '09:15', '10:20', 'Snell 108')] },
+      { group: null, label: 'Sec. 2', meetings: [meet([1, 3, 5], '10:30', '11:35', 'Snell 108')] },
+      { group: null, label: 'Sec 03', meetings: [meet([2, 4], '13:35', '15:15')] },
+    ]);
+  });
+
+  it('reads a label on its own line with the meeting on the next line', () => {
+    const r = read(['Section A', 'Tuesdays and Thursdays 11:45am-1:25pm in Richards 300', 'Section B', 'TR 3:25-5:05pm']);
+    expect(r.sections).toEqual([
+      { group: null, label: 'Section A', meetings: [meet([2, 4], '11:45', '13:25', 'Richards 300')] },
+      { group: null, label: 'Section B', meetings: [meet([2, 4], '15:25', '17:05')] },
+    ]);
+  });
+
+  it('reads CRNs as labels, with or without a colon', () => {
+    const r = read(['CRN 34567 TR 1:35-3:15pm', 'CRN: 34568 MWF 8-9:05am']);
+    expect(r.sections.map((s) => s.label)).toEqual(['CRN 34567', 'CRN 34568']);
+    expect(r.sections[1].meetings).toEqual([meet([1, 3, 5], '08:00', '09:05')]);
+  });
+
+  it('groups sections by kind when lectures and recitations are both chosen, and keeps unlabelled lines shared', () => {
+    const r = read([
+      'PHYS 1151 Lecture (Sec 01) MWF 9:15-10:20am', 'PHYS 1151 Lecture (Sec 02) MWF 10:30-11:35am',
+      'Recitation Section R1 Thursdays 2-3pm', 'Recitation Section R2 Fridays 2-3pm', 'Lab: Tuesdays 4:35-6:15pm in Dana 200',
+    ]);
+    expect(r.meetings).toEqual([meet([2], '16:35', '18:15', 'Dana 200')]);
+    expect(r.sections.map((s) => [s.group, s.label])).toEqual([['Lecture', 'Sec 01'], ['Lecture', 'Sec 02'], ['Recitation', 'Section R1'], ['Recitation', 'Section R2']]);
+  });
+
+  it('leaves group empty when the sections are all one kind', () => {
+    const r = read(['Lecture Section 01 MWF 9:15-10:20am', 'Lecture Section 02 MWF 10:30-11:35am']);
+    expect(r.sections.map((s) => s.group)).toEqual([null, null]);
+  });
+
+  it('finds one section for a single labelled line (draftClass folds it into the meetings)', () => {
+    expect(read(['Section 01: MWF 9:15-10:20am']).sections).toEqual([{ group: null, label: 'Section 01', meetings: [meet([1, 3, 5], '09:15', '10:20')] }]);
+  });
+
+  it('does not take prose, exam lines or office hours for sections', () => {
+    const r = read([
+      'Please see Section 3 of the handbook before the Monday 2-3pm review.', 'Lectures: MWF 9-10am in Snell 108',
+      'Section 01 final exam: Monday Dec 14 1-3pm', 'Sec 02 office hours: Tuesdays 2-3pm', 'Section 2', 'Grades are posted weekly.',
+    ]);
+    expect(r.sections).toEqual([]);
+    expect(r.meetings).toContainEqual(meet([1, 3, 5], '09:00', '10:00', 'Snell 108'));
   });
 });

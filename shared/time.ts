@@ -87,3 +87,16 @@ export function dateRange(from: string, to: string): string[] {
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
 }
+
+/**
+ * First and last class: the first and last days inside the semester that fall on a meeting weekday (the semester's
+ * own dates when there are no meetings, or none land inside it).
+ */
+export function fitDates(semesterStart: string, semesterEnd: string, weekdays: number[]): { startDate: string; endDate: string } {
+  const days = new Set(weekdays);
+  let start = semesterStart;
+  let end = semesterEnd;
+  for (let i = 0; i < 7 && !days.has(weekdayOf(start)) && start < semesterEnd; i++) start = addDays(start, 1);
+  for (let i = 0; i < 7 && !days.has(weekdayOf(end)) && end > semesterStart; i++) end = addDays(end, -1);
+  return days.size && days.has(weekdayOf(start)) && start <= end ? { startDate: start, endDate: end } : { startDate: semesterStart, endDate: semesterEnd };
+}

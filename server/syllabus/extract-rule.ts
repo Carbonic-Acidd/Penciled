@@ -138,19 +138,84 @@ function weekdaysIn(text: string): number[] {
   return letters ? [...new Set([...letters].map((c) => COMPACT_DAYS[c]))].sort((a, b) => a - b) : [];
 }
 
-/** "Lectures: MWF 10:30-11:35am in Snell Library 108" → one weekly meeting. Office-hours lines are skipped. */
-function meetings(lines: string[]): Weekly[] {
+// Section labels: "Section 01", "Sec. 2", "Sec02", "Section R1", "Section A" (a capital letter), "CRN 34567", "CRN: 34567".
+const LABELS = [
+  /\b(section|sec(?![a-z])\.?)\s*#?\s*([a-z]?\d{1,3}[a-z]?)\b/gi,
+  /\b([Ss]ection|SECTION|[Ss]ec\.?|SEC\.?)\s+([A-Z])\b/g,
+  /\b(CRN)\s*:?\s*#?\s*(\d{5})\b/gi,
+];
+const KIND = /\b(lecture|recitation|lab)s?\b/i;
+// What may come before a section label on its line: a course code, a kind of meeting, punctuation ("PHYS 1151 Lecture (Sec 02)").
+const LEAD = /\b[A-Z]{2,5}\s?\d{4}[A-Z]?\b|\b(?:lecture|recitation|lab|class|discussion|seminar|studio)s?\b|[^a-z0-9]/gi;
+const OFFICE_HOURS = /office\s+hours?/i;
+const NOT_A_SECTION = /office\s+hours?|\b(?:midterms?|finals?|exams?|tests?|quiz(?:zes)?|due)\b/i;
+
+/** The line's first section label ("Sec. 2", "CRN 34567"), when it opens the line (after at most a course code and a kind of meeting). */
+function sectionLabel(line: string): string | null {
+  const first = LABELS.flatMap((re) => [...line.matchAll(re)]).sort((a, b) => a.index - b.index)[0];
+  if (!first || line.slice(0, first.index).replace(LEAD, '') !== '') return null;
+  return `${first[1].replace(/\s+/g, '')} ${first[2]}`;
+}
+const withoutLabels = (line: string) => LABELS.reduce((text, re) => text.replace(re, ' '), line);
+
+/** A meeting on this line: weekdays and a time range, plus "in <room>". Labels are left out first so "Sec. 2" isn't read as a day or room. */
+function meetingIn(line: string): Weekly | null {
+  const range = timeRange(line);
+  const rest = withoutLabels(line).replace(RANGE, ' ');
+  const weekdays = weekdaysIn(rest);
+  if (!range || !weekdays.length) return null;
+  const room = rest.match(ROOM);
+  return { weekdays, startTime: range[0], endTime: range[1], location: room ? room[1].trim() : null };
+}
+
+const kindIn = (text: string) => {
+  const word = text.match(KIND)?.[1];
+  return word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : null;
+};
+
+/**
+ * "Lectures: MWF 10:30-11:35am in Snell Library 108" → one weekly meeting every student attends. A meeting line that
+ * opens with a section label ("Section 01: MWF 9:15-10:20am", "CRN 34567 TR 1:35-3:15pm"), or a line holding only a
+ * label followed by the meeting on the next line, is a section instead. `group` is the kind of meeting ("Lecture",
+ * "Recitation", "Lab") only when the sections mix kinds. Office-hours lines are skipped; a labelled exam or due-date
+ * line is not a section.
+ * Sections are returned as found; the caller folds lone ones into meetings (foldSections).
+ */
+function meetings(lines: string[]): Pick<ClassDraft, 'meetings' | 'sections'> {
   const out: Weekly[] = [];
-  for (const line of lines) {
-    if (/office\s+hours?/i.test(line) || !MEETING_WORD.test(line)) continue;
-    const range = timeRange(line);
-    const rest = line.replace(RANGE, ' ');
-    const weekdays = weekdaysIn(rest);
-    if (!range || !weekdays.length) continue;
-    const room = rest.match(ROOM);
-    out.push({ weekdays, startTime: range[0], endTime: range[1], location: room ? room[1].trim() : null });
+  const found: { kind: string | null; label: string; meeting: Weekly }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (OFFICE_HOURS.test(line)) continue;
+    const label = sectionLabel(line);
+    if (label) {
+      if (NOT_A_SECTION.test(line)) continue;
+      const same = meetingIn(line);
+      if (same) {
+        found.push({ kind: kindIn(line), label, meeting: same });
+        continue;
+      }
+      const next = lines[i + 1] ?? '';
+      const onlyLabel = withoutLabels(line).replace(LEAD, '') === '';
+      const below = onlyLabel && !NOT_A_SECTION.test(next) && !sectionLabel(next) ? meetingIn(next) : null;
+      if (below) {
+        found.push({ kind: kindIn(line) ?? kindIn(next), label, meeting: below });
+        i++;
+      }
+      continue;
+    }
+    const meeting = MEETING_WORD.test(line) ? meetingIn(line) : null;
+    if (meeting) out.push(meeting);
   }
-  return out;
+  const mixed = new Set(found.map((f) => f.kind).filter(Boolean)).size > 1;
+  const sections: ClassDraft['sections'] = [];
+  for (const { kind, label, meeting } of found) {
+    const group = mixed ? kind : null;
+    const same = sections.find((s) => s.group === group && s.label === label);
+    if (same) same.meetings.push(meeting); // the same section listed again, e.g. its lab
+    else sections.push({ group, label, meetings: [meeting] });
+  }
+  return { meetings: out, sections };
 }
 
 /** "PHYS 1151 Physics for Engineering - Spring 2027" → "PHYS 1151 Physics for Engineering"; null without a course code near the top. */
@@ -164,14 +229,14 @@ function className(lines: string[]): string | null {
   return null;
 }
 
-/** Rule-based reading of the class itself (used without a Gemini key). Term dates and color are left to the caller. */
-export function extractClassRule(text: string, termStart: string): Omit<ClassDraft, 'color'> {
+/** Rule-based reading of the class itself (used without a Gemini key). Term dates, color and folding sections are left to the caller. */
+export function extractClassRule(text: string, termStart: string): Omit<ClassDraft, 'color' | 'datesFitted'> {
   const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const found = extractRule(text, termStart);
-  const meets = meetings(lines);
+  const { meetings: meets, sections } = meetings(lines);
   const location = text.match(/^\s*(?:location|room|classroom)\s*:\s*(.+)$/im)?.[1].trim() ?? meets.find((m) => m.location)?.location ?? null;
   return {
-    name: className(lines), location, startDate: null, endDate: null, meetings: meets,
+    name: className(lines), location, startDate: null, endDate: null, meetings: meets, sections,
     teacher: found.teacher, teacherEmail: found.teacherEmail, teacherPhone: found.teacherPhone, officeHours: mergeOfficeHours(found.officeHours),
   };
 }

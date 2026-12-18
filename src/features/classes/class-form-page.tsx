@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom';
 import { PRESETS } from '../../../shared/colors';
 import type { Tables } from '../../../shared/database.types';
-import type { ClassDraft } from '../../../shared/syllabus';
+import type { ClassDraft, ClassSection } from '../../../shared/syllabus';
+import { fitDates } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
 import { ReadingPage } from '../../components/reading-page';
@@ -13,16 +14,31 @@ import { notifyDataChanged } from '../../lib/data-events';
 import { allowLeave, canLeave, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useSavedColors } from '../../lib/use-saved-colors';
+import { groupKey, groupsOf, pickedSections, pickMessage, SectionPicker, sectionLine, type Picks } from './section-picker';
 
 // showRoom is UI-only: the office hours' Location field was opened. Meetings use the class's Location (a meeting
-// room saved before is kept as it is, just not shown); the teacher's phone likewise.
-type Pattern = { kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string; showRoom?: boolean };
+// room saved before is kept as it is, just not shown); the teacher's phone likewise. section is UI-only too: the
+// group of the picked section a meeting row came from, so picking another section of that group swaps just its rows.
+type Pattern = { kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string; showRoom?: boolean; section?: string };
 type State = {
   semesterId: string; name: string; teacher: string; teacherEmail: string; teacherPhone: string; location: string;
   color: string; startDate: string; endDate: string; patterns: Pattern[];
 };
 
+/**
+ * A syllabus listing several sections waits for the student's pick. fitted: the draft fitted that date to the semester
+ * (over every section's weekdays) and it hasn't been edited, so a pick re-fits it. autoLocation: what the draft or the
+ * last pick put in Location, which a pick may replace; baseRoom: the draft's own room, for a section with none.
+ */
+type SectionChoice = { sections: ClassSection[]; picks: Picks; fitted: ClassDraft['datesFitted']; autoLocation: string; baseRoom: string };
+
 const emptyPattern = (kind: Pattern['kind']): Pattern => ({ kind, weekdays: [], start_time: '10:00', end_time: '11:00', location: '' });
+// Meetings take the class's Location; only office hours keep a place of their own.
+const toPattern = (kind: Pattern['kind'], section?: string) => (p: ClassDraft['meetings'][number]): Pattern => ({
+  kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: kind === 'meeting' ? '' : (p.location ?? ''), section,
+});
+// The unanswered-section message sits by the picker (badPattern -1 puts it at the bottom, 0+ by that meeting time).
+const AT_PICKER = -2;
 // Office hours opened and left as they came are ignored on save, so they never block saving.
 const isBlank = (p: Pattern) => p.kind === 'office_hours' && !p.weekdays.length && !p.location.trim() && p.start_time === '10:00' && p.end_time === '11:00';
 
@@ -50,6 +66,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   // A new class's syllabus, read into the form and waiting in the drafts folder until Save.
   const [draftPath, setDraftPath] = useState('');
   const [fill, setFill] = useState({ busy: false, text: '' });
+  const [choice, setChoice] = useState<SectionChoice | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   // Stable (setters only), so a PDF dropped on the Classes page can start it once the form has loaded.
@@ -63,26 +80,29 @@ export function ClassFormPage({ id }: { id?: string }) {
       const up = await supabase.storage.from('syllabi').upload(path, file, { contentType: 'application/pdf' });
       if (up.error) throw up.error;
       const d = await api<ClassDraft>('/api/syllabus-draft', { path, semesterId });
-      // Meetings take the class's Location; only office hours keep a place of their own.
       const room = d.location ?? d.meetings.find((m) => m.location)?.location ?? '';
-      const toPattern = (kind: Pattern['kind']) => (p: ClassDraft['meetings'][number]): Pattern => ({
-        kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: kind === 'meeting' ? '' : (p.location ?? ''),
-      });
+      // With sections to pick from, the rows wait for the pick: only the meetings everyone attends show until then.
+      const hasSections = d.sections.length > 0;
       setState((s) => s && {
         ...s, name: d.name ?? s.name, location: room || s.location, color: d.color, teacher: d.teacher ?? s.teacher,
         teacherEmail: d.teacherEmail ?? s.teacherEmail,
         startDate: d.startDate ?? s.startDate, endDate: d.endDate ?? s.endDate,
-        patterns: [...(d.meetings.length ? d.meetings.map(toPattern('meeting')) : s.patterns.filter((p) => p.kind === 'meeting')), ...d.officeHours.map(toPattern('office_hours'))],
+        patterns: [
+          ...(d.meetings.length || hasSections ? d.meetings.map(toPattern('meeting')) : s.patterns.filter((p) => p.kind === 'meeting')),
+          ...d.officeHours.map(toPattern('office_hours')),
+        ],
       });
+      setChoice(hasSections ? { sections: d.sections, picks: {}, fitted: d.datesFitted, autoLocation: room, baseRoom: room } : null);
       setDirty(true);
       setDraftPath(path);
       // The filled fields glow one after another, top to bottom, once they have rendered.
-      requestAnimationFrame(() => formRef.current?.querySelectorAll<HTMLElement>('input:not([type=file], [type=radio], [type=checkbox], [type=hidden]), select, textarea, .weekdays [aria-pressed=true]').forEach((el, i) => {
+      requestAnimationFrame(() => formRef.current?.querySelectorAll<HTMLElement>('input:not([type=file], [type=radio], [type=checkbox], [type=hidden]), select, textarea, .section-option, .weekdays [aria-pressed=true]').forEach((el, i) => {
         el.style.animationDelay = `${i * 60}ms`;
         el.classList.add('glow');
         setTimeout(() => el.classList.remove('glow'), 1200 + i * 60);
       }));
-      setFill({ busy: false, text: `Filled in from ${file.name}. Check it, then Save. Its exams and due dates go to your Inbox after you save.` });
+      const ask = hasSections ? 'Pick your section, check the rest' : 'Check it';
+      setFill({ busy: false, text: `Filled in from ${file.name}. ${ask}, then Save. Its exams and due dates go to your Inbox after you save.` });
     } catch (err) {
       console.error(err);
       setFill({ busy: false, text: 'Couldn’t read that PDF. Try another file, or fill the class in yourself.' });
@@ -148,19 +168,64 @@ export function ClassFormPage({ id }: { id?: string }) {
     errorRef.current?.scrollIntoView({ block: 'center' });
   }
 
-  // The draft becomes the class's syllabus; its exams and due dates are read into the review list in the background.
-  async function attachSyllabus(classId: string, from: string) {
+  // A picked section fills the meeting rows: the shared ones, then each group's pick (another pick in a group swaps its
+  // rows, leaving the rest as edited). Fitted dates and an untouched Location follow the pick.
+  function pick(index: number) {
+    if (!state || !choice) return;
+    const picked = choice.sections[index];
+    const key = groupKey(picked);
+    const picks = { ...choice.picks, [key]: index };
+    const meetings = state.patterns.filter((p) => p.kind === 'meeting');
+    const rows = [
+      ...meetings.filter((p) => p.section === undefined),
+      ...groupsOf(choice.sections).flatMap((g) => (g === key ? picked.meetings.map(toPattern('meeting', key)) : meetings.filter((p) => p.section === g))),
+    ];
+    const room = pickedSections(choice.sections, picks).flatMap((s) => s.meetings).find((m) => m.location)?.location ?? choice.baseRoom;
+    const untouched = !state.location.trim() || state.location === choice.autoLocation;
+    set({ patterns: [...rows, ...state.patterns.filter((p) => p.kind !== 'meeting')], location: untouched ? room : state.location, ...refit(rows) });
+    setChoice({ ...choice, picks, autoLocation: untouched ? room : choice.autoLocation });
+    if (badPattern === AT_PICKER) setError('');
+  }
+
+  // "None of these": every section becomes meeting rows (as if there were no sections) and the picker goes.
+  function pickNone() {
+    if (!state || !choice) return;
+    const rows = [...state.patterns.filter((p) => p.kind === 'meeting' && p.section === undefined), ...choice.sections.flatMap((s) => s.meetings.map(toPattern('meeting')))];
+    const location = state.location === choice.autoLocation ? choice.baseRoom : state.location;
+    set({ patterns: [...rows, ...state.patterns.filter((p) => p.kind !== 'meeting')], location, ...refit(rows) });
+    setChoice(null);
+    if (badPattern === AT_PICKER) setError('');
+  }
+
+  // The fitted first/last meeting, fitted again to the weekdays of the meetings actually kept.
+  function refit(rows: Pattern[]): Partial<State> {
+    const sem = semesters.find((s) => s.id === state!.semesterId);
+    if (!sem || !choice || !(choice.fitted.start || choice.fitted.end)) return {};
+    const f = fitDates(sem.start_date, sem.end_date, rows.flatMap((p) => p.weekdays));
+    return { ...(choice.fitted.start && { startDate: f.startDate }), ...(choice.fitted.end && { endDate: f.endDate }) };
+  }
+
+  // An edited date is the student's, so a later pick leaves it alone.
+  const setDate = (patch: Partial<State>, which: 'start' | 'end') => {
+    set(patch);
+    if (choice?.fitted[which]) setChoice({ ...choice, fitted: { ...choice.fitted, [which]: false } });
+  };
+
+  // The draft becomes the class's syllabus; its exams and due dates are read into the review list in the background
+  // (only the picked section's, where the syllabus gives them per section).
+  async function attachSyllabus(classId: string, from: string, section: string) {
     const parts = from.split('/');
     const to = `${parts[0]}/${classId}/${parts[parts.length - 1]}`;
     const moved = await supabase.storage.from('syllabi').move(from, to);
     if (moved.error) return console.error(moved.error);
     await supabase.from('classes').update({ syllabus_path: to }).eq('id', classId);
-    void api('/api/syllabus', { classId, path: to }).then(() => notifyDataChanged(), (err) => console.error(err));
+    void api('/api/syllabus', { classId, path: to, ...(section && { section }) }).then(() => notifyDataChanged(), (err) => console.error(err));
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state) return;
+    if (choice && pickMessage(choice.sections, choice.picks)) return fail(pickMessage(choice.sections, choice.picks), AT_PICKER);
     const bad = state.patterns.findIndex((p) => !isBlank(p) && (!p.weekdays.length || p.end_time <= p.start_time));
     if (bad >= 0) return fail(state.patterns[bad].weekdays.length ? 'The end time has to be after the start time.' : 'Pick at least one day.', bad);
     if (state.endDate < state.startDate) return fail('The last meeting can’t be before the first meeting.');
@@ -189,7 +254,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       return fail('Couldn’t save the meeting times. Check your connection and try again.');
     }
     if (oldPatternIds.length) await supabase.from('class_patterns').delete().in('id', oldPatternIds);
-    if (draftPath) await attachSyllabus(classId, draftPath);
+    if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, choice.picks) : '');
     setBusy(false);
     notifyDataChanged();
     allowLeave();
@@ -276,13 +341,14 @@ export function ClassFormPage({ id }: { id?: string }) {
         </label>
       )}
       <div className="two">
-        <label>First meeting<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value })} /></label>
-        <label>Last meeting<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>
+        <label>First meeting<input type="date" required value={state.startDate} onChange={(e) => setDate({ startDate: e.target.value }, 'start')} /></label>
+        <label>Last meeting<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => setDate({ endDate: e.target.value }, 'end')} /></label>
       </div>
       <label>Location<input placeholder="Building and room" value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>
 
       <div className="group">
         <h2 className="group-title">Weekly meetings</h2>
+        {choice && <SectionPicker sections={choice.sections} picks={choice.picks} onPick={pick} onNone={pickNone} error={error && badPattern === AT_PICKER ? errorText : undefined} />}
         {patternRows('meeting')}
         <div className="add-chips">
           <button type="button" className="add-chip" onClick={() => addPattern('meeting')}><Icon name="plus" size={16} />Add meeting time</button>
@@ -314,7 +380,7 @@ export function ClassFormPage({ id }: { id?: string }) {
         </div>
       )}
 
-      {error && badPattern < 0 && errorText}
+      {error && badPattern === -1 && errorText}
       {id && (
         <div className="danger-zone">
           <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete class</button>
