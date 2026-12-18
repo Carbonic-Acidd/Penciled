@@ -8,6 +8,11 @@
 // closing mid-open (or a failed add reopening mid-close) starts from wherever the button and sheet are on screen.
 //
 // The × lives inside the sheet, so each frame its transform is its place on screen minus where the sheet has carried it.
+//
+// The page dim clears the moment the × is pressed (over 0.1s, with the iPhone status bar: components/dim.ts), not with
+// the sheet's fall, and comes back if the sheet is wanted again mid-close.
+
+import { dim, undim } from '../../components/dim';
 
 // Perceptual durations in seconds, as in SwiftUI's .spring(duration:); a sheet presents in about half a second.
 const OPEN_S = 0.5;
@@ -24,7 +29,7 @@ const TURN = -135;
 const FPS = 60;
 
 /** Where everything is: the sheet's slide, the button's offset from its resting place (on screen), its size and turn. */
-type Pose = { sheetY: number; x: number; y: number; scale: number; turn: number; dim?: string };
+type Pose = { sheetY: number; x: number; y: number; scale: number; turn: number };
 
 const clamp = (t: number) => Math.min(1, Math.max(0, t));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -76,7 +81,6 @@ function stop(p: Parts): Pose | null {
     y: close.m42 + sheet.m42,
     scale: Math.hypot(close.a, close.b) || 1,
     turn: (Math.atan2(icon.b, icon.a) * 180) / Math.PI,
-    dim: getComputedStyle(p.backdrop).backgroundColor,
   };
   running.forEach((a) => a.cancel());
   running = [];
@@ -127,8 +131,8 @@ export function morphOpen(fab: DOMRect) {
   };
   const ms = Math.max(settleMs(OPEN_S, Math.max(Math.abs(from.y), Math.abs(from.sheetY))), settleMs(CATCH_S, gap));
   running = play(p, ms, pose);
-  // Reopened mid-close: the page dims again from however far it had cleared.
-  if (interrupted?.dim) running.push(p.backdrop.animate([{ backgroundColor: interrupted.dim }, {}], { duration: 250, easing: 'ease-out' }));
+  // Reopened mid-close: the page dims again (the sheet still holds it: the Modal's backdrop owns it).
+  if (interrupted) dim(p.backdrop);
 }
 
 /** The × carries the sheet down and lands as the +. Resolves once it has landed (at once without the sheet or with
@@ -151,10 +155,8 @@ export function morphClose(fab: DOMRect): Promise<void> {
     return { y, sheetY: y + lerp(gap0, gap1, fall(ms)), x: lerp(from.x, to.x, k), scale: lerp(from.scale, to.scale, k), turn: lerp(from.turn, to.turn, k) };
   };
   const ms = Math.max(LET_GO_MS + FALL_MS, settleMs(CLOSE_S, to.y - from.y));
-  const animations = [
-    ...play(p, ms, pose, 'forwards'),
-    p.backdrop.animate([{}, { backgroundColor: 'transparent' }], { duration: LET_GO_MS + FALL_MS, easing: 'ease-in', fill: 'forwards' }),
-  ];
+  const animations = play(p, ms, pose, 'forwards');
+  undim(p.backdrop);
   running = animations;
   const me = {
     done: Promise.all(animations.map((a) => a.finished)).then(() => undefined).finally(() => {
