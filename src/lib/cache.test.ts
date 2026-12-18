@@ -1,0 +1,242 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
+import { isOnline, trackedFetch } from './online';
+
+/** The device storage, as a Map. */
+function memoryStorage() {
+  const rows = new Map<string, Saved>();
+  const storage: CacheStorage = {
+    all: async () => [...rows.values()],
+    put: async (e) => void rows.set(e.key, e),
+    remove: async (key) => void rows.delete(key),
+    clear: async () => void rows.clear(),
+  };
+  return { rows, storage };
+}
+
+/** A fetch the test settles by hand. */
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
+  return { promise, resolve, reject };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+async function goOffline() {
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+  await trackedFetch('/api/health').catch(() => {});
+  expect(isOnline()).toBe(false);
+}
+async function goOnline() {
+  vi.stubGlobal('fetch', async () => new Response('{}'));
+  await trackedFetch('/api/health');
+  expect(isOnline()).toBe(true);
+}
+
+let device: ReturnType<typeof memoryStorage>;
+const unwatch: (() => void)[] = [];
+const show = (...args: Parameters<typeof watch>) => unwatch.push(watch(...args));
+const hideAll = () => unwatch.splice(0).forEach((u) => u());
+
+beforeEach(async () => {
+  device = memoryStorage();
+  setCacheStorage(device.storage);
+  await clearCache();
+  await startCache('user-a');
+});
+afterEach(async () => {
+  hideAll();
+  await goOnline();
+  vi.unstubAllGlobals();
+});
+
+describe('cache', () => {
+  it('draws a screen seen before at once, without fetching again while fresh', async () => {
+    const fetch = vi.fn(async () => ['Fall 2026']);
+    show('semesters', fetch);
+    await tick();
+    expect(read('semesters').data).toEqual(['Fall 2026']);
+    hideAll();
+
+    show('semesters', fetch);
+    expect(read('semesters').data).toEqual(['Fall 2026']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one fetch between screens showing the same key', async () => {
+    const d = deferred<number>();
+    const fetch = vi.fn(() => d.promise);
+    show('class-count', fetch);
+    show('class-count', fetch);
+    void revalidate('class-count');
+    d.resolve(3);
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(read('class-count').data).toBe(3);
+  });
+
+  it('a data change refetches what is on screen, but tells it only when the data really changed', async () => {
+    let rows = [{ id: 1, title: 'Lab report' }];
+    const fetch = vi.fn(async () => structuredClone(rows));
+    show('due-soon:tz:2026-12-18', fetch);
+    await tick();
+    const first = read('due-soon:tz:2026-12-18').data;
+    const listener = vi.fn();
+    subscribe('due-soon:tz:2026-12-18', listener);
+
+    invalidateAll();
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(listener).not.toHaveBeenCalled();
+    expect(read('due-soon:tz:2026-12-18').data).toBe(first); // same object: nothing re-renders
+
+    rows = [{ id: 1, title: 'Lab report v2' }];
+    invalidateAll();
+    await tick();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(read('due-soon:tz:2026-12-18').data).toEqual(rows);
+  });
+
+  it('a key off screen is only marked stale, and fetched when it is shown again', async () => {
+    const fetch = vi.fn(async () => 'v');
+    show('class:1', fetch);
+    await tick();
+    hideAll();
+    invalidateAll();
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    show('class:1', fetch);
+    expect(read('class:1').data).toBe('v'); // still drawn from the cache while it refreshes
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('a slow fetch from before a change never overwrites the newer data', async () => {
+    const slow = deferred<string>();
+    const fetch = vi.fn().mockReturnValueOnce(slow.promise).mockResolvedValueOnce('new');
+    show('semesters', fetch);
+    invalidateAll(); // a change while the first fetch is out
+    await tick();
+    expect(read('semesters').data).toBe('new');
+    slow.resolve('old');
+    await tick();
+    expect(read('semesters').data).toBe('new');
+  });
+
+  it('offline, a failed fetch keeps the saved copy; a screen never saved says so', async () => {
+    show('semesters', async () => ['Fall 2026']);
+    await tick();
+    hideAll();
+    await goOffline();
+    invalidateAll();
+    show('semesters', () => Promise.reject(new Error('TypeError: Failed to fetch')));
+    show('class:never-opened', () => Promise.reject(new Error('TypeError: Failed to fetch')));
+    await tick();
+    expect(read('semesters')).toMatchObject({ data: ['Fall 2026'], error: null });
+    expect(read('class:never-opened')).toMatchObject({ data: undefined, error: NOT_SAVED });
+  });
+
+  it('online, a failed fetch shows its error but keeps the data', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(['Fall 2026']).mockRejectedValueOnce(new Error('JWT expired'));
+    show('semesters', fetch);
+    await tick();
+    invalidateAll();
+    await tick();
+    expect(read('semesters')).toMatchObject({ data: ['Fall 2026'], error: 'JWT expired' });
+  });
+
+  it('shows the message of a supabase-js error, which is a plain object', async () => {
+    show('semesters', () => Promise.reject({ message: 'permission denied for table semesters', code: '42501' }));
+    await tick();
+    expect(read('semesters').error).toBe('permission denied for table semesters');
+  });
+
+  it('keeps at most a couple dozen calendar ranges in memory, never one on screen', async () => {
+    show('calendar:tz:now', async () => 'now');
+    for (let i = 0; i < 30; i++) {
+      unwatch.push(watch(`calendar:tz:${i}`, async () => i));
+      await tick();
+      unwatch.pop()!();
+    }
+    show('calendar:tz:last', async () => 'last');
+    expect(read('calendar:tz:now').data).toBe('now');
+    expect(read('calendar:tz:29').data).toBe(29);
+    expect(read('calendar:tz:0').data).toBeUndefined();
+  });
+});
+
+describe('saved on the device', () => {
+  it('saves keys with `keep` for their owner, and only the most recent few of a group', async () => {
+    show('semesters', async () => ['Fall 2026']); // memory only
+    for (const month of ['10', '11', '12', '01']) {
+      show(`calendar:tz:2026-${month}`, async () => ({ month }), { keep: 3 });
+      await tick();
+      await new Promise((r) => setTimeout(r, 2)); // each viewed a moment after the last
+    }
+    expect([...device.rows.keys()].sort()).toEqual(['calendar:tz:2026-01', 'calendar:tz:2026-11', 'calendar:tz:2026-12']);
+    expect(device.rows.get('calendar:tz:2026-12')?.owner).toBe('user-a');
+  });
+
+  it('a reopened app draws from the saved copy first, then refreshes it', async () => {
+    show('class:1', async () => 'saved', { keep: 20 });
+    await tick();
+    hideAll();
+    await clearCacheMemoryOnly();
+    await startCache('user-a');
+    expect(read('class:1').data).toBe('saved');
+    const fetch = vi.fn(async () => 'fresh');
+    show('class:1', fetch, { keep: 20 });
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(read('class:1').data).toBe('fresh');
+  });
+
+  it('finds a saved range that covers one never saved itself', async () => {
+    show('calendar:tz:2026-11-29:2027-01-02', async () => 'december', { keep: 3 });
+    show('calendar:tz:2026-10-25:2026-12-05', async () => 'november', { keep: 3 });
+    await tick();
+    const covers = (from: string, to: string) => (k: string) => {
+      const [, , f, t] = k.split(':');
+      return f <= from && t >= to;
+    };
+    expect(findCached(covers('2026-12-13', '2026-12-19'))).toBe('december');
+    expect(findCached(covers('2027-01-10', '2027-01-16'))).toBeUndefined();
+  });
+
+  it('a deleted class drops its copy instead of showing it', async () => {
+    show('class:1', async () => 'Herpetology', { keep: 20 });
+    await tick();
+    hideAll();
+    show('class:1', () => Promise.reject(goneError('Couldn’t open this class.')), { keep: 20 });
+    invalidateAll();
+    await tick();
+    expect(read('class:1')).toMatchObject({ data: undefined, error: 'Couldn’t open this class.' });
+    expect(device.rows.has('class:1')).toBe(false);
+  });
+
+  it('another user never sees the saved copy, and sign-out clears it', async () => {
+    show('class:1', async () => 'user A’s class', { keep: 20 });
+    await tick();
+    hideAll();
+
+    await startCache('user-b');
+    expect(read('class:1').data).toBeUndefined();
+    await tick();
+    expect(device.rows.size).toBe(0); // user A's rows are gone from the device
+
+    show('class:2', async () => 'user B’s class', { keep: 20 });
+    await tick();
+    await clearCache();
+    expect(read('class:2').data).toBeUndefined();
+    expect(device.rows.size).toBe(0);
+  });
+});
+
+/** The app closing and opening again: memory gone, the device storage kept. */
+async function clearCacheMemoryOnly() {
+  const kept = [...device.rows.values()];
+  await clearCache();
+  for (const row of kept) device.rows.set(row.key, row);
+}

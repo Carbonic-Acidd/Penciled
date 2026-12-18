@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
+import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 
@@ -13,6 +14,8 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Phones type on the app's notebook keyboard (src/app/phone-keyboard.tsx); set here too, since the pad opens focused.
   const ownKeys = useMediaQuery(OWN_KEYS);
+  // Offline the note can be read (from the saved copy) but not changed: the change couldn't be saved.
+  const offline = !useOnline();
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -32,11 +35,19 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     setOpen(true);
   }
 
-  function close() {
-    // Flush a pending save rather than drop it.
-    if (status === 'saving') {
-      clearTimeout(timer.current);
-      void updateProfile({ scratch_pad: text });
+  async function close() {
+    clearTimeout(timer.current);
+    // Mid-typing: flush the pending save rather than drop it (the sheet closes at once).
+    if (status === 'saving') updateProfile({ scratch_pad: text }).catch(() => {});
+    // An earlier save failed: try once more, and ask before losing the text if it still can't be saved.
+    if (status === 'error') {
+      setStatus('saving');
+      try {
+        await updateProfile({ scratch_pad: text });
+      } catch {
+        setStatus('error');
+        if (!confirm('Your note couldn’t be saved. Close it anyway and lose the changes? (Copy them first to keep them.)')) return;
+      }
     }
     setOpen(false);
   }
@@ -49,7 +60,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
         <button type="button" className="side-link" disabled={!profile} onClick={openPad}><Icon name="note" />Scratch pad</button>
       )}
       {open && (
-        <Modal title="Scratch pad" onClose={close}>
+        <Modal title="Scratch pad" onClose={() => void close()}>
           <textarea
             className="scratch"
             aria-label="Scratch pad"
@@ -59,9 +70,10 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
             // Start typing after the existing note, not before it.
             onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
             value={text}
+            readOnly={offline}
             onChange={(e) => change(e.target.value)}
           />
-          <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved. Check your connection.' : 'Saved'}</p>
+          <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved. Check your connection.' : offline ? OFFLINE_EDIT : 'Saved'}</p>
         </Modal>
       )}
     </>
