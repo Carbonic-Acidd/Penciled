@@ -67,8 +67,9 @@ export function buildIcs(input: IcsInput): string {
   ];
 
   for (const cls of input.classes) {
-    const done = completedDates(cls.id, input.completions);
     for (const p of cls.class_patterns.filter((x) => x.kind === 'meeting')) {
+      // Completion is per meeting: only this pattern's meetings that were marked done.
+      const done = completedDates(cls.id, input.completions, p.start_time);
       const first = firstOccurrence(cls.start_date, p.weekdays);
       if (first > cls.end_date) continue;
       const until = utcStamp(zonedToUtc(addDays(cls.end_date, 1), '00:00', tz)); // inclusive of the last day

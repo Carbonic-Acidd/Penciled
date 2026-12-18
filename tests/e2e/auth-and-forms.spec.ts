@@ -91,3 +91,24 @@ test('coursework form: create, edit and delete an assignment', async ({ page }) 
     await cleanWork();
   }
 });
+
+test('color wheel: a double tap on "Save and use" saves the color once', async ({ page }) => {
+  const NAME = 'E2E Double Tap';
+  const clean = () => service.from('saved_colors').delete().eq('user_id', DEV_USER_ID).ilike('name', NAME);
+  await clean();
+  try {
+    await signIn(page);
+    await page.goto('/events/new');
+    await page.getByRole('button', { name: 'Choose a color' }).click();
+    await page.getByLabel('Name to save this color as').fill(NAME);
+    await page.getByRole('button', { name: 'Save and use' }).dblclick();
+    const swatch = page.getByRole('group', { name: 'Color' }).getByRole('button', { name: NAME });
+    await expect(swatch).toHaveAttribute('aria-pressed', 'true');
+    await expect(swatch).toHaveCount(1);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    const { data } = await service.from('saved_colors').select('id').eq('user_id', DEV_USER_ID).ilike('name', NAME);
+    expect(data).toHaveLength(1);
+  } finally {
+    await clean();
+  }
+});

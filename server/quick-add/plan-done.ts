@@ -1,5 +1,5 @@
 import type { QuickAddDonePlan, QuickAddParse } from '../../shared/quick-add.js';
-import { classOccurrences, eventOccurrences, type RecurringClass, type RecurringEvent } from '../../shared/recurrence.js';
+import { classOccurrences, eventOccurrences, type Occurrence, type RecurringClass, type RecurringEvent } from '../../shared/recurrence.js';
 import { addDays, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { Db } from '../supabase.js';
@@ -10,7 +10,7 @@ import { dateReadings, detectKind, isEmptyDoneTitle, normalizeWords, parseRule }
 export type CurrentClass = RecurringClass & { name: string };
 export type DoneCoursework = { id: string; title: string; kind: string; class_id: string; due_at: string; is_completed: boolean };
 export type DoneEvent = RecurringEvent & { title: string; is_completed: boolean };
-export type DoneCompletion = { class_id: string | null; event_id: string | null; occurrence_date: string };
+export type DoneCompletion = { class_id: string | null; event_id: string | null; occurrence_date: string; occurrence_time?: string | null };
 
 export type DoneInput = {
   /** What the parser understood (title, kind, and its date, which is only a hint here). */
@@ -79,6 +79,8 @@ export function chooseDone(input: DoneInput): Candidate {
   const pastTense = PAST.test(text);
   const dateBonus = (date: string) => (!dates.length ? 0 : date === dates[0] ? 3 : dates.includes(date) ? 1.5 : 0);
   const isDone = (id: string, date: string) => input.completions.some((x) => (x.class_id ?? x.event_id) === id && x.occurrence_date === date);
+  const meetingDone = (id: string, date: string, time: string) =>
+    input.completions.some((x) => x.class_id === id && x.occurrence_date === date && !!x.occurrence_time && x.occurrence_time.slice(0, 5) === time);
   // Words that name the class ("statics", "diff eq", "3500") aren't expected in a coursework or event title.
   const classWords = classes.flatMap((c) => tokens(c.name));
   const namesClass = (w: string) => classWords.some((c) => wordSimilarity(w, c) > 0);
@@ -159,18 +161,24 @@ export function chooseDone(input: DoneInput): Candidate {
     let score = 3 + (rank === 0 && !input.classTie ? 1 : 0) + (session ? 4 : 0) - unexplained(distinct);
     // "finished statics homework" is about the homework, not today's Statics class.
     if (kind !== 'event' && !session) score -= 3;
-    const add = (o: { date: string; startsAt: Date }, bonus: number) =>
-      found.push({ type: 'class', id: cls.id, title: cls.name, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: true, done: isDone(cls.id, o.date), score: score + bonus, full: true });
+    // A day said ("canceled Monday") means every meeting of the class that day; no day, just the meeting picked.
+    const add = (o: Occurrence, bonus: number, wholeDay: boolean) => {
+      const times = wholeDay ? classOccurrences(cls, o.date, o.date, tz).map((m) => m.time!) : [o.time!];
+      found.push({
+        type: 'class', id: cls.id, title: cls.name, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: true, times,
+        done: times.every((t) => meetingDone(cls.id, o.date, t)), score: score + bonus, full: true,
+      });
+    };
     if (dates.length) {
       for (const date of dates) {
         const o = classOccurrences(cls, date, date, tz)[0];
-        if (o) add(o, dateBonus(date));
+        if (o) add(o, dateBonus(date), true);
       }
     } else {
       // No day said: the next meeting that hasn't ended ("cancel my diff eq class"), or in the past tense the last one that started.
       const all = classOccurrences(cls, addDays(today, -7), addDays(today, 7), tz);
       const o = pastTense ? all.filter((x) => x.startsAt <= now).at(-1) : all.find((x) => x.endsAt > now);
-      if (o) add(o, 0);
+      if (o) add(o, 0, false);
     }
   });
 
@@ -302,7 +310,7 @@ export async function findDone(
     db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, is_completed').eq('user_id', userId)
       .lt('starts_at', zonedToUtc(addDays(to, 1), '00:00', tz).toISOString())
       .or(`repeat.eq.weekly,starts_at.gte."${zonedToUtc(addDays(from, -3), '00:00', tz).toISOString()}"`),
-    db.from('occurrence_completions').select('class_id, event_id, occurrence_date').eq('user_id', userId).gte('occurrence_date', from).lte('occurrence_date', to),
+    db.from('occurrence_completions').select('class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId).gte('occurrence_date', from).lte('occurrence_date', to),
   ]);
   for (const r of [coursework, events, completions]) if (r.error) throw r.error;
   return chooseDone({ ...args, coursework: coursework.data ?? [], events: events.data ?? [], completions: completions.data ?? [] });

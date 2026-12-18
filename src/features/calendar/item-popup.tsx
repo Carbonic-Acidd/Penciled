@@ -114,19 +114,12 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
       {error && <p className="error" role="alert">{error}</p>}
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
-        {item.type === 'class' ? (
-          // For a class the usual next step is its page (coursework, syllabus); marking a meeting done is rarer.
-          <button type="button" className="btn block done-btn primary" onClick={() => navigate(`/classes/${item.itemId}`)}><Icon name="book" />Open class</button>
-        ) : (
-          <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={locked} onClick={toggleDone}>
-            <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
-          </button>
-        )}
+        <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={locked} onClick={toggleDone}>
+          <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
+        </button>
         <div className="secondary">
           {item.type === 'class' && (
-            <button type="button" className="btn" disabled={locked} onClick={toggleDone}>
-              <Icon name="check" size={18} />{item.isCompleted ? 'Not done' : 'Mark done'}
-            </button>
+            <button type="button" className="btn" onClick={() => navigate(`/classes/${item.itemId}`)}><Icon name="book" size={18} />Open class</button>
           )}
           <button type="button" className="btn" disabled={locked} onClick={() => navigate(editPath)}><Icon name="edit" size={18} />Edit</button>
           {cw?.canvas_url && <a className="btn" href={cw.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}

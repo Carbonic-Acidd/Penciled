@@ -5,7 +5,7 @@ import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
-import { colorChoices, learnDefaults } from './learned-defaults.js';
+import { colorChoices, learnDefaults, matchSavedColor } from './learned-defaults.js';
 import { matchClass } from './match-class.js';
 import { parseRule, doneFallback } from './parse-rule.js';
 import { parseQuickAdd } from './parser.js';
@@ -105,8 +105,9 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
   const time = pick(parsed.time, learned.time, 'time', nextHour);
   const duration = pick(parsed.durationMinutes, learned.durationMinutes, 'duration', 60);
   const location = pick(parsed.location, learned.location, 'location', null);
-  // An exact same-name match wins; otherwise Gemini's pick from saved colors and similar past events.
-  const color = learned.color ?? parsed.color ?? null;
+  // An exact same-name match wins; then Gemini's pick from saved colors (by meaning) and similar past events.
+  // Only when Gemini didn't answer (off, or down: the rule parser never sets color), a saved color named in the title.
+  const color = learned.color ?? (parsed.color !== undefined ? parsed.color : matchSavedColor(parsed.title, saved ?? [])) ?? null;
   if (color) filled.push('color');
   const start = zonedToUtc(date, time, tz);
   const end = new Date(start.getTime() + duration * 60_000);
@@ -120,9 +121,9 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
 async function planDone(db: Db, userId: string, text: string, parsed: QuickAddParse, rule: QuickAddParse, everyClass: CurrentClass[], tz: string, today: string, now: Date): Promise<QuickAddDonePlan> {
   const pick = await findDone(db, userId, prepareDone(text, parsed, rule, everyClass, tz, now));
   if (pick.done) throw new HttpError(409, `${pick.title} is already done.`);
-  const { type, id, title, date, startsAt, perOccurrence } = pick;
+  const { type, id, title, date, startsAt, perOccurrence, times } = pick;
   const label = type === 'class' ? shortName(title) : title;
-  return { action: 'done', type, id, title, date, startsAt, perOccurrence, summary: summarize({ title: `Marked done: ${label}`, date }, today, tz) };
+  return { action: 'done', type, id, title, date, startsAt, perOccurrence, ...(times ? { times } : {}), summary: summarize({ title: `Marked done: ${label}`, date }, today, tz) };
 }
 
 /** A sentence queued offline is read as of when it was typed: up to a week back, never in the future. */
@@ -149,14 +150,25 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
 
   if (plan.action === 'done') {
     const { type, id, startsAt, perOccurrence } = plan;
+    let times: string[] | undefined;
     // Explicit user_id: a service client (token request) has no auth.uid() for the column default.
-    const { error } = perOccurrence
-      ? await db.from('occurrence_completions').insert({ user_id: userId, occurrence_date: date, ...(type === 'class' ? { class_id: id } : { event_id: id }) })
-      : await db.from(type === 'event' ? 'events' : 'coursework').update({ is_completed: true, completed_at: now.toISOString() }).eq('id', id).eq('user_id', userId);
-    if (error) throw error;
+    if (type === 'class') {
+      // One row per meeting; ones already done are left alone, and only the new ones come back for Undo.
+      const rows = (plan.times ?? []).map((t) => ({ user_id: userId, class_id: id, occurrence_date: date, occurrence_time: t }));
+      const { data, error } = await db.from('occurrence_completions')
+        .upsert(rows, { onConflict: 'class_id,event_id,occurrence_date,occurrence_time', ignoreDuplicates: true })
+        .select('occurrence_time');
+      if (error) throw error;
+      times = data.map((r) => r.occurrence_time!.slice(0, 5));
+    } else {
+      const { error } = perOccurrence
+        ? await db.from('occurrence_completions').insert({ user_id: userId, occurrence_date: date, event_id: id })
+        : await db.from(type === 'event' ? 'events' : 'coursework').update({ is_completed: true, completed_at: now.toISOString() }).eq('id', id).eq('user_id', userId);
+      if (error) throw error;
+    }
     const open = type === 'class' ? `class:${id}:${startsAt}` : type === 'event' ? `event:${id}:${date}` : `coursework:${id}`;
     const color = await itemColor(db, userId, type, id);
-    return finish(userId, push, { action: 'done', type, id, title, date, summary, filled: [], perOccurrence, color, url: `/?view=day&date=${date}&open=${open}` });
+    return finish(userId, push, { action: 'done', type, id, title, date, summary, filled: [], perOccurrence, ...(times ? { times } : {}), color, url: `/?view=day&date=${date}&open=${open}` });
   }
 
   const { type, filled } = plan;
