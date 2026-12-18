@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { Icon } from '../../components/icon';
-import { supabase } from '../../lib/supabase';
+import { ownWords } from '../../lib/own-words';
+import { Icon } from '../icon';
 import { backspace, currentWord, deleteWord, doubleSpacePeriod, insert, moveCaret, punctuate, replaceWord, wantsCaps, type Field } from './keyboard-text';
 import type { Lexicon } from './keyboard-words';
 
@@ -50,18 +50,28 @@ function slotStore() {
 }
 type SlotStore = ReturnType<typeof slotStore>;
 
+export type TypingField = HTMLInputElement | HTMLTextAreaElement;
+/** The key right of space: Add (quick add: only with text), return (a new line), or done (puts the keys away). */
+export type KeyAction = 'add' | 'return' | 'done';
+
 type Props = {
-  input: RefObject<HTMLTextAreaElement | null>;
+  input: RefObject<TypingField | null>;
   /** The field's new value, already written to the input (caret included); keep React's copy equal. */
   onText: (text: string) => void;
-  onAdd: (text: string) => void;
-  /** Absent without speech recognition in this browser. */
+  action?: KeyAction;
+  /** Add or done pressed, with the field's text. */
+  onAction?: (text: string) => void;
+  /** Absent without speech recognition in this browser (and in every field but quick add). */
   onMic?: () => void;
-  listening: boolean;
+  listening?: boolean;
+  /** Links, phone numbers and fields that turn off capitals or autocorrect: no automatic capitals, suggestions or fixes. */
+  plain?: boolean;
+  /** Opens on the 123 page and stays there (phone numbers). */
+  numbers?: boolean;
 };
 
 /**
- * Phone: the add sheet's own keyboard, a ruled notebook page with pencil-outlined keys (the field has inputMode="none",
+ * Phone: the app's own keyboard (the add sheet's, and every other text field's through src/app/phone-keyboard.tsx), a ruled notebook page with pencil-outlined keys (the field has inputMode="none",
  * so the system keyboard stays away). It types like the iPhone's: a key commits when its finger lifts, or as soon as the
  * next finger lands (so fast two-thumb typing never loses a letter); a finger can slide to the right key before lifting;
  * every point on the page belongs to its nearest key, and likely next letters get slightly bigger invisible targets.
@@ -72,19 +82,19 @@ type Props = {
  * Typing never re-renders the keys: touches are native listeners, and case, Shift and the press highlight are written
  * straight to the DOM. Only the suggestion bar and the sheet's own text state update per key.
  */
-export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, onAdd, onMic, listening }: Props) {
-  const [symbols, setSymbols] = useState(false);
+export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, action = 'add', onAction, onMic, listening = false, plain = false, numbers = false }: Props) {
+  const [symbols, setSymbols] = useState(numbers);
   const [store] = useState(slotStore);
   const box = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine | null>(null);
-  const latest = useRef({ onText, onAdd, onMic, listening });
+  const latest = useRef({ onText, action, onAction, onMic, listening, plain, numbers });
   useLayoutEffect(() => {
-    latest.current = { onText, onAdd, onMic, listening };
+    latest.current = { onText, action, onAction, onMic, listening, plain, numbers };
     engine.current?.refresh();
-  }, [onText, onAdd, onMic, listening]);
+  }, [onText, action, onAction, onMic, listening, plain, numbers]);
   useEffect(() => {
-    const e = keyboardEngine({ box: box.current!, bubble: bubble.current!, input, props: latest, setSymbols, store });
+    const e = keyboardEngine({ box: box.current!, bubble: bubble.current!, input, props: latest, setSymbols, store, symbols: latest.current.numbers });
     engine.current = e;
     let alive = true;
     // The word list is a big download, so it loads only now, on a phone with the sheet open; until then no suggestions.
@@ -100,7 +110,7 @@ export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, onAd
   return (
     <div className="sketch-keys" ref={box} role="group" aria-label="Keyboard">
       <SuggestionBar store={store} />
-      <Keys symbols={symbols} hasMic={!!onMic} listening={listening} />
+      <Keys symbols={symbols} hasMic={!!onMic} listening={listening} action={action} />
       <div className="key-preview" ref={bubble} aria-hidden />
     </div>
   );
@@ -123,7 +133,7 @@ const SuggestionBar = memo(function SuggestionBar({ store }: { store: SlotStore 
 });
 
 /** The keys themselves: rendered when the page (letters, symbols) or the mic changes, never while typing. */
-const Keys = memo(function Keys({ symbols, hasMic, listening }: { symbols: boolean; hasMic: boolean; listening: boolean }) {
+const Keys = memo(function Keys({ symbols, hasMic, listening, action }: { symbols: boolean; hasMic: boolean; listening: boolean; action: KeyAction }) {
   const rows = symbols ? SYMBOLS : LETTERS;
   const keys = (row: string, inset = false) => [...row].map((c, i) => (
     <button
@@ -151,28 +161,23 @@ const Keys = memo(function Keys({ symbols, hasMic, listening }: { symbols: boole
         {hasMic && <button type="button" className={`key special${listening ? ' on' : ''}`} data-k="mic" aria-label={listening ? 'Done speaking' : 'Speak'}><Icon name="mic" size={20} /></button>}
         <button type="button" className="key space" data-k="space" aria-label="Space">space</button>
         {/* aria-disabled rather than disabled, so a tap on it still lands on the keyboard (and keeps the field's focus). */}
-        <button type="button" className="key add" data-k="add" aria-label="Add" aria-disabled="true">Add<Icon name="up" size={17} /></button>
+        {action === 'add'
+          ? <button type="button" className="key add" data-k="add" aria-label="Add" aria-disabled="true">Add<Icon name="up" size={17} /></button>
+          : <button type="button" className="key special action" data-k="add" aria-label={action === 'return' ? 'Return' : 'Done'}>{action}</button>}
       </div>
     </>
   );
 });
 
-/** The word module and a lexicon with the user's own words (class names, recent event titles); null if it can't load. */
-async function loadWords(): Promise<{ words: Words; lex: Lexicon } | null> {
-  const [words, own] = await Promise.all([import('./keyboard-words').catch(() => null), ownWords()]);
-  return words && { words, lex: words.makeLexicon(own) };
-}
-
-async function ownWords(): Promise<string[]> {
-  try {
-    const [classes, events] = await Promise.all([
-      supabase.from('classes').select('name'),
-      supabase.from('events').select('title').order('created_at', { ascending: false }).limit(200),
-    ]);
-    return [...(classes.data ?? []).map((c) => c.name), ...(events.data ?? []).map((e) => e.title)];
-  } catch {
-    return [];
+/** The word module and a lexicon with the user's own words (class names, recent event titles); null if it can't load.
+ * Shared by every field for a minute, so going from field to field doesn't load it again (and kept words carry over). */
+let loaded: { at: number; words: Promise<{ words: Words; lex: Lexicon } | null> } | null = null;
+function loadWords(): Promise<{ words: Words; lex: Lexicon } | null> {
+  if (!loaded || performance.now() - loaded.at > 60_000) {
+    const words = Promise.all([import('./keyboard-words').catch(() => null), ownWords()]).then(([w, own]) => w && { words: w, lex: w.makeLexicon(own) });
+    loaded = { at: performance.now(), words };
   }
+  return loaded.words;
 }
 
 /** The word before the one at `from`, unless a sentence ends between them. */
@@ -196,13 +201,14 @@ type Press = {
 };
 type Engine = ReturnType<typeof keyboardEngine>;
 
-function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
+function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols: startSymbols }: {
   box: HTMLDivElement;
   bubble: HTMLDivElement;
-  input: RefObject<HTMLTextAreaElement | null>;
+  input: RefObject<TypingField | null>;
   props: RefObject<Omit<Props, 'input'>>;
   setSymbols: (on: boolean) => void;
   store: SlotStore;
+  symbols: boolean;
 }) {
   let keys: Key[] = [];
   let slots: Key[] = [];
@@ -217,7 +223,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
   // Shift tapped off while it was on by itself: the next letter stays small.
   let autoOff = false;
   let lastShiftTap = -Infinity;
-  let symbols = false;
+  let symbols = startSymbols;
   let symbolTyped = false;
   let words: Words | null = null;
   let lex: Lexicon | null = null;
@@ -231,7 +237,8 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
   let odds = { prefix: '\0', map: new Map<string, number>() };
   const timers: number[] = [];
 
-  const listening = () => props.current.listening;
+  const listening = () => !!props.current.listening;
+  const plain = () => !!props.current.plain;
   const field = (): Field | null => {
     const el = input.current;
     if (!el) return null;
@@ -239,7 +246,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
     return { value: v, start: el.selectionStart ?? v.length, end: el.selectionEnd ?? v.length };
   };
   const held = () => [...presses.values()].some((p) => p.key.kind === 'shift');
-  const capsFor = (f: Field | null) => !symbols && (shift !== 'off' || held() || (!autoOff && !!f && wantsCaps(f)));
+  const capsFor = (f: Field | null) => !symbols && (shift !== 'off' || held() || (!plain() && !autoOff && !!f && wantsCaps(f)));
 
   function measure() {
     const o = box.getBoundingClientRect();
@@ -291,7 +298,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
     const hit = bar?.best && store.get()[Number(bar.best.ch)] ? bar : nearest(keys);
     const near = hit.near;
     let best = hit.best;
-    if (!best?.letter || near < -7 || !lex) return best;
+    if (!best?.letter || near < -7 || !lex || plain()) return best;
     const f = field();
     const map = f ? oddsFor(currentWord(f).word.toLowerCase()) : null;
     if (!map?.size) return best;
@@ -353,7 +360,8 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
     if (!el) return;
     if (document.activeElement !== el) el.focus({ preventScroll: true });
     const changed = el.value !== f.value;
-    if (changed) el.value = f.value;
+    // Through the element's own setter, so React still sees the change when told with an input event (phone-keyboard.tsx).
+    if (changed) Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set?.call(el, f.value);
     el.setSelectionRange(f.start, f.end);
     written = f.value;
     undo = null;
@@ -365,7 +373,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
 
   /** Case, Shift, caret mode and the Add key, as attributes React never renders (so its renders can't undo them). */
   function show(f: Field | null) {
-    const next = { caps: capsFor(f), lock: shift === 'lock', add: !!f?.value.trim(), caret: [...presses.values()].some((p) => p.caret) };
+    const next = { caps: capsFor(f), lock: shift === 'lock', add: props.current.action !== 'add' || !!f?.value.trim(), caret: [...presses.values()].some((p) => p.caret) };
     if (next.caps !== shown.caps) box.toggleAttribute('data-caps', next.caps);
     if (next.lock !== shown.lock) box.toggleAttribute('data-lock', next.lock);
     if (next.caret !== shown.caret) box.toggleAttribute('data-caret', next.caret);
@@ -396,7 +404,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
   }
 
   function suggestions(f: Field): Slots {
-    if (!words || !lex || f.start !== f.end || listening()) return NO_SLOTS;
+    if (!words || !lex || f.start !== f.end || listening() || plain()) return NO_SLOTS;
     const { word, from } = currentWord(f);
     const prev = prevWord(f.value, from);
     const fix = word ? words.autocorrect(lex, word, prev) : null;
@@ -411,7 +419,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
 
   /** The current word's autocorrect, applied before Space or punctuation ends it. */
   function corrected(f: Field): { f: Field; fix: { from: number; typed: string; fixed: string } | null } {
-    if (!words || !lex || f.start !== f.end) return { f, fix: null };
+    if (!words || !lex || f.start !== f.end || plain()) return { f, fix: null };
     const { word, from } = currentWord(f);
     const fixed = word ? words.autocorrect(lex, word, prevWord(f.value, from)) : null;
     if (!fixed || fixed === word) return { f, fix: null };
@@ -447,11 +455,22 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
     if (!f || listening()) return;
     const { f: g, fix } = corrected(f);
     const spaced = insert(g, ' ');
-    const next = doubleSpacePeriod(spaced) ?? spaced;
+    const next = (!plain() && doubleSpacePeriod(spaced)) || spaced;
     autoOff = false;
     write(next);
     if (fix) undo = { ...fix, value: next.value, at: next.start };
-    if (symbols && symbolTyped) toLetters();
+    if (symbols && symbolTyped && !props.current.numbers) toLetters();
+  }
+
+  /** Return: a new line, after the word's autocorrect (as Space does). */
+  function typeReturn() {
+    const f = field();
+    if (!f || listening()) return;
+    const { f: g, fix } = corrected(f);
+    const next = insert(g, '\n');
+    autoOff = false;
+    write(next);
+    if (fix) undo = { ...fix, value: next.value, at: next.start };
   }
 
   /** One Delete step (a word at a time once held long enough); false when there was nothing to delete. */
@@ -524,8 +543,10 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
       case 'slot': return p.slot && pickSlot(p.slot);
       case 'mic': return props.current.onMic?.();
       case 'add': {
+        const { action = 'add', onAction } = props.current;
+        if (action === 'return') return typeReturn();
         const v = input.current?.value ?? '';
-        return v.trim() ? props.current.onAdd(v) : undefined;
+        return action === 'done' || v.trim() ? onAction?.(v) : undefined;
       }
       case 'shift': return show(field());
     }
@@ -563,7 +584,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
       commit(p);
       rolled = true;
     }
-    if (!rolled && !presses.size && (stale || now - measuredAt > 1000)) measure();
+    if (!rolled && !presses.size && (stale || moving > 0 || now - measuredAt > 1000)) measure();
     const key = pick(e.clientX, e.clientY);
     if (!key) return;
     if (listening() && key.kind !== 'mic' && key.kind !== 'add') return;
@@ -658,6 +679,25 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
   const markStale = () => {
     stale = true;
   };
+  // The keys, or a sheet around them, sliding in: they move without resizing, so every touch measures them again until
+  // it settles (a tap mid-slide lands where the key is drawn at that moment).
+  let moving = 0;
+  const watched = new WeakSet<Animation>();
+  const watch = (a: Animation) => {
+    const t = (a.effect as KeyframeEffect | null)?.target;
+    if (watched.has(a) || !t?.contains(box) || a.playState === 'finished') return;
+    watched.add(a);
+    moving++;
+    stale = true;
+    const end = () => {
+      moving--;
+      stale = true;
+    };
+    a.finished.then(end, end);
+  };
+  const onAnimate = (e: Event) => {
+    if (e.target instanceof Element && e.target.contains(box)) e.target.getAnimations().forEach(watch);
+  };
   const onVisibility = () => document.hidden && cancelAll();
   const onSelection = () => document.activeElement === input.current && !presses.size && schedule();
   const field0 = input.current;
@@ -673,6 +713,9 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
   box.addEventListener('click', onClick);
   document.addEventListener('selectionchange', onSelection);
   document.addEventListener('visibilitychange', onVisibility);
+  document.addEventListener('animationstart', onAnimate);
+  document.addEventListener('transitionrun', onAnimate);
+  document.getAnimations?.().forEach(watch);
   field0?.addEventListener('input', schedule);
   window.addEventListener('resize', markStale);
   visualViewport?.addEventListener('resize', markStale);
@@ -714,6 +757,8 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store }: {
       box.removeEventListener('click', onClick);
       document.removeEventListener('selectionchange', onSelection);
       document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('animationstart', onAnimate);
+      document.removeEventListener('transitionrun', onAnimate);
       field0?.removeEventListener('input', schedule);
       window.removeEventListener('resize', markStale);
       visualViewport?.removeEventListener('resize', markStale);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { QuickAddResult } from '../../../shared/quick-add';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
+import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
 import { Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
@@ -9,10 +10,9 @@ import { eraseItem } from '../../lib/erase';
 import { itemElements, landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
-import { useMediaQuery } from '../../lib/use-media-query';
+import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
-import { SketchKeyboard } from './sketch-keyboard';
 import { VoiceLine } from './voice-line';
 
 type SpeechResults = { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } };
@@ -76,7 +76,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const fab = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   // Phones type on the sheet's own notebook keyboard instead of the system one.
-  const ownKeys = useMediaQuery('(max-width: 759px) and (pointer: coarse)');
+  const ownKeys = useMediaQuery(OWN_KEYS);
   // Phone: the sheet's × carries it back down and lands as the + before the sheet goes (fab-morph.ts).
   const shut = useCallback(() => {
     if (!fab.current) return setOpen(false);
@@ -264,6 +264,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               className="add-input"
               rows={1}
               inputMode={ownKeys ? 'none' : undefined}
+              // Has its keyboard in the sheet; the app-wide one (phone-keyboard.tsx) leaves it alone.
+              data-keys="own"
               aria-label="Quick add"
               placeholder={listening ? 'Listening…' : 'Lunch with Sam Fri at noon'}
               readOnly={listening}
@@ -309,7 +311,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
             )}
           </div>
           {ownKeys && (
-            <SketchKeyboard input={input} onText={typed} onAdd={addTyped} onMic={Speech && toggleMic} listening={listening} />
+            <SketchKeyboard input={input} onText={typed} action="add" onAction={addTyped} onMic={Speech && toggleMic} listening={listening} />
           )}
           <div className="add-manual">
             <Link to={`/events/new${dateQuery}`} className="btn"><Icon name="calendar" size={18} />Event</Link>

@@ -946,7 +946,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
   /* The notebook keyboard (sketch-keyboard.tsx) runs to the sheet's edges, below the sentence. */
   .own-keys .add-form .in-field { display: none; }
   .own-keys .add-form.pencil-line:has(.add-clear)::after { right: 100px; }
-  .own-keys .sketch-keys { order: 2; }
+  .own-keys .sketch-keys { order: 2; margin: 12px -16px calc(-10px - env(safe-area-inset-bottom)); }
   /* The suggestion bar takes the hint's place (errors still show). */
   .own-keys .add-hint:not(.error) { display: none; }
 }
@@ -958,7 +958,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
   --key-drop: 1px 2px 0 rgb(94 93 88 / 0.35);
   --ease-key: 140ms ease-out;
   position: relative; display: flex; flex-direction: column;
-  margin: 12px -16px calc(-10px - env(safe-area-inset-bottom));
   padding: 3px 5px calc(9px + env(safe-area-inset-bottom));
   background-color: var(--paper);
   background-image: linear-gradient(90deg, transparent 21px, var(--eraser) 21px 22.5px, transparent 22.5px), repeating-linear-gradient(transparent 0 52px, color-mix(in srgb, var(--ink) 12%, transparent) 52px 53px);
@@ -1009,6 +1008,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .sketch-keys .add { flex: 2.3 1 0; color: var(--on-accent); font-size: var(--text-sm); font-weight: 800; }
 .sketch-keys .add::before { border: var(--line) solid var(--outline); background: var(--accent); box-shadow: 0 2px 0 var(--outline); }
 .sketch-keys .add[aria-disabled='true'] { color: var(--ink-faint); }
+.sketch-keys .action { flex: 2.3 1 0; }
 .sketch-keys .add[aria-disabled='true']::before { background: color-mix(in srgb, var(--sheet-2) 95%, transparent); border-color: var(--ink-soft); box-shadow: var(--key-drop); }
 .sketch-keys[data-caps] .key.letter { text-transform: uppercase; }
 .sketch-keys .key.on, .sketch-keys[data-caps] .key.shift, .sketch-keys .key.pressed { color: var(--on-accent); }
@@ -1064,6 +1064,17 @@ button.agenda-date { min-height: 32px; align-items: center; }
 /* Focus draws the pad's margin rule instead of a box around the page. */
 .scratch:focus { outline: none; box-shadow: inset var(--line) 0 0 var(--focus); }
 .save-state { margin: 6px 2px 0; text-align: right; font-size: var(--text-xs); color: var(--ink-faint); }
+
+/* Every other phone text field (src/app/phone-keyboard.tsx): the same keyboard docked at the bottom, over the tab bar.
+   The page gets its height as room at the end and sheets sit right on top of it, so the field can always scroll above
+   the keys; the scratch pad shortens to fit between the sheet's head and the keys. */
+.phone-keys { position: fixed; z-index: 65; left: 0; right: 0; bottom: 0; box-shadow: 0 -1px 0 var(--rule), 0 -6px 16px rgb(37 37 35 / 0.12); animation: keys-rise 180ms var(--ease); }
+@keyframes keys-rise { from { transform: translateY(100%); } }
+:root[data-sketch-keys] body { padding-bottom: var(--keys-h, 0px); }
+:root[data-sketch-keys] .modal-backdrop { bottom: var(--keys-h, 0px); }
+:root[data-sketch-keys] .modal { max-height: calc(100% - 12px); padding-bottom: 14px; }
+:root[data-sketch-keys] .scratch { min-height: min(42dvh, calc(100dvh - var(--keys-h, 0px) - 190px)); }
+@media (prefers-reduced-motion: reduce) { .phone-keys { animation: none; } }
 
 /* === section: inbox (owner: inbox + quick add) === */
 .inbox-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: -2px 0 6px; }
