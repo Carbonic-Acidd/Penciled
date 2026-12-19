@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stripTrigger } from '../../shared/quick-add.js';
 import { dateReadings, doneCue, isDoneSentence, isEmptyDoneTitle, normalizeWords, parseRule, doneFallback } from './parse-rule.js';
 
@@ -16,6 +16,18 @@ describe('stripTrigger', () => {
 });
 
 describe('parseRule', () => {
+  it('a bare weekday said on that weekday is today, morning or evening; with "next" or a time gone by, next week', () => {
+    // chrono also reads the system clock, so it's set to the same moment.
+    const at = (iso: string) => (vi.useFakeTimers({ now: new Date(iso), toFake: ['Date'] }), new Date());
+    const satMorning = at('2026-12-19T12:00:00Z'); // Saturday 7am in New York
+    expect(parseRule('Skip day party saturday', satMorning, NY, { asAdd: true })).toMatchObject({ date: '2026-12-19', time: null });
+    const satEvening = at('2026-12-19T23:00:00Z'); // Saturday 6pm in New York
+    expect(parseRule('Skip day party saturday', satEvening, NY, { asAdd: true })).toMatchObject({ date: '2026-12-19', time: null });
+    expect(parseRule('Skip day party next saturday', satEvening, NY, { asAdd: true }).date).not.toBe('2026-12-19');
+    expect(parseRule('Brunch saturday 10am', satEvening, NY)).toMatchObject({ date: '2026-12-26', time: '10:00' });
+    expect(parseRule('Movie friday', satEvening, NY)).toMatchObject({ date: '2026-12-25' });
+  });
+  afterEach(() => void vi.useRealTimers());
   it('keeps "Generate" in the title (it is a club name)', () => {
     expect(parseRule('Generate club meeting Wednesday 7pm in Curry', now, NY)).toEqual({
       intent: 'add', title: 'Generate club meeting', kind: 'event', date: '2026-12-16', time: '19:00', durationMinutes: null, location: 'Curry',

@@ -261,6 +261,12 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
     const s = result.start;
     // A bare day of the month means the next one on or after today ("party on the 7th" said on the 17th: Jan 7).
     date = isDayOnly(s) ? (dayOfMonthReadings(s.get('day')!, utcToZoned(now, tz).date).filter((d) => d >= utcToZoned(now, tz).date).sort()[0] ?? isoOf(s)) : isoOf(s);
+    // A bare weekday with no time said on that weekday is today ("party saturday" on a Saturday afternoon), not next
+    // week: forwardDate skips it once chrono's implied noon has passed.
+    if (s.isCertain('weekday') && !s.isCertain('day') && !s.isCertain('hour') && !/\b(?:last|past|previous|next)\b/i.test(result.text)) {
+      const today = utcToZoned(now, tz).date;
+      date = addDays(today, (s.get('weekday')! - weekdayOf(today) + 7) % 7);
+    }
     if (s.isCertain('hour')) time = `${pad(s.get('hour')!)}:${pad(s.get('minute') ?? 0)}`;
     remaining = rest.slice(0, result.index) + ' ' + rest.slice(result.index + result.text.length);
   }
