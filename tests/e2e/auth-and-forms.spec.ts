@@ -33,6 +33,11 @@ test('login: a wrong password is refused, a new account signs up, sign out retur
     await expect(page.locator('.month')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Create an account' }).click();
+    // The words roll in instead of snapping (the old copy is aria-hidden, so the name is only the new words), and the
+    // old copy is gone once the roll lands. Only the end state is checked: the roll itself is shorter than a slow CI frame.
+    await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
+    await expect(page.locator('.login-sheet .btn .roll-in')).toHaveText('Create account');
+    await expect(page.locator('.roll-out')).toHaveCount(0);
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password').fill('password123');
     await page.getByRole('button', { name: 'Create account' }).click();

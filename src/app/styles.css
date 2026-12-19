@@ -1489,6 +1489,17 @@ code, .secret {
 .login-sheet .btn { width: 100%; margin-top: 6px; min-height: 52px; font-size: var(--text-base); }
 .login .switch { margin: 14px 0 0; text-align: center; font-size: var(--text-md); }
 .login .switch .text-button { min-height: 44px; padding: 0 6px; border-radius: var(--r-chip); }
+/* Switching Sign in ↔ Create account: the words that change roll (the old slide up and fade, the new rise in from below)
+   instead of snapping, so the button reads as the same button with a new job. Nothing moves the layout: the old copy sits
+   in the same grid cell and the width follows the new words. Reduced motion: the base rule shortens it to an instant swap. */
+.roll { display: inline-grid; }
+.roll > * { grid-area: 1 / 1; }
+.roll.rolling { clip-path: inset(-0.2em -100vmax); } /* clipped above and below only: longer old words still show whole */
+.roll-in { animation: roll-in var(--dur-slow) var(--ease) both; }
+.roll:not(.rolling) > .roll-in { animation: none; } /* first paint: no roll */
+.roll-out { animation: roll-out var(--dur) var(--ease) forwards; justify-self: center; white-space: nowrap; pointer-events: none; }
+@keyframes roll-in { from { transform: translateY(70%); opacity: 0; } }
+@keyframes roll-out { to { transform: translateY(-70%); opacity: 0; } }
 
 /* === section: classes (owner: classes + forms) === */
 .list .done .row-title { text-decoration: line-through; text-decoration-thickness: 1.5px; }
