@@ -70,7 +70,8 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
 
   Changes to environment variables need a redeploy.
 - **Supabase** project `uhvvnmbjmrhyurefjyek`.
-  - After adding a migration, apply it with `npx supabase db push --remote`. Never add `--include-seed`: that would put the test accounts in production.
+  - Migrations apply themselves: a production build runs `scripts/migrate-production.mjs` (`supabase db push`) before `vite build`, so a merged migration reaches the database before the code that needs it. If the push fails, the build fails and the last deploy stays live. It needs `SUPABASE_DB_URL` in Vercel (Production only): Supabase → Connect → **Session pooler** URI with the database password filled in (the direct connection is IPv6 only, and Vercel's build machines can't reach it). Production builds fail until it's set.
+  - By hand, if ever needed: `npx supabase db push --remote`. Never add `--include-seed`: that would put the test accounts in production.
   - Site URL is the live URL. Sign-ups are open and "Confirm email" is off.
 - **Cron:** `vercel.json` runs `/api/cron/canvas-sync` daily, and Vercel sends `CRON_SECRET` with it. The daily database activity should also keep the free Supabase project from pausing.
 
