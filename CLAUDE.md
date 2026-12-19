@@ -1,6 +1,6 @@
 # Penciled
 
-Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments, quizzes, exams, projects) and events in month/week/day views, with Canvas sync, syllabus reading, voice/text quick add, and an ICS subscription feed. Full requirements: `PRD.md` — read it before building a feature. How it runs, local setup and production: `README.md`. Past design choices: `DECISIONS.md`.
+Minimal student calendar PWA (phone + laptop). Classes, coursework (assignments, quizzes, exams, projects) and events in month/week/day views, with Canvas sync, syllabus reading, voice/text quick add, and an ICS subscription feed. Full requirements: `PRD.md` — read it before building a feature. How it runs, local setup and production: `docs/development.md`. Past design choices: `DECISIONS.md`.
 
 Live at https://penciledd.vercel.app (Vercel builds every push to `main`).
 
@@ -32,7 +32,7 @@ Live at https://penciledd.vercel.app (Vercel builds every push to `main`).
 
 ## Run it
 
-Needs Node 22 and Docker. Full setup and production notes: `README.md`.
+Needs Node 22 and Docker. Full setup and production notes: `docs/development.md`.
 
 ```sh
 npm ci

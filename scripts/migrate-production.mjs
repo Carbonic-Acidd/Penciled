@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 export function migrateArgs(env) {
   if (env.VERCEL_ENV !== 'production') return null;
   if (!env.SUPABASE_DB_URL) {
-    throw new Error('SUPABASE_DB_URL is not set in Vercel (Production). Use the Session pooler connection string; see README.');
+    throw new Error('SUPABASE_DB_URL is not set in Vercel (Production). Use the Session pooler connection string; see docs/development.md.');
   }
   // Never --include-seed: that would put the test accounts in production.
   return ['supabase', 'db', 'push', `--remote=${env.SUPABASE_DB_URL}`, '--yes'];
