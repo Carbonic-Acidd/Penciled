@@ -30,9 +30,24 @@ test('login: a wrong password is refused, a new account signs up, sign out retur
     await page.getByLabel('Password').fill('wrong-password');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
+
+    // The default layout's tabs move with the arrow keys (a tablist); switching clears the error.
+    const signInTab = page.getByRole('tab', { name: 'Sign in' });
+    if (await signInTab.count()) {
+      await signInTab.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('tab', { name: 'New account' })).toBeFocused();
+      await expect(page.getByRole('tab', { name: 'New account' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await page.keyboard.press('Home');
+      await expect(signInTab).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    }
     await expect(page.locator('.month')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Create an account' }).click();
+    // The default sign-in layout (login-variant.ts) switches with a tab; the others with a link under the card.
+    await page.getByRole('tab', { name: 'New account' }).or(page.getByRole('button', { name: 'Create an account' })).click();
+    await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible();
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password').fill('password123');
     await page.getByRole('button', { name: 'Create account' }).click();

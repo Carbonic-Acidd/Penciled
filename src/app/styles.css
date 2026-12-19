@@ -197,7 +197,8 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 /* Pencil underline: a hand-drawn yellow stroke under whatever is active. It draws itself left to right. */
 .pencil-line { position: relative; }
 .pencil-line::after,
-.seg button[aria-pressed='true']::after {
+.seg button[aria-pressed='true']::after,
+.seg button[aria-selected='true']::after {
   content: ''; position: absolute; left: 10%; right: 10%; bottom: 3px; height: 7px;
   background: var(--accent);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' preserveAspectRatio='none'%3E%3Cpath d='M2 5.2C18 3.4 30 6.4 48 4.6S82 2.6 98 4.2' fill='none' stroke='black' stroke-width='3.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
@@ -221,7 +222,7 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
   transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 @media (hover: hover) { .seg button:hover { color: var(--ink); } }
-.seg button[aria-pressed='true'] { background: var(--sheet); color: var(--ink); font-weight: 800; box-shadow: 0 1px 2px rgb(52 52 52 / 0.12); }
+.seg button[aria-pressed='true'], .seg button[aria-selected='true'] { background: var(--sheet); color: var(--ink); font-weight: 800; box-shadow: 0 1px 2px rgb(52 52 52 / 0.12); }
 .seg.full { display: flex; }
 .seg.full button { flex: 1; min-height: 38px; }
 
@@ -1468,6 +1469,56 @@ code, .secret {
 .login-sheet .btn { width: 100%; margin-top: 6px; min-height: 52px; font-size: var(--text-base); }
 .login .switch { margin: 14px 0 0; text-align: center; font-size: var(--text-md); }
 .login .switch .text-button { min-height: 44px; padding: 0 6px; border-radius: var(--r-chip); }
+
+/* Layouts on trial (src/features/auth/login-variant.ts picks one; data-login on .login-wrap). Classic is the rules above. */
+.login-heading { margin: 0 0 18px; font-size: var(--text-xl); color: var(--ink); }
+.login-heading .pencil-line { display: inline-block; padding-bottom: 4px; }
+.login-heading .pencil-line::after { left: -2px; right: -2px; bottom: -1px; }
+
+/* Tabs: the two ways in sit on top of the card, the chosen one underlined in pencil, so a new student sees "New account" first. */
+.login-tabs { margin: -8px -6px 20px; }
+.login-tabs button { min-height: 44px; font-size: var(--text-md); white-space: nowrap; }
+[data-login='tabs'] .login-sheet { padding-top: 20px; }
+
+/* Split: a laptop gets two columns, the lockup and what Penciled does beside the form; a phone keeps one column and reads
+   the three points under it. */
+.login-points { list-style: none; margin: 26px 0 0; padding: 0; display: grid; gap: 14px; }
+.login-points li { display: flex; align-items: flex-start; gap: 12px; color: var(--ink-soft); font-size: var(--text-md); line-height: 1.4; }
+.login-points strong { display: block; color: var(--ink); font-weight: 800; }
+.login-point-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent-soft); color: var(--ink); }
+[data-login='split'] .login-points { padding: 0 4px; }
+@media (min-width: 900px) {
+  [data-login='split'] .login {
+    max-width: 880px; display: grid; grid-template-columns: 1fr 380px; column-gap: 64px; align-items: center;
+    grid-template-areas: 'intro sheet' 'points sheet' 'points switch';
+  }
+  [data-login='split'] .login-intro { grid-area: intro; align-self: end; }
+  [data-login='split'] .login-sheet { grid-area: sheet; align-self: end; }
+  [data-login='split'] .switch { grid-area: switch; align-self: start; }
+  [data-login='split'] .login-points { grid-area: points; align-self: start; padding: 0; margin-top: 30px; }
+  [data-login='split'] .login-brand { margin: 0 0 16px -6px; }
+  [data-login='split'] .login .tagline { text-align: left; font-size: var(--text-lg); max-width: 30ch; margin: 0; }
+  [data-login='split'] .login-lockup .display { font-size: 3.75rem; }
+}
+
+/* Notebook: a page with the eraser-pink margin line; the fields are the page's lines to write on, highlighted in pencil when
+   focused. The underline keeps the inputs' 3:1 edge. */
+[data-login='notebook'] .login-sheet {
+  position: relative; overflow: hidden; padding: 24px 22px 22px 46px; border-radius: 6px var(--r-sheet) var(--r-sheet) 6px;
+  background: var(--sheet);
+}
+[data-login='notebook'] .login-sheet::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 30px; width: 2px; background: var(--eraser); opacity: 0.7;
+}
+[data-login='notebook'] .login-sheet label input {
+  min-height: 44px; padding: 8px 2px; margin-top: 2px; background: transparent; border: none; border-radius: 0;
+  border-bottom: 2px solid color-mix(in srgb, var(--graphite) 85%, var(--ink));
+}
+[data-login='notebook'] .login-sheet label input:focus {
+  outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 2px; border-bottom-color: var(--ink); box-shadow: none;
+  background: linear-gradient(to top, var(--accent-soft) 0 45%, transparent 45%);
+}
+[data-login='notebook'] .login-sheet .btn { margin-top: 10px; }
 
 /* === section: classes (owner: classes + forms) === */
 .list .done .row-title { text-decoration: line-through; text-decoration-thickness: 1.5px; }

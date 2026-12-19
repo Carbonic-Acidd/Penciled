@@ -114,7 +114,13 @@ test('screenshots of the main screens', async ({ page }, info) => {
     },
   ]);
   page.on('dialog', (d) => void d.accept());
-  await page.goto('/');
+  // The sign-in screen in each layout on trial (login-variant.ts); `?login=` at the end forgets the choice again.
+  for (const variant of ['tabs', 'split', 'notebook', 'classic']) {
+    await page.goto(`/?login=${variant}`);
+    await expect(page.getByLabel('Email')).toBeVisible();
+    await page.screenshot({ path: `${DIR}/${info.project.name}-login-${variant}.png`, animations: 'disabled' });
+  }
+  await page.goto('/?login=');
   await page.getByLabel('Email').fill('dev@penciled.local');
   await page.getByLabel('Password').fill('password123');
   await page.getByRole('button', { name: 'Sign in' }).click();
