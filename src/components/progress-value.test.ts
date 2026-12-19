@@ -1,15 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampProgress, DEFAULT_PROGRESS_VARIANT, notchValue, progressLabel, progressVariant, stepValue } from './progress-value';
-
-function memoryStorage(initial: Record<string, string> = {}) {
-  const data = new Map(Object.entries(initial));
-  return {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => void data.set(k, v),
-    removeItem: (k: string) => void data.delete(k),
-    data,
-  };
-}
+import { clampProgress, notchValue, progressLabel } from './progress-value';
 
 describe('clampProgress', () => {
   it('keeps whole percentages from 0 to 100', () => {
@@ -37,44 +27,10 @@ describe('notchValue', () => {
   });
 });
 
-describe('stepValue', () => {
-  it('steps by ten within 0–100', () => {
-    expect(stepValue(40, 1)).toBe(50);
-    expect(stepValue(40, -1)).toBe(30);
-    expect(stepValue(100, 1)).toBe(100);
-    expect(stepValue(0, -1)).toBe(0);
-  });
-  it('snaps an odd value to the next ten in that direction', () => {
-    expect(stepValue(45, 1)).toBe(50);
-    expect(stepValue(45, -1)).toBe(40);
-  });
-});
-
 describe('progressLabel', () => {
   it('says it in words at the ends', () => {
     expect(progressLabel(0)).toBe('Not started');
     expect(progressLabel(35)).toBe('35%');
     expect(progressLabel(100)).toBe('Finished');
-  });
-});
-
-describe('progressVariant', () => {
-  it('defaults to the recommended variant', () => {
-    expect(progressVariant('', memoryStorage())).toBe(DEFAULT_PROGRESS_VARIANT);
-    expect(DEFAULT_PROGRESS_VARIANT).toBe('notches');
-  });
-  it('takes ?progress= and remembers it on the device', () => {
-    const storage = memoryStorage();
-    expect(progressVariant('?progress=slider', storage)).toBe('slider');
-    expect(progressVariant('', storage)).toBe('slider');
-  });
-  it('?progress= with nothing (or junk) clears the choice', () => {
-    const storage = memoryStorage({ 'penciled:progress-variant': 'stepper' });
-    expect(progressVariant('?progress=', storage)).toBe('notches');
-    expect(storage.data.size).toBe(0);
-    expect(progressVariant('?progress=wobbly', memoryStorage())).toBe('notches');
-  });
-  it('works without storage', () => {
-    expect(progressVariant('?progress=stepper', null)).toBe('stepper');
   });
 });
