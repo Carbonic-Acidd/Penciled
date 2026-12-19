@@ -1282,8 +1282,15 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .saved-color .color-dot { width: 26px; height: 26px; }
 .saved-color-remove { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; }
 .saved-color-remove:hover { background: var(--sheet-2); color: var(--danger); }
-/* Canvas: not connected, a line on what it brings in, three numbered steps and the link field; connected, rows like the
-   other cards (Sync, Calendar Feed link, courses) and a quiet Disconnect at the end. */
+/* Canvas: Sync now in the top-right corner with "Checked … ago" under it. Not connected: a line on what it brings in,
+   three numbered steps and the link field. Connected: the saved link (masked) in a box; tapping it opens the field to
+   change it, with Cancel and Disconnect Canvas under it. */
+.canvas-head { align-items: flex-start; }
+.canvas-head > .card-title, .canvas-head > .status-pill { min-height: 36px; display: inline-flex; align-items: center; }
+.canvas-sync { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+.canvas-sync .checked { color: var(--ink-soft); font-size: var(--text-xs); white-space: nowrap; }
+.sync-button { min-height: 44px; padding: 0; }
+.canvas-sync .checked { margin-top: -10px; }
 .canvas-block { padding: 12px 0 14px; border-top: 1px solid var(--rule); }
 .canvas-steps { display: grid; gap: 10px; margin: 0 0 16px; padding: 0; list-style: none; color: var(--ink); font-size: var(--text-md); }
 .canvas-steps > li { display: flex; align-items: center; gap: 10px; }
@@ -1294,9 +1301,13 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .feed-form-row input { flex: 1 1 0; min-width: 0; width: auto; }
 .feed-form-row .btn { min-height: 48px; }
 .feed-note { margin: 8px 0 0; }
-.feed-hint { overflow-wrap: anywhere; }
-.canvas-foot { padding-top: 6px; border-top: 1px solid var(--rule); }
-.canvas-foot .text-button, .feed-form-row .text-button { min-height: 44px; }
+.secret.feed-saved { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0; font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; user-select: none; }
+.feed-saved .feed-hint { flex: 1; min-width: 0; }
+.feed-saved > svg { flex: none; color: var(--action); }
+@media (hover: hover) { .feed-saved:hover:not(:disabled) { border-color: var(--ink-soft); } }
+.secret.feed-saved:disabled { cursor: default; opacity: 0.6; }
+.feed-edit-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.feed-edit-actions .text-button { min-height: 44px; }
 .summary-note { color: var(--ink-soft); font-weight: 400; font-size: var(--text-sm); }
 
 /* Canvas status: a dot plus words, never the dot alone. Hollow graphite ring = not connected, filled --ok = connected. */
@@ -1357,7 +1368,10 @@ code, .secret {
 
 .course-matches { margin: 0; padding-top: 4px; border-top: 1px solid var(--rule); }
 .course-matches > .setting-text { padding-left: 19px; }
-.course-match { display: grid; grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr); gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); font-weight: 600; font-size: var(--text-md); }
+.course-match { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); font-weight: 600; font-size: var(--text-md); }
+/* Canvas course names are long and often one word ("CS3500.12345.202730"): they wrap anywhere instead of running under the select. */
+.course-name { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 559px) { .course-match { grid-template-columns: minmax(0, 1fr); } }
 .course-match select { min-height: 44px; padding-top: 6px; padding-bottom: 6px; font-size: var(--text-md); }
 .course-matches .course-match:last-child { padding-bottom: 0; }
 
