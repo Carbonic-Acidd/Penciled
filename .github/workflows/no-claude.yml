@@ -1,0 +1,42 @@
+name: No Claude credit
+
+# Claude never shows up as an author or co-author. The PR body loses Claude footers and session links,
+# and the check fails if a commit is by Claude or carries a Claude trailer.
+# Fix a failing branch with: scripts/strip-claude.sh && git push --force-with-lease
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  no-claude:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Strip Claude lines from the PR body
+        run: |
+          body=$(gh api "repos/$REPO/pulls/$PR" --jq '.body // ""')
+          clean=$(grep -v -i -E '^(co-authored-by:.*(claude|anthropic)|claude-session:)|claude\.ai/|generated (by|with) .*claude' <<<"$body" \
+            | awk '{l[NR]=$0} !/^(---)?[[:space:]]*$/{last=NR} END{for(i=1;i<=last;i++)print l[i]}' || true)
+          if [ "$clean" != "$body" ]; then
+            gh api -X PATCH "repos/$REPO/pulls/$PR" -f body="$clean" >/dev/null
+            echo "Removed Claude lines from the PR body."
+          fi
+
+      - name: No commits by or crediting Claude
+        run: |
+          bad=$(gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[]
+            | select((.commit.author.email + " " + .commit.committer.email | test("anthropic\\.com|claude"; "i"))
+              or (.commit.message | test("^(co-authored-by:.*(claude|anthropic)|claude-session:)|claude\\.ai/|generated (by|with) .*claude"; "i")))
+            | .sha[:7] + " " + (.commit.message | split("\n")[0])')
+          if [ -n "$bad" ]; then
+            echo "$bad"
+            echo "::error::These commits credit Claude. Run scripts/strip-claude.sh, then git push --force-with-lease."
+            exit 1
+          fi
