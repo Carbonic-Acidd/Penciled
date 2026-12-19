@@ -100,7 +100,7 @@ Why things work the way they do. Newest at the bottom of each section.
 
 ## Scratch pad + PWA
 - **The scratch pad lives in `profiles.scratch_pad`** (one note per user), saved 600 ms after typing stops and flushed on close. The button is disabled until the profile has loaded, so an empty pad can never overwrite the saved note.
-- **Push subscriptions are stored now** (`push_subscriptions`, upsert per device endpoint). "Turn on notifications" needs `VITE_VAPID_PUBLIC_KEY` set; production needs its own keys (see README → To do).
+- **Push subscriptions are stored now** (`push_subscriptions`, upsert per device endpoint). "Turn on notifications" needs `VITE_VAPID_PUBLIC_KEY` set; production needs its own keys (see docs/development.md → To do).
 - **Push sends with the `web-push` package** once `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` are set; otherwise it logs. The server derives the public key from the private one, because `VITE_` vars aren't in `process.env` during local dev. A device the push service reports gone (404/410) is deleted; any other push error is logged and swallowed so it never fails the quick add, sync or upload behind it.
 - **No push for the in-app quick-add bar**: it already shows a toast with Undo. Token requests (Shortcut, laptop) get the push.
 - **Headless test browsers can't test push** (Playwright's Chromium context is incognito, which has no Push API), so push is verified only up to the permission/subscribe call.
