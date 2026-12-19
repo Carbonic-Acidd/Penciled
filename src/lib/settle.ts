@@ -1,10 +1,10 @@
 import { spring } from './spring';
 
 const REDUCED = '(prefers-reduced-motion: reduce)';
-// Lists whose height animates (data-settle: the agenda, Due soon), plus the hour grid and month grid.
+// Lists whose height animates (data-settle: the agenda, Due soon, the Inbox), plus the hour grid and month grid.
 const ROOTS = '[data-settle], .hg-cols, .month';
 // What moves inside them. A tracked element inside another moves relative to it, so motions never add up twice.
-const TRACK = '.agenda-heading, .agenda-item, .agenda-empty, .due-title, .due-list, .due-list > li, .due-empty, .hg-block, .chip, .bar, .dot, .more-marks';
+const TRACK = '.agenda-heading, .agenda-item, .agenda-empty, .review-item, .due-title, .due-list, .due-list > li, .due-empty, .hg-block, .chip, .bar, .dot, .more-marks';
 // Tracked boxes with a visible frame (border, background) whose own height follows the spring too.
 const SIZED = '.due-list';
 // Absolutely placed: they slide by left/top and resize by width/height, since a neighbour's lane can change.

@@ -49,8 +49,10 @@ test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) =>
   await test.step('approve all puts them on the calendar', async () => {
     await page.getByRole('button', { name: /Approve all/ }).click();
     await expect(page.getByText('All caught up')).toBeVisible();
-    const { data } = await service.from('coursework').select('due_at').eq('user_id', DEV_USER_ID).eq('title', 'Lab 9').single();
-    const date = new Date(data!.due_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    // The cards leave at once; the approval lands on the server a moment later.
+    const lab = async () => (await service.from('coursework').select('due_at').eq('user_id', DEV_USER_ID).eq('title', 'Lab 9').maybeSingle()).data;
+    await expect.poll(lab).not.toBeNull();
+    const date = new Date((await lab())!.due_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
     await page.goto(`/?view=day&date=${date}`);
     await expect(page.locator('.agenda-item', { hasText: 'Lab 9' })).toBeVisible();
   });
