@@ -135,7 +135,7 @@ cd ../penciled-week-overlap && npm ci && cp ../Penciled/.env .env
 - Screens share one cache (`src/lib/cache.ts`): a screen seen before draws at once and refreshes quietly. The last calendar ranges, Due soon, Classes and class pages are saved on the device (IndexedDB) for offline, with an "Offline" tag; offline, other edits are disabled. The saved copy belongs to one user and is cleared on sign-out.
 
 - Popups (sheets and dialogs) close only with their ×, never on a backdrop click or Escape.
-- In-app notifications are one toast format at the bottom: no close button; they leave when the countdown in their action button (Undo, View) runs out, and hover or focus refills and holds it. Quick-add Undo takes the item's color; everything else is the base yellow.
+- In-app notifications are one toast format at the bottom: no close button; they leave when the countdown in their action button (Undo, View) runs out, and hover or focus refills and holds it. Quick-add Undo and the Undo after approving one Inbox item take the item's (class's) color; everything else is the base yellow.
 
 ## Rules
 

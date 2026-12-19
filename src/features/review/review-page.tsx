@@ -1,86 +1,97 @@
-import { useCallback, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Tables } from '../../../shared/database.types';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../../shared/replace-class';
-import type { ReviewResult } from '../../../shared/review';
+import { doneOnApprove, type ReviewResult } from '../../../shared/review';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { Toast } from '../../components/toast';
+import { announce, Toast } from '../../components/toast';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
-import { erase } from '../../lib/erase';
+import { erase, eraseItem } from '../../lib/erase';
 import { useCached } from '../../lib/cache';
-import { notifyDataChanged } from '../../lib/data-events';
+import { notifyDataChanged, setItemHidden, useHiddenItems } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
-import { Link } from '../../lib/router';
+import { settle } from '../../lib/settle';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { flyToCalendar, leave, slideOut } from './leave';
 
 type Item = Tables<'review_items'> & { classes: { name: string; color: string } | null };
 type P = Record<string, unknown>;
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
-// One user action's decisions, so the toast can undo all of them; `title` names a single decided item.
-type Step = { approved: number; rejected: number; ids: string[]; title?: string };
+// One user action's decisions, so the toast can undo all of them; `title` and `color` belong to a single decided item.
+type Step = { approved: number; rejected: number; ids: string[]; title?: string; color?: string };
 const NO_STEP: Step = { approved: 0, rejected: 0, ids: [] };
-// "Canvas" and "New" are the default, so they get no tag.
-const KIND_TAG: Record<string, string> = { coursework_change: 'Changed', office_hours: 'Office hours', teacher_contact: 'Teacher contact' };
+const KIND_TITLE: Record<string, string> = { office_hours: 'Office hours', teacher_contact: 'Teacher contact' };
 const COURSEWORK_KINDS: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
 const kindLabel = (k: unknown) => COURSEWORK_KINDS[String(k)] ?? String(k);
-const itemName = (i: Item) => String((i.payload as P).title ?? `${KIND_TAG[i.kind]}${i.classes ? `, ${i.classes.name}` : ''}`);
+const itemName = (i: Item) => String((i.payload as P).title ?? `${KIND_TITLE[i.kind]}${i.classes ? `, ${i.classes.name}` : ''}`);
+const isCoursework = (i: Item) => i.kind === 'coursework_new' || i.kind === 'coursework_change';
+// A swipe past this share of the card's width decides it.
+const SWIPE_SHARE = 0.33;
+// The spinner shows at least this long, so a quick check still reads as one.
+const MIN_CHECK_MS = 900;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Canvas courses default to "Don't import", so a new account's check finds nothing; say why. */
-function UnmatchedNote({ n }: { n: number }) {
-  return (
-    <span className="inbox-unmatched">
-      {n} Canvas course{n === 1 ? ' isn’t' : 's aren’t'} matched to a class yet, so {n === 1 ? 'its' : 'their'} work isn’t imported.{' '}
-      <Link to="/settings#canvas">Match {n === 1 ? 'it' : 'them'} in Settings</Link>
-    </span>
-  );
-}
+/** Due date order; items without one (office hours, teacher contact) last, in the order they came. */
+const dueOrder = (i: Item) => (isCoursework(i) ? Date.parse(String((i.payload as P).due_at)) : Infinity);
+const byDue = (items: Item[]) => [...items].sort((a, b) => dueOrder(a) - dueOrder(b));
 
-/** `item.payload` is the edited payload while editing; `original` the one queued. */
-function Summary({ item, original, tz, classes }: { item: Item; original: P; tz: string; classes: ClassRow[] }) {
+/**
+ * The card's text: the name, then the class, type and source, then when. `item.payload` is the edited payload while
+ * editing; `original` the one queued. `done` is the past-due chip's state (null: no chip).
+ */
+function Summary({ item, original, tz, classes, done, onDone }: { item: Item; original: P; tz: string; classes: ClassRow[]; done: boolean | null; onDone: () => void }) {
   const p = item.payload as P;
   const prev = item.previous as P | null;
   const due = (v: unknown) => formatDateTime(new Date(String(v)), tz);
-  switch (item.kind) {
-    case 'coursework_new':
-    case 'coursework_change': {
-      // Show where approving will put it: an exam or quiz on a class day takes the class's slot (server/review/apply.ts).
-      const cls = classes.find((c) => c.id === (p.class_id ?? item.class_id));
-      const keepTime = timeChanged(original.due_at, p.due_at, tz) || importKeepsTime(item.source, p, tz);
-      const slot = cls && snapToMeeting({ kind: String(p.kind), due_at: String(p.due_at), duration_minutes: (p.duration_minutes as number | null) ?? null }, { ...cls, patterns: cls.class_patterns }, tz, keepTime);
-      const when = slot ? slot.due_at : p.due_at;
-      return (
-        <>
-          <span className="review-title">
-            {String(p.title)}
-            {prev && prev.title !== p.title && <span className="was"> was “{String(prev.title)}”</span>}
-          </span>
-          <span className="review-when">
-            {kindLabel(p.kind)}, {p.kind === 'exam' || slot ? '' : 'due '}<strong>{due(when)}</strong>{slot && ', in place of class'}
-            {prev && Date.parse(String(prev.due_at)) !== Date.parse(String(when)) && <span className="was"> was {due(prev.due_at)}</span>}
-          </span>
-        </>
-      );
-    }
-    case 'office_hours':
-      return (
-        <span className="review-when">
-          <strong>{(p.weekdays as number[]).map((d) => WEEKDAY_NAMES[d]).join(', ')} {formatWallTime(String(p.start_time))}–{formatWallTime(String(p.end_time))}</strong>
-          {p.location ? `, ${String(p.location)}` : ''}
-        </span>
-      );
-    default:
-      return <span className="review-title">{[p.teacher, p.teacher_email, p.teacher_phone].filter(Boolean).map(String).join(', ')}</span>;
+  let kind = '';
+  let when: ReactNode;
+  if (isCoursework(item)) {
+    // Show where approving will put it: an exam or quiz on a class day takes the class's slot (server/review/apply.ts).
+    const cls = classes.find((c) => c.id === (p.class_id ?? item.class_id));
+    const keepTime = timeChanged(original.due_at, p.due_at, tz) || importKeepsTime(item.source, p, tz);
+    const slot = cls && snapToMeeting({ kind: String(p.kind), due_at: String(p.due_at), duration_minutes: (p.duration_minutes as number | null) ?? null }, { ...cls, patterns: cls.class_patterns }, tz, keepTime);
+    const at = slot ? slot.due_at : p.due_at;
+    kind = `${kindLabel(p.kind)}${slot ? ' · in place of class' : ''}`;
+    when = (
+      <>
+        <strong>{due(at)}</strong>
+        {prev && Date.parse(String(prev.due_at)) !== Date.parse(String(at)) && <s><span className="sr-only">was </span>{due(prev.due_at)}</s>}
+      </>
+    );
+  } else if (item.kind === 'office_hours') {
+    when = <strong>{(p.weekdays as number[]).map((d) => WEEKDAY_NAMES[d]).join(', ')} {formatWallTime(String(p.start_time))}–{formatWallTime(String(p.end_time))}{p.location ? `, ${String(p.location)}` : ''}</strong>;
+  } else {
+    when = <strong>{[p.teacher, p.teacher_email, p.teacher_phone].filter(Boolean).map(String).join(', ')}</strong>;
   }
+  return (
+    <>
+      <p className="review-meta">
+        {item.classes && <span className="class-tag"><span className="color-dot" />{item.classes.name}</span>}
+        {kind && <span>{kind}</span>}
+        {item.kind === 'coursework_change' && <span className="review-source">Changed</span>}
+        {item.source === 'syllabus' && <span className="review-source"><Icon name="note" size={13} />Syllabus</span>}
+      </p>
+      <p className="review-when">
+        {when}
+        {done !== null && (
+          <button type="button" className="done-chip" aria-pressed={done} onClick={onDone} title={done ? 'Past due, so it goes in as done. Tap to add it as not done.' : 'Goes in as not done. Tap to add it as done.'}>
+            <svg viewBox="0 0 20 20" aria-hidden><circle cx="10" cy="10" r="8" /><path d="M6 10.4l2.7 2.7L14 7.6" pathLength={20} /></svg>
+            Past due
+          </button>
+        )}
+      </p>
+    </>
+  );
 }
 
 function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string; classes: { id: string; name: string }[]; value: P; onChange: (v: P) => void }) {
   const set = (patch: P) => onChange({ ...value, ...patch });
-  if (item.kind === 'coursework_new' || item.kind === 'coursework_change') {
+  if (isCoursework(item)) {
     const local = utcToZoned(new Date(String(value.due_at)), tz);
     const setDue = (date: string, time: string) => set({ due_at: zonedToUtc(date, time, tz).toISOString() });
     return (
@@ -104,12 +115,6 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
           <label>Date<input type="date" value={local.date} onChange={(e) => setDue(e.target.value, local.time)} /></label>
           <label>Time<input type="time" value={local.time} onChange={(e) => setDue(local.date, e.target.value)} /></label>
         </div>
-        {item.kind === 'coursework_new' && (
-          <label className="check-line">
-            <input type="checkbox" checked={!!value.is_completed} onChange={(e) => set({ is_completed: e.target.checked })} />
-            Already done
-          </label>
-        )}
       </div>
     );
   }
@@ -134,39 +139,124 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
   );
 }
 
+/**
+ * A card you can swipe on a phone: right approves (the class color shows underneath), left rejects (eraser pink).
+ * Vertical scrolling is left alone; touches that start on a button or field never swipe.
+ */
+function SwipeCard({ className, disabled, onSwipe, children }: { className: string; disabled: boolean; onSwipe: (dir: 1 | -1, card: HTMLElement) => void; children: ReactNode }) {
+  const card = useRef<HTMLElement>(null);
+  const start = useRef<{ x: number; y: number; mode: 'unknown' | 'swipe' | 'scroll' } | null>(null);
+  const dx = useRef(0);
+  const set = (px: number) => {
+    dx.current = px;
+    const el = card.current!;
+    const item = el.parentElement!;
+    el.style.setProperty('--dx', `${px}px`);
+    item.classList.toggle('swiping', px !== 0);
+    item.classList.toggle('swipe-ok', px > 0);
+    item.classList.toggle('swipe-no', px < 0);
+    item.classList.toggle('armed', Math.abs(px) > el.offsetWidth * SWIPE_SHARE);
+  };
+  const onTouchStart = (e: TouchEvent) => {
+    if (disabled || (e.target as Element).closest('button, input, select, .review-editor')) return;
+    start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'unknown' };
+  };
+  const onTouchMove = (e: TouchEvent) => {
+    const s = start.current;
+    if (!s) return;
+    const x = e.touches[0].clientX - s.x;
+    const y = e.touches[0].clientY - s.y;
+    if (s.mode === 'unknown' && Math.max(Math.abs(x), Math.abs(y)) > 10) s.mode = Math.abs(x) > Math.abs(y) ? 'swipe' : 'scroll';
+    if (s.mode === 'swipe') set(x);
+  };
+  const onTouchEnd = () => {
+    const swiped = start.current?.mode === 'swipe' && Math.abs(dx.current) > card.current!.offsetWidth * SWIPE_SHARE;
+    start.current = null;
+    if (swiped) return onSwipe(dx.current > 0 ? 1 : -1, card.current!);
+    set(0);
+  };
+  return (
+    <article ref={card} className={className} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+      {children}
+    </article>
+  );
+}
+
 const NO_CLASSES: ClassRow[] = [];
 
 async function fetchReview() {
-  const [r, c, u] = await Promise.all([
+  const [r, c] = await Promise.all([
     supabase.from('review_items').select('*, classes(name, color)').eq('status', 'pending').order('created_at'),
     supabase.from('classes').select('id, name, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)').order('name'),
-    supabase.from('canvas_courses').select('id', { count: 'exact', head: true }).is('class_id', null),
   ]);
-  const failed = r.error ?? c.error ?? u.error;
+  const failed = r.error ?? c.error;
   if (failed) throw failed;
-  return { items: r.data as Item[], classes: c.data, unmatched: u.count ?? 0 };
+  return { items: r.data as Item[], classes: c.data };
 }
 
 export function ReviewPage() {
   const tz = useProfile()?.timezone;
   // Shared cache (not saved for offline: approving needs the server anyway).
-  const { data, error: loadError } = useCached('review', fetchReview);
+  // `at`: when it was fetched, the "now" that decides what's past due.
+  const { data, error: loadError, at } = useCached('review', fetchReview);
   const items = data?.items ?? null;
   const classes = data?.classes ?? NO_CLASSES;
-  const unmatched = data?.unmatched ?? 0;
+  const hidden = useHiddenItems();
+  // What's drawn: the fetched list, changed through settle() so cards that come or go move the rest smoothly.
+  const [shown, setShown] = useState(items);
+  // Cards that arrived while the page was open (a Canvas check): they get the highlighter wash once.
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  // Ids coming back by Undo: those don't get the wash.
+  const returning = useRef(new Set<string>());
+  if (!shown && items) setShown(items);
+  useEffect(() => {
+    if (!shown || !items || items === shown) return;
+    const t = setTimeout(() => {
+      const had = new Set(shown.map((i) => i.id));
+      const arrived = items.filter((i) => !had.has(i.id) && !returning.current.has(i.id)).map((i) => i.id);
+      returning.current.clear();
+      settle(() => flushSync(() => {
+        setShown(items);
+        if (arrived.length) setFresh(new Set(arrived));
+      }));
+    });
+    return () => clearTimeout(t);
+  }, [items, shown]);
+  const visible = byDue((shown ?? []).filter((i) => !hidden.has(i.id)));
+
   const [editing, setEditing] = useState<Record<string, P>>({});
+  // The past-due chip, where the user flipped it: item id → add as done.
+  const [marks, setMarks] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [syncMessage, setSyncMessage] = useState('');
+  // 'checking': the check is a spinner; 'none': it just came back with nothing new (the check pops back).
+  const [check, setCheck] = useState<'idle' | 'checking' | 'none'>('idle');
+  const leaving = useRef(new Set<string>());
   // True when the list empties while the page is open, so the empty-state check draws itself only then.
   const [cleared, setCleared] = useState(false);
-  const [seen, setSeen] = useState(items);
-  if (items !== seen) {
-    setSeen(items);
-    setCleared(!!seen?.length && !items?.length);
+  const [seen, setSeen] = useState(visible.length);
+  if (shown && visible.length !== seen) {
+    setSeen(visible.length);
+    setCleared(seen > 0 && visible.length === 0);
   }
   const [toast, setToast] = useState<Step | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
+
+  // The edits approving sends. New coursework that was edited or had its chip flipped says outright whether it goes in
+  // done: as the chip shows while it's past due, never once moved to a date still ahead.
+  const editsFor = (ids: string[]) => {
+    const out = Object.fromEntries(ids.map((id) => {
+      const e: P = { ...editing[id] };
+      const item = shown?.find((i) => i.id === id);
+      if (item?.kind === 'coursework_new' && (editing[id] || id in marks)) {
+        const p = { ...(item.payload as P), ...editing[id] };
+        e.is_completed = Date.parse(String(p.due_at)) < Date.now() && (marks[id] ?? doneOnApprove(p));
+      }
+      return [id, e];
+    }).filter(([, e]) => Object.keys(e).length));
+    return Object.keys(out).length ? out : undefined;
+  };
 
   // Shows the result in an Undo toast; `prev` merges an earlier step in ("Approve all" makes two calls).
   async function decide(action: 'approve' | 'reject', ids: string[], withEdits = false, prev: Step = NO_STEP): Promise<Step> {
@@ -174,12 +264,11 @@ export function ReviewPage() {
     setBusy(true);
     if (prev === NO_STEP) setMessage('');
     try {
-      const edits = withEdits ? Object.fromEntries(ids.filter((id) => editing[id]).map((id) => [id, editing[id]])) : undefined;
-      const r = await api<ReviewResult>('/api/review', { action, ids, edits });
+      const r = await api<ReviewResult>('/api/review', { action, ids, edits: withEdits ? editsFor(ids) : undefined });
       const failed = new Set(r.failed.map((f) => f.id));
       const step: Step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))] };
       const one = step.ids.length === 1 && items?.find((i) => i.id === step.ids[0]);
-      if (one) step.title = itemName(one);
+      if (one) Object.assign(step, { title: itemName(one), color: one.classes?.color });
       if (r.failed.length) setMessage(`${r.failed.length} failed: ${r.failed[0].error}`);
       if (step.approved + step.rejected) setToast(step);
       setEditing((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id) || failed.has(id))));
@@ -200,6 +289,9 @@ export function ReviewPage() {
     try {
       const r = await api<ReviewResult>('/api/review', { action: 'undo', ids: toast.ids });
       setMessage(r.failed.length ? `Couldn't undo ${r.failed.length}: ${r.failed[0].error}` : '');
+      // Each card slides back into its place: at once if the list still has it, else when the list reloads.
+      toast.ids.forEach((id) => returning.current.add(id));
+      settle(() => toast.ids.forEach((id) => setItemHidden(id, false)));
       notifyDataChanged();
     } catch (e) {
       setMessage((e as Error).message);
@@ -209,166 +301,178 @@ export function ReviewPage() {
   }
 
   async function checkCanvas() {
-    setBusy(true);
+    if (check === 'checking') return;
+    setCleared(false);
+    setCheck('checking');
     setSyncMessage('');
     try {
-      const r = await api<SyncResult>('/api/canvas-sync', {});
+      const [r] = await Promise.all([api<SyncResult>('/api/canvas-sync', {}), wait(MIN_CHECK_MS)]);
       notifyDataChanged();
-      setSyncMessage(!r.connected ? 'Canvas is not connected. Add your Calendar Feed link in Settings.' : `Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
+      if (!r.connected) {
+        setCheck('idle');
+        return setSyncMessage('Canvas is not connected. Add your Calendar Feed link in Settings.');
+      }
+      announce(`Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
+      if (r.newItems + r.changedItems) return setCheck('idle');
+      setCheck('none');
+      setTimeout(() => setCheck((c) => (c === 'none' ? 'idle' : c)), 2000);
     } catch (e) {
+      setCheck('idle');
       setSyncMessage((e as Error).message);
+    }
+  }
+
+  if (loadError && !items) return <div className="page"><p className="error">{loadError}</p></div>;
+  if (!shown || !tz) return <Squiggle />;
+  const dupes = visible.filter((i) => i.is_likely_duplicate).map((i) => i.id);
+  const rest = visible.filter((i) => !i.is_likely_duplicate).map((i) => i.id);
+  const cardOf = (id: string) => document.querySelector<HTMLElement>(`.review-item[data-item-id="${CSS.escape(id)}"]`);
+
+  // One card: it leaves (its animation), the cards below close up, then the server decides; if that fails it comes back.
+  async function decideOne(item: Item, action: 'approve' | 'reject', leaving$: () => Promise<() => void>) {
+    if (busy || leaving.current.has(item.id)) return;
+    leaving.current.add(item.id);
+    setBusy(true); // through the animation too, so nothing is decided twice and the first Undo isn't lost
+    try {
+      const restore = await leaving$();
+      const step = await decide(action, [item.id], action === 'approve');
+      if (!step.ids.includes(item.id)) restore();
+    } finally {
+      setBusy(false);
+      leaving.current.delete(item.id);
+    }
+  }
+  const approveOne = (item: Item) => decideOne(item, 'approve', () => leave([item.id], flyToCalendar(cardOf(item.id))));
+  const rejectOne = (item: Item) => decideOne(item, 'reject', () => eraseItem(item.id));
+  const swipeOne = (item: Item, dir: 1 | -1, card: HTMLElement) => decideOne(item, dir > 0 ? 'approve' : 'reject', () => leave([item.id], slideOut(card, dir)));
+
+  // Every card: the ones on screen leave one after another (approved fly to the calendar, rejected are erased), then
+  // the list closes up at once and the server decides.
+  async function decideAll(approve: boolean) {
+    if (busy) return;
+    setBusy(true);
+    const ids = visible.map((i) => i.id);
+    const onScreen = (el: HTMLElement | null) => { const r = el?.getBoundingClientRect(); return !!r && r.bottom > 0 && r.top < innerHeight; };
+    const motions = ids.map((id, k) => {
+      const card = cardOf(id);
+      if (!onScreen(card)) return null;
+      const out = approve && !dupes.includes(id) ? () => flyToCalendar(card) : () => erase(card);
+      return wait(Math.min(k, 8) * 70).then(out);
+    });
+    try {
+      const restore = await leave(ids, Promise.all(motions));
+      const step = approve ? await decide('reject', dupes, false, await decide('approve', rest, true)) : await decide('reject', ids);
+      // Only the ones the server refused come back.
+      restore(ids.filter((id) => !step.ids.includes(id)));
     } finally {
       setBusy(false);
     }
   }
 
-  if (loadError && !items) return <div className="page"><p className="error">{loadError}</p></div>;
-  if (!items || !tz) return <Squiggle />;
-  const dupes = items.filter((i) => i.is_likely_duplicate).map((i) => i.id);
-  const rest = items.filter((i) => !i.is_likely_duplicate).map((i) => i.id);
-
-  async function approveAll() {
-    await decide('reject', dupes, false, await decide('approve', rest, true));
-  }
-
   function rejectAll() {
-    if (!items || !confirm(`Reject all ${items.length} item${items.length === 1 ? '' : 's'}?`)) return;
-    void decide('reject', items.map((i) => i.id));
+    if (!confirm(`Reject all ${visible.length} item${visible.length === 1 ? '' : 's'}?`)) return;
+    void decideAll(false);
   }
 
-  // The card is erased first, then rejected; if the reject fails it comes back.
-  async function rejectOne(e: MouseEvent<HTMLButtonElement>, id: string) {
-    const card = e.currentTarget.closest('.review-item');
-    await erase(card);
-    card?.setAttribute('hidden', '');
-    const step = await decide('reject', [id]);
-    if (!step.ids.includes(id)) {
-      card?.classList.remove('erasing');
-      card?.removeAttribute('hidden');
-    }
-  }
-
-  // flushSync so focus moves before the page's focus recovery sees the old button gone.
+  // flushSync so focus moves before the page's focus recovery sees the old button gone; settle so the cards below
+  // make room smoothly while the editor opens.
   function startEdit(e: MouseEvent<HTMLButtonElement>, item: Item) {
     const card = e.currentTarget.closest('.review-item');
-    flushSync(() => setEditing({ ...editing, [item.id]: { ...(item.payload as P) } }));
+    settle(() => flushSync(() => setEditing({ ...editing, [item.id]: { ...(item.payload as P) } })));
     card?.querySelector<HTMLElement>('.review-editor :is(input, select, button)')?.focus();
   }
   function cancelEdit(id: string) {
-    flushSync(() => setEditing(Object.fromEntries(Object.entries(editing).filter(([k]) => k !== id))));
+    settle(() => flushSync(() => setEditing(Object.fromEntries(Object.entries(editing).filter(([k]) => k !== id)))));
     document.getElementById(`edit-${id}`)?.focus();
   }
 
   const checkButton = (
-    <button type="button" className="text-button" disabled={busy} onClick={checkCanvas}><Icon name="sync" size={16} />Check Canvas now</button>
+    <button type="button" className={`text-button check-canvas${check === 'checking' ? ' checking' : ''}${check === 'none' ? ' nothing-new' : ''}`} aria-disabled={check === 'checking'} onClick={checkCanvas}>
+      <Icon name={check === 'none' ? 'check' : 'sync'} size={16} />
+      {check === 'checking' ? 'Checking…' : check === 'none' ? 'Nothing new' : 'Check Canvas now'}
+    </button>
   );
-
-  // One section per class, "Other" (no class) last.
-  const groups = new Map<string, { name: string; color?: string; items: Item[] }>();
-  for (const item of items) {
-    const key = item.classes ? item.class_id! : '';
-    if (!groups.has(key)) groups.set(key, { name: item.classes?.name ?? 'Other', color: item.classes?.color, items: [] });
-    groups.get(key)!.items.push(item);
-  }
-  const sections = [...groups.entries()].sort(([a, x], [b, y]) => (a === '' ? 1 : b === '' ? -1 : x.name.localeCompare(y.name)));
 
   return (
     <div className="page">
       <div className="page-head">
         <h1 className="page-title">Inbox</h1>
-        {items.length > 0 && <span className="badge">{items.length}<span className="sr-only"> waiting</span></span>}
+        {visible.length > 0 && <span className="badge">{visible.length}<span className="sr-only"> waiting</span></span>}
       </div>
-      {items.length > 0 && (
+      {visible.length > 0 && (
         <div className="inbox-bar">
-          <button type="button" className="btn primary" disabled={busy} onClick={approveAll}>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => decideAll(true)}>
             <Icon name="check" size={18} />Approve all ({rest.length})
           </button>
           <button type="button" className="text-button" disabled={busy} onClick={rejectAll}>Reject all</button>
-          {dupes.length > 0 && (
-            <p className="inbox-note">
-              {dupes.length} likely duplicate{dupes.length === 1 ? '' : 's'} of Canvas items will be rejected by Approve all.
-            </p>
-          )}
         </div>
       )}
       <p className="inbox-message" role="status">{message}</p>
-      {!items.length && (
+      {!visible.length && (
         <div className="inbox-empty">
-          <svg className={`inbox-check${cleared ? ' drawn' : ''}`} viewBox="0 0 64 64" aria-hidden>
+          <svg className={`inbox-check${cleared ? ' drawn' : ''}${check === 'checking' ? ' checking' : ''}${check === 'none' ? ' popped' : ''}`} viewBox="0 0 64 64" aria-hidden>
+            <g className="rays">
+              {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
+                const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+                return <line key={a} x1={32 + 35 * c} y1={32 + 35 * s} x2={32 + 41 * c} y2={32 + 41 * s} />;
+              })}
+            </g>
             <path className="blob" d="M32 6c14 0 25 9.5 25 25.5S46.5 58 31 58 7 48 7 32.5 18 6 32 6z" />
+            <g className="spin"><circle className="ring" cx="32" cy="32" r="24" pathLength={100} /></g>
             <path className="mark" d="M20 33.5l8.5 8.5L45 23" pathLength={40} />
           </svg>
           <strong className="display">All caught up</strong>
-          <span>New and changed Canvas items and syllabus findings show up here.</span>
           {checkButton}
-          <span className="inbox-message" role="status">{syncMessage}{unmatched > 0 && <> <UnmatchedNote n={unmatched} /></>}</span>
+          <span className="inbox-message" role="status">{syncMessage}</span>
         </div>
       )}
-      {sections.map(([key, group]) => (
-        <section key={key || 'other'} className="section">
-          <div className="section-head">
-            {group.color && <span className="color-dot" style={{ ['--c' as string]: group.color }} />}
-            <h2 className="section-title">{group.name}</h2>
-          </div>
-          <ul className="review-list">
-            {group.items.map((item) => {
-              const edit = editing[item.id];
-              const pastDue = item.kind === 'coursework_new' && !!(edit ?? (item.payload as P)).is_completed && 'Past due, will be added as done';
-              const tags = [item.source === 'syllabus' && 'From syllabus', KIND_TAG[item.kind], pastDue].filter(Boolean) as string[];
-              const approve = () => decide('approve', [item.id], true);
-              const reject = (e: MouseEvent<HTMLButtonElement>) => rejectOne(e, item.id);
-              // Card buttons repeat on every card; this names the item they act on.
-              const desc = `review-${item.id}`;
-              const onKeyDown = (e: KeyboardEvent) => {
-                if (e.key !== 'Escape' || !edit || !(e.target as Element).closest('.review-editor')) return;
-                e.preventDefault();
-                cancelEdit(item.id);
-              };
-              return (
-                <li key={item.id} className={`card review-item${item.is_likely_duplicate ? ' dupe' : ''}`} onKeyDown={onKeyDown}>
-                  {item.is_likely_duplicate && (
-                    <p className="review-dupe"><strong>Likely duplicate</strong> of “{String((item.payload as P).duplicate_title ?? 'a Canvas item')}”</p>
+      <ul className="review-list" data-settle>
+        {visible.map((item) => {
+          const edit = editing[item.id];
+          const p = (edit ?? item.payload) as P;
+          const pastDue = item.kind === 'coursework_new' && Date.parse(String(p.due_at)) < at;
+          const done = pastDue ? (marks[item.id] ?? doneOnApprove(p, new Date(at))) : null;
+          // Card buttons repeat on every card; this names the item they act on.
+          const desc = `review-${item.id}`;
+          const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape' || !edit || !(e.target as Element).closest('.review-editor')) return;
+            e.preventDefault();
+            cancelEdit(item.id);
+          };
+          const approve = <button type="button" className={`btn small${item.is_likely_duplicate ? '' : ' strong'}`} aria-describedby={desc} disabled={busy} onClick={() => approveOne(item)}><Icon name="check" size={18} />{item.is_likely_duplicate ? 'Approve anyway' : edit ? 'Approve with changes' : 'Approve'}</button>;
+          const reject = <button type="button" className={`btn small${item.is_likely_duplicate ? ' strong' : ''}`} aria-describedby={desc} disabled={busy} onClick={() => rejectOne(item)}><Icon name="eraser" size={18} />Reject</button>;
+          return (
+            <li key={item.id} className="review-item" data-item-id={item.id} style={item.classes ? ({ '--c': item.classes.color } as CSSProperties) : undefined} onKeyDown={onKeyDown}>
+              <div className="review-under" aria-hidden><span className="ok"><Icon name="check" size={22} />Approve</span><span className="no">Reject<Icon name="eraser" size={22} /></span></div>
+              <SwipeCard className={`card review-card${item.is_likely_duplicate ? ' dupe' : ''}${done ? ' is-done' : ''}${fresh.has(item.id) ? ' fresh' : ''}`} disabled={busy} onSwipe={(dir, card) => swipeOne(item, dir, card)}>
+                <div className="review-top">
+                  <h3 className="review-title" id={desc}>
+                    {itemName({ ...item, payload: p as Item['payload'] })}
+                    {item.kind === 'coursework_change' && (item.previous as P | null)?.title !== p.title && <span className="was"> was “{String((item.previous as P).title)}”</span>}
+                  </h3>
+                  {edit ? (
+                    <button type="button" className="icon-button review-edit" aria-label="Cancel edit" aria-describedby={desc} onClick={() => cancelEdit(item.id)}><Icon name="close" size={18} /></button>
+                  ) : (
+                    <button type="button" className="icon-button review-edit" id={`edit-${item.id}`} aria-label="Edit" aria-describedby={desc} onClick={(e) => startEdit(e, item)}><Icon name="edit" size={18} /></button>
                   )}
-                  {tags.length > 0 && (
-                    <div className="review-meta">
-                      {tags.map((t) => <span key={t} className="tag">{t}</span>)}
-                    </div>
-                  )}
-                  <div className="review-summary" id={desc}><Summary item={{ ...item, payload: (edit ?? item.payload) as Item['payload'] }} original={item.payload as P} tz={tz} classes={classes} /></div>
-                  {edit && <Editor item={item} tz={tz} classes={classes} value={edit} onChange={(v) => setEditing({ ...editing, [item.id]: v })} />}
-                  <div className="actions">
-                    {item.is_likely_duplicate ? (
-                      <>
-                        <button type="button" className="btn small strong" aria-describedby={desc} disabled={busy} onClick={reject}><Icon name="eraser" size={18} />Reject</button>
-                        <button type="button" className="btn small" aria-describedby={desc} disabled={busy} onClick={approve}><Icon name="check" size={18} />Approve anyway</button>
-                      </>
-                    ) : (
-                      <>
-                        <button type="button" className="btn small strong" aria-describedby={desc} disabled={busy} onClick={approve}><Icon name="check" size={18} />{edit ? 'Approve with changes' : 'Approve'}</button>
-                        <button type="button" className="btn small" aria-describedby={desc} disabled={busy} onClick={reject}><Icon name="eraser" size={18} />Reject</button>
-                      </>
-                    )}
-                    <span className="spacer" />
-                    {edit ? (
-                      <button type="button" className="text-button" aria-describedby={desc} onClick={() => cancelEdit(item.id)}>Cancel edit</button>
-                    ) : (
-                      <button type="button" className="text-button" id={`edit-${item.id}`} aria-describedby={desc} onClick={(e) => startEdit(e, item)}><Icon name="edit" size={16} />Edit</button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-      {items.length > 0 && (
+                </div>
+                {item.is_likely_duplicate && <p className="review-dupe">Likely duplicate of “{String((item.payload as P).duplicate_title ?? 'a Canvas item')}”</p>}
+                <Summary item={{ ...item, payload: p as Item['payload'] }} original={item.payload as P} tz={tz} classes={classes} done={done} onDone={() => setMarks({ ...marks, [item.id]: !done })} />
+                {edit && <Editor item={item} tz={tz} classes={classes} value={edit} onChange={(v) => setEditing({ ...editing, [item.id]: v })} />}
+                <div className="actions">{item.is_likely_duplicate ? <>{reject}{approve}</> : <>{approve}{reject}</>}</div>
+              </SwipeCard>
+            </li>
+          );
+        })}
+      </ul>
+      {visible.length > 0 && (
         <div className="inbox-foot">
           {checkButton}
-          <span className="inbox-message" role="status">{syncMessage}{unmatched > 0 && syncMessage && <> <UnmatchedNote n={unmatched} /></>}</span>
+          <span className="inbox-message" role="status">{syncMessage}</span>
         </div>
       )}
       {toast && (
-        <Toast key={toast.ids.join()} onClose={closeToast} undo={undo}>
+        <Toast key={toast.ids.join()} onClose={closeToast} undo={undo} color={toast.approved && !toast.rejected ? toast.color : undefined}>
           <span>
             {toast.title
               ? `${toast.approved ? 'Approved' : 'Rejected'}: ${toast.title}`

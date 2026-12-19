@@ -27,4 +27,12 @@ export const reviewRequestSchema = z.object({
   edits: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 
+/**
+ * Whether approving adds new coursework as done: as the user set it, else once its due time has passed, whether it
+ * came from Canvas or a syllabus, and also if it went past due while waiting in the Inbox.
+ */
+export function doneOnApprove(p: { is_completed?: unknown; due_at?: unknown }, now = new Date()): boolean {
+  return typeof p.is_completed === 'boolean' ? p.is_completed : Date.parse(String(p.due_at)) < now.getTime();
+}
+
 export type ReviewResult = { approved: number; rejected: number; undone: number; failed: { id: string; error: string }[] };

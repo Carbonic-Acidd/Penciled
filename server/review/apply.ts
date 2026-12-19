@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Json, Tables } from '../../shared/database.types.js';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../shared/replace-class.js';
-import { reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
+import { doneOnApprove, reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
 import type { Db } from '../supabase.js';
 
 type Payload = Record<string, Json | undefined>;
@@ -47,7 +47,7 @@ async function applyItem(db: Db, userId: string, item: Tables<'review_items'>, p
       const { data, error } = await db.from('coursework').insert({
         user_id: userId, class_id: p.class_id ?? item.class_id, kind: p.kind, title: p.title, due_at: slot?.due_at ?? p.due_at,
         duration_minutes: slot ? slot.duration_minutes : (p.duration_minutes ?? null), details: p.details ?? null, source: item.source,
-        is_completed: !!p.is_completed, completed_at: p.is_completed ? new Date().toISOString() : null,
+        is_completed: doneOnApprove(p), completed_at: doneOnApprove(p) ? new Date().toISOString() : null,
         canvas_assignment_id: p.canvas_assignment_id ?? null, canvas_url: p.canvas_url ?? null,
         canvas_fingerprint: item.source === 'canvas' ? item.fingerprint : null,
       }).select('id').single();

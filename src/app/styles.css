@@ -1198,52 +1198,120 @@ button.agenda-date { min-height: 32px; align-items: center; }
 @media (prefers-reduced-motion: reduce) { .phone-keys { animation: none; } }
 
 /* === section: inbox (owner: inbox + quick add) === */
-.inbox-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: -2px 0 6px; }
-.inbox-note { flex-basis: 100%; margin: 0; color: var(--ink-soft); font-size: var(--text-sm); }
+.inbox-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: -2px 0 12px; }
 .inbox-message { margin: 0 0 10px; color: var(--ink-soft); font-size: var(--text-md); }
 .inbox-message:empty { margin: 0; }
-.inbox-bar .text-button, .inbox-foot .text-button, .inbox-empty .text-button, .review-item .text-button { min-height: 44px; padding: 0 8px; }
-.inbox-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 4px -8px 24px; }
-.inbox-foot .inbox-message { margin: 0 8px; font-size: var(--text-sm); }
-/* Empty: a yellow sticker with a drawn check; the check draws only when the list was just cleared. */
-.inbox-empty { display: grid; justify-items: center; gap: 4px; max-width: 34ch; margin: 0 auto; padding: 48px 16px 24px; text-align: center; color: var(--ink-soft); }
-.inbox-empty strong { margin-top: 10px; font-size: var(--text-xl); color: var(--ink); }
-.inbox-empty .text-button { margin-top: 12px; }
-.inbox-empty .inbox-message { margin: 0; font-size: var(--text-sm); }
-.inbox-unmatched { display: block; margin-top: 4px; }
-.inbox-unmatched a { color: var(--action); font-weight: 600; text-underline-offset: 3px; }
-.inbox-check { width: 72px; height: 72px; overflow: visible; }
+.inbox-bar .text-button, .inbox-foot .text-button, .inbox-empty .text-button { min-height: 44px; padding: 0 8px; }
+.inbox-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 12px; margin: 6px -8px 24px; }
+.inbox-foot .inbox-message { flex-basis: 100%; margin: 0 8px; font-size: var(--text-sm); text-align: center; }
+/* Check Canvas now: the arrows turn while it checks; "Nothing new" gives one small pop. */
+.check-canvas.checking .icon { animation: inbox-turn 0.9s linear infinite; }
+.check-canvas.nothing-new { animation: inbox-nudge 320ms var(--ease); }
+@keyframes inbox-turn { to { transform: rotate(360deg); } }
+@keyframes inbox-nudge { 40% { transform: scale(1.06); } }
+
+/* Empty: a yellow sticker with a drawn check (drawn only when the list was just cleared). Checking Canvas turns it into
+   a spinning pencil ring; nothing new closes the ring and the sticker pops back with its check and a few pencil rays. */
+.inbox-empty { display: grid; justify-items: center; gap: 4px; margin: 0 auto; padding: 72px 16px 24px; text-align: center; }
+.inbox-empty strong { margin-top: 14px; font-size: var(--text-xl); color: var(--ink); }
+.inbox-empty .text-button { margin-top: 6px; }
+.inbox-empty .inbox-message { max-width: 34ch; margin: 0; font-size: var(--text-sm); }
+.inbox-check { width: 80px; height: 80px; overflow: visible; }
+.inbox-check :is(.blob, .spin, .ring, .mark, line) { transform-box: view-box; transform-origin: 32px 32px; }
 .inbox-check .blob { fill: var(--accent); stroke: var(--outline); stroke-width: 2.5; }
-.inbox-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
-.inbox-check.drawn .mark { stroke-dasharray: 40; animation: inbox-tick var(--dur-slow) var(--ease-draw) both; }
+.inbox-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; }
+.inbox-check .ring { fill: none; stroke: var(--ink); stroke-width: 3.6; stroke-linecap: round; stroke-dasharray: 30 100; opacity: 0; }
+.inbox-check .rays line { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; opacity: 0; }
+.inbox-check.drawn .mark { animation: inbox-tick var(--dur-slow) var(--ease-draw) both; }
+.inbox-check.checking .mark { animation: inbox-untick 160ms ease-in forwards; }
+.inbox-check.checking .blob { animation: inbox-shrink 260ms 90ms cubic-bezier(0.5, 0, 0.75, 0) forwards; }
+.inbox-check.checking .ring { animation: inbox-ring-in 240ms 200ms both, inbox-breathe 1.3s 440ms ease-in-out infinite; }
+.inbox-check:is(.checking, .popped) .spin { animation: inbox-turn 760ms linear infinite; }
+.inbox-check.popped .ring { animation: inbox-ring-close 300ms ease-in both; }
+.inbox-check.popped .blob { animation: inbox-pop 560ms 180ms ease-out both; }
+.inbox-check.popped .mark { animation: inbox-tick 300ms 400ms var(--ease-draw) both; }
+.inbox-check.popped .rays line { animation: inbox-ray 520ms 440ms ease-out both; }
 @keyframes inbox-tick { from { stroke-dashoffset: 40; } }
-/* Cards */
+@keyframes inbox-untick { to { stroke-dashoffset: 40; } }
+@keyframes inbox-shrink { to { transform: scale(0.62) rotate(-20deg); opacity: 0; } }
+@keyframes inbox-ring-in { from { stroke-dasharray: 0 100; opacity: 0; } to { opacity: 1; } }
+@keyframes inbox-breathe { 50% { stroke-dasharray: 62 100; } }
+@keyframes inbox-ring-close { 0% { stroke-dasharray: 45 100; opacity: 1; } 60% { stroke-dasharray: 100 0; opacity: 1; transform: none; } 100% { stroke-dasharray: 100 0; opacity: 0; transform: scale(1.15); } }
+@keyframes inbox-pop { 0% { transform: scale(0.6) rotate(-14deg); opacity: 0; } 55% { transform: scale(1.16) rotate(5deg); opacity: 1; } 80% { transform: scale(0.96) rotate(-1deg); } 100% { transform: none; opacity: 1; } }
+@keyframes inbox-ray { 0% { opacity: 0; transform: scale(0.8); } 30% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.25); } }
+
+/* Cards: the name leads; under it the class (a tag in its color), type and source, then when. One list by due date. */
 .review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.review-list .card + .card { margin-top: 0; }
-.review-item { padding: 14px 16px 10px; }
-.review-item.dupe { border: 1.5px dashed var(--graphite); }
-.review-dupe { margin: -2px 0 10px; padding: 6px 10px; border-radius: var(--r-chip); background: var(--warn-bg); color: var(--warn-ink); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.review-dupe strong { font-weight: 800; }
-.review-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
-.review-meta .tag { background: var(--paper); }
-.review-summary { font-size: var(--text-base); }
-.review-summary .was { color: var(--ink-soft); font-weight: 400; }
+.review-item { position: relative; }
+.review-card { position: relative; padding: 12px 6px 12px 14px; transform: translateX(var(--dx, 0px)); transition: transform 280ms cubic-bezier(0.3, 1.4, 0.5, 1); touch-action: pan-y; }
+.review-card > * { position: relative; }
+.review-card.dupe { border: 1.5px dashed var(--graphite); }
+.review-top { display: flex; align-items: flex-start; gap: 4px; }
+.review-title { flex: 1; margin: 6px 0 0; font-family: var(--font-display); font-size: 1.125rem; font-weight: 800; line-height: 1.22; letter-spacing: -0.015em; overflow-wrap: anywhere; transition: color var(--dur) var(--ease); }
+.review-title .was { font-family: var(--font); font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; color: var(--ink-soft); }
+.review-card.is-done .review-title { color: var(--ink-soft); }
+.review-edit { width: 40px; height: 40px; margin-top: -2px; color: var(--ink-soft); }
+.review-dupe { margin: 4px 8px 0 0; color: var(--warn-ink); font-size: var(--text-sm); font-weight: 700; overflow-wrap: anywhere; }
+.review-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 8px 0 0; color: var(--ink-soft); font-size: 0.875rem; }
+.class-tag {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 7px; border-radius: var(--r-chip);
+  background: color-mix(in srgb, var(--c) var(--tint), var(--sheet)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent);
+  color: var(--ink); font-size: var(--text-sm); font-weight: 700;
+}
+.class-tag .color-dot { width: 9px; height: 9px; }
+.review-source { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-faint); font-size: var(--text-xs); font-weight: 600; }
+.review-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; margin: 4px 8px 0 0; font-size: var(--text-md); }
+.review-when strong { font-weight: 700; }
+.review-when s { color: var(--ink-faint); text-decoration-color: var(--graphite); }
+/* Past due: goes in done unless this is flipped off. Pressed it's a gray done check; off it turns warning yellow. */
+.done-chip {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; margin-left: auto; padding: 0 10px 0 6px;
+  border: 1.5px solid var(--rule); border-radius: 16px; background: var(--sheet-2); color: var(--ink-soft);
+  font-size: var(--text-sm); font-weight: 700; transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.done-chip svg { width: 20px; height: 20px; }
+.done-chip circle { fill: none; stroke: currentColor; stroke-width: 1.8; transition: fill var(--dur) var(--ease); }
+.done-chip path { fill: none; stroke: var(--sheet); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; transition: stroke-dashoffset var(--dur) var(--ease-draw); }
+.done-chip[aria-pressed='true'] circle { fill: var(--ink-soft); stroke: var(--ink-soft); }
+.done-chip[aria-pressed='false'] { border-color: transparent; background: var(--warn-bg); color: var(--warn-ink); }
+.done-chip[aria-pressed='false'] path { stroke-dashoffset: 20; }
 /* Approve all is the page's one yellow button; on a card the suggested choice gets the ink outline instead. */
-.review-item .btn.strong { border-color: var(--ink); font-weight: 800; }
-@media (hover: hover) { .review-item .btn.strong:hover:not(:disabled) { background: var(--sheet-2); } }
-@media (max-width: 759px) { .review-item .btn.small { min-height: 44px; } }
-.review-editor { margin-top: 12px; padding: 14px 14px 0; background: var(--sheet-2); border-radius: 12px; }
+.review-card .actions { margin: 12px 8px 0 0; }
+.review-card .btn.strong { border-color: var(--ink); font-weight: 800; }
+@media (hover: hover) { .review-card .btn.strong:hover:not(:disabled) { background: var(--sheet-2); } }
+@media (max-width: 759px) { .review-card .btn.small { min-height: 44px; } }
+/* Edit opens in place, the cards below making room (settle). */
+.review-editor { margin: 12px 8px 0 0; padding: 14px 14px 0; background: var(--sheet-2); border-radius: 12px; animation: review-open var(--dur-slow) var(--ease); }
+@keyframes review-open { from { clip-path: inset(0 0 100% 0); opacity: 0; } }
 .review-editor label { display: block; margin: 0 0 12px; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); }
 .review-editor label > input, .review-editor label > select { margin-top: 4px; }
 /* Half-width at 390px: tighter sides so the date isn't cut off under the picker icon. */
 .review-editor .two input:is([type='date'], [type='time']) { padding-inline: 8px; }
-.review-title { display: block; font-size: var(--text-lg); font-weight: 700; overflow-wrap: anywhere; }
-.review-when { display: block; color: var(--ink-soft); font-size: 0.9375rem; margin-top: 2px; }
-.review-when strong { color: var(--ink); font-weight: 700; }
-.review-item .actions { margin-top: 12px; }
-/* Inbox undo + past due */
-.review-editor label.check-line { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 0.9375rem; }
-.review-editor label.check-line > input { margin: 0; }
+
+/* Approve: the class's color washes across the card, which then flies off to the calendar as a chip (leave.ts). */
+.review-card::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: color-mix(in srgb, var(--c, var(--accent)) var(--tint), var(--sheet)); transform: scaleX(0); transform-origin: left center;
+}
+.review-item.approving .review-card::before { animation: review-wash 200ms var(--ease) forwards; }
+@keyframes review-wash { to { transform: scaleX(1); } }
+.review-flier {
+  position: fixed; z-index: 40; display: flex; align-items: center; overflow: hidden; padding: 0 10px; pointer-events: none;
+  border-radius: var(--r-card); background: color-mix(in srgb, var(--c, var(--accent)) var(--tint), var(--sheet)); box-shadow: inset 3px 0 0 var(--c, var(--accent));
+  color: var(--ink); font-family: var(--font-display); font-size: 1.125rem; font-weight: 800; white-space: nowrap;
+}
+/* Swipe (phone): right approves over the class color, left rejects over eraser pink; the icon pops once it's far enough. */
+.review-under {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 22px;
+  border-radius: var(--r-card); font-weight: 800; opacity: 0;
+}
+.review-under > span { display: inline-flex; align-items: center; gap: 8px; }
+.review-under .icon { transition: transform var(--dur) cubic-bezier(0.3, 1.6, 0.5, 1); }
+.review-item.swiping .review-card { transition: none; }
+.review-item.swipe-ok .review-under { opacity: 1; background: color-mix(in srgb, var(--c, var(--accent)) 55%, var(--sheet)); }
+.review-item.swipe-no .review-under { opacity: 1; background: var(--eraser); color: var(--charcoal); }
+.review-item.swipe-ok .review-under .no, .review-item.swipe-no .review-under .ok { visibility: hidden; }
+.review-item.armed .review-under .icon { transform: scale(1.35); }
 
 /* === section: settings (owner: settings + login) === */
 .setting-text { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-md); max-width: 62ch; }
