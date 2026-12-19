@@ -420,12 +420,18 @@ test('Due soon drops what you mark done and gets it back when undone', async ({ 
 test('an item’s sheet opens out of the item tapped, and its × sends it back without blocking taps', async ({ page }) => {
   await cleanWork();
   const tomorrow = addDays(todayIn(NY), 1);
-  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: zonedToUtc(tomorrow, '23:59', NY).toISOString(), source: 'manual' });
+  const classId = await firstClassId();
+  await service.from('coursework').insert([
+    { user_id: DEV_USER_ID, class_id: classId, kind: 'assignment', title: WORK, due_at: zonedToUtc(tomorrow, '23:59', NY).toISOString(), source: 'manual' },
+    { user_id: DEV_USER_ID, class_id: classId, kind: 'assignment', title: `${WORK} two`, due_at: zonedToUtc(tomorrow, '22:00', NY).toISOString(), source: 'manual' },
+  ]);
+  // The first item, not "… two".
+  const ONE = new RegExp(`${WORK}(?! two)`);
   try {
     await signIn(page);
     for (const variant of ['grow', 'zoom', 'edge']) {
       await page.goto(`/?sheet=${variant}`);
-      const row = page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: new RegExp(WORK) });
+      const row = page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: ONE });
       await row.click();
       const dialog = page.getByRole('dialog');
       // The script plays the way in (the stylesheet's rise stays out), and the sheet is usable at once.
@@ -444,6 +450,18 @@ test('an item’s sheet opens out of the item tapped, and its × sends it back w
       await expect(dialog).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as { passThrough?: boolean }).passThrough)).toBe(true);
       await expect(page.locator('.sheet-thread')).toHaveCount(0);
+
+      // Another item tapped while the first flies back opens and stays open (the first's landing doesn't close it).
+      await page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: ONE }).click();
+      await expect(dialog).toHaveAttribute('data-from', variant);
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: new RegExp(`${WORK} two`) }).click();
+      await page.waitForTimeout(600);
+      await expect(dialog).toHaveCount(1);
+      await expect(dialog.locator('.item-title')).toHaveText(`${WORK} two`);
+      await expect(dialog).toHaveCSS('opacity', '1');
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await expect(dialog).toHaveCount(0);
     }
     // Other popups open as before.
     await page.goto('/?sheet=');
@@ -453,7 +471,7 @@ test('an item’s sheet opens out of the item tapped, and its × sends it back w
     await expect(page.getByRole('dialog')).toHaveCount(0);
     // Reduced motion: nothing moves, and the × closes at once.
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: new RegExp(WORK) }).click();
+    await page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: ONE }).click();
     await expect(page.getByRole('dialog')).not.toHaveAttribute('data-from');
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);

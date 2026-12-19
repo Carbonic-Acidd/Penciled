@@ -27,9 +27,11 @@ export function Modal({ title, onClose, children, head, className }: { title?: s
     if (closing) return;
     const back = origin && playClose(ref.current!, origin);
     if (!back) return onClose();
-    // Taps go through to the page at once; the owner closes it when it has landed.
+    // Taps go through to the page at once; the owner closes it when it has landed, unless it already has (or another
+    // item's sheet took its place).
     setClosing(true);
-    void back.then(onClose);
+    const dialog = ref.current!;
+    void back.then(() => dialog.isConnected && onClose());
   };
   useEffect(() => {
     const dialog = ref.current!;
@@ -62,7 +64,9 @@ export function Modal({ title, onClose, children, head, className }: { title?: s
       window.removeEventListener('scroll', onScroll);
       document.body.style.overflow = overflow;
       // Only on a real close (the dialog is already out of the page); StrictMode's rehearsal unmount keeps it in.
-      if (!dialog.isConnected && opener?.isConnected) opener.focus();
+      // Not if a tap while it flew back to its item already put focus somewhere on the page.
+      const now = document.activeElement;
+      if (!dialog.isConnected && opener?.isConnected && (!now || now === document.body)) opener.focus();
     };
   }, [opener, y]);
 

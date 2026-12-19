@@ -72,7 +72,9 @@ describe('onScreen', () => {
   it('is false when scrolled off the top or bottom, or under the tab bar', () => {
     expect(onScreen({ left: 20, top: -40, width: 100, height: 24 }, w, h)).toBe(false);
     expect(onScreen({ left: 20, top: 900, width: 100, height: 24 }, w, h)).toBe(false);
-    expect(onScreen({ left: 20, top: 800, width: 100, height: 24 }, w, h)).toBe(false);
+    expect(onScreen({ left: 20, top: 800, width: 100, height: 24 }, w, h, 60)).toBe(false);
+    // No tab bar (laptop): an item at the very bottom still counts.
+    expect(onScreen({ left: 20, top: 800, width: 100, height: 24 }, w, h)).toBe(true);
   });
   it('is false for a hidden (zero-size) element', () => expect(onScreen({ left: 20, top: 300, width: 0, height: 0 }, w, h)).toBe(false));
   it('is true when partly on screen', () => expect(onScreen({ left: 20, top: -10, width: 100, height: 30 }, w, h)).toBe(true));

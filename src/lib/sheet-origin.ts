@@ -56,10 +56,10 @@ export function zoomOrigin(from: Box, to: Box): string {
   return `${round(from.left + from.width / 2 - to.left)}px ${round(from.top + from.height / 2 - to.top)}px`;
 }
 
-/** Whether enough of the item is on screen to fly back to (not scrolled away, not under the phone's tab bar). */
-export function onScreen(box: Box, width: number, height: number): boolean {
+/** Whether enough of the item is on screen to fly back to (not scrolled away, not under the phone's tab bar: `bottom`). */
+export function onScreen(box: Box, width: number, height: number, bottom = 0): boolean {
   const visible = (a: number, len: number, max: number) => Math.min(a + len, max) - Math.max(a, 0);
-  return box.width > 0 && box.height > 0 && visible(box.left, box.width, width) >= Math.min(12, box.width) && visible(box.top, box.height, height - 60) >= Math.min(8, box.height);
+  return box.width > 0 && box.height > 0 && visible(box.left, box.width, width) >= Math.min(12, box.width) && visible(box.top, box.height, height - bottom) >= Math.min(8, box.height);
 }
 
 /** Of the item's elements (a recurring class shows many), the one nearest to where the tapped one was. */
@@ -74,7 +74,7 @@ const round = (n: number, digits = 2) => Number(n.toFixed(digits));
 
 /** A tap on a calendar item opens its sheet within this long (React renders it in the same task, often far sooner). */
 const TAP_MS = 700;
-let lastTap: { el: HTMLElement; at: number } | null = null;
+let lastTap: { el: HTMLElement; at: number; used?: number } | null = null;
 let variant: SheetOrigin = DEFAULT_SHEET_ORIGIN;
 
 /**
@@ -92,12 +92,14 @@ export function watchItemTaps(doc: Document = document): void {
 export interface Origin { id: string; box: Box; color: string; background: string; radius: number; variant: SheetOrigin }
 
 /**
- * The item a sheet opening now came from, or null: no item tap just now, or reduced motion. Not used up, since StrictMode
- * runs a state initializer twice; the next click anywhere replaces it.
+ * The item a sheet opening now came from, or null: no item tap just now, or reduced motion. A tap opens one sheet: it's
+ * used up, except for StrictMode asking twice in the same render.
  */
 export function takeOrigin(): Origin | null {
   const tap = lastTap;
-  if (!tap || performance.now() - tap.at > TAP_MS || !tap.el.isConnected || reducedMotion()) return null;
+  const now = performance.now();
+  if (!tap || now - tap.at > TAP_MS || (tap.used && now - tap.used > 50) || !tap.el.isConnected || reducedMotion()) return null;
+  tap.used ??= now;
   return describe(tap.el, variant);
 }
 
@@ -200,6 +202,9 @@ function thread(edge: HTMLElement, a: Box, b: Box, color: string, ms: number, ea
  */
 export function playClose(dialog: HTMLElement, origin: Origin): Promise<void> | null {
   if (reducedMotion()) return null;
+  // A × pressed while it's still opening: the opening stops where it is, so the sheet is measured where it stands.
+  for (const a of dialog.getAnimations({ subtree: true })) a.cancel();
+  for (const t of document.querySelectorAll('.sheet-thread')) t.remove();
   const el = findItem(origin);
   if (!el) return null;
   const box = el.getBoundingClientRect();
@@ -234,8 +239,8 @@ export function playClose(dialog: HTMLElement, origin: Origin): Promise<void> | 
 /** The tapped item again: the same element if it's still there, else the nearest of its elements (it may have redrawn). */
 function findItem(origin: Origin): HTMLElement | null {
   const els = [...document.querySelectorAll<HTMLElement>(`[data-item-id="${CSS.escape(origin.id)}"]`)]
-    .filter((el) => !el.closest('.modal, .toast'))
+    .filter((el) => !el.closest('.modal, .toast, .review-item'))
     .map((el) => ({ el, box: el.getBoundingClientRect() as Box }))
-    .filter(({ box }) => onScreen(box, innerWidth, innerHeight));
+    .filter(({ box }) => onScreen(box, innerWidth, innerHeight, matchMedia('(min-width: 760px)').matches ? 0 : 60));
   return nearest(els, origin.box) ?? null;
 }
