@@ -110,9 +110,6 @@ export function SettingsPage() {
     <div className="page wide settings">
       <div className="settings-bar">
         <h1 className="classes-bar-title display">Settings</h1>
-        <span className="spacer" />
-        <span className="signed-in" translate="no">{email}</span>
-        <button type="button" className="btn small" onClick={() => void signOut().then((out) => out && navigate('/', true))}>Sign out</button>
       </div>
       <div className="settings-grid">
         <div className="settings-col">
@@ -123,50 +120,70 @@ export function SettingsPage() {
             <QuickAddRow />
           </section>
         </div>
-        <section className="card setting-card">
-          <div className="card-head"><h2 className="card-title">Preferences</h2></div>
-          <div className="pref-row">
-            <span className="pref-label">Appearance</span>
-            <div className="seg" role="group" aria-label="Appearance">
-              {(['light', 'dark'] as const).map((t) => (
-                <button key={t} type="button" aria-pressed={(profile.theme ?? document.documentElement.dataset.theme ?? 'light') === t} onClick={() => setTheme(t)}>{t === 'light' ? 'Light' : 'Dark'}</button>
-              ))}
-            </div>
-          </div>
-          {themeError && <p className="error" role="alert">{themeError}</p>}
-          <label className="pref-row">
-            <span className="pref-label">Time zone</span>
-            <select value={profile.timezone} onChange={(e) => setZone(e.target.value)}>
-              <optgroup label="Suggested">
-                {[...new Set([profile.timezone, deviceZone])].map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
-              </optgroup>
-              <optgroup label="All time zones">
-                {zones.map((z) => <option key={z}>{z}</option>)}
-              </optgroup>
-            </select>
-          </label>
-          {zoneError && <p className="error" role="alert">{zoneError}</p>}
-          <NotificationSettings />
-          <div className="pref-item">
+        <div className="settings-col">
+          <section className="card setting-card">
+            <div className="card-head"><h2 className="card-title">Preferences</h2></div>
             <div className="pref-row">
-              <span className="pref-label">Saved colors</span>
-            </div>
-            {colors.length ? (
-              <ul className="saved-colors">
-                {colors.map((c) => (
-                  <li key={c.id} className="saved-color">
-                    <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
-                    <span>{c.name}</span>
-                    <button type="button" className="saved-color-remove" aria-label={`Remove ${c.name}`} onClick={(e) => void removeColor(c.id, e.currentTarget.closest('li'))}><Icon name="close" size={14} /></button>
-                  </li>
+              <span className="pref-label">Appearance</span>
+              <div className="seg" role="group" aria-label="Appearance">
+                {(['light', 'dark'] as const).map((t) => (
+                  <button key={t} type="button" aria-pressed={(profile.theme ?? document.documentElement.dataset.theme ?? 'light') === t} onClick={() => setTheme(t)}>{t === 'light' ? 'Light' : 'Dark'}</button>
                 ))}
-              </ul>
-            ) : (
-              <p className="setting-text">Colors you save while choosing a class or event color show up here and in every color picker.</p>
-            )}
-          </div>
-        </section>
+              </div>
+            </div>
+            {themeError && <p className="error" role="alert">{themeError}</p>}
+            <label className="pref-row">
+              <span className="pref-label">Time zone</span>
+              <select value={profile.timezone} onChange={(e) => setZone(e.target.value)}>
+                <optgroup label="Suggested">
+                  {[...new Set([profile.timezone, deviceZone])].map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
+                </optgroup>
+                <optgroup label="All time zones">
+                  {zones.map((z) => <option key={z}>{z}</option>)}
+                </optgroup>
+              </select>
+            </label>
+            {zoneError && <p className="error" role="alert">{zoneError}</p>}
+            <NotificationSettings />
+            <div className="pref-item">
+              <div className="pref-row">
+                <span className="pref-label">Saved colors</span>
+              </div>
+              {colors.length ? (
+                <ul className="saved-colors">
+                  {colors.map((c) => (
+                    <li key={c.id} className="saved-color">
+                      <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
+                      <span>{c.name}</span>
+                      <button type="button" className="saved-color-remove" aria-label={`Remove ${c.name}`} onClick={(e) => void removeColor(c.id, e.currentTarget.closest('li'))}><Icon name="close" size={14} /></button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="setting-text">Colors you save while choosing a class or event color show up here and in every color picker.</p>
+              )}
+            </div>
+          </section>
+          <section className="card setting-card">
+            <div className="card-head"><h2 className="card-title">Account</h2></div>
+            <div className="pref-row">
+              <span className="pref-label">
+                {email && <>
+                  <span className="pref-sub">Signed in as</span>
+                  <span className="signed-in" translate="no"><EmailText email={email} /></span>
+                </>}
+              </span>
+              <button type="button" className="btn small" onClick={() => void signOut().then((out) => out && navigate('/', true))}>Sign out</button>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );
+}
+
+/** The email with a line-break chance before "@", so a long address wraps between the name and the domain. */
+function EmailText({ email }: { email: string }) {
+  const at = email.lastIndexOf('@');
+  return at > 0 ? <>{email.slice(0, at)}<wbr />{email.slice(at)}</> : <>{email}</>;
 }

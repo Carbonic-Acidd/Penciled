@@ -1247,9 +1247,9 @@ button.agenda-date { min-height: 32px; align-items: center; }
 
 /* === section: settings (owner: settings + login) === */
 .setting-text { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-md); max-width: 62ch; }
-/* Settings: a thin bar (account on the right), then two columns of compact cards on a laptop, one on a phone. */
-.settings .settings-bar { gap: 0 12px; }
-.signed-in { color: var(--ink-soft); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Settings: a title-only bar, then two columns of compact cards on a laptop, one on a phone. The signed-in email and
+   Sign out sit in the last card (Account); a long email wraps instead of crowding the bar. */
+.signed-in { overflow-wrap: anywhere; min-width: 0; }
 .settings-grid { display: grid; gap: 14px; align-items: start; }
 @media (min-width: 900px) { .settings-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; } }
 .settings-col { display: grid; gap: 14px; min-width: 0; }
@@ -1259,8 +1259,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .setting-card > :last-child { margin-bottom: 0; }
 .setting-card .setting-text { font-size: var(--text-sm); margin-bottom: 10px; }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 40px; margin: 0 0 4px; }
-.canvas-sync { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
-.canvas-sync .checked { color: var(--ink-soft); font-size: var(--text-sm); white-space: nowrap; }
 .card-title { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.01em; }
 /* Rows: what it is (and a line on why) on the left, its control on the right; a rule between rows. */
 .pref-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; color: var(--ink); font-weight: 600; font-size: var(--text-md); }
@@ -1274,21 +1272,31 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .pref-row select { flex: 0 1 280px; min-width: 0; min-height: 44px; padding-top: 6px; padding-bottom: 6px; font-size: var(--text-sm); }
 .pref-item > .setting-text, .token-issued { padding-bottom: 4px; }
 .pref-item:last-child { padding-bottom: 0; }
-/* Phone: a row with a long explanation puts its button underneath, and the Canvas check line sits under the title. */
+/* Phone: a row with a long explanation puts its button underneath. */
 @media (max-width: 559px) {
   .pref-item .pref-row { flex-wrap: wrap; }
   .pref-item .pref-label { flex-basis: 100%; }
-  .canvas-sync { margin-left: 0; }
 }
 .saved-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 4px; padding: 0; list-style: none; }
 .saved-color { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: var(--text-sm); font-weight: 600; }
 .saved-color .color-dot { width: 26px; height: 26px; }
 .saved-color-remove { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; }
 .saved-color-remove:hover { background: var(--sheet-2); color: var(--danger); }
-.feed-saved .field-label { display: block; margin-bottom: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--ink-soft); }
-.feed-saved-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.feed-saved-row .secret { flex: 1 1 220px; min-width: 0; margin: 0; user-select: none; }
-.feed-form { margin-bottom: 4px; }
+/* Canvas: not connected, a line on what it brings in, three numbered steps and the link field; connected, rows like the
+   other cards (Sync, Calendar Feed link, courses) and a quiet Disconnect at the end. */
+.canvas-block { padding: 12px 0 14px; border-top: 1px solid var(--rule); }
+.canvas-steps { display: grid; gap: 10px; margin: 0 0 16px; padding: 0; list-style: none; color: var(--ink); font-size: var(--text-md); }
+.canvas-steps > li { display: flex; align-items: center; gap: 10px; }
+.canvas-steps .setup-step-n { width: 24px; height: 24px; font-size: var(--text-xs); font-weight: 800; }
+.feed-form { margin: 0; }
+.feed-label { display: block; margin-bottom: 6px; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 600; }
+.feed-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.feed-form-row input { flex: 1 1 0; min-width: 0; width: auto; }
+.feed-form-row .btn { min-height: 48px; }
+.feed-note { margin: 8px 0 0; }
+.feed-hint { overflow-wrap: anywhere; }
+.canvas-foot { padding-top: 6px; border-top: 1px solid var(--rule); }
+.canvas-foot .text-button, .feed-form-row .text-button { min-height: 44px; }
 .summary-note { color: var(--ink-soft); font-weight: 400; font-size: var(--text-sm); }
 
 /* Canvas status: a dot plus words, never the dot alone. Hollow graphite ring = not connected, filled --ok = connected. */
@@ -1296,11 +1304,10 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .status-pill.on { color: var(--ink); }
 .status-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--graphite); flex: none; }
 .status-dot.on { border-color: var(--ok); background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
-.sync-button { min-height: 44px; padding: 0 4px; margin-right: -4px; }
 .sync-note { padding: 10px 12px; border-radius: var(--r-control); background: var(--sheet-2); color: var(--ink); }
 .sync-note a { font-weight: 600; white-space: nowrap; }
 
-/* "Where to find the link": a quiet disclosure with a pencil-drawn chevron. */
+/* A quiet disclosure with a pencil-drawn chevron (Canvas course matches, the shortcut page). */
 .how-to { margin: 0 0 12px; }
 .how-to summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; color: var(--ink); font-weight: 600; font-size: var(--text-md); }
 .how-to summary::-webkit-details-marker { display: none; }
@@ -1348,7 +1355,7 @@ code, .secret {
 .setup-heard { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .setup-step .pref-item { border-top: 1px solid var(--rule); margin-top: 4px; }
 
-.course-matches { margin: 12px 0 0; padding-top: 4px; border-top: 1px solid var(--rule); }
+.course-matches { margin: 0; padding-top: 4px; border-top: 1px solid var(--rule); }
 .course-matches > .setting-text { padding-left: 19px; }
 .course-match { display: grid; grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr); gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); font-weight: 600; font-size: var(--text-md); }
 .course-match select { min-height: 44px; padding-top: 6px; padding-bottom: 6px; font-size: var(--text-md); }
