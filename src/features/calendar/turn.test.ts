@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clipWhileTurning, DEFAULT_TURN_VARIANT, playTurn, TURN_VARIANTS, turnDirection, turnKey, turnMotion, turnVariant } from './turn';
+import { clipWhileTurning, playTurn, turnDirection, turnKey, turnMotion } from './turn';
 
 describe('turnKey', () => {
   it('month view changes only with the month, not the selected day', () => {
@@ -37,52 +37,24 @@ describe('turnDirection', () => {
 
 describe('turnMotion', () => {
   const dirs = ['next', 'prev', 'in', 'out'] as const;
-  it('every style ends where the layout puts the element and stays short', () => {
-    for (const v of TURN_VARIANTS) {
-      for (const d of dirs) {
-        const m = turnMotion(v, d);
-        const end = m.body.at(-1)!;
-        expect(end.opacity ?? 1).toBe(1);
-        expect(String(end.transform ?? 'none')).toMatch(/^(none|perspective\(\d+px\) rotate[XY]\(0deg\))$/);
-        expect(String(end.clipPath ?? 'inset(0 0 0 0)')).toBe('inset(0 0 0 0)');
-        expect(m.duration).toBeLessThanOrEqual(360);
-        expect(m.titleDuration).toBeLessThanOrEqual(m.duration);
-      }
+  it('ends where the layout puts the element and stays inside the 300ms motion budget', () => {
+    for (const d of dirs) {
+      const m = turnMotion(d);
+      expect(m.body.at(-1)).toEqual({ transform: 'none', opacity: 1 });
+      expect(m.title.at(-1)).toEqual({ transform: 'none', opacity: 1 });
+      expect(m.duration).toBeLessThan(300);
+      expect(m.titleDuration).toBeLessThanOrEqual(m.duration);
     }
   });
   it('comes in from the side you are heading to', () => {
-    expect(turnMotion('slide', 'next').body[0].transform).toBe('translateX(28px)');
-    expect(turnMotion('slide', 'prev').body[0].transform).toBe('translateX(-28px)');
-    expect(turnMotion('ink', 'next').body[0].clipPath).toBe('inset(0 0 0 100%)');
-    expect(turnMotion('ink', 'prev').body[0].clipPath).toBe('inset(0 100% 0 0)');
-    expect(turnMotion('page', 'next').body[0].transformOrigin).toBe('left center');
-    expect(turnMotion('page', 'prev').body[0].transformOrigin).toBe('right center');
+    expect(turnMotion('next').body[0].transform).toBe('translateX(28px)');
+    expect(turnMotion('prev').body[0].transform).toBe('translateX(-28px)');
+    expect(turnMotion('next').title[0].transform).toBe('translateX(14px)');
+    expect(turnMotion('prev').title[0].transform).toBe('translateX(-14px)');
   });
   it('zooming in grows and zooming out shrinks', () => {
-    expect(turnMotion('slide', 'in').body[0].transform).toBe('scale(0.96)');
-    expect(turnMotion('slide', 'out').body[0].transform).toBe('scale(1.04)');
-  });
-});
-
-describe('turnVariant', () => {
-  afterEach(() => vi.unstubAllGlobals());
-  const memory = () => {
-    const m = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) });
-  };
-  it('defaults, picks from ?turn= and remembers it, and forgets it with ?turn=', () => {
-    memory();
-    expect(turnVariant('')).toBe(DEFAULT_TURN_VARIANT);
-    expect(turnVariant('?turn=page')).toBe('page');
-    expect(turnVariant('?view=week')).toBe('page');
-    expect(turnVariant('?turn=nonsense')).toBe(DEFAULT_TURN_VARIANT);
-    expect(turnVariant('?turn=ink')).toBe('ink');
-    expect(turnVariant('?turn=')).toBe(DEFAULT_TURN_VARIANT);
-  });
-  it('still follows the URL when storage is blocked', () => {
-    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); }, removeItem: () => { throw new Error('blocked'); } });
-    expect(turnVariant('?turn=ink')).toBe('ink');
-    expect(turnVariant('')).toBe(DEFAULT_TURN_VARIANT);
+    expect(turnMotion('in').body[0].transform).toBe('scale(0.96)');
+    expect(turnMotion('out').body[0].transform).toBe('scale(1.04)');
   });
 });
 
@@ -104,8 +76,8 @@ describe('playTurn', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     const grid = el();
     const title = el();
-    playTurn([grid as unknown as Element], title as unknown as Element, 'next', 'slide');
-    playTurn([grid as unknown as Element], title as unknown as Element, 'prev', 'slide');
+    playTurn([grid as unknown as Element], title as unknown as Element, 'next');
+    playTurn([grid as unknown as Element], title as unknown as Element, 'prev');
     expect(grid.animate).toHaveBeenCalledTimes(2);
     expect(grid.running.map((a) => a.cancelled)).toEqual([true, false]);
     expect(title.animate).toHaveBeenCalledTimes(2);
@@ -113,7 +85,7 @@ describe('playTurn', () => {
   it('does nothing with reduced motion', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const grid = el();
-    playTurn([grid as unknown as Element], null, 'next', 'page');
+    playTurn([grid as unknown as Element], null, 'next');
     expect(grid.animate).not.toHaveBeenCalled();
   });
 });
