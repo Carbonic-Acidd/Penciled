@@ -1,35 +1,20 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { supabase } from '../../lib/supabase';
 import { LogoMark } from '../../components/logo-mark';
-import { Icon, type IconName } from '../../components/icon';
-import { loginVariant, type LoginVariant } from './login-variant';
-
-type Mode = 'in' | 'up';
-
-// What Penciled does, for a first visit (the split layout).
-const POINTS: [IconName, string, string][] = [
-  ['sync', 'Canvas, already in', 'Due dates from your Canvas feed wait in the Inbox for a yes.'],
-  ['book', 'Drop a syllabus', 'Every exam and deadline in it, read for you.'],
-  ['mic', 'Say it, it’s on', '“Lunch with Sam Fri 3pm” goes straight onto the calendar.'],
-];
-
-// Each layout's card heading for the two modes (tabs and classic have none: the tabs, or the button, say it).
-const HEADINGS: Partial<Record<LoginVariant, Record<Mode, string>>> = {
-  split: { in: 'Sign in', up: 'Create your account' },
-  notebook: { in: 'Welcome back', up: 'Start a new page' },
-};
 
 export function LoginPage() {
-  const [variant] = useState(loginVariant);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<Mode>('in');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  // The mode just left, while its words roll out of the button and the line under the card (cleared when that ends).
+  const [leaving, setLeaving] = useState<Mode | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    setLeaving(null); // the busy label replaces a roll still running
     setBusy(true);
     setError('');
     setNotice('');
@@ -43,90 +28,68 @@ export function LoginPage() {
     else if (mode === 'up' && !data.session) setNotice('Check your email for a link to confirm your account, then sign in.');
   }
 
-  function switchTo(next: Mode) {
-    if (next === mode) return;
-    setMode(next);
+  function switchMode() {
+    setLeaving(mode);
+    setMode(mode === 'in' ? 'up' : 'in');
     setError('');
     setNotice('');
   }
 
-  // Tabs: arrow keys move between the two (roving focus, as a tablist does).
-  function tabKey(e: KeyboardEvent<HTMLButtonElement>) {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    const next: Mode = e.key === 'Home' ? 'in' : e.key === 'End' ? 'up' : mode === 'in' ? 'up' : 'in';
-    switchTo(next);
-    document.getElementById(`login-tab-${next}`)?.focus();
-  }
-
-  const heading = HEADINGS[variant]?.[mode];
-  const tabs = variant === 'tabs';
-
-  const fields = (
-    <>
-      <label>
-        Email
-        <input type="email" name="email" autoComplete="email" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      <label>
-        Password
-        <input type="password" name="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
-      </label>
-      {error && <p role="alert" className="error login-message">{error}</p>}
-      {notice && <p role="status" className="login-message">{notice}</p>}
-      <button type="submit" className="btn primary" disabled={busy}>{busy ? (mode === 'in' ? 'Signing in…' : 'Creating account…') : mode === 'in' ? 'Sign in' : 'Create account'}
-      </button>
-    </>
-  );
-
   return (
-    <main className="login-wrap" data-login={variant}>
+    <main className="login-wrap">
       <div className="login">
-        <div className="login-intro">
-          <div className="login-brand">
-            <h1 className="login-lockup">
-              <LogoMark size={variant === 'split' ? 88 : 80} drawSquiggle />
-              <span className="display" translate="no">penciled</span>
-            </h1>
-          </div>
-          <p className="tagline">Classes, coursework and everything else, on one calendar.</p>
+        <div className="login-brand">
+          <h1 className="login-lockup">
+            <LogoMark size={80} drawSquiggle />
+            <span className="display" translate="no">penciled</span>
+          </h1>
         </div>
+        <p className="tagline">Classes, coursework and everything else, on one calendar.</p>
         <form className="login-sheet" onSubmit={submit}>
-          {tabs && (
-            <div className="seg full login-tabs" role="tablist" aria-label="Account">
-              {(['in', 'up'] as const).map((m) => (
-                <button
-                  key={m} type="button" role="tab" id={`login-tab-${m}`} aria-controls="login-panel"
-                  aria-selected={mode === m} tabIndex={mode === m ? 0 : -1}
-                  onClick={() => switchTo(m)} onKeyDown={tabKey}
-                >
-                  {m === 'in' ? 'Sign in' : 'New account'}
-                </button>
-              ))}
-            </div>
-          )}
-          {heading && <h2 key={mode} className="login-heading display"><span className="pencil-line">{heading}</span></h2>}
-          {tabs ? <div id="login-panel" role="tabpanel" aria-labelledby={`login-tab-${mode}`}>{fields}</div> : fields}
+          <label>
+            Email
+            <input type="email" name="email" autoComplete="email" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <label>
+            Password
+            <input type="password" name="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          {error && <p role="alert" className="error login-message">{error}</p>}
+          {notice && <p role="status" className="login-message">{notice}</p>}
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? (mode === 'in' ? 'Signing in…' : 'Creating account…') : (
+              <Rolling leaving={leaving && SUBMIT[leaving]} onDone={() => setLeaving(null)} k={mode}>{SUBMIT[mode]}</Rolling>
+            )}
+          </button>
         </form>
-        {!tabs && (
-          <p className="switch muted">
-            {mode === 'in' ? 'New here? ' : 'Have an account? '}
-            <button type="button" className="text-button" onClick={() => switchTo(mode === 'in' ? 'up' : 'in')}>
-              {mode === 'in' ? 'Create an account' : 'Sign in'}
-            </button>
-          </p>
-        )}
-        {variant === 'split' && (
-          <ul className="login-points">
-            {POINTS.map(([icon, title, text]) => (
-              <li key={title}>
-                <span className="login-point-icon"><Icon name={icon} size={18} /></span>
-                <span><strong>{title}</strong> {text}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <p className="switch muted">
+          <Rolling leaving={leaving && ASK[leaving]} k={mode}>{ASK[mode]}</Rolling>{' '}
+          {/* The button itself stays put, so it keeps focus; only its words roll. */}
+          <button type="button" className="text-button" onClick={switchMode}>
+            <Rolling leaving={leaving && OTHER[leaving]} k={mode}>{OTHER[mode]}</Rolling>
+          </button>
+        </p>
       </div>
     </main>
   );
 }
+
+type Mode = 'in' | 'up';
+const SUBMIT: Record<Mode, string> = { in: 'Sign in', up: 'Create account' };
+const ASK: Record<Mode, string> = { in: 'New here?', up: 'Have an account?' };
+const OTHER: Record<Mode, string> = { in: 'Create an account', up: 'Sign in' };
+
+/**
+ * Words that change by rolling: the old words slide up and fade out while the new ones rise into their place (styles.css,
+ * "login"). The old copy is aria-hidden, so a button's name is only ever the new words. Keyed by mode so each switch
+ * replays, even mid-roll; onDone fires when the new words have landed.
+ */
+function Rolling({ children, leaving, k, onDone }: { children: string; leaving: string | null; k: string; onDone?: () => void }) {
+  return (
+    <span className={leaving ? 'roll rolling' : 'roll'}>
+      {leaving && <span key={`out-${k}`} className="roll-out" aria-hidden>{leaving}</span>}
+      <span key={`in-${k}`} className="roll-in" onAnimationEnd={onDone}>{children}</span>
+    </span>
+  );
+}
+
