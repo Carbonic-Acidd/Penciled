@@ -1212,7 +1212,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 
 /* Empty: a yellow sticker with a drawn check (drawn only when the list was just cleared). Checking Canvas turns it into
    a spinning pencil ring; nothing new closes the ring and the sticker pops back with its check and a few pencil rays.
-   Hidden strokes sit inside a gap longer than the path: iOS draws a zero-length dash as a dot (round cap). */
+   Hidden strokes sit inside a gap longer than the path and are transparent: iOS still painted a dot for a dashed-out mark. */
 .inbox-empty { display: grid; justify-items: center; gap: 4px; margin: 0 auto; padding: 72px 16px 24px; text-align: center; }
 .inbox-empty strong { margin-top: 14px; font-size: var(--text-xl); color: var(--ink); }
 .inbox-empty .text-button { margin-top: 6px; }
@@ -1232,8 +1232,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .inbox-check.popped .blob { animation: inbox-pop 560ms 180ms ease-out both; }
 .inbox-check.popped .mark { animation: inbox-tick 300ms 400ms var(--ease-draw) both; }
 .inbox-check.popped .rays line { animation: inbox-ray 520ms 440ms ease-out both; }
-@keyframes inbox-tick { from { stroke-dashoffset: 41; } }
-@keyframes inbox-untick { to { stroke-dashoffset: 41; } }
+@keyframes inbox-tick { from { stroke-dashoffset: 41; opacity: 0; } 1% { opacity: 1; } }
+@keyframes inbox-untick { to { stroke-dashoffset: 41; opacity: 0; } }
 @keyframes inbox-shrink { to { transform: scale(0.62) rotate(-20deg); opacity: 0; } }
 @keyframes inbox-ring-in { from { stroke-dasharray: 0 100; opacity: 0; } to { opacity: 1; } }
 @keyframes inbox-breathe { 50% { stroke-dasharray: 62 100; } }
@@ -1275,7 +1275,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .done-chip path { fill: none; stroke: var(--sheet); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20 22; transition: stroke-dashoffset var(--dur) var(--ease-draw); }
 .done-chip[aria-pressed='true'] circle { fill: var(--ink-soft); stroke: var(--ink-soft); }
 .done-chip[aria-pressed='false'] { border-color: transparent; background: var(--warn-bg); color: var(--warn-ink); }
-.done-chip[aria-pressed='false'] path { stroke-dashoffset: 21; }
+.done-chip[aria-pressed='false'] path { stroke-dashoffset: 21; opacity: 0; transition: stroke-dashoffset var(--dur) var(--ease-draw), opacity 0s var(--dur); }
 /* Approve all is the page's one yellow button; on a card the suggested choice gets the ink outline instead. */
 .review-card .actions { margin: 12px 8px 0 0; }
 .review-card .btn.strong { border-color: var(--ink); font-weight: 800; }

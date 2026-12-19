@@ -21,6 +21,12 @@ describe('hidden pencil strokes leave no dot on iOS', () => {
   it('Inbox done chip, when not done', () => {
     expectHidden(dashes('\\.done-chip path'), num(/\.done-chip\[aria-pressed='false'\] path \{ stroke-dashoffset: ([\d.]+)/), 20); // its pathLength
   });
+  // Inside the gap was not enough on an iPhone: a dot stayed in the middle of the checking ring. Hidden also means transparent.
+  it('hidden check marks are transparent too', () => {
+    expect(css).toMatch(/@keyframes inbox-tick \{ from \{ stroke-dashoffset: [\d.]+; opacity: 0; \}/);
+    expect(css).toMatch(/@keyframes inbox-untick \{ to \{ stroke-dashoffset: [\d.]+; opacity: 0; \}/);
+    expect(css).toMatch(/\.done-chip\[aria-pressed='false'\] path \{[^}]*opacity: 0;/);
+  });
   it('squiggle loader', () => {
     const d = dashes('\\.squiggle svg');
     // The squiggle path is about 80 units long; 100 leaves room.
