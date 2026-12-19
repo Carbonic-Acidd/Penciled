@@ -344,7 +344,7 @@ describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () 
 
   it('adds still add: "Generate club meeting tomorrow", and weak cues that match nothing ("Skip day party saturday")', async () => {
     expect((await post('Generate club meeting tomorrow', true)).body).toMatchObject({ action: 'add', type: 'event', title: 'Generate club meeting', date: addDays(today, 1) });
-    expect((await post('Skip day party saturday', true)).body).toMatchObject({ action: 'add', type: 'event', title: 'Skip day party', date: onOrAfter(6, addDays(today, 1)) });
+    expect((await post('Skip day party saturday', true)).body).toMatchObject({ action: 'add', type: 'event', title: 'Skip day party', date: onOrAfter(6) }); // said on a Saturday: today
     expect((await post('Study session without laptop before lab tomorrow 4pm', true)).body).toMatchObject({ action: 'add', type: 'event' });
   });
 });
