@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
 import { CopyBlock } from './copy-block';
 import { NotificationSettings } from './notification-settings';
-import { quickAddStatusText, useTokenStatus } from './use-token-status';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
@@ -62,19 +61,16 @@ function IcsReset() {
   );
 }
 
-/** Quick add from the iPhone: its status, and the way into the setup page (which makes the key and checks it). */
+/** Quick add from the iPhone: the way into its setup page (which makes the key). */
 function QuickAddRow() {
-  const { status } = useTokenStatus();
-  const q = status?.quickAdd;
   return (
     <div className="pref-item" id="quick-add">
       <div className="pref-row">
         <span className="pref-label">
           <h3 className="pref-title">Quick add from your iPhone</h3>
           <span className="pref-sub">Hold the Action button and say a sentence: it’s on your calendar without opening the app.</span>
-          {q?.exists && <span className={`status-pill${q.lastUsedAt ? ' on' : ''}`}><span className={`status-dot${q.lastUsedAt ? ' on' : ''}`} aria-hidden />{quickAddStatusText(q)}</span>}
         </span>
-        <Link to="/settings/shortcut" className="btn small">{q?.exists ? 'Manage' : 'Set up'}</Link>
+        <Link to="/settings/shortcut" className="btn small">Manage</Link>
       </div>
     </div>
   );

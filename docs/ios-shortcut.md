@@ -4,12 +4,13 @@ Adds an item, or marks one done, by voice without opening Penciled.
 
 ## For students: set it up in the app
 
-Open **Settings → Quick add from your iPhone → Set up** (`/settings/shortcut`). The page walks through four steps:
+Open **Settings → Quick add from your iPhone → Manage** (`/settings/shortcut`). The page walks through three steps:
 
 1. **Make your key.** The key is shown only on that page, right after it's made (only its hash is stored). Making a new one stops the old one at once.
-2. **Add the shortcut.** When the shared Penciled shortcut is configured (`VITE_SHORTCUT_URL`), tap **Get the Penciled shortcut**, then **Set Up Shortcut**, and paste the key when it asks. Otherwise the page shows how to build it (below), with the address and the `Bearer …` header value ready to copy.
+2. **Add the shortcut.** When the shared Penciled shortcut is configured (`VITE_SHORTCUT_URL`), tap **Get the Penciled shortcut**, then **Set Up Shortcut**, and paste the key when it asks. Otherwise the page shows how to build it (below), with the address and the Authorization header value (the word Bearer, a space, the key) ready to copy.
 3. **Put it on the Action button:** Settings → Action Button → Shortcut → Penciled. Without an Action button: Settings → Accessibility → Touch → Back Tap → Double Tap → Penciled, or ask Siri "Penciled".
-4. **Check it.** **Send a test** sends exactly what the shortcut sends, using the key from step 1. Then run the shortcut on the iPhone and say **"test"**. Nothing is added; the page shows "Your shortcut reached Penciled" when it arrives, and Settings shows "Connected · last used …" from then on.
+
+To check it, run the shortcut and say **"test"**: Penciled answers without adding anything.
 
 Hold the action button and say "Generate club meeting Wednesday 7pm for an hour in Curry". The item is created right away. With notifications on (Settings → Notifications → Turn on), Penciled's push arrives as one short line ("Generate club meeting at Curry Wed 7–8pm"); tap it to open the item with Undo.
 
