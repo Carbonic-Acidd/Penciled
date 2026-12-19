@@ -58,10 +58,8 @@ CI (`.github/workflows/ci.yml`) runs all of these on every PR and push to main; 
 - **Branches:** `fix/short-name`, `feat/short-name` or `chore/short-name` (2–4 kebab-case words).
 - **Commits:** Conventional Commits, one short line: `fix(calendar): keep 11:59pm work on its day`, `feat(quick-add): …`, `chore: …`, `test: …`, `docs: …`.
 - **Tests with every change:** add or update a test that fails without it. Never skip or weaken a test to get green.
-- **UI changes:** attach before/after screenshots as proof (`npm run screenshots` twice, then `scripts/publish-proof.sh <name> <dir>` to embed them; it uploads the images to a secret gist, nothing goes into the repo).
 - **`/fix <description>`** (`.claude/skills/fix/`) runs the whole loop: branch, `researcher` agent, fix + tests, checks, screenshots, `reviewer` agent, PR. Agents live in `.claude/agents/`.
 - **Behind or conflicting PRs** are rebased onto main by `.github/workflows/pr-sync.yml` (real conflicts get a comment; resolve them by hand). If your branch was rebased, `git pull --rebase` before pushing again. Label a PR `no-auto-rebase` to opt out.
-
 - **No Claude credit, ever.** Claude is never a commit author, co-author or PR signer: no `Co-Authored-By`, `Claude-Session` or "Generated with" lines. `.claude/settings.json` turns attribution off and sets the git author; the `No Claude credit` workflow cleans PR bodies and fails on commits that credit Claude (fix with `scripts/strip-claude.sh && git push --force-with-lease`).
 
 ### PR format
@@ -72,7 +70,6 @@ Title: the commit line. Body: `.github/pull_request_template.md`, filled in brie
 - **Fix:** how it was fixed (short bullets).
 - **Why:** why this approach.
 - **Testing:** how it was tested.
-- **Proof:** before/after screenshots or a recording for UI changes; otherwise "No UI change."
 
 Example:
 
@@ -92,11 +89,6 @@ Coursework never crosses midnight (CLAUDE.md), so clamping the block is the rule
 ## Testing
 - New e2e step in `core.spec.ts`: an 11:59pm assignment stays on today's column.
 - `npm run check`, `npm run build`, `npm run test:e2e` all pass.
-
-## Proof
-| Before | After |
-|---|---|
-| ![before](https://gist.githubusercontent.com/Carbonic-Acidd/<gist-id>/raw/before-desktop-week.png) | ![after](https://gist.githubusercontent.com/Carbonic-Acidd/<gist-id>/raw/after-desktop-week.png) |
 ```
 
 ### Parallel sessions: one worktree per task

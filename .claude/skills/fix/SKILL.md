@@ -54,7 +54,6 @@ Tests write to the dev user's data; `npm run db:reset` restores the seed.
 
 - `SCREENSHOT_DIR=screenshots/after npm run screenshots`.
 - Look at the relevant before/after pairs yourself and confirm the change shows.
-- Copy only the relevant pairs into `screenshots/pr/before/` and `screenshots/pr/after/` (same file names).
 
 ## 7. Review
 
@@ -65,8 +64,7 @@ Fix every must-fix issue (and should-fix issues unless you have a reason not to)
 
 - Commit with Conventional Commits, one short line: `fix(calendar): keep 11:59pm work on its day`. Types: fix, feat, chore, test, docs, refactor, perf, style, ci.
 - `git push -u origin <branch>`.
-- Proof (UI changes): `scripts/publish-proof.sh <branch-with-slashes-as-dashes> screenshots/pr` uploads the images to a secret gist and prints Markdown to embed. If that fails, write in Proof that the shots are in the CI run's `screenshots` artifact.
-- Write the body in `.github/pull_request_template.md` format (Goal, Fix, Why, Testing, Proof), short sentences, filled in, no leftover HTML comments. See the example in `CLAUDE.md`.
+- Write the body in `.github/pull_request_template.md` format (Goal, Fix, Why, Testing), short sentences, filled in, no leftover HTML comments. See the example in `CLAUDE.md`.
 - Open the PR against main:
   ```sh
   gh pr create --base main --title "<commit line>" --body-file <body.md>

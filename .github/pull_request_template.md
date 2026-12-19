@@ -15,9 +15,3 @@
 - [ ] `npm run check` passes
 - [ ] `npm run test:e2e` passes
 -
-
-## Proof
-<!-- UI change: before/after screenshots or a recording. Otherwise: "No UI change." -->
-| Before | After |
-|---|---|
-|  |  |
