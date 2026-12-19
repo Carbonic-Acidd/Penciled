@@ -95,6 +95,20 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
       ['Quiz 2', '2027-03-04T13:00:00.000Z', null],
     ]);
   });
+
+  it('an approved syllabus item that is already past due goes on the calendar done; upcoming ones don’t', async () => {
+    const { data: items } = await service.from('review_items').select('id, payload').eq('user_id', DEV_USER_ID).eq('class_id', CLASS_ID)
+      .eq('source', 'syllabus').eq('kind', 'coursework_new').eq('status', 'pending').eq('is_likely_duplicate', false);
+    const [past, ahead] = items!;
+    const title = (i: typeof past) => (i.payload as { title: string }).title;
+    const day = 86_400_000;
+    const edits = { [past.id]: { due_at: new Date(Date.now() - 3 * day).toISOString() }, [ahead.id]: { due_at: new Date(Date.now() + 30 * day).toISOString() } };
+    expect(await decideReviews(createUserClient(jwt), DEV_USER_ID, 'approve', [past.id, ahead.id], edits)).toMatchObject({ approved: 2, failed: [] });
+    const { data: cw } = await service.from('coursework').select('title, is_completed, completed_at').eq('user_id', DEV_USER_ID).eq('class_id', CLASS_ID)
+      .in('title', [title(past), title(ahead)]);
+    const done = Object.fromEntries(cw!.map((c) => [c.title, [c.is_completed, c.completed_at !== null]]));
+    expect(done).toEqual({ [title(past)]: [true, true], [title(ahead)]: [false, false] });
+  });
 });
 
 describe('syllabus duplicate tagging', () => {

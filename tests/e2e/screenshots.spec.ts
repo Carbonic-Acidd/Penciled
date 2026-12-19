@@ -100,11 +100,18 @@ test('screenshots of the main screens', async ({ page }, info) => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot quiz');
   await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: 'Screenshot quiz', due_at: QUIZ.start });
-  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', 'canvas:screenshot-quiz');
-  await service.from('review_items').insert({
-    user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: CS_ID, external_key: 'canvas:screenshot-quiz', fingerprint: 'canvas:screenshot-quiz',
-    payload: { title: 'Screenshot Canvas quiz', kind: 'quiz', class_id: CS_ID, due_at: zonedToUtc(MONDAY, '23:59', 'America/New_York').toISOString() },
-  });
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).in('external_key', ['canvas:screenshot-quiz', 'syllabus:screenshot-past-due']);
+  await service.from('review_items').insert([
+    {
+      user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: CS_ID, external_key: 'canvas:screenshot-quiz', fingerprint: 'canvas:screenshot-quiz',
+      payload: { title: 'Screenshot Canvas quiz', kind: 'quiz', class_id: CS_ID, due_at: zonedToUtc(MONDAY, '23:59', 'America/New_York').toISOString() },
+    },
+    // A syllabus assignment already past due: it waits in the Inbox set to go in done.
+    {
+      user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: MATH_ID, external_key: 'syllabus:screenshot-past-due', fingerprint: 'syllabus:screenshot-past-due',
+      payload: { title: 'Problem Set 0', kind: 'assignment', class_id: MATH_ID, due_at: zonedToUtc(addDays(today, -3), '23:59', 'America/New_York').toISOString() },
+    },
+  ]);
   page.on('dialog', (d) => void d.accept());
   await page.goto('/');
   await page.getByLabel('Email').fill('dev@penciled.local');
@@ -163,6 +170,6 @@ test('screenshots of the main screens', async ({ page }, info) => {
     await page.context().setOffline(false);
   });
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot quiz');
-  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', 'canvas:screenshot-quiz');
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).in('external_key', ['canvas:screenshot-quiz', 'syllabus:screenshot-past-due']);
   await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID).in('canvas_course_id', SHOT_COURSES.map((c) => c.canvas_course_id));
 });
