@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icon';
+import { playClose, playOpen, takeOrigin } from '../lib/sheet-origin';
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -10,6 +11,7 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
  * Focus moves into the sheet, Tab stays inside it, and focus goes back to whatever opened it.
  * The page behind doesn't scroll while it's open (a scroll, like iOS revealing a focused field, is put back); html's
  * scrollbar-gutter (styles.css) keeps the page from shifting sideways when its scrollbar goes away.
+ * Opened by a tap on a calendar item, it comes out of that item and its × sends it back there (lib/sheet-origin.ts).
  */
 export function Modal({ title, onClose, children, head, className }: { title?: string; onClose: () => void; children: ReactNode; head?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -17,6 +19,18 @@ export function Modal({ title, onClose, children, head, className }: { title?: s
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   // Also before any autoFocus field inside can make iOS scroll the page to it.
   const [y] = useState(() => window.scrollY);
+  // The calendar item it was opened from, if any: it opens out of it, before its first paint.
+  const [origin] = useState(takeOrigin);
+  const [closing, setClosing] = useState(false);
+  useLayoutEffect(() => (origin ? playOpen(ref.current!, origin) : undefined), [origin]);
+  const close = () => {
+    if (closing) return;
+    const back = origin && playClose(ref.current!, origin);
+    if (!back) return onClose();
+    // Taps go through to the page at once; the owner closes it when it has landed.
+    setClosing(true);
+    void back.then(onClose);
+  };
   useEffect(() => {
     const dialog = ref.current!;
     // A field focused inside wins; otherwise focus the dialog itself so screen readers start inside it.
@@ -53,12 +67,12 @@ export function Modal({ title, onClose, children, head, className }: { title?: s
   }, [opener, y]);
 
   return createPortal(
-    <div className="modal-backdrop">
-      <div className={`modal${className ? ` ${className}` : ''}`} ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}>
+    <div className={`modal-backdrop${closing ? ' closing' : ''}`}>
+      <div className={`modal${className ? ` ${className}` : ''}`} ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} data-from={origin?.variant}>
         <div className="modal-grip" aria-hidden />
         <div className="modal-head">
           {head ?? (title && <h2>{title}</h2>)}
-          <button type="button" className="icon-button close" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+          <button type="button" className="icon-button close" aria-label="Close" onClick={close}><Icon name="close" /></button>
         </div>
         {children}
       </div>

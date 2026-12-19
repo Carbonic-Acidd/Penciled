@@ -417,6 +417,51 @@ test('Due soon drops what you mark done and gets it back when undone', async ({ 
   }
 });
 
+test('an item’s sheet opens out of the item tapped, and its × sends it back without blocking taps', async ({ page }) => {
+  await cleanWork();
+  const tomorrow = addDays(todayIn(NY), 1);
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: zonedToUtc(tomorrow, '23:59', NY).toISOString(), source: 'manual' });
+  try {
+    await signIn(page);
+    for (const variant of ['grow', 'zoom', 'edge']) {
+      await page.goto(`/?sheet=${variant}`);
+      const row = page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: new RegExp(WORK) });
+      await row.click();
+      const dialog = page.getByRole('dialog');
+      // The script plays the way in (the stylesheet's rise stays out), and the sheet is usable at once.
+      await expect(dialog).toHaveAttribute('data-from', variant);
+      await expect(dialog.getByRole('button', { name: 'Mark done' })).toBeEnabled();
+      // While it flies back, taps already reach the page (watched from before the press: the flight is short).
+      await page.evaluate(() => {
+        const w = window as unknown as { passThrough?: boolean };
+        w.passThrough = false;
+        const backdrop = document.querySelector('.modal-backdrop')!;
+        new MutationObserver(() => {
+          if (backdrop.classList.contains('closing') && getComputedStyle(backdrop).pointerEvents === 'none') w.passThrough = true;
+        }).observe(backdrop, { attributes: true });
+      });
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(await page.evaluate(() => (window as unknown as { passThrough?: boolean }).passThrough)).toBe(true);
+      await expect(page.locator('.sheet-thread')).toHaveCount(0);
+    }
+    // Other popups open as before.
+    await page.goto('/?sheet=');
+    await openAddSheet(page);
+    await expect(page.getByRole('dialog')).not.toHaveAttribute('data-from');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // Reduced motion: nothing moves, and the × closes at once.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: new RegExp(WORK) }).click();
+    await expect(page.getByRole('dialog')).not.toHaveAttribute('data-from');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  } finally {
+    await cleanWork();
+  }
+});
+
 test('week view: 11:59pm work stays on its day, overnight and multi-day events', async ({ page }) => {
   test.skip(phone(page), 'the hour grid is the laptop week view');
   await cleanWork();

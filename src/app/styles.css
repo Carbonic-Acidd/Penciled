@@ -633,6 +633,12 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
   .modal { border-radius: 18px; padding-bottom: 22px; animation-name: pop; }
   .modal-grip { visibility: hidden; height: 0; margin: 4px 0 0; }
 }
+/* Opened from a calendar item (lib/sheet-origin.ts): the script plays the way in, so the stylesheet's rise or pop stays
+   out. Closing back into the item, taps already go through to the page. */
+.modal[data-from] { animation: none; }
+.modal-backdrop.closing, .modal-backdrop.closing .modal { pointer-events: none; }
+/* The edge style: the item's color edge flying into the sheet's, above the dim (under the status strip and toasts' z). */
+.sheet-thread { position: fixed; z-index: 41; border-radius: 3px; transform-origin: 0 0; pointer-events: none; }
 /* Menu popover */
 .menu { position: relative; }
 .menu-panel {
