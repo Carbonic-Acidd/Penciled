@@ -249,8 +249,8 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
   color: var(--ink-soft); font-size: var(--text-sm); animation: fade 1ms 300ms both;
 }
 @media (min-width: 760px) { .app .squiggle { left: var(--sidebar-w); } }
-.squiggle svg { width: 72px; height: 24px; stroke: var(--graphite); stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 120; animation: squiggle 1.1s var(--ease-draw) infinite; }
-@keyframes squiggle { 0% { stroke-dashoffset: 120; } 55% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -120; } }
+.squiggle svg { width: 72px; height: 24px; stroke: var(--graphite); stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 120 122; animation: squiggle 1.1s var(--ease-draw) infinite; }
+@keyframes squiggle { 0% { stroke-dashoffset: 121; } 55% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -121; } }
 
 /* Eraser swipe (erase() in src/lib/erase.ts): a pink band wipes across, the content goes with it. */
 .erasing { position: relative; overflow: hidden; pointer-events: none; animation: erase-out var(--dur-slow) var(--ease) forwards; }
@@ -1211,7 +1211,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 @keyframes inbox-nudge { 40% { transform: scale(1.06); } }
 
 /* Empty: a yellow sticker with a drawn check (drawn only when the list was just cleared). Checking Canvas turns it into
-   a spinning pencil ring; nothing new closes the ring and the sticker pops back with its check and a few pencil rays. */
+   a spinning pencil ring; nothing new closes the ring and the sticker pops back with its check and a few pencil rays.
+   Hidden strokes sit inside a gap longer than the path: iOS draws a zero-length dash as a dot (round cap). */
 .inbox-empty { display: grid; justify-items: center; gap: 4px; margin: 0 auto; padding: 72px 16px 24px; text-align: center; }
 .inbox-empty strong { margin-top: 14px; font-size: var(--text-xl); color: var(--ink); }
 .inbox-empty .text-button { margin-top: 6px; }
@@ -1219,7 +1220,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .inbox-check { width: 80px; height: 80px; overflow: visible; }
 .inbox-check :is(.blob, .spin, .ring, .mark, line) { transform-box: view-box; transform-origin: 32px 32px; }
 .inbox-check .blob { fill: var(--accent); stroke: var(--outline); stroke-width: 2.5; }
-.inbox-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; }
+.inbox-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40 42; }
 .inbox-check .ring { fill: none; stroke: var(--ink); stroke-width: 3.6; stroke-linecap: round; stroke-dasharray: 30 100; opacity: 0; }
 .inbox-check .rays line { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; opacity: 0; }
 .inbox-check.drawn .mark { animation: inbox-tick var(--dur-slow) var(--ease-draw) both; }
@@ -1231,8 +1232,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .inbox-check.popped .blob { animation: inbox-pop 560ms 180ms ease-out both; }
 .inbox-check.popped .mark { animation: inbox-tick 300ms 400ms var(--ease-draw) both; }
 .inbox-check.popped .rays line { animation: inbox-ray 520ms 440ms ease-out both; }
-@keyframes inbox-tick { from { stroke-dashoffset: 40; } }
-@keyframes inbox-untick { to { stroke-dashoffset: 40; } }
+@keyframes inbox-tick { from { stroke-dashoffset: 41; } }
+@keyframes inbox-untick { to { stroke-dashoffset: 41; } }
 @keyframes inbox-shrink { to { transform: scale(0.62) rotate(-20deg); opacity: 0; } }
 @keyframes inbox-ring-in { from { stroke-dasharray: 0 100; opacity: 0; } to { opacity: 1; } }
 @keyframes inbox-breathe { 50% { stroke-dasharray: 62 100; } }
@@ -1271,10 +1272,10 @@ button.agenda-date { min-height: 32px; align-items: center; }
 }
 .done-chip svg { width: 20px; height: 20px; }
 .done-chip circle { fill: none; stroke: currentColor; stroke-width: 1.8; transition: fill var(--dur) var(--ease); }
-.done-chip path { fill: none; stroke: var(--sheet); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; transition: stroke-dashoffset var(--dur) var(--ease-draw); }
+.done-chip path { fill: none; stroke: var(--sheet); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20 22; transition: stroke-dashoffset var(--dur) var(--ease-draw); }
 .done-chip[aria-pressed='true'] circle { fill: var(--ink-soft); stroke: var(--ink-soft); }
 .done-chip[aria-pressed='false'] { border-color: transparent; background: var(--warn-bg); color: var(--warn-ink); }
-.done-chip[aria-pressed='false'] path { stroke-dashoffset: 20; }
+.done-chip[aria-pressed='false'] path { stroke-dashoffset: 21; }
 /* Approve all is the page's one yellow button; on a card the suggested choice gets the ink outline instead. */
 .review-card .actions { margin: 12px 8px 0 0; }
 .review-card .btn.strong { border-color: var(--ink); font-weight: 800; }
@@ -1382,7 +1383,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700; }
 .status-pill.on { color: var(--ink); }
 .status-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--graphite); flex: none; }
-.status-dot.on { border-color: var(--ok); background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 .sync-note { padding: 10px 12px; border-radius: var(--r-control); background: var(--sheet-2); color: var(--ink); }
 .sync-note a { font-weight: 600; white-space: nowrap; }
 
@@ -1418,8 +1418,6 @@ code, .secret {
 @keyframes draw-tick { from { stroke-dashoffset: 30; } }
 
 /* Quick add from your iPhone: numbered step cards, the pencil-yellow number in a circle. */
-.shortcut-setup .status-pill { margin: -4px 0 16px; }
-.pref-label .status-pill { margin-top: 4px; }
 .setup-steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .setup-step { margin: 0; }
 .setup-step-title { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0 0 6px; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.01em; }
@@ -1429,10 +1427,8 @@ code, .secret {
 .setup-list code { margin: 6px 0 4px; }
 .setup-step .how-to { margin: 8px 0 0; }
 .setup-step > .btn { margin-bottom: 4px; }
-.setup-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
-.setup-test > p { margin: 0; }
-.setup-heard { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.setup-step .pref-item { border-top: 1px solid var(--rule); margin-top: 4px; }
+.setup-fields { margin: 6px 0 0; padding-left: 18px; list-style: disc; }
+.setup-fields > li { margin-bottom: 4px; }
 
 .course-matches { margin: 0; padding-top: 4px; border-top: 1px solid var(--rule); }
 .course-matches > .setting-text { padding-left: 19px; }
