@@ -24,6 +24,12 @@ function nextMathMeeting(): { date: string; start: string } {
   throw new Error('MATH 2331 never meets');
 }
 const QUIZ = nextMathMeeting();
+// Canvas courses for the Settings shots, named the way Canvas writes them.
+const SHOT_COURSES = [
+  { canvas_course_id: 990001, name: 'CS3500.12345.202730 Object-Oriented Design', class_id: CS_ID },
+  { canvas_course_id: 990002, name: 'MATH2331.30177.202730', class_id: MATH_ID },
+  { canvas_course_id: 990003, name: 'ENGW1111FirstYearWriting.SEC04', class_id: null },
+];
 
 // `full` shoots the whole page instead of the first screenful.
 const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>, full?: boolean][] = [
@@ -117,6 +123,8 @@ test('screenshots of the main screens', async ({ page }, info) => {
 
   // The Canvas card once a feed link is saved (a real link needs Canvas, so the status call is faked).
   await test.step('settings-canvas-connected', async () => {
+    await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID).in('canvas_course_id', SHOT_COURSES.map((c) => c.canvas_course_id));
+    await service.from('canvas_courses').insert(SHOT_COURSES.map((c) => ({ ...c, user_id: DEV_USER_ID })));
     await page.route('**/api/canvas-feed', (r) => r.request().method() === 'GET'
       ? r.fulfill({ json: { connected: true, usingFixtures: false, hint: 'northeastern.instructure.com/feeds/calendars/…a1b2.ics' } })
       : r.fallback());
@@ -124,6 +132,12 @@ test('screenshots of the main screens', async ({ page }, info) => {
     await expect(page.getByText('Connected', { exact: true })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await page.screenshot({ path: `${DIR}/${info.project.name}-settings-canvas-connected.png`, animations: 'disabled' });
+    // The whole card with the course list open, with names the way Canvas writes them (long, few spaces).
+    await page.locator('.course-matches summary').click();
+    await page.locator('#canvas').screenshot({ path: `${DIR}/${info.project.name}-settings-canvas-courses.png`, animations: 'disabled' });
+    // The saved link opened to change it (Cancel and Disconnect Canvas under the field).
+    await page.getByRole('button', { name: 'Change Calendar Feed link' }).click();
+    await page.locator('#canvas').screenshot({ path: `${DIR}/${info.project.name}-settings-canvas-edit.png`, animations: 'disabled' });
     await page.unroute('**/api/canvas-feed');
   });
 
@@ -150,4 +164,5 @@ test('screenshots of the main screens', async ({ page }, info) => {
   });
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot quiz');
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', 'canvas:screenshot-quiz');
+  await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID).in('canvas_course_id', SHOT_COURSES.map((c) => c.canvas_course_id));
 });
