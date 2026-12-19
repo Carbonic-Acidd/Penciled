@@ -72,6 +72,8 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
   ['settings', '/settings', (p) => expect(p.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()],
   // The "Other apps" rows, scrolled into view on a phone.
   ['settings-apps', '/settings', (p) => p.locator('#quick-add').scrollIntoViewIfNeeded()],
+  // The signed-in email and Sign out, scrolled into view on a phone.
+  ['settings-account', '/settings', (p) => p.getByRole('button', { name: 'Sign out' }).scrollIntoViewIfNeeded()],
   ['shortcut', '/settings/shortcut', (p) => expect(p.getByRole('heading', { level: 1, name: 'Quick add from your iPhone' })).toBeVisible(), true],
   // Right after making a key (resets the dev user's quick-add key).
   ['shortcut-key', '/settings/shortcut', async (p) => {
@@ -112,6 +114,18 @@ test('screenshots of the main screens', async ({ page }, info) => {
       await page.screenshot({ path: `${DIR}/${info.project.name}-${name}.png`, animations: 'disabled', fullPage: full, style: full ? '.tabbar { visibility: hidden; }' : undefined }); // the fixed tab bar would land mid-page
     });
   }
+
+  // The Canvas card once a feed link is saved (a real link needs Canvas, so the status call is faked).
+  await test.step('settings-canvas-connected', async () => {
+    await page.route('**/api/canvas-feed', (r) => r.request().method() === 'GET'
+      ? r.fulfill({ json: { connected: true, usingFixtures: false, hint: 'northeastern.instructure.com/feeds/calendars/…a1b2.ics' } })
+      : r.fallback());
+    await page.goto('/settings');
+    await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: `${DIR}/${info.project.name}-settings-canvas-connected.png`, animations: 'disabled' });
+    await page.unroute('**/api/canvas-feed');
+  });
 
   // No signal: the built app (the preview server; the dev server's service worker saves nothing) was opened once,
   // then it's opened again offline.
