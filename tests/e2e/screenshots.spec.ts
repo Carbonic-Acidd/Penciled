@@ -57,6 +57,18 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
     await p.getByLabel('Quick add').press('Enter');
     await p.locator('.toast').getByRole('button', { name: 'Undo' }).hover(); // holds the toast
   }],
+  // The add sheet after typing "thr" and Space ("Thr", capitalized): the phone's notebook keyboard leaves the typed word as it is.
+  ['quick-add-typed', '/', async (p) => {
+    if ((p.viewportSize()?.width ?? 0) >= 760) {
+      await p.getByRole('button', { name: /Add anything/ }).click();
+      return p.getByLabel('Quick add').fill('thr ');
+    }
+    await p.locator('.fab').click();
+    const keys = p.locator('.sketch-keys');
+    for (const k of ['t', 'h', 'r']) await keys.locator(`[data-ch="${k}"]`).tap();
+    await expect(keys.getByRole('button', { name: 'The', exact: true })).toBeVisible(); // the word list has loaded
+    await keys.locator('[data-k="space"]').tap();
+  }],
   ['settings', '/settings', (p) => expect(p.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()],
   // The "Other apps" rows, scrolled into view on a phone.
   ['settings-apps', '/settings', (p) => p.locator('#quick-add').scrollIntoViewIfNeeded()],

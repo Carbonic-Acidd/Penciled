@@ -10,6 +10,7 @@ import { matchClass } from './match-class.js';
 import { parseRule, doneFallback } from './parse-rule.js';
 import { parseQuickAdd } from './parser.js';
 import { findDone, prepareDone, shortName, type CurrentClass } from './plan-done.js';
+import { splitLocation } from './title-location.js';
 
 /**
  * Short line for the toast and push: "Lunch with Sam at Tatte 3–4pm", "Statics homework due Thu 11:59pm",
@@ -85,6 +86,10 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
     };
   }
 
+  // The place goes in location only, never also in the title (Gemini sometimes returns "Party at Nathan's house" with
+  // location "Nathan's house", or with no location at all when the rule parser found one after "at").
+  const split = splitLocation(parsed.title, parsed.location) ?? (parsed.location ? null : splitLocation(parsed.title, rule.location, { atOnly: true }));
+  if (split) parsed = { ...parsed, title: split.title, location: parsed.location ?? split.location };
   const learned = learnDefaults(parsed.title, past ?? [], tz);
   // The rule parser can't tell gibberish ("blorp zing") from a name: with no day, time or past event to go on, add nothing
   // (the same rule as when Gemini is down).
@@ -107,15 +112,17 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
   const time = pick(parsed.time, learned.time, 'time', nextHour);
   const duration = pick(parsed.durationMinutes, learned.durationMinutes, 'duration', 60);
   const location = pick(parsed.location, learned.location, 'location', null);
+  // A past event saved before this rule ("Party at Nathan's house") can bring the place back as a learned default.
+  const title = splitLocation(parsed.title, location)?.title ?? parsed.title;
   // An exact same-name match wins; then Gemini's pick from saved colors (by meaning) and similar past events.
   // Only when Gemini didn't answer (off, or down: the rule parser never sets color), a saved color named in the title.
-  const color = learned.color ?? (parsed.color !== undefined ? parsed.color : matchSavedColor(parsed.title, saved ?? [])) ?? null;
+  const color = learned.color ?? (parsed.color !== undefined ? parsed.color : matchSavedColor(title, saved ?? [])) ?? null;
   if (color) filled.push('color');
   const start = zonedToUtc(date, time, tz);
   const end = new Date(start.getTime() + duration * 60_000);
   return {
-    action: 'add', type: 'event', title: parsed.title, kind: 'event', date, time, startsAt: start.toISOString(),
-    durationMinutes: duration, location, color, class: null, filled, summary: summarize({ title: parsed.title, date, location, start, end }, today, tz),
+    action: 'add', type: 'event', title, kind: 'event', date, time, startsAt: start.toISOString(),
+    durationMinutes: duration, location, color, class: null, filled, summary: summarize({ title, date, location, start, end }, today, tz),
   };
 }
 
