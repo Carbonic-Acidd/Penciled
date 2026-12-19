@@ -170,6 +170,6 @@ test('screenshots of the main screens', async ({ page }, info) => {
     await page.context().setOffline(false);
   });
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot quiz');
-  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', 'canvas:screenshot-quiz');
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).in('external_key', ['canvas:screenshot-quiz', 'syllabus:screenshot-past-due']);
   await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID).in('canvas_course_id', SHOT_COURSES.map((c) => c.canvas_course_id));
 });
