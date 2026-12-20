@@ -1,6 +1,6 @@
 const REDUCED = '(prefers-reduced-motion: reduce)';
 // Phone month marks: no text, so they pop instead of getting the highlighter.
-const MARK = '.bar, .dot';
+const MARK = '.bar, .dot, .diamond';
 const FLIGHT_MS = 560;
 // Flight plus drawing the item in: the last stretch slows down so the build-up along the item can be seen.
 const DRAW_MS = 820;
@@ -115,11 +115,11 @@ async function drawInto(target: HTMLElement, color: string, from: Element | null
   await lift(svg, 160);
 }
 
-/** Into a phone month mark: the stroke runs along the bar (a dot is a zero-length stroke) and thickens into it. */
+/** Into a phone month mark: the stroke runs along the bar (a dot or diamond is a zero-length stroke) and thickens into it. */
 async function strokeInto(target: HTMLElement, color: string, from: Element | null) {
   const to = target.getBoundingClientRect();
   // The stroke runs between its round caps' centers.
-  const round = target.matches('.dot');
+  const round = target.matches('.dot, .diamond');
   const thick = Math.min(to.height, 14);
   const y = to.top + to.height / 2;
   const x1 = round ? to.left + to.width / 2 : to.right - thick / 2;

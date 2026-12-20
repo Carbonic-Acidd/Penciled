@@ -804,12 +804,16 @@ body:has(.modal-backdrop) .toasts { visibility: hidden; }
 .month.compact .day-num { pointer-events: none; min-width: 30px; height: 30px; border-radius: 15px; margin: 0; }
 /* Selected (not today): a plain ink circle, clear but quieter than today's blob. */
 .month.compact .selected:not(.today) .day-num { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.marks { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 0 2px; }
+.marks { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 0 1px; }
+/* Classes and events: a bar across the cell. */
 .bar { height: 4px; border-radius: 2px; background: var(--c); }
-.bar.done, .dot.done { background: var(--graphite); opacity: 0.5; }
-.dots { display: flex; gap: 3px; justify-content: center; flex-wrap: wrap; }
-/* Due items: a solid dot (not a ring: there is nothing to tick here). */
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+.bar.done, .dot.done, .diamond.done { background: var(--graphite); opacity: 0.5; }
+/* Exams, quizzes and due work are smaller than a bar, so several share a line (rows are cut in month-marks.ts). */
+.mark-row { display: flex; gap: 2px; justify-content: center; align-items: center; height: 8px; }
+/* Assignments and projects: a solid dot (not a ring: there is nothing to tick here). */
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+/* Exams and quizzes, in a class's slot too: a diamond. Its box isn't rotated, so it never spills out of the cell. */
+.diamond { flex: none; width: 8px; height: 8px; background: var(--c); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .more-marks { font-size: 0.625rem; font-weight: 700; color: var(--ink-faint); line-height: 1; }
 
 /* Agenda (phone month below grid, week and day) */
@@ -874,6 +878,9 @@ button.agenda-date { min-height: 32px; align-items: center; }
 @keyframes hatch { to { background-position: 20px 0; } }
 .inking .chip, .inking .agenda-item, .inking .bar, .inking .dot, .inking .hg-block, .inking .hg-span { animation: ink-in 420ms var(--ease-draw) both; }
 @keyframes ink-in { from { clip-path: inset(0 100% 0 0); } }
+/* A diamond is already clipped: it draws in from its left point (a polygon only blends with a polygon). */
+.inking .diamond { animation: ink-in-diamond 420ms var(--ease-draw) both; }
+@keyframes ink-in-diamond { from { clip-path: polygon(0 50%, 0 50%, 0 50%, 0 50%); } }
 /* Turning to another period (turn.ts): the incoming grid slides or tilts in from the side; the page clips sideways while it
    does, out to the 16px gutter (where supported), so it never widens the screen. */
 .page.turning { overflow-x: clip; overflow-clip-margin: 16px; }
