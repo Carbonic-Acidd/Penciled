@@ -91,16 +91,25 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
   ['coursework-in-class', `/coursework/new?class=${MATH_ID}&date=${QUIZ.date}&time=10:30&kind=exam`, (p) => expect(p.getByRole('heading', { level: 1, name: 'New coursework' })).toBeVisible()],
   // A quiz on a MATH 2331 day takes the class's place (the quiz is added for this shot and removed after).
   ['day-quiz', `/?view=day&date=${QUIZ.date}`, (p) => expect(p.getByText('Screenshot quiz').first()).toBeVisible()],
+  // The same day in month view, with a homework and an event too: the phone cell shows each kind as its own shape.
+  ['month-quiz', `/?view=month&date=${QUIZ.date}`, (p) => expect(p.locator('.month')).toBeVisible()],
 ];
 
 test.afterAll(async () => {
   await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TOAST_EVENT}%`);
+  await service.from('events').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot study group');
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).in('title', ['Screenshot quiz', 'Screenshot homework']);
 });
 
 test('screenshots of the main screens', async ({ page }, info) => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
-  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot quiz');
-  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: 'Screenshot quiz', due_at: QUIZ.start });
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).in('title', ['Screenshot quiz', 'Screenshot homework']);
+  await service.from('coursework').insert([
+    { user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: 'Screenshot quiz', due_at: QUIZ.start },
+    { user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: 'Screenshot homework', due_at: zonedToUtc(QUIZ.date, '23:59', 'America/New_York').toISOString() },
+  ]);
+  await service.from('events').delete().eq('user_id', DEV_USER_ID).eq('title', 'Screenshot study group');
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: 'Screenshot study group', starts_at: zonedToUtc(QUIZ.date, '16:00', 'America/New_York').toISOString(), duration_minutes: 60 });
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).in('external_key', ['canvas:screenshot-quiz', 'syllabus:screenshot-past-due']);
   await service.from('review_items').insert([
     {

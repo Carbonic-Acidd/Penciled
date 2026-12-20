@@ -553,9 +553,18 @@ test('a quiz in class takes the class’s place; deleting it brings the class ba
   const MATH_ID = 'c0000000-0000-0000-0000-000000000002';
   let day = addDays(todayIn(NY), 1);
   while (![1, 3, 4].includes(weekdayOf(day))) day = addDays(day, 1);
-  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: `${WORK} quiz`, due_at: zonedToUtc(day, '10:40', NY).toISOString(), source: 'manual' });
+  const { data: inserted } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: `${WORK} quiz`, due_at: zonedToUtc(day, '10:40', NY).toISOString(), source: 'manual' }).select('id').single();
+  // Phone month: the quiz is an exam-or-quiz diamond, not the class's bar.
+  const phone = (page.viewportSize()?.width ?? 0) < 760;
+  const cell = page.locator(`.month [data-date="${day}"]`);
   try {
     await signIn(page);
+    if (phone) {
+      await page.goto(`/?view=month&date=${day}`);
+      await expect(cell.locator(`.diamond[data-item-id="${inserted!.id}"]`)).toBeVisible();
+      await expect(cell.locator(`.bar[data-item-id="${MATH_ID}"]`)).toHaveCount(0);
+      await expect(cell).toHaveAttribute('aria-label', /1 exam or quiz/);
+    }
     await page.goto(`/?view=day&date=${day}`);
     const item = (text: string) => page.locator('.hg-block, .agenda-item', { hasText: text }); // laptop grid, phone list
     const slot = /10:30am.*11:35am/;
@@ -571,6 +580,11 @@ test('a quiz in class takes the class’s place; deleting it brings the class ba
     await page.goto(`/?view=day&date=${day}`);
     await expect(item('MATH 2331')).toContainText(slot);
     await expect(item(`${WORK} quiz`)).toHaveCount(0);
+    if (phone) {
+      await page.goto(`/?view=month&date=${day}`);
+      await expect(cell.locator(`.bar[data-item-id="${MATH_ID}"]`)).toBeVisible();
+      await expect(cell.locator(`.diamond[data-item-id="${inserted!.id}"]`)).toHaveCount(0);
+    }
   } finally {
     await cleanWork();
   }
