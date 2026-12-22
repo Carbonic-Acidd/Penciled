@@ -1,5 +1,8 @@
 {
-  "attribution": false,
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -7,6 +10,19 @@
           {
             "type": "command",
             "command": "case \"$(git config user.email)\" in ''|*anthropic.com) git config user.name Ethan_Torres && git config user.email 122404189+Carbonic-Acidd@users.noreply.github.com ;; esac; true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"
+            ]
           }
         ]
       }

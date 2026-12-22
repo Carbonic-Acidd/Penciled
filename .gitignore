@@ -11,11 +11,12 @@ supabase/.branches
 
 screenshots
 
-# Claude Code: the shared setup (agents, the /fix skill, settings.json) is committed;
-# local files (installed skills, settings.local.json, locks, worktrees) are not.
+# Claude Code: settings.json, hooks and the repo's own skills are shared. Local only: settings.local.json,
+# worktrees, and design-taste-frontend (39 MB of photos; skills-lock.json pins it for reinstall).
 .claude/*
-!.claude/agents/
 !.claude/settings.json
+!.claude/hooks/
 !.claude/skills/
 .claude/skills/*
-!.claude/skills/fix/
+!.claude/skills/web-design-guidelines/
+!.claude/skills/verify/
