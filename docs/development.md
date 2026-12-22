@@ -40,11 +40,11 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
 
 ## Checks
 
-- `npm run check`: typecheck, lint, unit and integration tests. Integration tests skip if local Supabase isn't running. Run it before every commit.
+- `npm run check` (`scripts/check.sh`): typecheck, lint, unit and integration tests, and the build. It starts local Supabase (Docker) if it isn't running and writes `.env` if there is none, runs every check, then lists what failed. Run it before every commit.
 - `npm run e2e:install` once, then `npm run test:e2e`: the Playwright flows at phone and laptop widths, plus an offline test against the built app (`vite preview` on the e2e port + 1).
 - `npm run screenshots`: one shot of each main screen into `screenshots/`, to check UI changes.
 - Tests write to the dev user's data. Run `npm run db:reset` to get the clean seed back.
-- CI (`.github/workflows/ci.yml`) runs all of the above plus the build on every PR and push to `main`. Workflow rules, PR format and `/fix`: [CLAUDE.md](../CLAUDE.md).
+- CI (`.github/workflows/ci.yml`) runs `scripts/check.sh` and the e2e tests on every PR and push to `main`. Working rules: [CLAUDE.md](../CLAUDE.md).
 
 ## Production
 

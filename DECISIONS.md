@@ -37,7 +37,7 @@ Why things work the way they do. Newest at the bottom of each section.
 - **Cross-feature imports are blocked by ESLint** (`no-restricted-imports` on `src/features/**`).
 - **Every semester, current or archived, has its own page** (`/semesters/:id`, opened from its name on Classes or Archive). It lists the semester's classes and lets you edit the name and dates, add a class, archive, or unarchive. A semester archived because it ended comes back when its end date moves to today or later.
 - **"Create account" shows a "check your email" message** when Supabase holds the session until the email is confirmed (only matters if confirmation is turned back on).
-- **Frontend layout redesign (2026-12-16)**, full rationale in `docs/frontend-layout.md`: bottom tab bar on phone (Calendar, Classes, Inbox, Settings) and a sidebar from 760 px; one add sheet behind a highlighter "+" (the always-on quick-add bar is gone); type toggles behind a filter menu; phone month view shows bars and rings with the selected day's agenda below instead of truncated chips; item details in a bottom sheet with one primary "Mark done"; forms with a sticky Cancel/Save bar and optional fields behind "+" chips; sign out moved into Settings. "Review" is called "Inbox" in navigation (route stays `/review`).
+- **Frontend layout redesign (2026-12-16)**, rationale under "Layout and visual system" below: bottom tab bar on phone (Calendar, Classes, Inbox, Settings) and a sidebar from 760 px; one add sheet behind a highlighter "+" (the always-on quick-add bar is gone); type toggles behind a filter menu; phone month view shows bars and rings with the selected day's agenda below instead of truncated chips; item details in a bottom sheet with one primary "Mark done"; forms with a sticky Cancel/Save bar and optional fields behind "+" chips; sign out moved into Settings. "Review" is called "Inbox" in navigation (route stays `/review`).
 - **Week and day views are agendas on phone** (one-tap ring, swipe right to mark done) and an **hour grid from 1000 px** with drag to reschedule. Only one-off events and coursework drag: classes and weekly events are series, and moving one occurrence would move them all. A move sets `is_edited`; its Undo restores the old time and flag.
 - **New classes start on an unused preset color** (the first one no current class has).
 - **Quick-add preview** (`POST /api/quick-add` with `preview: true`) plans the add with the rule parser only and writes nothing, so typing never spends Gemini quota. The add sheet stopped showing it (2026-12-17): the guess above the field was distracting; the endpoint stays for tests.
@@ -258,3 +258,58 @@ Why things work the way they do. Newest at the bottom of each section.
 - **Small marks share lines**, four to a line (fits a 375px-wide phone), diamonds first, then dots, each in time order. A cell holds four lines, as many as before (a dot row and three bars). When a day has more than that, deadlines keep at least two lines and bars get the rest; with no bars, due work can use every line. A fifth due item used to be dropped without a word; now it shows or is counted in "+N".
 - **Never "+1"**: the line it would take fits the one item itself, so it's shown instead. "+N" counts every hidden item, bars and small marks alike.
 - The cell's spoken label counts by kind ("1 class or event, 1 exam or quiz") instead of "2 items", since the shapes now say which is which. The laptop month is unchanged.
+
+## Product rules (moved from CLAUDE.md, 2026-12-22)
+The standing product decisions. Later sections may refine one; the newest entry wins.
+
+- Name: "Penciled" (renamed from StayAhead on 2026-12-16). Logo: the pencil bent into a "p" (`design/Polished Penciled Logo on Cream.png`); `npm run icons` cuts the mark (with its squiggle) out of that PNG for the in-app logo and every icon; the Home Screen icon is light only. The UI is built around it (see "Layout and visual system" below).
+- Assignments, quizzes and projects (due-time items) have no length: in week/day they are a short block at their due time ("Due 11:59pm"), in month just the name. Classes, exams and events are time blocks. In the phone month (no text) classes and events are bars, exams and quizzes (in a class's slot too) are diamonds, assignments and projects are dots; diamonds and dots share lines. Coursework never crosses midnight. No check rings: mark done from the item sheet (or swipe on phone); done items are gray.
+- An exam or quiz of a class that falls in one of its meetings takes that meeting's place: the class isn't shown that day and the exam or quiz fills the meeting's time slot, whatever its length. Quick add, Canvas and syllabus approvals move exams and quizzes on a class day to the meeting; the coursework form offers the class's meetings to pick ("In place of class", also opened from a class's sheet) and snaps a time typed inside class. Delete or move it and the class is back. Days without class (finals) are unchanged.
+- Event detail fields: location, notes, link. Project progress is a 0–100 percentage.
+- A class can have several weekly meeting patterns, each with its own days, times and optional location.
+- Office hours are stored as weekly patterns on the class and shown on the class page only, not on the calendar.
+- Canvas wins over syllabus: a syllabus exam on the same class and date is tagged "likely duplicate" in the review list with reject pre-selected.
+- The Canvas feed has no submission status, so completion is marked in the app only. New and changed Canvas items go through review. Rejected Canvas items stay hidden unless Canvas changes them again.
+- Sync on app open only if the last check was more than 6 hours ago.
+- Canvas classification (by name, since the feed has no type): exam/midterm/final → exam; quiz → quiz; anything else → assignment. Only feed assignments are imported, not Canvas calendar events.
+- Editing a recurring class or event edits the whole series; completion is the only per-date exception (classes and weekly events). Weekly events have an optional "until" date.
+- Quick add: strip only a leading "add", "create" or "schedule" — never "generate" ("Generate" is a club name). Result is an event unless the sentence names a coursework type plus a matching class. Gemini gets the current class list and matches nicknames ("diff eq"); the rule parser matches course codes, name words and word prefixes ("lin alg"). An exam or quiz on a day its class meets takes that meeting's slot (a said time outside class is kept); assignments and projects default to 11:59pm.
+- Quick add can mark one existing item done ("diff eq class canceled Monday", "cancel my differnetial equations calss on monday", "finished statics homework"), tolerating typos, shortenings and past dates (see DECISIONS.md "Smarter done sentences"); if nothing plausible matches, nothing is written. Gibberish or an accidental press returns 422 and writes nothing. Toast and push are one short line ("Lunch with Sam at Tatte Fri 3–4pm"); tapping opens the item.
+- Learned defaults: from past events with the same normalized name, fill location and duration from the most common value, and time only if every past event used the same time.
+- Quick-add endpoint `POST /api/quick-add` with a per-user bearer token. Quick-add and ICS tokens are stored hashed, separate per purpose, and resettable.
+- Undo deletes the created item; available from the toast and the item popup until the item is edited.
+- Semesters archive only by hand ("Archive", from the semester's … menu or page); there is no automatic archiving after the end date. Every unarchived semester has a tab on Classes, by start date; archived ones appear on the Archived page and still show on the calendar. Every semester opens on its own page to edit, archive, unarchive or delete (delete asks twice: open the box, then type the name; it removes its classes and their coursework).
+- Per-user timezone, default America/New_York. Weeks start Sunday.
+- ICS: classes and weekly events use RRULE + EXDATE (EXDATE removes completed occurrences).
+- PWA manifest and service worker now; push subscriptions stored; push sending is stubbed to the log until VAPID keys are set.
+- Screens share one cache (`src/lib/cache.ts`): a screen seen before draws at once and refreshes quietly. The last calendar ranges, Due soon, Classes and class pages are saved on the device (IndexedDB) for offline, with an "Offline" tag; offline, other edits are disabled. The saved copy belongs to one user and is cleared on sign-out.
+
+- Popups (sheets and dialogs) close only with their ×, never on a backdrop click or Escape.
+- In-app notifications are one toast format at the bottom: no close button; they leave when the countdown in their action button (Undo, View) runs out, and hover or focus refills and holds it. Quick-add Undo and the Undo after approving one Inbox item take the item's (class's) color; everything else is the base yellow.
+
+## Layout and visual system (from docs/frontend-layout.md, retired 2026-12-22)
+What still holds from the 2026-12-16 redesign; the parts later changed are left out. Sources: NN/g, Apple HIG, Material 3, WCAG 2.2, and how Apple Calendar, Fantastical, Google and Notion Calendar, Todoist, Things, MyStudyLife and Power Planner lay out the same jobs.
+- **The calendar is the app.** It opens to the month; everything else is one tap away, and nothing sits above it that isn't used daily.
+- **Set-once controls are buried.** Type visibility is behind a filter button (with a dot when something is hidden); Canvas, the subscription link, tokens, timezone, colors and sign out are in Settings.
+- **Four destinations, not three:** Calendar, Classes, Inbox, Settings, always labelled, as a bottom tab bar on phone and a sidebar from 760 px. Settings is found once a semester, and hidden navigation is found far less often (NN/g). "Add" is never a tab (HIG); forms hide the tab bar. No hamburger menu anywhere; archive and semester pages live under Classes.
+- **Laptop month:** time + title chips; class chips show only the course code ("CS 3500"). Clicking a day number opens that day. Keys: ← → change period, T today, M / W / D switch views.
+- **Times are written short:** "2pm", "11:45am".
+- **Swipe** left/right changes period on phone, and the arrows stay visible: a gesture is never the only path.
+- **Item sheet:** a bottom sheet on phone, a centered dialog on laptop. Color edge, type, title and when, then only the filled fields. One full-width primary action: Mark done / Not done, or Open class for a class (testers opened the class page far more often than they marked a lecture done).
+- **Forms** are full pages with a sticky Cancel · title · Save bar. One column, labels above, 16 px inputs (no iOS zoom), segmented controls instead of 2–4 option dropdowns. Delete sits at the bottom in red, away from Save, and confirms.
+- **The class page is the class's hub** (Power Planner, MyStudyLife): when it meets, upcoming coursework, then details (location, teacher, office hours, syllabus).
+- **Inbox cards:** class color and name, source and kind as small tags, the summary, Approve / Reject / Edit. Likely duplicates pre-select Reject. Empty state: "All caught up".
+- **Settings order** is the order a new student needs them: Canvas, calendar subscription, quick add from the iPhone, notifications, saved colors, time zone, sign out.
+- **Visual idea: a friendly pencil on good paper**, built from the logo. Cream paper, charcoal ink, and one pencil yellow that only fills things (the add button, primary buttons, today, the badge). Yellow on cream is 1.4 : 1, so yellow things carry the logo's charcoal outline and active states also change weight or ink. Pink appears only when something is erased. Class colors carry everything else, as tints so text stays readable. Dark mode is graphite paper (`#252523`), not black. The palette was picked from three studied schemes as the one true to the logo (body text 11.7 : 1, faintest text 5.1 : 1).
+- **Type:** Atkinson Hyperlegible Next for everything you read; headings and the wordmark use `ui-rounded`, falling back to Atkinson 800. Weights 400, 600, 800.
+- **Shape:** radius follows hierarchy: 6 px chips, 10 px controls and inputs, 14 px cards, 22 px sheet tops.
+- **Motion** answers a tap and is off with reduced motion: a hand-drawn pencil underline under the active view and tab, a pink eraser band wipes removed rows, a graphite squiggle draws while data loads (only after 300 ms), sheets slide up.
+
+## Quick-add animation (2026-12-17)
+Picked from three rounds of mockups; shipped in 48d99d6.
+- The yellow + is the hub: it shows the loading (its squiggle) while the server works.
+- On the answer, the item's own month mark flies out of the + in the item's color, as a pencil stroke that curves in and solidifies into that mark in its date cell (`src/lib/land.ts` `strokeInto`). No highlight behind the date. Then the day is selected and the agenda scrolls to the new row.
+- Off-screen month: the mark still comes out, the calendar travels to that month, then lands the same way. Coursework goes to its date, never to the Due soon list.
+- The Undo button is the countdown: a fill in the new item's color runs out (`.undo-fill`).
+- "Found it, done" (mark done via quick add): dim, highlight, strike-through, with the + as the working state.
+- Rejected: highlighting the words it understood, a "working checklist" toast, ink or liquid effects (pencil look only).
