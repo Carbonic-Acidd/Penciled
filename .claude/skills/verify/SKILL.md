@@ -27,10 +27,12 @@ No Docker means no app and no integration tests: say so, don't fake it.
 
 The screenshot spec signs in as the dev user, adds its own test items, removes them, and shoots each main screen at phone (390×844) and laptop (1280×820) width.
 
+Commit your work on its branch first, then shoot `origin/main` and your branch:
+
 ```sh
-git stash -u                                    # or check out origin/main in a second worktree
+git switch --detach origin/main
 SCREENSHOT_DIR=screenshots/before npm run screenshots
-git stash pop
+git switch -
 SCREENSHOT_DIR=screenshots/after npm run screenshots
 ```
 
