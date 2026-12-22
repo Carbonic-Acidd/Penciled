@@ -26,12 +26,12 @@ To run the app and check a change end to end, use the `verify` skill.
 - Grant table privileges explicitly in each migration, `service_role` included. Hosted Supabase doesn't add them, so a migration that works locally can fail in production.
 - Change the schema only with `supabase migration new`, and keep it backward compatible (add first, drop later). Production applies migrations before the new code is live, so the old code briefly runs on the new schema.
 - Store times as UTC `timestamptz` and render them in the user's timezone (default America/New_York; weeks start Sunday). Coursework at 11:59pm and recurrence across daylight-saving changes are where this breaks.
-- Classes are stored as recurring patterns, not one row per meeting. Class completion is per occurrence.
+- Classes are stored as recurring patterns, not one row per meeting, so an edit changes every meeting at once. Completion is the per-occurrence exception.
 - Canvas and syllabus imports go to the Inbox for review, never straight onto the calendar, because students must approve what lands there. Quick adds write right away and can be undone.
 - Secrets stay on the server. Canvas feed links are encrypted at rest. Quick-add and ICS tokens are stored hashed and can be reset. Only `VITE_` env vars reach the browser, so a secret never gets that prefix. The service-role key is used only in `server/`.
 - Relative imports in `api/`, `server/` and `shared/` end in `.js`. Vercel runs them with Node's ESM loader, and without the extension every endpoint crashes in production while local dev still works.
-- Popups and pages show only the fields that are filled.
-- Everything must work in an iPhone Home Screen PWA and in a laptop browser.
+- Popups and pages show only the fields that are filled, so a sheet stays short on a phone.
+- Everything must work in an iPhone Home Screen PWA and in a laptop browser. Students use it from the Home Screen, and iOS gives push only there.
 - Prefer fewer screens: the calendar is the app, and everything else is one tap away from it.
 - Prefer fewer dependencies: a library for a few lines is more to update and ship to a phone.
 - With every change, add or update a test that fails without it. Never skip or weaken a test to get green.
