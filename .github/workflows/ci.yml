@@ -34,24 +34,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Start local Supabase
-        # Only the services the app and tests use: database, auth, REST, storage, realtime and the gateway.
-        run: npx supabase start -x studio,imgproxy,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta
-
-      - name: Write .env from local Supabase
-        run: npm run env:local
-
-      - name: Unit and integration tests
-        run: npm test
-
-      - name: Build
-        run: npm run build
+      # Typecheck, lint, local Supabase (only the services the app and tests use), .env, unit + integration tests, build.
+      - name: Checks
+        run: bash scripts/check.sh
 
       - name: Install Playwright Chromium
         run: npm run e2e:install && npx playwright install-deps chromium
