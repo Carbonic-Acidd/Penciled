@@ -50,6 +50,7 @@ To run the app and check a change end to end, use the `verify` skill. New skills
 ## Git and PRs
 
 - Branch from `origin/main`, named by "Branch and PR names" below. Changes reach `main` through PRs; CI runs the `check` job on each one.
+- The only branches are `main` and one feature branch per task. Don't create any other branch, even a scratch one; use a detached worktree (`git worktree add --detach`) instead. GitHub deletes a PR's branch when it merges; then delete it locally with `git branch -d`.
 - Commits are one-line Conventional Commits, for example `fix(calendar): keep 11:59pm work on its day`.
 - PRs follow "Pull requests" below. The title is the commit line.
 - Commits and PRs never credit Claude.
