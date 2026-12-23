@@ -24,10 +24,12 @@ test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) =>
   });
 
   await test.step('quick add keeps "Generate" and can be undone', async () => {
+    const inTwoDays = new Date(Date.now() + 2 * 86_400_000);
+    const weekday = (style: 'long' | 'short') => inTwoDays.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: style });
     await page.locator('.fab').click();
-    await page.getByLabel('Quick add').fill('Generate club meeting Wednesday 7pm in Curry');
+    await page.getByLabel('Quick add').fill(`Generate club meeting ${weekday('long')} 7pm in Curry`);
     await page.getByLabel('Quick add').press('Enter');
-    await expect(page.locator('.toast')).toContainText('Added Generate club meeting at Curry Wed 7–8pm');
+    await expect(page.locator('.toast')).toContainText(`Added Generate club meeting at Curry ${weekday('short')} 7–8pm`);
     // The seed already has past club meetings; Undo takes away just the new one.
     const meetings = page.locator('[data-item-id]', { hasText: 'Generate club meeting' });
     await expect(meetings).not.toHaveCount(0);

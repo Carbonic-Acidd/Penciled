@@ -313,3 +313,9 @@ Picked from three rounds of mockups; shipped in 48d99d6.
 - The Undo button is the countdown: a fill in the new item's color runs out (`.undo-fill`).
 - "Found it, done" (mark done via quick add): dim, highlight, strike-through, with the + as the working state.
 - Rejected: highlighting the words it understood, a "working checklist" toast, ink or liquid effects (pencil look only).
+
+## Claude Code skills and workflows (2026-12-23)
+- Each step of shipping a change has its own skill in `.claude/skills/`, and the routing list in CLAUDE.md ("Workflows") sends plain requests to the right pipeline, so a session follows it without the user typing a command.
+- The project's ship and review commands are `/open-pr` and `/merge-review`. Claude Code's bundled `/ship` loads in place of a project skill or command with that name, and `/review` is an alias of the bundled `/code-review`. Renaming them back makes them silently stop loading.
+- PR proof uses `gh pr create --attach` (gh 2.99.0 or later), which uploads the file and rewrites its local path in the body to the uploaded URL. `.pr-assets/` holds the body and the files and is never committed.
+- Skills that spawn agents have a fixed agent count and one review round, so one PR doesn't turn into an hour of agents arguing.

@@ -1,0 +1,49 @@
+---
+description: Find the root cause of a bug, fix it with a regression test, prove it works, then open a PR.
+argument-hint: <the bug: what happens, what should happen, where>
+---
+
+# /fix
+
+Fix this bug: $ARGUMENTS
+
+Spend effort finding the cause, not on new ideas. No refactors, new features or redesigns. Note anything else you spot under "Seen, not fixed" in the report.
+
+Create a todo list before starting: Reproduce, Locate, Prove, Fix, Verify, Ship.
+
+## 0. Branch
+
+Fetch origin. Create a branch from origin/main named by "Branch and PR names" in CLAUDE.md (fix/<area>-<what>).
+
+## 1. Reproduce
+
+Pin down the exact symptom: steps, expected versus actual, error text. Reproduce it for real with a failing test, a script, or by driving the app as in .claude/skills/prove-it-works/SKILL.md. If you can't reproduce it, gather evidence (logs, console, network, stored rows) and say what's missing before guessing. Ask the user only if the report is too vague to try.
+
+## 2. Locate
+
+- Trace the failing path with .claude/skills/how/SKILL.md.
+- Write 2 to 4 hypotheses for the cause. Spawn one haiku investigator per hypothesis, in parallel. Each looks for evidence for and against (code, `git log -S`, recent diffs, logs) and returns evidence with path:line. No fixes.
+- If it used to work, check `git log` on the affected files. When a test can tell good from bad, use `git bisect run` with it.
+- Decide the root cause from the evidence. Fix causes, not symptoms: if the fix would be a special-case branch where it crashes, keep looking upstream.
+
+## 3. Prove the bug
+
+Follow .claude/skills/tdd/SKILL.md: a regression test that fails for the cause you found, or the closest check it allows.
+
+## 4. Fix
+
+Make the smallest change that fixes the root cause. typescript-best-practices and unslop apply.
+
+## 5. Verify
+
+- prove-it-works on the bug's flow and its nearest neighboring flows.
+- The full test suite through a haiku subagent that reports only failures.
+- If the fix touches auth, RLS, migrations or deleting data, follow .claude/skills/interrogate/SKILL.md on the diff.
+
+## 6. Ship
+
+Open the PR by "Pull requests" in CLAUDE.md. The summary states the root cause in one sentence. Open it without asking once the fix is verified. Never merge it. If you couldn't reproduce the bug or prove the root cause, don't open a PR; report the evidence and what's missing.
+
+## Report
+
+The PR URL, the root cause in one sentence, the failing-before and passing-after evidence, and anything seen but not fixed.
