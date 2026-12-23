@@ -49,9 +49,78 @@ To run the app and check a change end to end, use the `verify` skill. New skills
 
 ## Git and PRs
 
-- Branch from `origin/main` as `fix/…`, `feat/…` or `chore/…` (2–4 kebab-case words). Changes reach `main` through PRs; CI runs the `check` job on each one.
+- Branch from `origin/main`, named by "Branch and PR names" below. Changes reach `main` through PRs; CI runs the `check` job on each one.
 - Commits are one-line Conventional Commits, for example `fix(calendar): keep 11:59pm work on its day`.
-- PRs use `.github/pull_request_template.md` (Goal, Fix, Why, Testing), briefly. The title is the commit line.
+- PRs follow "Pull requests" below. The title is the commit line.
 - Commits and PRs never credit Claude.
 - If `pr-sync.yml` rebased your branch, run `git pull --rebase` before you push again.
 - For parallel sessions, use one worktree and one branch per task, and give each worktree its own ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`). Worktrees share one local Supabase and the dev user's data, so only one at a time runs e2e or integration tests.
+
+## Branch and PR names
+
+- Branch: `<type>/<area>-<what-changed>`, lowercase kebab-case, at most 5 words after the slash.
+- PR title: `<type>(<area>): <what changed>`, lowercase after the colon, at most 60 characters.
+- type: feat, fix, refactor, perf, test, docs, chore.
+- area: the feature folder the change mostly touches (e.g. calendar, quick-add, canvas-sync, auth, ui).
+- Say what broadly changed for the app, not how. Never: update, changes, misc, wip, final, a bare ticket number.
+- If the work drifted from the branch name, rename it with `git branch -m` before opening the PR.
+- Commits use the same `<type>(<area>): ...` form.
+
+## Pull requests
+
+Every change ships as a PR from its own branch. Never push to main.
+
+### Before opening
+
+1. Name the branch and PR title by the rules in "Branch and PR names". If the work drifted, rename the branch with `git branch -m`.
+2. Rebase on `origin/main`. Resolve conflicts with the fix-merge-conflicts skill.
+3. Run prove-it-works on every changed flow. Don't open a PR for work you haven't seen running.
+4. Run unslop on the diff. No comments in code.
+
+### Body
+
+Write the body to `.pr-assets/<branch>/body.md`. Fill `.github/pull_request_template.md` in its order and delete its HTML comments:
+
+- Bold title: the whole change in plain words, 12 words or fewer.
+- Summary: 2 to 3 sentences on what changed. No file lists.
+- What happens now: 2 to 4 short bullets on the new behavior, from the user's side.
+- Impact: 2 to 4 short bullets on users, data or schema, performance, and risks or follow-ups.
+- Proof: always last. Remove any part that doesn't apply. Never claim a check you didn't run.
+
+Apply unslop's prose rules to the body.
+
+### Proof
+
+Screenshots and videos: whenever the change has anything visible, attach the screenshots and recordings prove-it-works saved in `.pr-assets/<branch>/`, at phone and laptop sizes. Use `gh` 2.99.0 or later (`gh --version`). In the body, reference each file by its local path, for example `![Quick-add on phone](.pr-assets/<branch>/quick-add-phone.png)`, and pass the exact same path to `--attach`. gh uploads the file and rewrites the path to the uploaded URL. A video renders as a player only when its reference is alone in its paragraph.
+
+Walkthrough artifact: you can create Claude artifacts from Claude Code. When the change has animations or produced several options to choose from, create an interactive PR walkthrough artifact that shows every option and animation, labeled, and put its URL under Proof as `[View all options and animations](<url>)`. Do this yourself before opening the PR. Don't ask the user to do it.
+
+### Open it
+
+Run `git push -u origin HEAD`, then:
+
+`gh pr create --base main --title "<title>" --body-file .pr-assets/<branch>/body.md --attach <file> --attach <file>`
+
+Use one `--attach` per screenshot or video. The same file can't be attached twice. Reply with the PR URL only.
+
+### Don't
+
+- Merge your own PR.
+- Force-push anything except your own branch after a rebase, and then only with `--force-with-lease`.
+- Commit `.pr-assets/`. It's in `.gitignore`.
+
+## Workflows
+
+Match each request to a workflow and follow its file from start to finish, even when the user doesn't type the slash command:
+
+- A new feature or capability: .claude/commands/feature.md
+- A bug, error, or something that broke: .claude/commands/fix.md
+- A new screen, visual design, restyle or animation: .claude/commands/design.md
+- "Review this" or "is this ready to merge": .claude/commands/merge-review.md
+- "Open a PR" or "ship it" for finished work: .claude/skills/open-pr/SKILL.md
+
+Questions, explanations and one-line edits don't need a workflow. Answer or make the change directly.
+
+A workflow ends with an open PR. Never merge it.
+
+`/ship` and `/review` already belong to Claude Code's bundled skills, so the project's versions are `/open-pr` and `/merge-review`.

@@ -11,11 +11,15 @@ supabase/.branches
 
 screenshots
 
-# Claude Code: settings.json, hooks and every skill in .claude/skills/ are shared, so a new skill folder is
+# Claude Code: settings.json, hooks, commands and every skill in .claude/skills/ are shared, so a new skill folder is
 # tracked as soon as it's added. Local only: settings.local.json, worktrees, and design-taste-frontend
 # (39 MB of photos; skills-lock.json pins it for reinstall).
 .claude/*
 !.claude/settings.json
 !.claude/hooks/
+!.claude/commands/
 !.claude/skills/
 .claude/skills/design-taste-frontend/
+
+# PR bodies, screenshots and recordings made for gh pr create --attach
+.pr-assets/
