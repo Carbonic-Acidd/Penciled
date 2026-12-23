@@ -17,7 +17,7 @@ npm run test:e2e      # Playwright, phone + laptop (`npm run e2e:install` once; 
 npm run screenshots   # main screens into screenshots/ (SCREENSHOT_DIR=screenshots/before to pick the folder)
 ```
 
-To run the app and check a change end to end, use the `verify` skill.
+To run the app and check a change end to end, use the `verify` skill. New skills go in `.claude/skills/<name>/SKILL.md` (see `.claude/skills/README.md`).
 
 ## Rules
 

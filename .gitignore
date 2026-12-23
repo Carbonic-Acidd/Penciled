@@ -11,12 +11,11 @@ supabase/.branches
 
 screenshots
 
-# Claude Code: settings.json, hooks and the repo's own skills are shared. Local only: settings.local.json,
-# worktrees, and design-taste-frontend (39 MB of photos; skills-lock.json pins it for reinstall).
+# Claude Code: settings.json, hooks and every skill in .claude/skills/ are shared, so a new skill folder is
+# tracked as soon as it's added. Local only: settings.local.json, worktrees, and design-taste-frontend
+# (39 MB of photos; skills-lock.json pins it for reinstall).
 .claude/*
 !.claude/settings.json
 !.claude/hooks/
 !.claude/skills/
-.claude/skills/*
-!.claude/skills/web-design-guidelines/
-!.claude/skills/verify/
+.claude/skills/design-taste-frontend/
