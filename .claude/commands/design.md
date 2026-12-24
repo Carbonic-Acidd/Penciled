@@ -56,7 +56,7 @@ One review pass, never skipped. Spawn a fresh subagent with the branch diff and 
 
 On the full path, create the interactive walkthrough artifact. It shows every option arena made, including the ones that lost: each one's phone and laptop screenshots, its recording for animation, its direction, its rubric scores, and which one won and why. On the small path, the artifact shows the change's screenshots and recordings, labeled.
 
-Run unslop on the diff, then open the PR by "Pull requests" in CLAUDE.md without asking: the screenshots and videos in the body, and the artifact link under Proof. Never merge it.
+Run unslop on the diff, then open the PR by "Pull requests" in CLAUDE.md without asking: the screenshots and videos in the body, and the artifact link under Proof. Merge it only if the user asks.
 
 ## Report
 
