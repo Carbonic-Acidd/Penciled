@@ -1,9 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
+import { DEV_USER_ID, service, signIn } from './helpers';
 
 // Settings → Quick add from your iPhone → Manage: make the key and copy what the shortcut needs.
-const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
-const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 
 test.beforeEach(async () => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
@@ -14,11 +12,7 @@ test.beforeEach(async () => {
 test('set up quick add from the iPhone: make a key, see the header value, replace the key', async ({ page }) => {
   const dialogs: string[] = [];
   page.on('dialog', (d) => (dialogs.push(d.message()), void d.accept()));
-  await page.goto('/');
-  await page.getByLabel('Email').fill('dev@penciled.local');
-  await page.getByLabel('Password').fill('password123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.month')).toBeVisible();
+  await signIn(page);
 
   await page.getByRole('link', { name: 'Settings' }).first().click();
   // The card is just a way in: always "Manage", no status tag.

@@ -42,7 +42,7 @@ export default defineConfig(({ mode }) => {
     preview: process.env.PREVIEW_API ? { proxy: { '/api': process.env.PREVIEW_API } } : {},
     test: {
       include: ['**/*.test.ts'],
-      exclude: ['node_modules', 'tests/e2e/**', 'dist', '.claude/**'],
+      exclude: ['node_modules', 'tests/e2e/**', 'dist', '.claude/**', '.worktrees/**'],
       fileParallelism: false,
       passWithNoTests: true,
       // Tests always use the rule-based parsers, never the real Gemini API.

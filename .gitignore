@@ -23,3 +23,6 @@ screenshots
 
 # PR bodies, screenshots and recordings made for gh pr create --attach
 .pr-assets/
+
+# Git worktrees for parallel tasks: git worktree add .worktrees/<name>
+.worktrees/

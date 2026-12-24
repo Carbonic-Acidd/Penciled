@@ -9,6 +9,8 @@ Everything here runs against local Supabase in Docker with the seeded test users
 
 ## 1. Set up (fresh clone or worktree)
 
+A worktree goes under `.worktrees/` (gitignored), so every tool in the session can read it: `git worktree add .worktrees/<name> -b <branch> origin/main`.
+
 ```sh
 npm ci
 npx supabase status >/dev/null 2>&1 || npx supabase start -x studio,imgproxy,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta
@@ -40,7 +42,7 @@ Compare `screenshots/before/<mobile|desktop>-<screen>.png` with `after/` by open
 
 ## 4. The flow itself
 
-Run the e2e test that covers the change: `npm run test:e2e -- -g "<test name>"`. If none does, add a step to the closest spec in `tests/e2e/` that fails without the change. Playwright starts the dev server (port 5174) and the built app (5175) on its own.
+Run only the e2e tests that cover the change: `npm run test:e2e -- -g "<test name>"`, or with `PROOF_DIR=.pr-assets/<branch>` in front to save PR screenshots and videos (see prove-it-works). If none does, add a step to the closest spec in `tests/e2e/` that fails without the change, using `tests/e2e/helpers.ts`. The full suite runs in CI on every PR. Use the npm scripts, never bare `npx playwright`. Playwright starts the dev server (port 5174) and the built app (5175) on its own.
 
 Running another worktree at the same time: `E2E_PORT=5181 npm run test:e2e`, and only one worktree runs e2e or integration tests at once (they share the dev user's data).
 

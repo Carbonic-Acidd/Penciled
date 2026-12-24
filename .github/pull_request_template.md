@@ -15,7 +15,7 @@
 
 ### Proof
 
-<!-- Screenshots and videos of the new features at phone and laptop sizes, attached with gh pr create --attach. -->
+<!-- Screenshots and videos of the new features at phone and laptop sizes, attached with gh pr edit --attach. -->
 
-<!-- Only when there are animations or several options to choose from, link the interactive walkthrough artifact: -->
-<!-- [View all options and animations](WALKTHROUGH_ARTIFACT_URL) -->
+<!-- Every UI change links its artifact; with several options, the walkthrough comparing them: -->
+<!-- [View the screenshots and animations](ARTIFACT_URL) or [View all options and animations](WALKTHROUGH_URL) -->

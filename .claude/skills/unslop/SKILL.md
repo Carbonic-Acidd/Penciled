@@ -17,7 +17,7 @@ Code ships with zero comments: no line or block comments, JSDoc, commented-out c
 
 Check before every commit. No output means clean:
 
-`git diff origin/main -U0 -- '*.ts' '*.tsx' | grep -nE '^\+.*(//|/\*)'`
+`node scripts/new-comments.mjs`: it lists comments added in `src`, `server`, `shared`, `api` and `tests` since origin/main, allowing only eslint-disable and @ts-expect-error lines.
 
 Hits inside strings or URLs are fine. Remove the rest, then rerun typecheck and tests.
 

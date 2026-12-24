@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Also started by the "Keep PRs up to date" workflow after it rebases a PR branch.
   workflow_dispatch:
 
 concurrency:
@@ -15,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  # Branch protection requires this job by its name: "check".
+  # The ruleset on main requires this job by its name: "check".
   check:
     # Pinned: on the ubuntu-26.04 image, something already holds Supabase's database port (54322).
     runs-on: ubuntu-24.04

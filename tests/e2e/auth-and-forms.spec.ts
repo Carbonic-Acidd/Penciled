@@ -1,19 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
+import { expect, test } from '@playwright/test';
 import { addDays, todayIn } from '../../shared/time';
+import { DEV_USER_ID, service, signIn } from './helpers';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
-const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
-const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const WORK = 'E2E form item';
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByLabel('Email').fill('dev@penciled.local');
-  await page.getByLabel('Password').fill('password123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.month')).toBeVisible();
-}
 
 const cleanWork = () => service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${WORK}%`);
 
