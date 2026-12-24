@@ -1,6 +1,6 @@
 name: Keep PRs up to date
 
-# When main moves (or a PR opens), every open PR that is behind main is rebased onto it.
+# When main moves, every open PR that is behind main is rebased onto it.
 # A clean rebase is pushed straight away. If the rebase hits conflicts, the PR gets a comment instead.
 # After any push, CI is started on the branch so the required "check" runs again.
 # Skipped: drafts, PRs from forks, and PRs labeled "no-auto-rebase".
@@ -8,8 +8,6 @@ name: Keep PRs up to date
 on:
   push:
     branches: [main]
-  pull_request:
-    types: [opened, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       pr:
@@ -35,7 +33,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          ONLY: ${{ inputs.pr || github.event.pull_request.number || '' }}
+          ONLY: ${{ inputs.pr || '' }}
         run: |
           set -euo pipefail
           if [ -n "$ONLY" ]; then numbers="$ONLY"; else
