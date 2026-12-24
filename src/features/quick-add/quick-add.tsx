@@ -303,7 +303,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           </button>
         )}
       {open && (
-        <Modal title="Add" className={`add-sheet${ownKeys ? ' own-keys' : ''}`} onClose={closeSheet}>
+        <Modal title="Add" className={`add-sheet${ownKeys ? ' own-keys' : ''}`} swipeToClose={false} onClose={closeSheet}>
           <form className={`add-form${error ? ' add-error' : listening ? ' voice' : focused ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
             {/* A textarea so a long sentence wraps onto new lines (and the field grows) instead of scrolling out of sight; still one line of text: Enter adds, pasted newlines become spaces. */}
             <textarea

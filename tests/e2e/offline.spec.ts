@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { pullSheet } from './sheet';
 
 // The built app on the preview server (playwright.config.ts "offline" project): its service worker keeps the app,
 // IndexedDB keeps the last data, so with no connection the calendar still opens and quick adds wait.
@@ -61,7 +62,8 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   await page.getByRole('button', { name: 'Scratch pad' }).click();
   await expect(page.getByRole('textbox', { name: 'Scratch pad' })).toHaveAttribute('readonly', '');
   await expect(page.getByRole('dialog').getByRole('status')).toHaveText('You’re offline. Editing comes back when you are.');
-  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await pullSheet(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // A quick add waits on the device, and says so.
   await page.locator('.fab').click();

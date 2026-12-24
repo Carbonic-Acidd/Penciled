@@ -60,7 +60,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
         <button type="button" className="side-link" disabled={!profile} onClick={openPad}><Icon name="note" />Scratch pad</button>
       )}
       {open && (
-        <Modal title="Scratch pad" onClose={() => void close()}>
+        <Modal title="Scratch pad" onClose={close}>
           <textarea
             className="scratch"
             aria-label="Scratch pad"
