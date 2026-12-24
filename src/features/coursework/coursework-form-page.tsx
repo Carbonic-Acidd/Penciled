@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { progressSaved } from '../../components/progress-control';
-import { flushSync } from 'react-dom';
 import { COURSEWORK_KINDS, COURSEWORK_LABELS, isTest, type CourseworkKind as Kind } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
 import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { FormBar, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
-import { allowLeave, canLeave, goBack, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { allowLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
@@ -31,8 +31,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
   const [showDetails, setShowDetails] = useState(false);
-  const [error, setError] = useState('');
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const { error, setError, errorRef, fail } = useFormError();
   const presetClass = params.get('class');
   const presetDate = params.get('date');
   // From a class meeting's sheet: that meeting's time and "exam".
@@ -75,7 +74,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
         duration: data.duration_minutes?.toString() ?? '', details: data.details ?? '', progress: data.progress?.toString() ?? '',
       });
     })();
-  }, [id, tz, presetClass, presetDate, presetTime, presetKind]);
+  }, [id, tz, presetClass, presetDate, presetTime, presetKind, setError]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const cls = classes.find((c) => c.id === state.classId);
@@ -98,13 +97,6 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   function pickMeeting(o: Occurrence) {
     setTimeTouched(true);
     set({ date: o.date, time: utcToZoned(o.startsAt, tz!).time, ...(exam && { duration: String(minutesOf(o)) }) });
-  }
-
-  // The message sits at the bottom of the form: focus it and bring it to the middle of the screen.
-  function fail(message: string) {
-    flushSync(() => setError(message));
-    errorRef.current?.focus({ preventScroll: true });
-    errorRef.current?.scrollIntoView({ block: 'center' });
   }
 
   async function submit(e: FormEvent) {
@@ -151,11 +143,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
 
   return (
     <form className="form page" onSubmit={submit}>
-      <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => canLeave() && goBack()}>Cancel</button>
-        <h1 className="display">{id ? 'Edit coursework' : 'New coursework'}</h1>
-        <button type="submit" className="btn primary small" disabled={busy}>Save</button>
-      </div>
+      <FormBar title={id ? 'Edit coursework' : 'New coursework'} busy={busy} />
       <label>
         Class
         <select required value={state.classId} onChange={(e) => set({ classId: e.target.value })}>

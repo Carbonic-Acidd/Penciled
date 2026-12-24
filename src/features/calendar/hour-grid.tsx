@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
-import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
 
@@ -15,7 +15,6 @@ const minutesOf = (d: Date, tz: string) => {
   const [h, m] = utcToZoned(d, tz).time.split(':').map(Number);
   return h * 60 + m;
 };
-const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 /** Classes and weekly events are series; moving one occurrence would move them all. */
 const canDrag = (i: CalendarItem) => i.type !== 'class' && i.event?.repeat !== 'weekly';

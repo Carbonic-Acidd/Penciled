@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useState, type FormEvent } from 'react';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
+import { FormBar, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
 import { keepLength } from '../../lib/format';
-import { allowLeave, canLeave, goBack, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { allowLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -37,8 +37,7 @@ export function EventFormPage({ id }: { id?: string }) {
   const { colors, save: saveColor } = useSavedColors();
   const [state, setState] = useState<State | null>(null);
   const [shown, setShown] = useState<Optional[]>([]);
-  const [error, setError] = useState('');
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const { error, setError, errorRef, fail } = useFormError();
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
@@ -61,7 +60,7 @@ export function EventFormPage({ id }: { id?: string }) {
         color: data.color, location: data.location ?? '', notes: data.notes ?? '', link: data.link ?? '',
       });
     });
-  }, [id, tz, date]);
+  }, [id, tz, date, setError]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
@@ -71,13 +70,6 @@ export function EventFormPage({ id }: { id?: string }) {
   const startsAt = zonedToUtc(state.startDate, state.startTime, tz);
   const duration = Math.round((zonedToUtc(endDate, state.endTime, tz).getTime() - startsAt.getTime()) / 60_000);
   const badEnd = !!error && duration <= 0;
-
-  // The message sits at the bottom of the form: focus it and bring it to the middle of the screen.
-  function fail(message: string) {
-    flushSync(() => setError(message));
-    errorRef.current?.focus({ preventScroll: true });
-    errorRef.current?.scrollIntoView({ block: 'center' });
-  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -121,11 +113,7 @@ export function EventFormPage({ id }: { id?: string }) {
 
   return (
     <form className="form page" onSubmit={submit}>
-      <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => canLeave() && goBack()}>Cancel</button>
-        <h1 className="display">{id ? 'Edit event' : 'New event'}</h1>
-        <button type="submit" className="btn primary small" disabled={busy}>Save</button>
-      </div>
+      <FormBar title={id ? 'Edit event' : 'New event'} busy={busy} />
       <label>Title<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
       <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
       {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}

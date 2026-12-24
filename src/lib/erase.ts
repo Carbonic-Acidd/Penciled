@@ -1,8 +1,7 @@
 import { bringIntoView, itemElements } from './land';
 import { setItemHidden } from './data-events';
 import { settle } from './settle';
-
-const REDUCED = '(prefers-reduced-motion: reduce)';
+import { reducedMotion } from './use-media-query';
 
 /**
  * Eraser swipe: wipes `el` out with a pink band (the .erasing class), resolving when it's gone so the caller can
@@ -10,7 +9,7 @@ const REDUCED = '(prefers-reduced-motion: reduce)';
  * If removing then fails, call el.classList.remove('erasing') to bring the row back.
  */
 export function erase(el: Element | null | undefined): Promise<void> {
-  if (!el || matchMedia(REDUCED).matches) return Promise.resolve();
+  if (!el || reducedMotion()) return Promise.resolve();
   el.classList.add('erasing');
   // A timeout, not animationend: a hidden tab or a missed event must never leave the row stuck.
   return new Promise((resolve) => setTimeout(resolve, 260));
@@ -88,7 +87,7 @@ export async function eraseItem(id: string): Promise<() => void> {
   // Taking it off the page (at once here, after the scrub below); bringing it back if the delete fails.
   const hide = () => settle(() => setItemHidden(id, true));
   const unhide = () => settle(() => setItemHidden(id, false));
-  if (!els.length || matchMedia(REDUCED).matches) {
+  if (!els.length || reducedMotion()) {
     hide();
     return unhide;
   }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, weekdayOf } from '../../../shared/time';
 import { Field } from '../../components/field';
@@ -22,7 +23,6 @@ const SAVED_CLASSES = 20;
 
 const days = (p: Tables<'class_patterns'>) => p.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ');
 const hours = (p: Tables<'class_patterns'>) => `${formatWallTime(p.start_time)} – ${formatWallTime(p.end_time)}`;
-const KIND = { assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' } as Record<string, string>;
 
 /** To do in time order under Overdue / This week / Next week / Later (weeks start Sunday); done work most recent first. */
 function groupWork(work: Work[], showDone: boolean, tz: string, now: number): { title: string; items: Work[] }[] {
@@ -184,7 +184,7 @@ export function ClassPage({ id }: { id: string }) {
                             {w.is_completed ? `Done. Was due ${formatDate(local.date, { month: 'short', day: 'numeric', ...(local.date.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) })}` : workMeta(w, tz)}
                           </span>
                         </span>
-                        <span className={`work-kind kind-${w.kind}`}>{KIND[w.kind] ?? w.kind}</span>
+                        <span className={`work-kind kind-${w.kind}`}>{COURSEWORK_LABELS[w.kind] ?? w.kind}</span>
                       </button>
                     </li>
                   );

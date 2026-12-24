@@ -16,6 +16,7 @@
 
 import { springAt } from '../../lib/spring';
 import { nudgeStatusBar } from '../../lib/status-bar';
+import { reducedMotion } from '../../lib/use-media-query';
 
 // Perceptual durations in seconds, as in SwiftUI's .spring(duration:); a sheet presents in about half a second.
 const OPEN_S = 0.5;
@@ -58,7 +59,7 @@ function parts() {
   const close = sheet?.querySelector<HTMLElement>('.modal-head .close');
   const icon = close?.querySelector<SVGElement>('svg');
   const backdrop = sheet?.parentElement;
-  if (!sheet || !close || !icon || !backdrop || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+  if (!sheet || !close || !icon || !backdrop || reducedMotion()) return null;
   return { sheet, close, icon, backdrop };
 }
 type Parts = NonNullable<ReturnType<typeof parts>>;

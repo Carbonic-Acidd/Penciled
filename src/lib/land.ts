@@ -1,4 +1,5 @@
-const REDUCED = '(prefers-reduced-motion: reduce)';
+import { reducedMotion } from './use-media-query';
+
 // Phone month marks: no text, so they pop instead of getting the highlighter.
 const MARK = '.bar, .dot, .diamond';
 const FLIGHT_MS = 560;
@@ -47,7 +48,7 @@ export async function landItem(id: string, from: () => Element | null, onLaunch:
   const target = mark ?? text!;
   const color = getComputedStyle(target).getPropertyValue('--c').trim();
   bringIntoView(target);
-  const reduced = matchMedia(REDUCED).matches;
+  const reduced = reducedMotion();
   if (!reduced) {
     await (mark ? strokeInto(target, color, from()) : drawInto(target, color, from()));
     if (mark) target.animate({ transform: ['scale(1.25, 2.4)', 'none'] }, { duration: 360, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });

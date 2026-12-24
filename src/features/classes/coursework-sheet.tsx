@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react';
+import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
@@ -9,8 +10,6 @@ import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
-
-const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
 
 /** A coursework item as a sheet, the same as the calendar's: what and when, the filled fields, Mark done and Edit. */
 export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'coursework'>; color: string; tz: string; onClose: () => void }) {
@@ -38,7 +37,7 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
     <div className={`item-head${work.is_completed ? ' done' : ''}`} style={{ '--c': color } as CSSProperties}>
       <span className="edge" />
       <div>
-        <div className="item-kind">{KIND[work.kind] ?? work.kind}{work.is_completed && ', done'}</div>
+        <div className="item-kind">{COURSEWORK_LABELS[work.kind] ?? work.kind}{work.is_completed && ', done'}</div>
         <h2 className="item-title">{work.title}</h2>
         <div className="item-when">{when}</div>
       </div>

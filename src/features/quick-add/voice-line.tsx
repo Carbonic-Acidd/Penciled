@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { reducedMotion } from '../../lib/use-media-query';
 
 /**
  * The sentence's underline, alive while listening: the line itself ripples, tapered to flat at both ends, swelling
@@ -10,7 +11,7 @@ export function VoiceLine({ heardAt }: { heardAt: RefObject<number> }) {
   const echo = useRef<SVGPathElement>(null);
 
   useEffect(() => {
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = reducedMotion();
     const born = performance.now();
     let amp = 0;
     let frame = 0;

@@ -1,4 +1,5 @@
 import { useRef, useState, type CSSProperties } from 'react';
+import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
@@ -9,10 +10,11 @@ import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES }
 import { todayIn } from '../../../shared/time';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { reducedMotion } from '../../lib/use-media-query';
 import { isAllDay, type CalendarItem } from './build-items';
 import { canUndoQuickAdd, undoQuickAdd } from './actions';
 
-const TYPE_LABEL: Record<string, string> = { class: 'Class', event: 'Event', assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
+const TYPE_LABEL: Record<string, string> = { class: 'Class', event: 'Event', ...COURSEWORK_LABELS };
 
 /** Item details as a sheet: what and when up top, only the filled fields, then one primary action. */
 export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFailed }: {
@@ -32,7 +34,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
   // Mark done: the pencil strikes the title on the sheet first, then it closes.
   const [striking, setStriking] = useState(false);
   const toggleDone = () => run(async () => {
-    if (!item.isCompleted && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!item.isCompleted && !reducedMotion()) {
       setStriking(true);
       await new Promise((r) => setTimeout(r, 380));
     }

@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { flushSync } from 'react-dom';
 import { PRESETS } from '../../../shared/colors';
 import { rekeyCompletions, type Meeting } from '../../../shared/completion';
 import type { Tables } from '../../../shared/database.types';
 import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
 import { fitDates } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
+import { FormBar, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { ReadingPage } from '../../components/reading-page';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
-import { allowLeave, canLeave, goBack, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { allowLeave, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useSavedColors } from '../../lib/use-saved-colors';
+import { reducedMotion } from '../../lib/use-media-query';
 import { groupKey, groupsOf, pickedSections, pickMessage, SectionPicker, sectionLine, type Picks } from './section-picker';
 import { SyllabusReading } from './syllabus-reading';
 
@@ -73,9 +74,8 @@ export function ClassFormPage({ id }: { id?: string }) {
   const movedCompletions = useRef(new Set<string>());
   const createdId = useRef<string | null>(null);
   const [teacherOpen, setTeacherOpen] = useState(false);
-  const [error, setError] = useState('');
+  const { error, setError, errorRef, fail: showError } = useFormError();
   const [badPattern, setBadPattern] = useState(-1);
-  const errorRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
@@ -169,7 +169,7 @@ export function ClassFormPage({ id }: { id?: string }) {
         })),
       });
     })();
-  }, [id, presetSemester]);
+  }, [id, presetSemester, setError]);
 
   const readySemester = !id && state ? state.semesterId : '';
   const noSemester = !id && !!state && !state.semesterId;
@@ -183,7 +183,7 @@ export function ClassFormPage({ id }: { id?: string }) {
     void fillFromSyllabus(file, readySemester).then((filled) => {
       // Not read: straight to the empty form, with the message under the syllabus tile.
       if (!filled) return setReading(null);
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setReading(null);
+      if (reducedMotion()) return setReading(null);
       setReading({ file: file.name, done: true });
       setTimeout(() => {
         setReading(null);
@@ -194,14 +194,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   }, [readySemester, fillFromSyllabus]);
 
   // The form's bar stays put from the reading screen to the filled form; only what's under it changes.
-  const formBar = (
-    <div className="form-bar">
-      {/* While reading, nothing on screen was typed yet (even if the read just filled the form behind it): no "leave?" ask. */}
-      <button type="button" className="text-button" onClick={() => (reading ? (allowLeave(), true) : canLeave()) && goBack()}>Cancel</button>
-      <h1 className="display">{id ? 'Edit class' : 'New class'}</h1>
-      <button type="submit" className="btn primary small" disabled={busy || !!reading}>Save</button>
-    </div>
-  );
+  const formBar = <FormBar title={id ? 'Edit class' : 'New class'} busy={busy || !!reading} leaveFreely={!!reading} />;
   // While semesters load too, so the screen doesn't restart once they're in.
   if (reading && (!state || semesters.length)) {
     return (
@@ -230,9 +223,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   // Show the error where the eye is (next to the faulty time when there is one): render it, then focus and center it.
   function fail(message: string, pattern = -1) {
     setBusy(false);
-    flushSync(() => (setError(message), setBadPattern(pattern)));
-    errorRef.current?.focus({ preventScroll: true });
-    errorRef.current?.scrollIntoView({ block: 'center' });
+    showError(message, () => setBadPattern(pattern));
   }
 
   // Location still holds what the draft or the last pick put there (or nothing), so a pick may replace it.

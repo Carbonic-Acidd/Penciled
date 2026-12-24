@@ -1,7 +1,7 @@
 import { setItemHidden } from '../../lib/data-events';
 import { settle } from '../../lib/settle';
+import { reducedMotion } from '../../lib/use-media-query';
 
-const REDUCED = '(prefers-reduced-motion: reduce)';
 const WASH_MS = 200;
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -16,7 +16,7 @@ const calendarLink = () => [...document.querySelectorAll<HTMLElement>('a.tab[hre
 export async function flyToCalendar(card: HTMLElement | null): Promise<void> {
   const target = calendarLink();
   const icon = target?.querySelector<SVGElement>('.icon');
-  if (!card || !icon || matchMedia(REDUCED).matches) return;
+  if (!card || !icon || reducedMotion()) return;
   card.classList.add('approving');
   await wait(WASH_MS);
   const r = card.getBoundingClientRect();
@@ -61,7 +61,7 @@ async function fly(chip: HTMLElement, r: DOMRect, icon: SVGElement): Promise<voi
 
 /** Swiping: the card carries on off the side it was pulled toward. */
 export async function slideOut(card: HTMLElement | null, dir: 1 | -1): Promise<void> {
-  if (!card || matchMedia(REDUCED).matches) return;
+  if (!card || reducedMotion()) return;
   const from = new DOMMatrix(getComputedStyle(card).transform).m41;
   await card.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${dir * (card.offsetWidth + 40)}px)` }], {
     duration: 180, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards',

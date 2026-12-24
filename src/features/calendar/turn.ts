@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { visibleRange, type View } from './range';
+import { reducedMotion } from '../../lib/use-media-query';
 
 /**
  * Turning the calendar: when the period changes (←/→, swipe, Today) or the view does (Month/Week/Day), the new grid
@@ -44,11 +45,9 @@ export function turnMotion(dir: TurnDirection): TurnMotion {
   };
 }
 
-const REDUCED = '(prefers-reduced-motion: reduce)';
-
 /** Plays the turn on the given elements, cancelling a turn still running on them (quick repeated presses). */
 export function playTurn(body: Element[], title: Element | null, dir: TurnDirection): Animation[] {
-  if (typeof matchMedia !== 'undefined' && matchMedia(REDUCED).matches) return [];
+  if (reducedMotion()) return [];
   const m = turnMotion(dir);
   const run = (el: Element, frames: Keyframe[], duration: number) => {
     if (typeof el.animate !== 'function') return [];
