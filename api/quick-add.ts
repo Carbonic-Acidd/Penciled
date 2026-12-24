@@ -9,9 +9,9 @@ import { isTestSentence, quickAddRequestSchema } from '../shared/quick-add.js';
 // With a token, the sentence "test" is the Shortcut's connection check (Settings → Quick add from your iPhone): nothing is written.
 export const POST = handle(async (request) => {
   const { userId, db, viaToken } = await authenticate(request, 'quick_add');
-  const { text, preview, typedAt } = await readJson(request, quickAddRequestSchema);
+  const { text, preview, typedAt, requestId } = await readJson(request, quickAddRequestSchema);
   if (viaToken && isTestSentence(text)) return json(await quickAddTest(userId));
   if (preview) return json(await planQuickAdd(db, userId, text, { rulesOnly: true }));
   // The in-app bar shows its own toast with Undo, so only token requests (Shortcut, laptop) get a push.
-  return json(await quickAdd(db, userId, text, { push: viaToken, now: typedNow(typedAt) }));
+  return json(await quickAdd(db, userId, text, { push: viaToken, now: typedNow(typedAt), requestId }));
 });

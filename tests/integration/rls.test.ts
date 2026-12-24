@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../shared/database.types';
@@ -11,7 +12,7 @@ type Ids = Partial<Record<Table, string>>;
 
 const tables = [
   'semesters', 'classes', 'class_patterns', 'coursework', 'events', 'occurrence_completions',
-  'saved_colors', 'canvas_courses', 'review_items', 'push_subscriptions',
+  'saved_colors', 'canvas_courses', 'review_items', 'push_subscriptions', 'quick_add_requests',
 ] as const satisfies Table[];
 type Owned = (typeof tables)[number];
 
@@ -26,6 +27,7 @@ const rowsFor = (p: Ids): Record<Owned, Record<string, unknown>> => ({
   canvas_courses: { canvas_course_id: 999001, name: 'RLS course', class_id: p.classes },
   review_items: { source: 'canvas', kind: 'coursework_new', payload: { title: 'x' } },
   push_subscriptions: { endpoint: 'https://fcm.googleapis.com/fcm/send/rls', p256dh: 'k', auth: 'a' },
+  quick_add_requests: { id: randomUUID(), result: { summary: 'RLS' } },
 });
 
 const links: [Owned, string, Owned, Record<string, unknown>][] = [

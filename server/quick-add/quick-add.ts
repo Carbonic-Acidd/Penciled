@@ -117,12 +117,51 @@ export async function quickAddTest(userId: string): Promise<QuickAddTestResult> 
   return { action: 'test', summary: TEST_SUMMARY };
 }
 
-export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true } = {}): Promise<QuickAddResult> {
-  const { snap, plans, summary, details, assumptions } = await planSentence(db, userId, text, now, false);
-  const { items, undo } = await execute(db, userId, plans, snap);
-  const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
-    ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };
-  const result: QuickAddResult = { ...first, summary, items, undo, details, assumptions };
-  if (push) await getPushSender().send(userId, { title: summary, body: details.join('\n'), url: result.url });
+const STALE_CLAIM_MS = 120_000;
+const busy = () => new HttpError(503, 'Still adding that one. Try again in a minute.');
+
+async function claim(db: Db, userId: string, id: string): Promise<QuickAddResult | null> {
+  const requests = () => db.from('quick_add_requests');
+  const { error } = await requests().insert({ user_id: userId, id });
+  if (!error) return null;
+  if (error.code !== '23505') throw error;
+  const { data, error: readError } = await requests().select('result, created_at').eq('user_id', userId).eq('id', id).maybeSingle();
+  if (readError) throw readError;
+  if (data?.result) return data.result as unknown as QuickAddResult;
+  if (!data || Date.now() - Date.parse(data.created_at) < STALE_CLAIM_MS) throw busy();
+  const { data: taken, error: takeError } = await requests().update({ created_at: new Date().toISOString() })
+    .eq('user_id', userId).eq('id', id).eq('created_at', data.created_at).is('result', null).select('id');
+  if (takeError) throw takeError;
+  if (!taken.length) throw busy();
+  return null;
+}
+
+async function record(db: Db, userId: string, id: string, result: QuickAddResult) {
+  const requests = () => db.from('quick_add_requests');
+  const [saved] = await Promise.all([
+    requests().update({ result }).eq('user_id', userId).eq('id', id),
+    requests().delete().eq('user_id', userId).lt('created_at', new Date(Date.now() - TYPED_AT_MAX_AGE_MS).toISOString()),
+  ]);
+  if (saved.error) console.error('[quick-add] couldn’t keep the answer for a resend', saved.error);
+}
+
+export async function quickAdd(
+  db: Db, userId: string, text: string, { now = new Date(), push = true, requestId }: { now?: Date; push?: boolean; requestId?: string } = {},
+): Promise<QuickAddResult> {
+  const sent = requestId ? await claim(db, userId, requestId) : null;
+  if (sent) return sent;
+  let result: QuickAddResult;
+  try {
+    const { snap, plans, summary, details, assumptions } = await planSentence(db, userId, text, now, false);
+    const { items, undo } = await execute(db, userId, plans, snap);
+    const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
+      ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };
+    result = { ...first, summary, items, undo, details, assumptions };
+  } catch (e) {
+    if (requestId) await db.from('quick_add_requests').delete().eq('user_id', userId).eq('id', requestId);
+    throw e;
+  }
+  if (requestId) await record(db, userId, requestId, result);
+  if (push) await getPushSender().send(userId, { title: result.summary, body: result.details.join('\n'), url: result.url });
   return result;
 }

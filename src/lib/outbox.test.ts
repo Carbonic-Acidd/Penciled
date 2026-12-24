@@ -38,6 +38,36 @@ describe('outbox', () => {
     expect(waiting().map((q) => q.text)).toEqual(['first', 'second']);
   });
 
+  it('a struggling server: tries again by itself 10s later, while the app stays open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await enqueue('first');
+      const send = vi.fn().mockRejectedValueOnce(httpError(503, 'Still adding that one.')).mockResolvedValue('ok');
+      const onSent = vi.fn();
+      await flushOutbox(send, onSent, vi.fn());
+      expect(waiting().map((q) => q.text)).toEqual(['first']);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() => expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ text: 'first' }), 'ok'));
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(waiting()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offline: waits for the connection instead of trying again on a timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await enqueue('first');
+      const send = vi.fn(() => Promise.reject(new TypeError('Load failed')));
+      await flushOutbox(send, vi.fn(), vi.fn());
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a sentence the server refuses leaves with its error; the rest still go', async () => {
     await enqueue('asdfgh');
     await enqueue('Lunch tomorrow');

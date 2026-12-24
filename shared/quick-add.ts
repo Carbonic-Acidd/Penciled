@@ -34,6 +34,7 @@ export const quickAddRequestSchema = z.object({
   text: z.string().trim().min(1).max(MAX_TEXT),
   preview: z.boolean().optional(),
   typedAt: z.iso.datetime({ offset: true }).optional(),
+  requestId: z.uuid().optional(),
 });
 
 export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan;

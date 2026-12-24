@@ -78,10 +78,12 @@ export function planAdd(
     return fallback;
   };
 
-  const nextHour = `${String((Number(utcToZoned(now, tz).time.slice(0, 2)) + 1) % 24).padStart(2, '0')}:00`;
+  const hour = Number(utcToZoned(now, tz).time.slice(0, 2)) + 1;
+  const nextHour = `${String(hour % 24).padStart(2, '0')}:00`;
   const series = repeat ? weekly(repeat, parsed.date ?? today, snap) : null;
-  const date = series?.date ?? parsed.date ?? today;
   const time = pick(parsed.time, learned.time, 'time', nextHour);
+  const day = series?.date ?? parsed.date ?? today;
+  const date = !series && hour === 24 && parsed.time === null && time === nextHour && day === today ? addDays(today, 1) : day;
   const duration = pick(parsed.durationMinutes, learned.durationMinutes, 'duration', 60);
   const location = pick(parsed.location, learned.location, 'location', null);
   const title = splitLocation(parsed.title, location)?.title ?? parsed.title;

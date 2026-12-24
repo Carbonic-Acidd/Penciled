@@ -156,7 +156,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   useEffect(() => {
     if (variant !== 'fab') return;
     const flush = () => void flushOutbox(
-      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt }),
+      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }),
       (_q, r) => {
         notifyDataChanged();
         setColor(r.color ?? '');
@@ -173,10 +173,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     return () => (off(), document.removeEventListener('visibilitychange', onVisible));
   }, [variant]);
 
-  async function wait(sentence: string) {
+  async function wait(sentence: string, requestId?: string) {
     setPending('');
     setResult(null);
-    setQueued(await enqueue(sentence));
+    setQueued(await enqueue(sentence, new Date(), requestId));
   }
 
   function unqueue() {
@@ -195,10 +195,11 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setText('');
     setMessage('');
     if (!isOnline()) return wait(sentence.trim());
+    const requestId = crypto.randomUUID();
     setPending(sentence.trim());
     announce('Penciling it in…');
     try {
-      const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
+      const r = await api<QuickAddResult>('/api/quick-add', { text: sentence, requestId });
       notifyDataChanged();
       const changed = r.items ?? [r];
       const added = changed.find((i) => i.action === 'add');
@@ -215,7 +216,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setResult(r);
     } catch (e) {
       // The connection dropped on the way: it waits like any offline add.
-      if (isNetworkError(e)) return wait(sentence.trim());
+      if (isNetworkError(e)) return wait(sentence.trim(), requestId);
       setPending('');
       setText(sentence);
       setError((e as Error).message);

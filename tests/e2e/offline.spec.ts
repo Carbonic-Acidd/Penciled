@@ -73,6 +73,28 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   expect((await events()).map((e) => e.title)).toEqual([TITLE]);
 });
 
+test.describe('without the service worker, so the route sees the request', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('a quick add whose answer was lost on the way goes in once when it is sent again', async ({ page, context }) => {
+    await signIn(page);
+    await page.route('**/api/quick-add', async (route) => {
+      await route.fetch();
+      await route.abort('failed');
+    }, { times: 1 });
+    await page.locator('.fab').click();
+    await page.getByLabel('Quick add').fill(`${TITLE} tomorrow at noon`);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(page.locator('.toast')).toContainText(`Waiting to add “${TITLE} tomorrow at noon”`);
+    expect((await events()).map((e) => e.title)).toEqual([TITLE]);
+
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect(page.locator('.toast')).toContainText(`Added ${TITLE}`, { timeout: 15_000 });
+    expect((await events()).map((e) => e.title)).toEqual([TITLE]);
+  });
+});
+
 test('the saved copy belongs to one user: sign-out clears it from the device', async ({ page }) => {
   await signIn(page);
   await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { POST } from '../../api/quick-add';
 import { HttpError } from '../../server/http';
@@ -19,6 +20,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   afterAll(async () => {
     if (created.length) await service.from('events').delete().in('id', created);
     if (completions.length) await service.from('occurrence_completions').delete().in('id', completions);
+    await service.from('quick_add_requests').delete().in('user_id', [DEV_USER_ID, OTHER_USER_ID]).gte('created_at', startedAt);
     // Also a CS 3500 completion a failed test wrote but never recorded.
     await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).eq('class_id', 'c0000000-0000-0000-0000-000000000001').gte('created_at', startedAt);
   });
@@ -144,6 +146,61 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     created.push(body.id);
     const { data } = await service.from('events').select('user_id, location').eq('id', body.id).single();
     expect(data).toEqual({ user_id: OTHER_USER_ID, location: 'Tatte' });
+  });
+
+  const resend = (auth: string, text: string, requestId: string) => POST(new Request('http://localhost/api/quick-add', {
+    method: 'POST', headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, requestId }),
+  }));
+  const claimed = async (requestId: string) => (await service.from('quick_add_requests').select('result').eq('user_id', DEV_USER_ID).eq('id', requestId).single()).data;
+
+  it('writes a resent request once and answers it with the first result', async () => {
+    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const session = await accessToken(await signIn('dev@penciled.local'));
+    for (const auth of [token, session]) {
+      const requestId = randomUUID();
+      const before = await count('events');
+      const first = await resend(auth, 'Resent club meeting tomorrow 4pm', requestId);
+      expect(first.status).toBe(200);
+      const body = await first.json();
+      created.push(body.id);
+      const again = await resend(auth, 'Resent club meeting tomorrow 4pm', requestId);
+      expect(again.status).toBe(200);
+      expect(await again.json()).toEqual(body);
+      expect(await count('events')).toBe(before! + 1);
+    }
+  });
+
+  it('answers 503 and writes nothing while the first send of a request is still running', async () => {
+    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const requestId = randomUUID();
+    await service.from('quick_add_requests').insert({ user_id: DEV_USER_ID, id: requestId });
+    const before = await count('events');
+    const res = await resend(token, 'Resent club meeting tomorrow 4pm', requestId);
+    expect(res.status).toBe(503);
+    expect(await count('events')).toBe(before);
+    expect(await claimed(requestId)).toEqual({ result: null });
+  });
+
+  it('takes over a request whose first send died, writes it once and keeps the answer', async () => {
+    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const requestId = randomUUID();
+    await service.from('quick_add_requests').insert({ user_id: DEV_USER_ID, id: requestId, created_at: new Date(Date.now() - 3 * 60_000).toISOString() });
+    const before = await count('events');
+    const res = await resend(token, 'Resent club meeting tomorrow 4pm', requestId);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    created.push(body.id);
+    expect(await count('events')).toBe(before! + 1);
+    expect(await claimed(requestId)).toEqual({ result: body });
+  });
+
+  it('a request refused as unclear can be sent again and is refused the same way', async () => {
+    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const requestId = randomUUID();
+    for (let i = 0; i < 2; i++) {
+      const res = await resend(token, 'um', requestId);
+      expect(res.status).toBe(422);
+    }
   });
 
   it('validates the body', async () => {

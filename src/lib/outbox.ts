@@ -8,6 +8,8 @@ export type Queued = { id: string; owner: string; text: string; typedAt: string 
 let owner: string | null = null;
 let queue: readonly Queued[] = [];
 let flushing: Promise<void> | null = null;
+let retry: ReturnType<typeof setTimeout> | undefined;
+const RETRY_MS = 10_000;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const byTyped = (a: Queued, b: Queued) => a.typedAt.localeCompare(b.typedAt);
@@ -37,9 +39,9 @@ export function useOutbox(): readonly Queued[] {
 export const waiting = () => queue;
 
 /** Keeps a sentence to send later, with when it was typed (so "tomorrow" means the day after it was typed). */
-export async function enqueue(text: string, typedAt = new Date()): Promise<Queued> {
+export async function enqueue(text: string, typedAt = new Date(), id: string = crypto.randomUUID()): Promise<Queued> {
   if (!owner) throw new Error('Not signed in');
-  const q: Queued = { id: crypto.randomUUID(), owner, text, typedAt: typedAt.toISOString() };
+  const q: Queued = { id, owner, text, typedAt: typedAt.toISOString() };
   queue = [...queue, q];
   emit();
   await idbPut('outbox', q);
@@ -74,6 +76,7 @@ export function isRetryable(e: unknown): boolean {
  * online or into view. Two open tabs take turns (Web Locks), so an add is never sent twice.
  */
 export function flushOutbox<T>(send: (q: Queued) => Promise<T>, onSent: (q: Queued, result: T) => void, onFailed: (q: Queued, error: string) => void): Promise<void> {
+  clearTimeout(retry);
   flushing ??= (async () => {
     const run = async () => {
       // Another tab may have sent some already.
@@ -92,7 +95,10 @@ export function flushOutbox<T>(send: (q: Queued) => Promise<T>, onSent: (q: Queu
           await dequeue(q.id);
           onSent(q, result);
         } catch (e) {
-          if (isRetryable(e)) return;
+          if (isRetryable(e)) {
+            if (!isNetworkError(e)) retry = setTimeout(() => void flushOutbox(send, onSent, onFailed), RETRY_MS);
+            return;
+          }
           await dequeue(q.id);
           onFailed(q, e instanceof Error ? e.message : String(e));
         }

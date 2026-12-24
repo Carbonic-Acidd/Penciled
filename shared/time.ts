@@ -54,12 +54,13 @@ export function zonedToUtc(date: string, time: string, tz: string): Date {
   const [y, m, d] = date.split('-').map(Number);
   const [hh, mm, ss = 0] = time.split(':').map(Number);
   const guess = Date.UTC(y, m - 1, d, hh, mm, ss);
-  const o1 = tzOffset(new Date(guess), tz);
-  const r1 = new Date(guess - o1);
-  const o2 = tzOffset(r1, tz);
-  if (o1 === o2) return r1;
-  const r2 = new Date(guess - o2);
-  return utcToZoned(r2, tz).time === time.slice(0, 5) ? r2 : r1;
+  const before = tzOffset(new Date(guess - 86_400_000), tz);
+  const after = tzOffset(new Date(guess + 86_400_000), tz);
+  const first = new Date(guess - before);
+  if (before === after) return first;
+  const second = new Date(guess - after);
+  const fits = (at: Date) => utcToZoned(at, tz).time === time.slice(0, 5);
+  return !fits(first) && fits(second) ? second : first;
 }
 
 export function weekdayOf(date: string): number {

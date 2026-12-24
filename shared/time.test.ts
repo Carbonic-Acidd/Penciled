@@ -80,3 +80,15 @@ describe('New York around the 2027 daylight-saving changes', () => {
     expect(zonedToUtc('2027-11-07', '02:00', NY).toISOString()).toBe('2027-11-07T07:00:00.000Z');
   });
 });
+
+describe('zones east of UTC', () => {
+  const BERLIN = 'Europe/Berlin';
+
+  it('resolves a skipped spring-forward time to the later side', () => {
+    expect(zonedToUtc('2027-03-28', '02:30', BERLIN).toISOString()).toBe('2027-03-28T01:30:00.000Z');
+  });
+
+  it('resolves a repeated fall-back time to the first occurrence', () => {
+    expect(zonedToUtc('2027-10-31', '02:30', BERLIN).toISOString()).toBe('2027-10-31T00:30:00.000Z');
+  });
+});
