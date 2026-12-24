@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
+import { DEV_USER_ID, service, signIn } from './helpers';
 
-const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
-const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 
 test.beforeAll(async () => {
   // Start from "Canvas never synced" for the dev user, without touching the rest of the seed.
@@ -16,11 +14,7 @@ test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) =>
   page.on('dialog', (d) => d.accept());
 
   await test.step('sign in to the month view', async () => {
-    await page.goto('/');
-    await page.getByLabel('Email').fill('dev@penciled.local');
-    await page.getByLabel('Password').fill('password123');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.locator('.month')).toBeVisible();
+    await signIn(page);
   });
 
   await test.step('quick add keeps "Generate" and can be undone', async () => {

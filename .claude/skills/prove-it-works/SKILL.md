@@ -26,23 +26,27 @@ After completing any task, ask: "how do I prove this actually works?"
 
 ## Running this app
 
-1. Set up and run the gates as in the verify skill, sections 1 and 2 (`npm run check`: typecheck, lint, unit + integration tests, build). Stop and fix on any failure.
-2. Start the dev server in the background (`npm run dev`, or `-- --port <n>` in a worktree) and wait until its URL responds.
-3. From the diff, list each user-facing flow the change touches, plus the edge cases that matter: empty, invalid input, failure, long text, time zones.
-4. Drive each flow with a Playwright script at phone (390x844) and laptop (1440x900) sizes, signed in as the seeded dev user (dev@penciled.local / password123). Never use production data or real accounts.
-5. Check the real result, not just the screen: no console errors, no failed network requests, and for anything that writes data, query local Supabase and read the stored row.
-6. Save a screenshot of each verified state to .pr-assets/<branch>/<flow>-<phone|laptop>.png. PRs attach these with gh pr create --attach.
-7. Run the existing e2e suite (`npm run test:e2e`), then stop the dev server and run `npm run db:reset` to restore the seed.
+The e2e test is the proof. Don't write one-off Playwright scripts: they repeat what a test does, take several tries to get right, and are thrown away.
+
+1. Run `bash scripts/check.sh` (typecheck, lint, unit + integration tests, build) and `node scripts/new-comments.mjs`. Stop and fix on any failure.
+2. From the diff, list each user-facing flow the change touches, plus the edge cases that matter: empty, invalid input, failure, long text, time zones.
+3. Make sure an e2e test step drives each flow. Add one to the closest spec in `tests/e2e/` if none does, using `tests/e2e/helpers.ts` (`signIn`, `phone`, `openAddSheet`, `pullSheet`, `service`, `DEV_USER_ID`). For anything that writes data, assert the stored row through `service`. Never use production data or real accounts.
+4. Call `await proofShot(page, '<flow>')` at each state worth showing. It does nothing unless `PROOF_DIR` is set.
+5. Run only the affected tests, at phone (390x844) and laptop (1280x820) sizes: `PROOF_DIR=.pr-assets/<branch> npm run test:e2e -- -g "<test name>"`. Screenshots land at `.pr-assets/<branch>/<flow>-<phone|laptop>.png`; each test's video lands in `.pr-assets/<branch>/run/<test>-<project>/video.webm` (`run/` is cleared on every proof run). Copy the videos you'll attach to `.pr-assets/<branch>/<flow>-<phone|laptop>.webm`.
+6. Look at every screenshot and video yourself. A green test with a wrong-looking screen is not a pass.
+7. Run `npm run db:reset` to restore the seed. The full e2e suite runs in CI on the PR, not locally.
+
+Always use the npm scripts (`npm run test:e2e`, `npm run e2e:install`), never bare `npx playwright`: the browsers live in `node_modules`.
 
 ## Delegation
 
 Trust artifacts, not self-reports. Agents report what they intended, not always what happened. When checking delegated work, inspect the git diff, file contents and runtime behavior, not the summary.
 
-For several independent flows, run them in parallel with one sonnet subagent per flow. Each writes and runs its Playwright script and returns the script path, screenshot paths, and raw console and network errors. Then look at every screenshot yourself and rerun any script whose result looks off. A subagent's "passed" is not proof.
+Subagents can write test steps for independent flows in parallel, but only one e2e run happens at a time: the tests share the dev user's data. A subagent's "passed" is not proof; run the test and look at its screenshots yourself.
 
 ## Script the check
 
-The strongest proof is a deterministic script that reruns the same comparison, not a one-time look. Write it, run it, and keep it and its output where the user can rerun it (for example /tmp/prove-<branch>/). Commit it only for large or complex work, such as a big migration, where the trail has to be auditable later.
+The strongest proof is a deterministic check that reruns. A test in `tests/e2e/`, a `*.test.ts` or an integration test reruns in CI on every PR, so put the check there rather than in a throwaway script.
 
 ## Final report
 

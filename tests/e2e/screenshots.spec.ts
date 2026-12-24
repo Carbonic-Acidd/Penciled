@@ -1,13 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
+import { DEV_USER_ID, service, signIn } from './helpers';
 
 // Picture proof for PRs: one shot of each main screen at phone and laptop width.
 // Writes to $SCREENSHOT_DIR (default screenshots/) as <project>-<screen>.png. Run alone with `npm run screenshots`;
 // for before/after, run it with SCREENSHOT_DIR=screenshots/before, then again with SCREENSHOT_DIR=screenshots/after.
-const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
-const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const DIR = process.env.SCREENSHOT_DIR || 'screenshots';
 const TOAST_EVENT = 'Screenshot party';
 // The next Monday in the dev user's timezone (or today, if it is one): CS 3500 meets then in the seed.
@@ -123,11 +121,7 @@ test('screenshots of the main screens', async ({ page }, info) => {
     },
   ]);
   page.on('dialog', (d) => void d.accept());
-  await page.goto('/');
-  await page.getByLabel('Email').fill('dev@penciled.local');
-  await page.getByLabel('Password').fill('password123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.month')).toBeVisible();
+  await signIn(page);
 
   for (const [name, path, ready, full] of SCREENS) {
     await test.step(name, async () => {

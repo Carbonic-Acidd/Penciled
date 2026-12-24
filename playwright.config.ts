@@ -11,6 +11,7 @@ const PORT = Number(process.env.E2E_PORT) || 5174;
 // The offline test needs the built app and its service worker: `vite preview` on the next port, /api proxied to dev.
 const PREVIEW_PORT = PORT + 1;
 const CI = !!process.env.CI;
+const PROOF_DIR = process.env.PROOF_DIR;
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -19,6 +20,7 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: CI,
   retries: CI ? 1 : 0,
+  ...(PROOF_DIR ? { outputDir: `${PROOF_DIR}/run` } : {}),
   // CI keeps the HTML report (uploaded as an artifact); locally a plain list.
   reporter: CI ? [['list'], ['html', { open: 'never' }], ['github']] : [['list'], ['html', { open: 'never' }]],
   use: {
@@ -26,6 +28,7 @@ export default defineConfig({
     // A screenshot of every failure lands in test-results/ and the HTML report. Proof shots: `npm run screenshots`.
     screenshot: 'only-on-failure',
     trace: 'off',
+    video: PROOF_DIR ? 'on' : 'off',
     // Optional: point at a Chromium that's already installed instead of `npm run e2e:install`.
     launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
   },

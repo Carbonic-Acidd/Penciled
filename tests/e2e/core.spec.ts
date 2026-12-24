@@ -1,29 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { pullSheet } from './sheet';
+import { DEV_USER_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot } from './helpers';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
-const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
-const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const TITLE = 'E2E study session';
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByLabel('Email').fill('dev@penciled.local');
-  await page.getByLabel('Password').fill('password123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.month')).toBeVisible();
-}
-
-const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760;
-
-async function openAddSheet(page: Page) {
-  if (phone(page)) await page.locator('.fab').click();
-  else await page.getByRole('button', { name: /Add anything/ }).click();
-  await expect(page.getByLabel('Quick add')).toBeFocused();
-}
 
 test.beforeEach(async () => {
   // No auto Canvas sync on open, and nothing left over from an earlier failed run.
@@ -340,6 +321,7 @@ test('phone popups close by swiping their top down; the add sheet and the laptop
   const close = sheet.getByRole('button', { name: 'Close' });
   await page.getByRole('button', { name: 'Scratch pad' }).click();
   await expect(sheet.getByRole('status')).toHaveText('Saved');
+  await proofShot(page, 'sheet-open');
 
   if (!phone(page)) {
     await expect(close).toBeVisible();
@@ -366,6 +348,7 @@ test('phone popups close by swiping their top down; the add sheet and the laptop
     await expect(sheet.getByRole('status')).toHaveText('Saved');
     await pullSheet(page, { slow: true });
     await expect(sheet).toHaveCount(0);
+    await proofShot(page, 'sheet-closed');
   });
   await test.step('a keyboard still reaches the ×, shown while focused', async () => {
     await page.getByRole('button', { name: 'Scratch pad' }).click();

@@ -29,7 +29,7 @@ Every candidate gets the same prompt plus its own direction, so the prompt is th
 - **N**: 3 by default, 2 for small tasks, 4 at most.
 - **Directions**: give each candidate a different one, for example simplest possible / most idiomatic to this codebase / most capable. For UI, distinct visual directions. Two candidates with the same direction waste a run.
 - **Grounding**: write the task, constraints and relevant file paths to one shared file every candidate reads.
-- **Output paths**: each candidate gets its own location. For code, a detached git worktree, so no branch is created: `git worktree add --detach ../arena-<slug>-<n> HEAD`. Otherwise /tmp/arena-<slug>/candidate-<n>/. Never let two candidates write to the same path.
+- **Output paths**: each candidate gets its own location. For code, a detached git worktree, so no branch is created: `git worktree add --detach .worktrees/arena-<slug>-<n> HEAD`. Otherwise /tmp/arena-<slug>/candidate-<n>/. Never let two candidates write to the same path.
 
 ## Phase B: Fan out
 

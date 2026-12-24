@@ -1,11 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
-import { pullSheet } from './sheet';
+import { DEV_USER_ID, service, signIn, pullSheet } from './helpers';
 
 // The built app on the preview server (playwright.config.ts "offline" project): its service worker keeps the app,
 // IndexedDB keeps the last data, so with no connection the calendar still opens and quick adds wait.
-const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
-const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 const TITLE = 'E2E offline lunch';
 
 const saved = (page: Page) => page.evaluate(() => new Promise<string[]>((resolve) => {
@@ -27,11 +24,7 @@ test.afterEach(async () => {
 });
 
 test('offline: the calendar opens from the saved copy, and a quick add waits, then goes in', async ({ page, context }) => {
-  await page.goto('/');
-  await page.getByLabel('Email').fill('dev@penciled.local');
-  await page.getByLabel('Password').fill('password123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.month')).toBeVisible();
+  await signIn(page);
   // The first visit installs the service worker; from the next load on, it serves the app.
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
@@ -81,11 +74,7 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
 });
 
 test('the saved copy belongs to one user: sign-out clears it from the device', async ({ page }) => {
-  await page.goto('/');
-  await page.getByLabel('Email').fill('dev@penciled.local');
-  await page.getByLabel('Password').fill('password123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.month')).toBeVisible();
+  await signIn(page);
   await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);
 
   await page.getByRole('link', { name: 'Settings' }).first().click();

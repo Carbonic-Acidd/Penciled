@@ -13,7 +13,7 @@ npm run env:local     # writes .env from local Supabase (leaves an existing one 
 npm run db:reset      # migrations + seed; also restores the seed after tests
 npm run dev           # http://localhost:5173, dev@penciled.local / password123
 npm run check         # scripts/check.sh: typecheck, lint, unit + integration tests, build
-npm run test:e2e      # Playwright, phone + laptop (`npm run e2e:install` once; `-- -g "name"` for one)
+npm run test:e2e      # Playwright, phone + laptop (`npm run e2e:install` once; `-- -g "name"` for one; PROOF_DIR=.pr-assets/<branch> saves screenshots and video)
 npm run screenshots   # main screens into screenshots/ (SCREENSHOT_DIR=screenshots/before to pick the folder)
 ```
 
@@ -50,12 +50,12 @@ To run the app and check a change end to end, use the `verify` skill. New skills
 ## Git and PRs
 
 - Branch from `origin/main`, named by "Branch and PR names" below. Changes reach `main` through PRs; CI runs the `check` job on each one.
-- The only branches are `main` and one feature branch per task. Don't create any other branch, even a scratch one; use a detached worktree (`git worktree add --detach`) instead. GitHub deletes a PR's branch when it merges; then delete it locally with `git branch -d`.
+- The only branches are `main` and one feature branch per task. Don't create any other branch, even a scratch one; use a detached worktree (`git worktree add --detach .worktrees/<name>`) instead. GitHub deletes a PR's branch when it merges; then delete it locally with `git branch -d`.
 - Commits are one-line Conventional Commits, for example `fix(calendar): keep 11:59pm work on its day`.
 - PRs follow "Pull requests" below. The title is the commit line.
 - Commits and PRs never credit Claude.
-- If `pr-sync.yml` rebased your branch, run `git pull --rebase` before you push again.
-- For parallel sessions, use one worktree and one branch per task, and give each worktree its own ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`). Worktrees share one local Supabase and the dev user's data, so only one at a time runs e2e or integration tests.
+- A ruleset on `main` requires CI's `check` job to pass before a PR merges. Branches don't have to be up to date, and PRs merge by squash.
+- For parallel sessions, use one worktree per task under `.worktrees/` (gitignored, so every tool can read it) and one branch per task, and give each worktree its own ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`). Worktrees share one local Supabase and the dev user's data, so only one at a time runs e2e or integration tests.
 
 ## Branch and PR names
 
@@ -75,8 +75,8 @@ Every change ships as a PR from its own branch. Never push to main.
 
 1. Name the branch and PR title by the rules in "Branch and PR names". If the work drifted, rename the branch with `git branch -m`.
 2. Rebase on `origin/main`. Resolve conflicts with the fix-merge-conflicts skill.
-3. Run prove-it-works on every changed flow. Don't open a PR for work you haven't seen running.
-4. Run unslop on the diff. No comments in code.
+3. Run `bash scripts/check.sh` and only the e2e tests the change touches; the full suite runs in CI. Run prove-it-works on every changed flow. Don't open a PR for work you haven't seen running.
+4. Run unslop on the diff. Write no comments in code; `node scripts/new-comments.mjs` lists any you added.
 
 ### Body
 
@@ -92,17 +92,20 @@ Apply unslop's prose rules to the body.
 
 ### Proof
 
-Screenshots and videos: whenever the change has anything visible, attach the screenshots and recordings prove-it-works saved in `.pr-assets/<branch>/`, at phone and laptop sizes. Use `gh` 2.99.0 or later (`gh --version`). In the body, reference each file by its local path, for example `![Quick-add on phone](.pr-assets/<branch>/quick-add-phone.png)`, and pass the exact same path to `--attach`. gh uploads the file and rewrites the path to the uploaded URL. A video renders as a player only when its reference is alone in its paragraph.
+Screenshots and videos: every PR that changes UI shows its screenshots and recordings in the body, at phone and laptop sizes, from the proof run prove-it-works describes (`PROOF_DIR=.pr-assets/<branch>`). Use `gh` 2.99.0 or later (`gh --version`). In the body, reference each file by its local path, for example `![Quick-add on phone](.pr-assets/<branch>/quick-add-phone.png)`, and pass the exact same path to `--attach`. gh uploads the file and rewrites the path to the uploaded URL. A video renders as a player only when its reference is alone in its paragraph.
 
-Walkthrough artifact: you can create Claude artifacts from Claude Code. When the change has animations or produced several options to choose from, create an interactive PR walkthrough artifact that shows every option and animation, labeled, and put its URL under Proof as `[View all options and animations](<url>)`. Do this yourself before opening the PR. Don't ask the user to do it.
+Artifact: you can create Claude artifacts from Claude Code. Every PR that changes UI also links an artifact under Proof as `[View the screenshots and animations](<url>)`, showing its screenshots and recordings, labeled. When there are several options to choose between, the artifact is an interactive walkthrough comparing every option, the losers included, linked as `[View all options and animations](<url>)`. Make it yourself; don't ask the user to do it. Copy its files out of a worktree first if the artifact tool can't read them.
 
 ### Open it
 
-Run `git push -u origin HEAD`, then:
+Start CI before the body is written, so they run side by side:
 
-`gh pr create --base main --title "<title>" --body-file .pr-assets/<branch>/body.md --attach <file> --attach <file>`
+1. `git push -u origin HEAD`, then `gh pr create --draft --base main --title "<title>" --body "<bold title>"`. CI starts on the draft.
+2. Watch it in the background (`gh pr checks <n> --watch --fail-fast`, run in the background) while you write `.pr-assets/<branch>/body.md` and make the artifact.
+3. `gh pr edit <n> --body-file .pr-assets/<branch>/body.md --attach <file> --attach <file>`, one `--attach` per screenshot or video. The same file can't be attached twice.
+4. When CI is green, `gh pr ready <n>`. If it fails, fix it, push, and wait again.
 
-Use one `--attach` per screenshot or video. The same file can't be attached twice. Reply with the PR URL only.
+Reply with the PR URL only.
 
 ### Don't
 
@@ -116,9 +119,11 @@ Match each request to a workflow and follow its file from start to finish, even 
 
 - A new feature or capability: .claude/commands/feature.md
 - A bug, error, or something that broke: .claude/commands/fix.md
-- A new screen, visual design, restyle or animation: .claude/commands/design.md
+- A new screen, or a visual design, restyle or animation whose look is still open: .claude/commands/design.md
 - "Review this" or "is this ready to merge": .claude/commands/merge-review.md
 - "Open a PR" or "ship it" for finished work: .claude/skills/open-pr/SKILL.md
+
+A change to how an existing component behaves or looks, with the behavior already described, goes to feature (or fix if it's broken), not design. Each workflow sizes the change first: a small one (one area, no schema, auth, RLS or sync change, under about 150 lines) takes the small path of reading the code, writing a test that fails first, building, running the affected tests, one review pass and the PR. Anything bigger takes the full path. Neither path skips the review.
 
 Questions, explanations and one-line edits don't need a workflow. Answer or make the change directly.
 
