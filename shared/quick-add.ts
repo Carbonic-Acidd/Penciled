@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const MAX_TEXT = 4000;
+
 export const QUICK_ADD_KINDS = ['event', 'assignment', 'quiz', 'exam', 'project'] as const;
 /** add: create an item. done: mark an existing item done ("diff eq class was canceled Monday"). unclear: gibberish or an accidental press; nothing is written. */
 export const QUICK_ADD_INTENTS = ['add', 'done', 'unclear'] as const;
@@ -29,13 +31,12 @@ export type QuickAddParse = z.infer<typeof quickAddParseSchema>;
 /** `preview: true` returns the plan without writing (rule parser only, so typing never spends Gemini quota). */
 // typedAt: when a sentence typed offline was typed (it's sent later), so "tomorrow" means the day after that.
 export const quickAddRequestSchema = z.object({
-  text: z.string().trim().min(1).max(500),
+  text: z.string().trim().min(1).max(MAX_TEXT),
   preview: z.boolean().optional(),
   typedAt: z.iso.datetime({ offset: true }).optional(),
 });
 
-/** What a quick add would do: add an item, or mark an existing one done. */
-export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan;
+export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan;
 
 /** Exactly what a quick add would write. Date/time are local to the user's timezone; startsAt is UTC. */
 export type QuickAddAddPlan = {
@@ -51,8 +52,8 @@ export type QuickAddAddPlan = {
   location: string | null;
   color: string | null;
   class: { id: string; name: string } | null;
-  /** Fields filled from past events rather than the sentence. */
   filled: string[];
+  repeat?: { weekdays: number[]; until: string | null } | null;
   /** Short line for the toast and push: "Lunch with Sam at Tatte Fri 3–4pm". */
   summary: string;
 };
@@ -76,15 +77,55 @@ export type QuickAddDonePlan = {
   summary: string;
 };
 
+export type QuickAddUndonePlan = Omit<QuickAddDonePlan, 'action'> & { action: 'undone'; completionIds?: string[] };
+
+export type EditFields = {
+  title?: string;
+  starts_at?: string;
+  due_at?: string;
+  duration_minutes?: number | null;
+  location?: string | null;
+  color?: string | null;
+  progress?: number | null;
+  is_edited?: boolean;
+};
+
+export type QuickAddEditPlan = {
+  action: 'move' | 'update';
+  type: 'event' | 'coursework';
+  id: string;
+  title: string;
+  date: string;
+  startsAt: string;
+  set: EditFields;
+  before: EditFields;
+  summary: string;
+};
+
 export const MAX_SPAN_DAYS = 31;
-export const MAX_REQUESTS = 5;
+export const MAX_REQUESTS = 100;
+export const MAX_CHANGES = 200;
+export const SHOWN_DETAILS = 3;
 
-export type QuickAddPlans = QuickAddPlan & { plans: QuickAddPlan[] };
+export type QuickAddPlans = QuickAddPlan & { plans: QuickAddPlan[]; details: string[]; assumptions: string[] };
 
-export type QuickAddResult = QuickAddItem & { items: QuickAddItem[] };
+export type CompletionRow = { class_id: string | null; event_id: string | null; occurrence_date: string; occurrence_time: string | null };
+
+export type QuickAddUndo =
+  | { undo: 'delete'; table: 'events' | 'coursework'; id: string }
+  | { undo: 'delete-completions'; ids: string[] }
+  | { undo: 'restore-completions'; rows: CompletionRow[] }
+  | { undo: 'set'; table: 'events' | 'coursework'; id: string; values: EditFields & { is_completed?: boolean; completed_at?: string | null } };
+
+export type QuickAddResult = QuickAddItem & {
+  items: QuickAddItem[];
+  undo: QuickAddUndo[];
+  details: string[];
+  assumptions: string[];
+};
 
 export type QuickAddItem = {
-  action: 'add' | 'done';
+  action: 'add' | 'done' | 'undone' | 'move' | 'update';
   /** "class" only for action "done". */
   type: 'event' | 'coursework' | 'class';
   id: string;
@@ -123,3 +164,50 @@ export const TEST_SUMMARY = 'Penciled is connected. Nothing was added.';
 export function isTestSentence(text: string): boolean {
   return /^(test|testing)( penciled)?[\s.!?]*$/i.test(stripTrigger(text));
 }
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const clock = z.string().regex(/^\d{2}:\d{2}$/);
+const maybe = <T extends z.ZodType>(t: T) => t.nullable().optional();
+
+export const QUICK_ADD_OPS = ['add_event', 'add_coursework', 'mark_done', 'undo_done', 'move', 'update', 'unclear'] as const;
+
+export const planTargetSchema = z.object({
+  type: z.enum(['class', 'event', 'coursework']),
+  ids: maybe(z.array(z.string()).max(MAX_REQUESTS)),
+  words: maybe(z.string()),
+  from: maybe(day),
+  to: maybe(day),
+  weekdays: maybe(z.array(z.number().int().min(0).max(6)).max(7)),
+  time: maybe(clock),
+  all: maybe(z.boolean()),
+});
+export type PlanTarget = z.infer<typeof planTargetSchema>;
+
+export const planActionSchema = z.object({
+  op: z.enum(QUICK_ADD_OPS),
+  said: maybe(z.string()),
+  target: maybe(planTargetSchema),
+  title: maybe(z.string().min(1)),
+  kind: maybe(z.enum(QUICK_ADD_KINDS)),
+  classId: maybe(z.string()),
+  date: maybe(day),
+  time: maybe(clock),
+  durationMinutes: maybe(z.number().int().positive()),
+  location: maybe(z.string().min(1)),
+  color: maybe(z.string()),
+  repeatWeekdays: maybe(z.array(z.number().int().min(0).max(6)).min(1).max(7)),
+  repeatUntil: maybe(day),
+  toDate: maybe(day),
+  toTime: maybe(clock),
+  shiftDays: maybe(z.number().int().min(-366).max(366)),
+  progress: maybe(z.number().int().min(0).max(100)),
+  reason: maybe(z.string()),
+});
+export type PlanAction = z.infer<typeof planActionSchema>;
+
+export const quickAddPlanSchema = z.object({
+  reading: z.string(),
+  assumptions: z.array(z.string()).max(10).default([]),
+  actions: z.array(planActionSchema).max(MAX_REQUESTS),
+});
+export type GeminiPlan = z.infer<typeof quickAddPlanSchema>;

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './database.types.js';
-import type { QuickAddItem } from './quick-add.js';
+import type { QuickAddItem, QuickAddUndo } from './quick-add.js';
 
 export async function undoItem(db: SupabaseClient<Database>, item: QuickAddItem, userId?: string): Promise<{ message: string } | null> {
   const mine = <Q extends { eq: (column: 'user_id', value: string) => Q }>(query: Q): Q => (userId ? query.eq('user_id', userId) : query);
@@ -27,4 +27,11 @@ export async function undoItems(db: SupabaseClient<Database>, items: QuickAddIte
     first ??= error;
   }
   return first;
+}
+
+export async function undoChanges(db: SupabaseClient<Database>, undo: QuickAddUndo[], userId?: string): Promise<{ message: string } | null> {
+  void db;
+  void undo;
+  void userId;
+  throw new Error('not built');
 }

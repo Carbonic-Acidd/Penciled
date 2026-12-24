@@ -76,7 +76,7 @@ export async function planQuickAdd(db: Db, userId: string, text: string, { now =
   }
   const unique = mergePlans(plans);
   if (!unique.length) throw alreadyDone ?? new HttpError(422, UNCLEAR_MESSAGE);
-  return { ...unique[0], summary: summarizeAll(unique, ctx.today, ctx.tz), plans: unique };
+  return { ...unique[0], summary: summarizeAll(unique, ctx.today, ctx.tz), plans: unique, details: [], assumptions: [] };
 }
 
 async function planRequest(db: Db, userId: string, { said: text, parsed: given, rule }: QuickAddRequest, ctx: Context): Promise<QuickAddPlan[]> {
@@ -202,7 +202,7 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
     if (undone) console.error('[quick-add] couldn’t take back a partial write', undone);
     throw e;
   }
-  return finish(userId, push, { ...items[0], summary: items.length > 1 ? summary : items[0].summary, items });
+  return finish(userId, push, { ...items[0], summary: items.length > 1 ? summary : items[0].summary, items, undo: [], details: [], assumptions: [] });
 }
 
 async function write(db: Db, userId: string, plan: QuickAddPlan, now: Date): Promise<QuickAddItem> {
@@ -229,6 +229,7 @@ async function write(db: Db, userId: string, plan: QuickAddPlan, now: Date): Pro
     return { action: 'done', type, id, title, date, summary, filled: [], perOccurrence, ...(times ? { times } : {}), color, url: `/?view=day&date=${date}&open=${open}` };
   }
 
+  if (plan.action !== 'add') throw new Error('not built');
   const { type, filled } = plan;
   if (type === 'coursework') {
     const { data, error } = await db
