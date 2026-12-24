@@ -1,0 +1,35 @@
+name: Strip Claude credit
+
+on:
+  pull_request:
+    types: [opened, edited]
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  strip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/strip-claude-credit.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Remove session links and Claude Code footers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.pull_request.body || github.event.issue.body }}
+          KIND: ${{ github.event.pull_request && 'pr' || 'issue' }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          printf '%s' "$BODY" > body.md
+          node scripts/strip-claude-credit.mjs < body.md > clean.md
+          if ! cmp -s body.md clean.md; then
+            gh "$KIND" edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file clean.md
+          fi

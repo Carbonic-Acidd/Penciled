@@ -1,4 +1,4 @@
-<!-- Bold one-line summary of the whole change, 12 words or fewer. -->
+<!-- Bold one-line summary of the whole change, 12 words or fewer. The whole body stays under 200 words. -->
 **Summary of the change**
 
 <!-- 2 to 3 sentences on what changed. -->

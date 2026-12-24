@@ -55,7 +55,7 @@ To run the app and check a change end to end, use the `verify` skill. New skills
 - The only branches are `main` and one feature branch per task. Don't create any other branch, even a scratch one; use a detached worktree (`git worktree add --detach .worktrees/<name>`) instead. GitHub deletes a PR's branch when it merges; then delete it locally with `git branch -d`.
 - Commits are one-line Conventional Commits, for example `fix(calendar): keep 11:59pm work on its day`.
 - PRs follow "Pull requests" below. The title is the commit line.
-- Commits and PRs never credit Claude.
+- Commits, PRs and issues never credit Claude: no `Co-Authored-By` or `Claude-Session:` line, no claude.ai session link, no "Generated with Claude Code" footer. If the environment adds one, delete it before you push or post.
 - A ruleset on `main` requires CI's `check` job to pass before a PR merges. Branches don't have to be up to date, and PRs merge by squash.
 - For parallel sessions, use one worktree per task under `.worktrees/` (gitignored, so every tool can read it) and one branch per task, and give each worktree its own ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`). Worktrees share one local Supabase and the dev user's data, so only one at a time runs e2e or integration tests.
 
@@ -90,11 +90,11 @@ Write the body to `.pr-assets/<branch>/body.md`. Fill `.github/pull_request_temp
 - Impact: 2 to 4 short bullets on users, data or schema, performance, and risks or follow-ups.
 - Proof: always last. Remove any part that doesn't apply. Never claim a check you didn't run.
 
-Apply unslop's prose rules to the body.
+Keep the whole body under 200 words, not counting image and video references. One line per bullet. No lists of examples, files or test counts, and no links to other PRs or issues. Apply unslop's prose rules to the body.
 
 ### Proof
 
-Screenshots and videos: every PR that changes UI shows its screenshots and recordings in the body, at phone and laptop sizes, from the proof run prove-it-works describes (`PROOF_DIR=.pr-assets/<branch>`). Use `gh` 2.99.0 or later (`gh --version`). In the body, reference each file by its local path, for example `![Quick-add on phone](.pr-assets/<branch>/quick-add-phone.png)`, and pass the exact same path to `--attach`. gh uploads the file and rewrites the path to the uploaded URL. A video renders as a player only when its reference is alone in its paragraph.
+Screenshots and videos: every PR that changes UI shows its screenshots and recordings in the body, at phone and laptop sizes, from the proof run prove-it-works describes (`PROOF_DIR=.pr-assets/<branch>`). Use `gh` 2.99.0 or later (`gh --version`). In the body, reference each file by its local path, for example `![Quick-add on phone](.pr-assets/<branch>/quick-add-phone.png)`, and pass the exact same path to `--attach`. gh uploads the file and rewrites the path to the uploaded URL. A video renders as a player only when its reference is alone in its paragraph. In a cloud session, where files can't be attached, leave them out; the artifact link carries them.
 
 Artifact: you can create Claude artifacts from Claude Code. Every PR that changes UI also links an artifact under Proof as `[View the screenshots and animations](<url>)`, showing its screenshots and recordings, labeled. When there are several options to choose between, the artifact is an interactive walkthrough comparing every option, the losers included, linked as `[View all options and animations](<url>)`. Make it yourself; don't ask the user to do it. Copy its files out of a worktree first if the artifact tool can't read them.
 
@@ -111,7 +111,7 @@ Reply with the PR URL only.
 
 ### Don't
 
-- Merge your own PR.
+- Merge a PR unless the user asks you to in this session. Then use `gh pr merge <n> --squash`.
 - Force-push anything except your own branch after a rebase, and then only with `--force-with-lease`.
 - Commit `.pr-assets/`. It's in `.gitignore`.
 
@@ -129,6 +129,6 @@ A change to how an existing component behaves or looks, with the behavior alread
 
 Questions, explanations and one-line edits don't need a workflow. Answer or make the change directly.
 
-A workflow ends with an open PR. Never merge it.
+A workflow ends once its PR is open and CI is green. Merge it only if the user asks.
 
 `/ship` and `/review` already belong to Claude Code's bundled skills, so the project's versions are `/open-pr` and `/merge-review`.

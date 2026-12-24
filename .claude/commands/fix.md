@@ -55,7 +55,7 @@ One review pass, never skipped. Spawn a fresh subagent with the branch diff and 
 
 ## Ship
 
-Run unslop on the diff, then open the PR by "Pull requests" in CLAUDE.md. The summary states the root cause in one sentence. Open it without asking once the fix is verified. Never merge it. If you couldn't reproduce the bug or prove the root cause, don't open a PR; report the evidence and what's missing.
+Run unslop on the diff, then open the PR by "Pull requests" in CLAUDE.md. The summary states the root cause in one sentence. Open it without asking once the fix is verified. Merge it only if the user asks. If you couldn't reproduce the bug or prove the root cause, don't open a PR; report the evidence and what's missing.
 
 ## Report
 

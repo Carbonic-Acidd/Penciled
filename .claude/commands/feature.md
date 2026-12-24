@@ -59,7 +59,7 @@ Fix every blocker and Act on finding through tdd, and rerun only the checks each
 
 ## 6. Ship
 
-Run unslop on the diff, then open the PR by "Pull requests" in CLAUDE.md, with the screenshots, videos and artifact link it asks for. Open it as soon as the steps above are done, without asking. Never merge it.
+Run unslop on the diff, then open the PR by "Pull requests" in CLAUDE.md, with the screenshots, videos and artifact link it asks for. Open it as soon as the steps above are done, without asking. Merge it only if the user asks.
 
 ## Report
 

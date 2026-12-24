@@ -8,4 +8,4 @@ disable-model-invocation: true
 
 Ship the current branch by "Pull requests" in CLAUDE.md, from "Before opening" to "Open it". The body follows `.github/pull_request_template.md`.
 
-If prove-it-works and unslop haven't passed on the current commit, run them first. Open it as a draft so CI runs while you write the body, as "Open it" describes. Never merge the PR. Reply with the PR URL only.
+If prove-it-works and unslop haven't passed on the current commit, run them first. Open it as a draft so CI runs while you write the body, as "Open it" describes. Merge it only if the user asks. Reply with the PR URL only.
