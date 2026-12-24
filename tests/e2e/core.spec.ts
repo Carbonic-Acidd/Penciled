@@ -848,6 +848,20 @@ test('new class from its syllabus: Cancel on the reading screen goes back to Cla
   for (const d of data ?? []) await service.storage.from('syllabi').remove([`${DEV_USER_ID}/drafts/${d.name}/e2e-cancel.pdf`]);
 });
 
+test('a syllabus over 10 MB is refused with the reason before it uploads, on Classes and on the class page', async ({ page }) => {
+  await signIn(page);
+  const uploads: string[] = [];
+  page.on('request', (r) => void (r.url().includes('/storage/v1/object/syllabi') && uploads.push(r.url())));
+  const big = { name: 'e2e-big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) };
+  await page.goto('/classes');
+  await page.locator('.notebook-add input[type=file]').setInputFiles(big);
+  await expect(page.locator('.syllabus-drop-status')).toContainText('over 10 MB');
+  await page.goto(`/classes/${await firstClassId()}`);
+  await page.locator('.syllabus-upload input[type=file]').setInputFiles(big);
+  await expect(page.locator('.syllabus-upload [role=status]')).toContainText('over 10 MB');
+  expect(uploads).toEqual([]);
+});
+
 test('light and dark: light by default, the choice follows the account', async ({ page }) => {
   await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
   try {

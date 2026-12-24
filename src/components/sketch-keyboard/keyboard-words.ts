@@ -22,7 +22,7 @@ export type Lexicon = {
   odds: Map<string, Map<string, number>>;
 };
 
-const KEPT_KEY = 'penciled.kept-words';
+export const KEPT_KEY = 'penciled.kept-words';
 const KEPT_MAX = 500;
 const OWN_RANK = -10000;
 const KEPT_RANK = -5000;

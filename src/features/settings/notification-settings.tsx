@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { turnOffPush } from '../../lib/push';
 import { supabase } from '../../lib/supabase';
 
 function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
@@ -45,12 +46,7 @@ export function NotificationSettings() {
 
   async function disable() {
     try {
-      const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
-      if (sub) {
-        const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
-        if (error) throw error;
-        await sub.unsubscribe();
-      }
+      await turnOffPush();
       setOn(false);
       setMessage('Notifications are off for this device.');
     } catch (e) {

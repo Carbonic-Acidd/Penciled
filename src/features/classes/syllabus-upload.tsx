@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react';
-import type { SyllabusResult } from '../../../shared/syllabus';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type SyllabusResult } from '../../../shared/syllabus';
 import { Icon } from '../../components/icon';
 import { ReadingPage } from '../../components/reading-page';
 import { api } from '../../lib/api';
@@ -17,6 +17,7 @@ export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: stri
     e.target.value = '';
     if (!file) return;
     if (file.type !== 'application/pdf') return setMessage('Please choose a PDF.');
+    if (file.size > MAX_SYLLABUS_BYTES) return setMessage(SYLLABUS_TOO_BIG);
     setBusy(true);
     setMessage('Uploading…');
     try {

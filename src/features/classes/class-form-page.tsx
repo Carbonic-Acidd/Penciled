@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom';
 import { PRESETS } from '../../../shared/colors';
 import type { Tables } from '../../../shared/database.types';
-import type { ClassDraft, ClassSection } from '../../../shared/syllabus';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
 import { fitDates } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
@@ -93,6 +93,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   const fillFromSyllabus = useCallback(async (file: File | undefined, semesterId: string) => {
     if (!file) return false;
     if (file.type !== 'application/pdf') return (setFill({ busy: false, text: 'Please choose a PDF.' }), false);
+    if (file.size > MAX_SYLLABUS_BYTES) return (setFill({ busy: false, text: SYLLABUS_TOO_BIG }), false);
     setFill({ busy: true, text: `Reading ${file.name}…` });
     try {
       const { data } = await supabase.auth.getUser();

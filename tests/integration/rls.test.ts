@@ -25,7 +25,7 @@ const rowsFor = (p: Ids): Record<Owned, Record<string, unknown>> => ({
   saved_colors: { name: 'RLS color', hex: '#123456' },
   canvas_courses: { canvas_course_id: 999001, name: 'RLS course', class_id: p.classes },
   review_items: { source: 'canvas', kind: 'coursework_new', payload: { title: 'x' } },
-  push_subscriptions: { endpoint: 'https://push.example/rls', p256dh: 'k', auth: 'a' },
+  push_subscriptions: { endpoint: 'https://fcm.googleapis.com/fcm/send/rls', p256dh: 'k', auth: 'a' },
 });
 
 const links: [Owned, string, Owned, Record<string, unknown>][] = [
@@ -46,7 +46,8 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
   let b: Db;
   const ids: Ids = {};
   const bIds: Ids = {};
-  const filePath = `${DEV_USER_ID}/rls-test/syllabus.txt`;
+  const filePath = `${DEV_USER_ID}/rls-test/syllabus.pdf`;
+  const pdf = (text: string) => new Blob([text], { type: 'application/pdf' });
 
   beforeAll(async () => {
     a = (await signIn('dev@penciled.local')) as unknown as Db;
@@ -60,7 +61,7 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
       }
     }
 
-    const up = await a.storage.from('syllabi').upload(filePath, new Blob(['secret syllabus']), { upsert: true });
+    const up = await a.storage.from('syllabi').upload(filePath, pdf('secret syllabus'), { upsert: true });
     if (up.error) throw up.error;
   });
 
@@ -170,7 +171,7 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     const anon = anonClient();
     expect((await anon.storage.from('syllabi').download(filePath)).error).not.toBeNull();
     expect((await anon.storage.from('syllabi').list(`${DEV_USER_ID}/rls-test`)).data ?? []).toEqual([]);
-    expect((await anon.storage.from('syllabi').upload(`${DEV_USER_ID}/rls-test/anon.txt`, new Blob(['x']))).error).not.toBeNull();
+    expect((await anon.storage.from('syllabi').upload(`${DEV_USER_ID}/rls-test/anon.pdf`, pdf('x'))).error).not.toBeNull();
   });
 
   it('storage: B cannot read, list, overwrite or delete A’s syllabus', async () => {
@@ -178,10 +179,26 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     expect(dl.error).not.toBeNull();
     const list = await b.storage.from('syllabi').list(`${DEV_USER_ID}/rls-test`);
     expect(list.data ?? []).toEqual([]);
-    const put = await b.storage.from('syllabi').upload(filePath, new Blob(['evil']), { upsert: true });
+    const put = await b.storage.from('syllabi').upload(filePath, pdf('evil'), { upsert: true });
     expect(put.error).not.toBeNull();
     await b.storage.from('syllabi').remove([filePath]);
     const own = await a.storage.from('syllabi').download(filePath);
     expect(await own.data?.text()).toBe('secret syllabus');
+  });
+
+  it('push_subscriptions: refuses an endpoint that is not https on a known push service', async () => {
+    for (const endpoint of ['https://169.254.169.254/latest', 'http://fcm.googleapis.com/fcm/send/x', 'https://fcm.googleapis.com.evil.example/x']) {
+      const { error } = await a.from('push_subscriptions').insert({ endpoint, p256dh: 'k', auth: 'a' });
+      expect(error?.code, endpoint).toBe('23514');
+    }
+  });
+
+  it('storage: syllabi takes only PDFs up to 10 MB', async () => {
+    const dir = `${DEV_USER_ID}/rls-test`;
+    const text = await a.storage.from('syllabi').upload(`${dir}/notes.txt`, new Blob(['x'], { type: 'text/plain' }));
+    const big = await a.storage.from('syllabi').upload(`${dir}/big.pdf`, new Blob([new Uint8Array(10 * 1024 * 1024 + 1)], { type: 'application/pdf' }));
+    await a.storage.from('syllabi').remove([`${dir}/notes.txt`, `${dir}/big.pdf`]);
+    expect(text.error).not.toBeNull();
+    expect(big.error).not.toBeNull();
   });
 });
