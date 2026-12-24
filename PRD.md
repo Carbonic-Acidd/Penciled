@@ -10,7 +10,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 
 ## What makes it different
 
-- **Adding takes one sentence, without opening the app.** "Generate club meeting on Wednesday 7pm for one hour in Curry" becomes an event, from the iPhone Action button, the laptop, or the app itself. The app fills in what it can from the student's own past events.
+- **Adding takes one sentence, without opening the app.** "Generate club meeting on Wednesday 7pm for one hour in Curry" becomes an event, from the iPhone Action button, the laptop, or the app itself. The app fills in what it can from the student's own past events. One sentence can also cancel, un-cancel, move or change things, many at once ("snow day tmrw", "push my dentist thing to thursday"), as typed, slang, typos and dictation slips included. The confirmation sums up what changed, and one Undo takes it all back.
 - **School is built in.** Semesters, classes, weekly meeting times, coursework, syllabi, office hours and Canvas are real things in the app, not colored blocks set up by hand. A new semester should be on the calendar after one review pass.
 - **Done matters.** Everything can be marked done, and done items fade so what's left is what still needs attention.
 - **The calendar is the app.** It opens to the month, and everything else is one tap away.
@@ -36,5 +36,5 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 Ideas, not plans or a spec.
 
 - **Share Time:** a link where others request a time from set availability; each request is approved before it lands as an event.
-- **Voice edits and questions:** "Move my soccer game to 8", "What do I have tomorrow?"
+- **Questions:** "What do I have tomorrow?"
 - **Reminders** before events and deadlines.

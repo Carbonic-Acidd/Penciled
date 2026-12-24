@@ -190,3 +190,31 @@ describe('spelling fixes stay out of titles', () => {
     expect(parseRule('no frills cooking club thu', now, NY).intent).toBe('done');
   });
 });
+
+describe('slang and dictation', () => {
+  it.each(['tmrw', 'tmr', 'tmw', 'tmrow', '2moro', '2morrow', '2mrw', 'tomoro', 'tomorow', 'tommorow', 'tommorrow'])('reads "%s" as tomorrow', (word) => {
+    expect(parseRule(`dentist ${word} 3pm`, now, NY)).toMatchObject({ title: 'Dentist', date: '2026-12-16', time: '15:00' });
+  });
+  it('reads 2day, tonite, nxt, wk and wknd', () => {
+    expect(parseRule('dentist 2day 3pm', now, NY)).toMatchObject({ title: 'Dentist', date: '2026-12-15', time: '15:00' });
+    expect(parseRule('Movie tonite 8pm', now, NY)).toMatchObject({ title: 'Movie', date: '2026-12-15', time: '20:00' });
+    expect(parseRule('dentist nxt fri 3pm', now, NY)).toEqual(parseRule('dentist next fri 3pm', now, NY));
+    expect(normalizeWords('tdy 2night tn nxt wk wknd')).toBe('today tonight tonight next week weekend');
+    expect(normalizeWords('Nashville TN, 7pm 2nd')).toBe('Nashville TN, 7pm 2nd');
+  });
+  it('keeps the typed words in a title', () => {
+    expect(parseRule('Wk 3 recap friday', now, NY).title).toBe('Wk 3 recap');
+  });
+  it('reads a dictated "can sell" as cancel, not a sale', () => {
+    expect(parseRule('can sell my diff eq class tomorrow', now, NY)).toMatchObject({ intent: 'done', title: 'Diff eq class', date: '2026-12-16' });
+    expect(parseRule('can cell class tmrw', now, NY)).toMatchObject({ intent: 'done', title: 'Class', date: '2026-12-16' });
+    expect(parseRule('I can sell my bike friday', now, NY)).toMatchObject({ intent: 'add', date: '2026-12-18' });
+    expect(parseRule('can sell textbooks friday', now, NY).intent).toBe('add');
+  });
+  it('drops all/every/whole/entire from a done title and knows "clases"', () => {
+    expect(parseRule('cancel all my diff eq classes', now, NY)).toMatchObject({ title: 'Diff eq classes' });
+    expect(parseRule('cancel every entire whole diff eq lecture', now, NY)).toMatchObject({ title: 'Diff eq lecture' });
+    expect(parseRule('no diff eq clases tomorrow', now, NY)).toMatchObject({ intent: 'done', title: 'Diff eq clases' });
+    expect(isDoneSentence('diff eq clases off')).toBe(true);
+  });
+});

@@ -1,4 +1,5 @@
 {
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
+  "functions": { "api/quick-add.ts": { "maxDuration": 60 } },
   "crons": [{ "path": "/api/cron/canvas-sync", "schedule": "0 11 * * *" }]
 }

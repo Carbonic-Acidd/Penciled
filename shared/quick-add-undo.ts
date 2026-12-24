@@ -1,0 +1,70 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from './database.types.js';
+import type { CompletionRow, QuickAddUndo } from './quick-add.js';
+
+type Client = SupabaseClient<Database>;
+export type ItemTable = 'events' | 'coursework';
+export type RowValues = Extract<QuickAddUndo, { undo: 'set' }>['values'];
+export type RowSet = { table: ItemTable; id: string; values: RowValues };
+type Failure = { message: string } | null;
+
+const CHUNK = 100;
+const PARALLEL = 10;
+
+export function chunks<T>(list: T[], size = CHUNK): T[][] {
+  return Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+}
+
+export async function inParallel(tasks: (() => PromiseLike<{ error: Failure }>)[]): Promise<Failure> {
+  let first: Failure = null;
+  for (const group of chunks(tasks, PARALLEL)) {
+    const results = await Promise.allSettled(group.map((task) => task()));
+    for (const r of results) first ??= r.status === 'fulfilled' ? r.value.error : r.reason instanceof Error ? r.reason : { message: String(r.reason) };
+  }
+  return first;
+}
+
+export function groupSets(sets: RowSet[]): { table: ItemTable; ids: string[]; values: RowValues }[] {
+  const groups = new Map<string, { table: ItemTable; ids: string[]; values: RowValues }>();
+  for (const { table, id, values } of sets) {
+    const key = `${table} ${JSON.stringify(values, Object.keys(values).sort())}`;
+    const group = groups.get(key);
+    if (!group) groups.set(key, { table, ids: [id], values });
+    else group.ids.push(id);
+  }
+  return [...groups.values()].flatMap((g) => chunks(g.ids).map((ids) => ({ ...g, ids })));
+}
+
+const owned = <Q extends { eq: (column: 'user_id', value: string) => Q }>(query: Q, userId?: string): Q => (userId ? query.eq('user_id', userId) : query);
+
+export function updateRows(db: Client, table: ItemTable, ids: string[], values: RowValues, userId?: string) {
+  const { title, is_edited, is_completed, completed_at } = values;
+  const shared = { title, is_edited, is_completed, completed_at };
+  const duration_minutes = values.duration_minutes;
+  const query = table === 'events'
+    ? db.from('events').update({ ...shared, starts_at: values.starts_at, duration_minutes: duration_minutes ?? undefined, location: values.location, color: values.color })
+    : db.from('coursework').update({ ...shared, due_at: values.due_at, duration_minutes, progress: values.progress });
+  return owned(query.in('id', ids), userId);
+}
+
+export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: string): Promise<Failure> {
+  const sets: RowSet[] = [];
+  const completionIds: string[] = [];
+  const restored: CompletionRow[] = [];
+  const added: Record<ItemTable, string[]> = { events: [], coursework: [] };
+  for (const change of undo) {
+    if (change.undo === 'set') sets.push(change);
+    else if (change.undo === 'delete') added[change.table].push(change.id);
+    else if (change.undo === 'delete-completions') completionIds.push(...change.ids);
+    else restored.push(...change.rows);
+  }
+  const set = await inParallel(groupSets(sets).map((g) => () => updateRows(db, g.table, g.ids, g.values, userId)));
+  const unmarked = await inParallel(chunks(completionIds).map((ids) => () => owned(db.from('occurrence_completions').delete().in('id', ids), userId)));
+  const remarked = await inParallel(chunks(restored).map((rows) => () => db.from('occurrence_completions').upsert(
+    userId ? rows.map((row) => ({ ...row, user_id: userId })) : rows,
+    { onConflict: 'class_id,event_id,occurrence_date,occurrence_time', ignoreDuplicates: true },
+  )));
+  const removed = await inParallel((['events', 'coursework'] as const).flatMap((table) =>
+    chunks(added[table]).map((ids) => () => owned(db.from(table).delete().in('id', ids).eq('source', 'quick_add').eq('is_edited', false), userId))));
+  return set ?? unmarked ?? remarked ?? removed;
+}

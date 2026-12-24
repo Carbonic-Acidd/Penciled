@@ -44,6 +44,13 @@ const MONTHS = ['january', 'february', 'april', 'august', 'september', 'october'
 const VERBS = ['cancel', 'canceled', 'cancelled', 'canceling', 'cancelling', 'finished', 'submitted', 'completed', 'complete', 'turned', 'handed'];
 /** Short forms chrono doesn't read. */
 const DAY_ABBREVIATIONS: Record<string, string> = { tues: 'tuesday', weds: 'wednesday', wednes: 'wednesday', thrs: 'thursday', satur: 'saturday' };
+const SHORTHAND: Record<string, string> = {
+  tmrw: 'tomorrow', tmr: 'tomorrow', tmw: 'tomorrow', tmrow: 'tomorrow', '2moro': 'tomorrow', '2morrow': 'tomorrow', '2mrw': 'tomorrow',
+  tomoro: 'tomorrow', tomorow: 'tomorrow', tommorow: 'tomorrow', tommorrow: 'tomorrow', '2day': 'today', tdy: 'today', '2nite': 'tonight',
+  '2night': 'tonight', tonite: 'tonight', tn: 'tonight', nxt: 'next', wk: 'week', wknd: 'weekend',
+};
+const DICTATED_CANCEL =
+  /(?<!\b(?:i|we|you|he|she|they|who)\s+)\bcan\s+(?:sell|cell|sel)\b(?=\s+(?:my|the|all|our|every|this|next|class|classes|lecture|today|tomorrow|tonight|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b)/gi;
 /** Real words one or two slips away from a weekday, month or done verb: never "corrected". */
 const REAL_WORDS = new Set([
   'competed', 'compete', 'competes', 'completely', 'completion', 'completing', 'completes', 'augusta', 'sundae', 'sundays', 'fished',
@@ -77,9 +84,9 @@ export function normalizeWords(text: string): string {
 /** `normalizeWords`, plus each spelled-out word with what was typed, so a title keeps the user's own words. */
 function normalizeWithOriginals(text: string): { text: string; originals: Map<string, string> } {
   const originals = new Map<string, string>();
-  const normalized = text.replace(/\p{L}+/gu, (word) => {
+  const spelled = text.replace(/\d*\p{L}+/gu, (word) => {
     const w = word.toLowerCase();
-    let fix: string | undefined = DAY_ABBREVIATIONS[w];
+    let fix: string | undefined = word === 'TN' ? undefined : (SHORTHAND[w] ?? DAY_ABBREVIATIONS[w]);
     if (!fix && w.length >= 5 && ![...WEEKDAYS, ...MONTHS, ...VERBS].includes(w)) {
       fix = [...WEEKDAYS, ...MONTHS].find((c) => isSlip(w, c, w.length >= 6 ? 2 : 1)) ?? VERBS.find((c) => isSlip(w, c));
     }
@@ -87,16 +94,22 @@ function normalizeWithOriginals(text: string): { text: string; originals: Map<st
     originals.set(fix, word);
     return fix;
   });
+  const normalized = spelled.replace(DICTATED_CANCEL, (said) => {
+    originals.set('cancel', said);
+    return 'cancel';
+  });
   return { text: normalized, originals };
 }
 
 // Cancel and its usual typos: cancel(l)ed, cancle(d), canel, cancelling, cancellation. Not "cancer" or "canal".
 const CANCEL = /\bcan(?:cel|cle|el|cl)l?(?:s|e?d|ing|ation)?\b/i;
 // A class, lecture, practice… "no" counts only before one of these, so "No diff eq class Monday" keeps the class name.
-const SESSION = /\b(?:class(?:es)?|calss|clas|lecture|lectures|lab|recitation|seminar|discussion|section|practice|meeting|lesson)\b/i;
+const SESSION = /\b(?:class(?:es)?|clases|calss|clas|lecture|lectures|lab|recitation|seminar|discussion|section|practice|meeting|lesson)\b/i;
 /** Cues that always mean "mark something done": with no match the answer is "Couldn't find", never an add. */
+const CANT_MAKE = /\bcan(?:['’]?t|not)\s+make(?:\s+it)?(?:\s+to)?\b/i;
 const STRONG_DONE: RegExp[] = [
   CANCEL,
+  CANT_MAKE,
   /\b(?:finished|done|completed|submitted|turned in|handed in|check(?:ed)? off|cross(?:ed)? off|called off|skipped|did (?:my|the)|not happening|isn'?t happening|won'?t happen)\b/i,
   // "mark statics hw complete", "mark as done my design problem", "mark it as finished"
   /\bmark(?:ed|ing)?\b.*\b(?:done|complete|completed|finished|off)\b/i,
@@ -119,10 +132,12 @@ const WEAK_DONE: RegExp[] = [
 const DONE_WORDS: RegExp[] = [
   /\bas\s+(?=(?:done|complete|completed|finished)\b)/gi, // "mark midterm 2 as done"
   new RegExp(CANCEL.source, 'gi'),
+  new RegExp(CANT_MAKE.source, 'gi'),
+  /\b(?:lol|lmao|haha|pls|plz|thx|thanks|ty|ok|okay|btw|rn|ugh|tho)\b/gi,
   /\bmark(?:ed|ing)?(?:\s+(?:it|that))?(?:\s+as)?\b/gi,
   /\b(?:don'?t|do not|won'?t|will not|doesn'?t|does not|not)\s+(?:have|having|meet|meeting|happen|happening)\b/gi,
   /\b(?:finished|done(?:\s+with)?|completed|complete|submitted|turned in|handed in|check(?:ed)? off|cross(?:ed)? off|called off|skip(?:ped|ping)?|isn'?t happening|won'?t happen|happening|off)\b/gi,
-  /\b(?:no|please|pls|go ahead and|can you|could you|i've|i'm|i|we|we're|you|was|were|is|are|got|been|has|have|had|just|already|my|our|the|did|it|that)\b/gi,
+  /\b(?:no|please|pls|go ahead and|can you|could you|i've|i'm|i|we|we're|you|was|were|is|are|got|been|has|have|had|just|already|my|our|the|did|it|that|all|every|whole|entire)\b/gi,
 ];
 /** Past-tense cues: a bare weekday then means the one just gone ("class was canceled Monday"). */
 const PAST = /\b(?:was|were|got|had|did|didn'?t|wasn'?t|weren'?t|yesterday|ago|already|earlier)\b/i;
@@ -153,6 +168,19 @@ const FILLER = new Set('um umm uh uhh hmm hm erm er ah oh ok okay like so yeah y
 const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].flatMap((r) => [r, [...r].reverse().join('')]);
 /** Keyboard mashing: 4+ neighbouring keys ("asdf", "hjkl") or 5+ letters with no vowel ("sdfgx"). */
 const isMash = (w: string) => (w.length >= 4 && KEY_ROWS.some((r) => r.includes(w))) || (w.length >= 5 && !/[aeiouy]/.test(w));
+
+const WEEKDAY_NAMES = '(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|wed|thurs|thur|thu|fri|sat)';
+const WEEK_AND_DAY = new RegExp(`\\b(?:(next|this|last)\\s+week(?:['’]s)?\\s+(?:on\\s+)?${WEEKDAY_NAMES}|${WEEKDAY_NAMES}\\s+(?:of\\s+)?(next|this|last)\\s+week)\\b`, 'gi');
+
+function pinWeekdays(text: string, now: Date, tz: string): string {
+  const today = utcToZoned(now, tz).date;
+  return text.replace(WEEK_AND_DAY, (_m, week1?: string, day1?: string, day2?: string, week2?: string) => {
+    const week = (week1 ?? week2 ?? '').toLowerCase();
+    const day = WEEKDAYS.findIndex((w) => w.startsWith((day1 ?? day2 ?? '').toLowerCase().slice(0, 3)));
+    const date = addDays(today, (week === 'next' ? 7 : week === 'last' ? -7 : 0) - weekdayOf(today) + day);
+    return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+  });
+}
 
 /** chrono reads dates in the machine's zone, so give it a reference whose local fields are the user's wall time. */
 function wallClock(now: Date, tz: string): Date {
@@ -200,6 +228,8 @@ function parseDate(input: string, ref: Date): chrono.ParsedResult | undefined {
   return forward;
 }
 
+const afternoon = (c: chrono.ParsedComponents) => (!c.isCertain('meridiem') && c.get('hour')! >= 1 && c.get('hour')! <= 6 ? 12 : 0);
+
 const isDayOnly = (c: chrono.ParsedComponents) => c.isCertain('day') && !c.isCertain('month') && !c.isCertain('weekday');
 
 /**
@@ -209,7 +239,7 @@ const isDayOnly = (c: chrono.ParsedComponents) => c.isCertain('day') && !c.isCer
  * nearest. Anything else ("tomorrow", "last Monday", "Jan 5 2027") has one reading. Empty when no day is named.
  */
 export function dateReadings(input: string, now: Date, tz: string): string[] {
-  const text = normalizeWords(stripTrigger(input));
+  const text = pinWeekdays(normalizeWords(stripTrigger(input)), now, tz);
   const result = parseDate(text, wallClock(now, tz));
   if (!result) return [];
   const s = result.start;
@@ -236,13 +266,23 @@ export function dateReadings(input: string, now: Date, tz: string): string[] {
   return [isoOf(s)];
 }
 
+export function datePhrase(input: string, now: Date, tz: string): string | null {
+  const { text, originals } = normalizeWithOriginals(input);
+  const result = parseDate(text, wallClock(now, tz));
+  return result ? result.text.replace(/\p{L}+/gu, (w) => originals.get(w.toLowerCase()) ?? w) : null;
+}
+
+export function isPastTense(text: string): boolean {
+  return PAST.test(normalizeWords(text));
+}
+
 /**
  * Rule-based parser (chrono-node). Used when no Gemini key is set, and in tests.
  * `asAdd` reads the sentence as a new item even if it has a done cue (a weak cue whose item wasn't found).
  */
 export function parseRule(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
   const { text: normalized, originals } = normalizeWithOriginals(stripTrigger(input));
-  const text = normalized.replace(/[.!]+$/, '');
+  const text = pinWeekdays(normalized, now, tz).replace(/[.!]+$/, '');
   // Only obvious noise (filler, keyboard mashing); real gibberish ("asdf blorp") needs Gemini.
   const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
   const noise = words.every((w) => FILLER.has(w) || isMash(w));
@@ -267,14 +307,14 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
       const today = utcToZoned(now, tz).date;
       date = addDays(today, (s.get('weekday')! - weekdayOf(today) + 7) % 7);
     }
-    if (s.isCertain('hour')) time = `${pad(s.get('hour')!)}:${pad(s.get('minute') ?? 0)}`;
+    if (s.isCertain('hour')) time = `${pad(s.get('hour')! + afternoon(s))}:${pad(s.get('minute') ?? 0)}`;
     remaining = rest.slice(0, result.index) + ' ' + rest.slice(result.index + result.text.length);
   }
   // A done sentence may mean a day already gone ("canceled december 7th").
   if (intent === 'done' && date) date = dateReadings(text, now, tz)[0] ?? date;
   let duration = minutes;
   if (!duration && result?.end && result.end.isCertain('hour')) {
-    duration = Math.round((result.end.date().getTime() - result.start.date().getTime()) / 60_000) || null;
+    duration = Math.round((result.end.date().getTime() - result.start.date().getTime()) / 60_000 - (result.end.isCertain('meridiem') ? afternoon(result.start) * 60 : 0)) || null;
   }
 
   // The last "in X" / "at X" left after removing the date is the location.

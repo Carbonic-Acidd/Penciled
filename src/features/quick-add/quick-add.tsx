@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { QuickAddResult } from '../../../shared/quick-add';
+import { undoChanges } from '../../../shared/quick-add-undo';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
@@ -41,7 +42,7 @@ const addButton = () => [...document.querySelectorAll('.fab, .add-anything .plus
 /**
  * The one way to add: a sheet with a sentence field (typed or spoken) and links to the manual forms.
  * "fab" is the phone's floating button; "sidebar" is the laptop's button, which also answers the N key.
- * One sentence → one item, written immediately, with an Undo toast.
+ * One sentence → everything it asks for (one item, several, or every day of a stretch), written immediately, with one Undo.
  */
 export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sidebar'; hidden?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -57,6 +58,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [color, setColor] = useState('');
   // The toast names the fields copied from past events, but not the color: it already shows on the check and Undo.
   const shownFilled = result?.filled.filter((f) => f !== 'color') ?? [];
+  const items = result ? result.items ?? [result] : [];
+  const details = result?.details ?? [];
+  const assumptions = result?.assumptions ?? [];
+  const long = details.length > 0 || assumptions.length > 0;
   const [error, setError] = useState('');
   // A sentence typed offline, waiting on the device to be sent: its toast says so, and its Undo takes it back.
   const [queuedAdd, setQueued] = useState<Queued | null>(null);
@@ -103,7 +108,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     if (!open) return;
     if (fab.current) morphOpen(fab.current.getBoundingClientRect());
     // Not autoFocus: iOS scrolls the page behind to reveal a field focused without preventScroll (WebKit bug 176896).
-    input.current?.focus({ preventScroll: true });
+    const el = input.current;
+    el?.focus({ preventScroll: true });
+    el?.setSelectionRange(el.value.length, el.value.length);
   }, [open]);
   // The sentence field grows to fit its text (wrapped onto new lines) and shrinks back when it's cleared; past
   // max-height (.add-input) it scrolls. It fits again whenever its width changes (sheet opening, rotation, resize).
@@ -193,11 +200,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     try {
       const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
       notifyDataChanged();
-      if (r.action === 'add' && onCalendar) {
+      const changed = r.items ?? [r];
+      const added = changed.find((i) => i.action === 'add');
+      if (onCalendar) {
         // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.
         const view = new URLSearchParams(location.search).get('view') ?? 'month';
-        if (new URLSearchParams(location.search).get('date') !== r.date) navigate(`/?view=${view}&date=${r.date}`);
-        await landItem(r.id, addButton, () => setPending(''));
+        const day = (added ?? changed[0]).date;
+        if (new URLSearchParams(location.search).get('date') !== day) navigate(`/?view=${view}&date=${day}`);
+        if (added) await landItem(added.id, addButton, () => setPending(''));
       }
       setPending('');
       // From the server, not the page: the item may be hidden in a full month cell. No color → the base yellow.
@@ -214,21 +224,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   }
 
   async function undo() {
-    if (!result) return;
-    const table = result.type === 'event' ? 'events' : 'coursework';
-    // Undoing an add: the toast goes and an eraser rubs the new item off the calendar first.
-    if (result.action === 'add') setResult(null);
-    const restore = result.action === 'add' ? await eraseItem(result.id) : () => {};
-    // Done → revert the completion (per date for classes and weekly events); add → delete the new item.
-    const { error } = result.action === 'done'
-      ? result.perOccurrence
-        ? result.type === 'class'
-          // Only the meetings this quick add marked; one already done before stays done.
-          ? await supabase.from('occurrence_completions').delete().eq('class_id', result.id).eq('occurrence_date', result.date).in('occurrence_time', result.times ?? [])
-          : await supabase.from('occurrence_completions').delete().eq('event_id', result.id).eq('occurrence_date', result.date)
-        : await supabase.from(table).update({ is_completed: false, completed_at: null }).eq('id', result.id)
-      : await supabase.from(table).delete().eq('id', result.id).eq('source', 'quick_add').eq('is_edited', false);
-    if (error) restore();
+    if (!result?.undo) return;
+    const added = items.filter((i) => i.action === 'add');
+    if (added.length) setResult(null);
+    const restores = await Promise.all(added.map((i) => eraseItem(i.id)));
+    const error = await undoChanges(supabase, result.undo);
+    if (error) restores.forEach((restore) => restore());
     setResult(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
     setMessage(error ? error.message : '');
@@ -376,9 +377,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       )}
       {(result || message) && !queued && (
         // The check and the Undo button take the new item's color; the button runs out as the toast's time does.
-        <Toast onClose={close} undo={result ? undo : undefined} color={result ? color || undefined : undefined}>
+        <Toast onClose={close} undo={result?.undo ? undo : undefined} color={result ? color || undefined : undefined}>
           {result ? (
-            <span className="added">
+            <span className={`added${long ? ' long' : ''}`}>
               <svg
                 className={`added-check${color ? ' item-color' : ''}`}
                 style={color ? ({ '--c': color } as CSSProperties) : undefined}
@@ -387,9 +388,15 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                 <path className="blob" d="M15 2.5c7 0 12.5 4.6 12.5 12S22.3 27.5 15 27.5 2.5 22 2.5 15.2 8 2.5 15 2.5z" />
                 <path className="mark" d="M9 15.5l4 4 8-9" />
               </svg>
-              <span>
-              <button type="button" className="link" onClick={() => (navigate(result.url), close())}>{result.action === 'done' ? result.summary : `Added ${result.summary}`}</button>
-              {shownFilled.length > 0 && <span className="muted"><br />Filled in from past events: {shownFilled.join(', ')}</span>}
+              <span className="added-text">
+                <button type="button" className={`link${items.length > 1 || long ? ' several' : ''}`} onClick={() => (navigate(items[0].url), close())}>{items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
+                {details.length > 0 && (
+                  <ul className="toast-details">
+                    {details.map((line, i) => <li key={i}>{line}</li>)}
+                  </ul>
+                )}
+                {assumptions.map((line, i) => <span key={i} className="toast-note muted">{line}</span>)}
+                {shownFilled.length > 0 && <span className="toast-note muted">Filled in from past events: {shownFilled.join(', ')}</span>}
               </span>
             </span>
           ) : (
