@@ -171,6 +171,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"quick_add_batches": {
+                  Row: {
+                    "created_at": string,"id": string,"request_id": string | null,"result": Json | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"request_id"?: string | null,"result"?: Json | null,"user_id"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"request_id"?: string | null,"result"?: Json | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"review_items": {
                   Row: {
                     "class_id": string | null,"coursework_id": string | null,"created_at": string,"decided_at": string | null,"duplicate_of_coursework_id": string | null,"external_key": string | null,"fingerprint": string | null,"id": string,"is_likely_duplicate": boolean,"kind": string,"payload": NonNullable<Json>,"previous": Json | null,"source": string,"status": string,"updated_at": string,"user_id": string

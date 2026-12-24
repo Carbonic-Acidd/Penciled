@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import type { QuickAddResult } from '../../../shared/quick-add';
+import { QUICK_ADD_BATCH_TTL_MS, quickAddResultSchema, type QuickAddResult } from '../../../shared/quick-add';
 import { undoChanges } from '../../../shared/quick-add-undo';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
@@ -37,6 +37,13 @@ function Squig({ size }: { size: number }) {
 }
 
 /** The visible add button (the phone's + or the laptop sidebar's), where a new item's stroke starts. */
+async function loadBatch(id: string): Promise<QuickAddResult | null> {
+  const since = new Date(Date.now() - QUICK_ADD_BATCH_TTL_MS).toISOString();
+  const { data } = await supabase.from('quick_add_batches').select('result').eq('id', id).gte('created_at', since).maybeSingle();
+  const parsed = quickAddResultSchema.safeParse(data?.result);
+  return parsed.success ? parsed.data : null;
+}
+
 const addButton = () => [...document.querySelectorAll('.fab, .add-anything .plus')].find((el) => el.getClientRects().length > 0) ?? null;
 
 /**
@@ -156,7 +163,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   useEffect(() => {
     if (variant !== 'fab') return;
     const flush = () => void flushOutbox(
-      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt }),
+      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }),
       (_q, r) => {
         notifyDataChanged();
         setColor(r.color ?? '');
@@ -173,10 +180,24 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     return () => (off(), document.removeEventListener('visibilitychange', onVisible));
   }, [variant]);
 
-  async function wait(sentence: string) {
+  const undoLink = params.get('undo');
+  useEffect(() => {
+    if (variant !== 'fab' || !undoLink) return;
+    const rest = new URLSearchParams(location.search);
+    rest.delete('undo');
+    const query = rest.toString();
+    navigate(`${location.pathname}${query ? `?${query}` : ''}`, true);
+    void loadBatch(undoLink).then((r) => {
+      if (!r) return setMessage('That quick add can’t be undone anymore.');
+      setColor(r.color ?? '');
+      setResult(r);
+    });
+  }, [variant, undoLink]);
+
+  async function wait(sentence: string, typedAt?: Date, requestId?: string) {
     setPending('');
     setResult(null);
-    setQueued(await enqueue(sentence));
+    setQueued(await enqueue(sentence, typedAt, requestId));
   }
 
   function unqueue() {
@@ -195,10 +216,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setText('');
     setMessage('');
     if (!isOnline()) return wait(sentence.trim());
+    const typedAt = new Date();
+    const requestId = crypto.randomUUID();
     setPending(sentence.trim());
     announce('Penciling it in…');
     try {
-      const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
+      const r = await api<QuickAddResult>('/api/quick-add', { text: sentence, requestId });
       notifyDataChanged();
       const changed = r.items ?? [r];
       const added = changed.find((i) => i.action === 'add');
@@ -215,7 +238,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setResult(r);
     } catch (e) {
       // The connection dropped on the way: it waits like any offline add.
-      if (isNetworkError(e)) return wait(sentence.trim());
+      if (isNetworkError(e)) return wait(sentence.trim(), typedAt, requestId);
       setPending('');
       setText(sentence);
       setError((e as Error).message);
@@ -230,6 +253,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     const restores = await Promise.all(added.map((i) => eraseItem(i.id)));
     const error = await undoChanges(supabase, result.undo);
     if (error) restores.forEach((restore) => restore());
+    else if (result.undoId) await supabase.from('quick_add_batches').delete().eq('id', result.undoId);
     setResult(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
     setMessage(error ? error.message : '');

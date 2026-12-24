@@ -34,6 +34,7 @@ export const quickAddRequestSchema = z.object({
   text: z.string().trim().min(1).max(MAX_TEXT),
   preview: z.boolean().optional(),
   typedAt: z.iso.datetime({ offset: true }).optional(),
+  requestId: z.uuid().optional(),
 });
 
 export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan;
@@ -122,6 +123,7 @@ export type QuickAddResult = QuickAddItem & {
   undo: QuickAddUndo[];
   details: string[];
   assumptions: string[];
+  undoId?: string;
 };
 
 export type QuickAddItem = {
@@ -211,3 +213,46 @@ export const quickAddPlanSchema = z.object({
   actions: z.array(planActionSchema).max(MAX_REQUESTS),
 });
 export type GeminiPlan = z.infer<typeof quickAddPlanSchema>;
+
+export const QUICK_ADD_BATCH_TTL_MS = 86_400_000;
+
+const itemTableSchema = z.enum(['events', 'coursework']);
+const completionRowSchema = z.object({ class_id: z.string().nullable(), event_id: z.string().nullable(), occurrence_date: z.string(), occurrence_time: z.string().nullable() });
+const rowValuesSchema = z.object({
+  title: z.string().optional(),
+  starts_at: z.string().optional(),
+  due_at: z.string().optional(),
+  duration_minutes: z.number().nullable().optional(),
+  location: z.string().nullable().optional(),
+  color: z.string().nullable().optional(),
+  progress: z.number().nullable().optional(),
+  is_edited: z.boolean().optional(),
+  is_completed: z.boolean().optional(),
+  completed_at: z.string().nullable().optional(),
+});
+const quickAddUndoSchema = z.discriminatedUnion('undo', [
+  z.object({ undo: z.literal('delete'), table: itemTableSchema, id: z.string() }),
+  z.object({ undo: z.literal('delete-completions'), ids: z.array(z.string()) }),
+  z.object({ undo: z.literal('restore-completions'), rows: z.array(completionRowSchema) }),
+  z.object({ undo: z.literal('set'), table: itemTableSchema, id: z.string(), values: rowValuesSchema }),
+]);
+const quickAddItemSchema = z.object({
+  action: z.enum(['add', 'done', 'undone', 'move', 'update']),
+  type: z.enum(['event', 'coursework', 'class']),
+  id: z.string(),
+  title: z.string(),
+  date: z.string(),
+  summary: z.string(),
+  filled: z.array(z.string()),
+  perOccurrence: z.boolean(),
+  times: z.array(z.string()).optional(),
+  color: z.string().nullable(),
+  url: z.string(),
+});
+export const quickAddResultSchema = quickAddItemSchema.extend({
+  items: z.array(quickAddItemSchema),
+  undo: z.array(quickAddUndoSchema),
+  details: z.array(z.string()),
+  assumptions: z.array(z.string()),
+  undoId: z.string().optional(),
+}) satisfies z.ZodType<QuickAddResult>;

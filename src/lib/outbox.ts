@@ -35,9 +35,9 @@ export function useOutbox(): readonly Queued[] {
 export const waiting = () => queue;
 
 /** Keeps a sentence to send later, with when it was typed (so "tomorrow" means the day after it was typed). */
-export async function enqueue(text: string, typedAt = new Date()): Promise<Queued> {
+export async function enqueue(text: string, typedAt = new Date(), id: string = crypto.randomUUID()): Promise<Queued> {
   if (!owner) throw new Error('Not signed in');
-  const q: Queued = { id: crypto.randomUUID(), owner, text, typedAt: typedAt.toISOString() };
+  const q: Queued = { id, owner, text, typedAt: typedAt.toISOString() };
   queue = [...queue, q];
   emit();
   await idbPut('outbox', q);

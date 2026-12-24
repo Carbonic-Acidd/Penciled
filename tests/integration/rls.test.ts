@@ -33,6 +33,7 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     await one('canvas_courses', { canvas_course_id: 999001, name: 'RLS course', class_id: ids.classes });
     await one('review_items', { source: 'canvas', kind: 'coursework_new', payload: { title: 'x' } });
     await one('push_subscriptions', { endpoint: 'https://push.example/rls', p256dh: 'k', auth: 'a' });
+    await one('quick_add_batches', { result: { summary: 'RLS batch' } });
 
     const up = await a.storage.from('syllabi').upload(filePath, new Blob(['secret syllabus']), { upsert: true });
     if (up.error) throw up.error;
@@ -45,13 +46,14 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     await a.from('saved_colors').delete().eq('id', ids.saved_colors!);
     await a.from('review_items').delete().eq('id', ids.review_items!);
     await a.from('push_subscriptions').delete().eq('id', ids.push_subscriptions!);
+    await a.from('quick_add_batches').delete().eq('id', ids.quick_add_batches!);
     await a.from('canvas_courses').delete().eq('id', ids.canvas_courses!);
     await a.storage.from('syllabi').remove([filePath]);
   });
 
   const tables: Table[] = [
     'semesters', 'classes', 'class_patterns', 'coursework', 'events', 'occurrence_completions',
-    'saved_colors', 'canvas_courses', 'review_items', 'push_subscriptions',
+    'saved_colors', 'canvas_courses', 'review_items', 'push_subscriptions', 'quick_add_batches',
   ];
 
   it.each(tables)('%s: B cannot read, change or delete A’s row', async (table) => {

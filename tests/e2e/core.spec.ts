@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
+import { resetToken } from '../../server/tokens';
 import { makePdf } from '../fixtures/make-pdf';
 import { DEV_USER_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot } from './helpers';
 
@@ -1235,4 +1236,58 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
   } finally {
     await clean();
   }
+});
+
+test('a quick add from the Shortcut is undone from its notification', async ({ page }) => {
+  const events = async () => (await service.from('events').select('id').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`)).data;
+  const key = await resetToken(service, DEV_USER_ID, 'quick_add');
+  await signIn(page);
+  const res = await page.request.post('/api/quick-add', { headers: { Authorization: `Bearer ${key}` }, data: { text: `${TITLE} tomorrow 3pm` } });
+  expect(res.status()).toBe(200);
+  const added = await res.json();
+  expect(await events()).toHaveLength(1);
+
+  const link = `/?view=day&date=${added.date}&undo=${added.undoId}`;
+  await page.goto(link);
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText(`Added ${TITLE}`);
+  await expect(page).toHaveURL(new RegExp(`\\?view=day&date=${added.date}$`));
+  const undo = toast.getByRole('button', { name: 'Undo' });
+  await undo.focus();
+  await proofShot(page, 'push-undo-toast');
+  await undo.click();
+  await expect.poll(events).toEqual([]);
+  await expect.poll(async () => (await service.from('quick_add_batches').select('id').eq('id', added.undoId)).data).toEqual([]);
+
+  await page.goto(link);
+  await expect(toast).toContainText('That quick add can’t be undone anymore.');
+  await expect(toast.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  await proofShot(page, 'push-undo-gone');
+});
+
+test('a quick add whose answer is lost on the way back goes in once when it is sent again', async ({ page }) => {
+  const events = async () => (await service.from('events').select('id').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`)).data;
+  await signIn(page);
+  const sent: string[] = [];
+  let drops = 1;
+  await page.route('**/api/quick-add', async (route) => {
+    sent.push(route.request().postDataJSON().requestId);
+    if (drops-- <= 0) return route.continue();
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await openAddSheet(page);
+  await page.getByLabel('Quick add').fill(`${TITLE} tomorrow 3pm`);
+  await page.getByLabel('Quick add').press('Enter');
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText(`Waiting to add “${TITLE} tomorrow 3pm”`);
+  await expect.poll(events).toHaveLength(1);
+  await proofShot(page, 'retry-waiting');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(toast).toContainText(`Added ${TITLE}`, { timeout: 15_000 });
+  expect(sent.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(sent).size).toBe(1);
+  expect(await events()).toHaveLength(1);
+  await proofShot(page, 'retry-added-once');
 });

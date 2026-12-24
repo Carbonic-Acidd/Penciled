@@ -18,6 +18,14 @@ describe('outbox', () => {
     ]);
   });
 
+  it('a sentence whose send dropped waits under the id it was sent with, so its retry is the same request', async () => {
+    const q = await enqueue('Lunch tomorrow', new Date('2026-12-18T15:00:00Z'), 'f1e2d3c4-0000-4000-8000-000000000001');
+    expect(q).toMatchObject({ id: 'f1e2d3c4-0000-4000-8000-000000000001', typedAt: '2026-12-18T15:00:00.000Z' });
+    const ids: string[] = [];
+    await flushOutbox(async (sent) => ids.push(sent.id), vi.fn(), vi.fn());
+    expect(ids).toEqual(['f1e2d3c4-0000-4000-8000-000000000001']);
+  });
+
   it('sends them in order once back online and empties the queue', async () => {
     await enqueue('first');
     await enqueue('second');

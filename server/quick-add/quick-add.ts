@@ -3,6 +3,7 @@ import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
+import { claimRequest, releaseClaim, saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
 import { readPlan } from './parse-gemini.js';
@@ -117,12 +118,30 @@ export async function quickAddTest(userId: string): Promise<QuickAddTestResult> 
   return { action: 'test', summary: TEST_SUMMARY };
 }
 
-export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true } = {}): Promise<QuickAddResult> {
+export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true, requestId }: { now?: Date; push?: boolean; requestId?: string } = {}): Promise<QuickAddResult> {
+  const claim = requestId ? await claimRequest(db, userId, requestId) : null;
+  if (claim?.kind === 'answered') return claim.result;
+  const claimed = claim?.id ?? null;
+  let result: QuickAddResult;
+  try {
+    result = await run(db, userId, text, now);
+  } catch (e) {
+    if (claimed) await releaseClaim(db, userId, claimed);
+    throw e;
+  }
+  const saved = await saveBatch(db, userId, claimed, result);
+  if (push) await getPushSender().send(userId, { title: saved.summary, body: saved.details.join('\n'), url: pushUrl(saved) });
+  return saved;
+}
+
+export function pushUrl(result: QuickAddResult): string {
+  return result.undoId ? `/?view=day&date=${result.date}&undo=${result.undoId}` : result.url;
+}
+
+async function run(db: Db, userId: string, text: string, now: Date): Promise<QuickAddResult> {
   const { snap, plans, summary, details, assumptions } = await planSentence(db, userId, text, now, false);
   const { items, undo } = await execute(db, userId, plans, snap);
   const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
     ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };
-  const result: QuickAddResult = { ...first, summary, items, undo, details, assumptions };
-  if (push) await getPushSender().send(userId, { title: summary, body: details.join('\n'), url: result.url });
-  return result;
+  return { ...first, summary, items, undo, details, assumptions };
 }
