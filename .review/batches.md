@@ -10,3 +10,13 @@
 - migrations: supabase/migrations/20261224191336_security_hardening.sql / supabase/rollbacks/20261224191336_security_hardening.down.sql (down applied and checked after a reset: constraint gone, bucket limits null, proconfig cleared)
 - suite: dbreset rc=0 33s, typecheck rc=0 20s, lint rc=0 19s, unit_integration rc=0 89s, build rc=0 9s, e2e rc=1 385s, dbreset_after rc=0 30s
   - e2e: 66 passed, 1 failed: [mobile] core.spec.ts:318 "phone popups close by swiping their top down". This failure predates the batch: with sign-out.ts and keyboard-words.ts set back to HEAD (the only client files this batch touches), the same test failed 2 of 5 on mobile. An earlier run flaked once on the mobile coursework form test, which then passed 6 of 6.
+
+## B1b — test(security): pin cron, feed, outbox and push user filters
+- done: F08 the cron's correct-secret path now has a test (syncAllUsers mocked); the refusal cases were already covered and fail when the guard is reduced to a length check. Tests: tests/integration/api-endpoints.test.ts "the cron syncs every user with the right secret", "the cron refuses a missing or wrong secret".
+- done: F09 POST stores the feed link as ciphertext that decrypts to the link and doesn't contain it, and GET returns exactly connected/hint/usingFixtures (fetchFeed mocked). Fails if the link is stored plain or GET returns it. Test: tests/integration/api-endpoints.test.ts "Canvas feed: a saved link is stored encrypted, and GET never returns it".
+- done: F10 the outbox owner filter is now the exported pure ownedBy(), used by stored() (no behavior change). Test: src/lib/outbox.test.ts "loads only the signed-in user’s adds from the device, oldest first".
+- done: F11 the existing endpoint test was masked by RLS (removing decideReviews' user_id filter still passed), so it now also calls decideReviews with the service client as the other user; fails without the filter. Test: tests/integration/api-endpoints.test.ts "review: B cannot approve, reject or undo A’s review items".
+- done: F12 the sender's fake DB applies each eq filter to rows that include another user's devices; dropping user_id from the select or the delete fails all three sender tests. Test: server/push/sender.test.ts.
+- dropped: none
+- migrations: none
+- suite: dbreset rc=0 34s, typecheck rc=0 17s, lint rc=0 19s, unit_integration rc=0 81s, build rc=0 8s, e2e rc=0 426s, dbreset_after rc=0 27s

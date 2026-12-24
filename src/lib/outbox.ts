@@ -12,8 +12,10 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const byTyped = (a: Queued, b: Queued) => a.typedAt.localeCompare(b.typedAt);
 
+export const ownedBy = (all: readonly Queued[], userId: string): Queued[] => all.filter((q) => q.owner === userId).sort(byTyped);
+
 async function stored(userId: string): Promise<Queued[]> {
-  return (await idbAll<Queued>('outbox')).filter((q) => q.owner === userId).sort(byTyped);
+  return ownedBy(await idbAll<Queued>('outbox'), userId);
 }
 
 /** Loads the signed-in user's waiting adds. */

@@ -1,13 +1,18 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GET as feedGet, POST as feedPost } from '../../api/canvas-feed';
 import { POST as syncPost } from '../../api/canvas-sync';
 import { GET as cronGet } from '../../api/cron/canvas-sync';
 import { GET as healthGet } from '../../api/health';
 import { POST as reviewPost } from '../../api/review';
 import { POST as draftPost } from '../../api/syllabus-draft';
-import { encrypt } from '../../server/crypto';
-import { createServiceClient } from '../../server/supabase';
+import { syncAllUsers } from '../../server/canvas/sync';
+import { decrypt, encrypt } from '../../server/crypto';
+import { decideReviews } from '../../server/review/apply';
+import { createServiceClient, type Db } from '../../server/supabase';
 import { accessToken, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+
+vi.mock('../../server/canvas/client', async (actual) => ({ ...(await actual<object>()), fetchFeed: vi.fn(async () => 'BEGIN:VCALENDAR') }));
+vi.mock('../../server/canvas/sync', async (actual) => ({ ...(await actual<object>()), syncAllUsers: vi.fn(async () => ({ users: 3, failed: 0 })) }));
 
 type Handler = (request: Request) => Promise<Response> | Response;
 const call = (fn: Handler, auth?: string, body?: unknown) =>
@@ -22,6 +27,7 @@ describe('GET /api/cron/canvas-sync and /api/health', () => {
   afterEach(() => {
     if (saved === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = saved;
+    vi.unstubAllEnvs();
   });
 
   it('the cron refuses every caller when CRON_SECRET is unset', async () => {
@@ -37,19 +43,31 @@ describe('GET /api/cron/canvas-sync and /api/health', () => {
     expect((await call(cronGet, 'cron-test-secret-longer')).status).toBe(401);
   });
 
+  it('the cron syncs every user with the right secret', async () => {
+    vi.mocked(syncAllUsers).mockClear();
+    vi.stubEnv('SUPABASE_URL', 'http://127.0.0.1:54321');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'x');
+    process.env.CRON_SECRET = 'cron-test-secret';
+    const res = await call(cronGet, 'cron-test-secret');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ users: 3, failed: 0 });
+    expect(syncAllUsers).toHaveBeenCalledTimes(1);
+  });
+
   it('health answers ok', async () => {
     expect(await healthGet().json()).toEqual({ ok: true });
   });
 });
 
 describe.skipIf(!supabaseUp)('session endpoints: Canvas feed, sync, review and syllabus draft', () => {
-  const service = createServiceClient();
+  let service: Db;
   let dev: string;
   let other: string;
   let before: { feed: string | null; syncedAt: string | null };
   const reviewIds: string[] = [];
 
   beforeAll(async () => {
+    service = createServiceClient();
     dev = await accessToken(await signIn('dev@penciled.local'));
     other = await accessToken(await signIn('other@penciled.local'));
     const [secrets, profile] = await Promise.all([
@@ -83,6 +101,18 @@ describe.skipIf(!supabaseUp)('session endpoints: Canvas feed, sync, review and s
     expect(await (await call(feedGet, other)).json()).toMatchObject({ connected: false, hint: null });
   });
 
+  it('Canvas feed: a saved link is stored encrypted, and GET never returns it', async () => {
+    const link = 'https://school.instructure.com/feeds/calendars/user_AtRest1234QRST.ics';
+    expect(await (await call(feedPost, dev, { url: link })).json()).toEqual({ connected: true });
+    const { data } = await service.from('user_secrets').select('canvas_feed_url_encrypted').eq('user_id', DEV_USER_ID).single();
+    const sealed = data!.canvas_feed_url_encrypted!;
+    expect(sealed).not.toContain('AtRest1234');
+    expect(decrypt(sealed)).toBe(link);
+    const text = await (await call(feedGet, dev)).text();
+    expect(JSON.parse(text)).toEqual({ connected: true, hint: 'school.instructure.com/feeds/calendars/…QRST.ics', usingFixtures: false });
+    expect(text).not.toContain('AtRest1234');
+  });
+
   it('Canvas feed: a link that is not a Canvas feed is refused and nothing changes; null disconnects', async () => {
     const sealed = encrypt('https://school.instructure.com/feeds/calendars/user_abc.ics');
     await service.from('user_secrets').update({ canvas_feed_url_encrypted: sealed }).eq('user_id', DEV_USER_ID);
@@ -109,8 +139,9 @@ describe.skipIf(!supabaseUp)('session endpoints: Canvas feed, sync, review and s
     ]).select('id, status');
     if (!data) throw new Error('review items not created');
     reviewIds.push(...data.map((r) => r.id));
-    for (const action of ['approve', 'reject', 'undo']) {
+    for (const action of ['approve', 'reject', 'undo'] as const) {
       expect(await (await call(reviewPost, other, { action, ids: reviewIds })).json()).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [] });
+      expect(await decideReviews(service, OTHER_USER_ID, action, reviewIds)).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [] });
     }
     const after = await service.from('review_items').select('id, status').in('id', reviewIds);
     expect(new Map(after.data!.map((r) => [r.id, r.status]))).toEqual(new Map(data.map((r) => [r.id, r.status])));

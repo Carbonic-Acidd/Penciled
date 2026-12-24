@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearOutbox, dequeue, enqueue, flushOutbox, isRetryable, startOutbox, waiting, type Queued } from './outbox';
+import { clearOutbox, dequeue, enqueue, flushOutbox, isRetryable, ownedBy, startOutbox, waiting, type Queued } from './outbox';
 
 const httpError = (status: number, message = 'Nope') => Object.assign(new Error(message), { status });
 
@@ -61,6 +61,13 @@ describe('outbox', () => {
     await clearOutbox();
     expect(waiting()).toEqual([]);
     await expect(enqueue('anything')).rejects.toThrow('Not signed in');
+  });
+
+  it('loads only the signed-in user’s adds from the device, oldest first', () => {
+    const q = (id: string, owner: string, typedAt: string): Queued => ({ id, owner, text: id, typedAt });
+    const all = [q('b2', 'user-b', '2026-12-18T15:00:00Z'), q('a2', 'user-a', '2026-12-18T15:02:00Z'), q('a1', 'user-a', '2026-12-18T15:01:00Z')];
+    expect(ownedBy(all, 'user-a').map((x) => x.id)).toEqual(['a1', 'a2']);
+    expect(ownedBy(all, 'user-c')).toEqual([]);
   });
 
   it('tries again later on network errors, an expired session or a struggling server', () => {

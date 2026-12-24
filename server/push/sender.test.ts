@@ -6,18 +6,25 @@ import { webPushSender } from './sender.js';
 vi.mock('web-push', () => ({ sendNotification: vi.fn(), setVapidDetails: vi.fn() }));
 const send = vi.mocked(sendNotification);
 
-let subs = [
+type Row = { id: string; endpoint: string; p256dh: string; auth: string; user_id?: string };
+let subs: Row[] = [
   { id: 'a', endpoint: 'https://fcm.googleapis.com/fcm/send/a', p256dh: 'pa', auth: 'xa' },
   { id: 'b', endpoint: 'https://web.push.apple.com/b', p256dh: 'pb', auth: 'xb' },
+];
+const others: Row[] = [
+  { id: 'y', user_id: 'u2', endpoint: 'https://fcm.googleapis.com/fcm/send/y', p256dh: 'py', auth: 'xy' },
+  { id: 'z', user_id: 'u2', endpoint: 'http://example.com/z', p256dh: 'pz', auth: 'xz' },
 ];
 
 // Just enough of supabase-js for the sender: select by user, delete by id + user.
 function fakeDb() {
   const deleted: string[] = [];
+  const rows = () => [...subs.map((r) => ({ user_id: 'u1', ...r })), ...others];
+  const where = (filters: [string, string][]) => rows().filter((r) => filters.every(([c, v]) => r[c as keyof Row] === v));
   const db = {
     from: () => ({
-      select: () => ({ eq: async () => ({ data: subs, error: null }) }),
-      delete: () => ({ eq: (_c: string, id: string) => ({ eq: async () => void deleted.push(id) }) }),
+      select: () => ({ eq: async (c: string, v: string) => ({ data: where([[c, v]]), error: null }) }),
+      delete: () => ({ eq: (c1: string, v1: string) => ({ eq: async (c2: string, v2: string) => void deleted.push(...where([[c1, v1], [c2, v2]]).map((r) => r.id)) }) }),
     }),
   } as unknown as Db;
   return { db, deleted };
