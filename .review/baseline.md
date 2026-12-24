@@ -1,0 +1,18 @@
+# Baseline (origin/main 0869d87, 2026-12-24)
+
+Local only: Supabase in Docker on 127.0.0.1, Node 24.21.0, Windows 11. `scripts/migrate-production.mjs` skips unless `VERCEL_ENV=production`.
+
+| Check | Result | Time |
+|---|---|---|
+| `supabase db reset` (migrations + seed) | pass | 20s |
+| typecheck (`tsc --noEmit`) | pass | 8s |
+| lint (`eslint .`) | pass, 0 warnings | 12s |
+| unit + integration (`vitest run`) | 65 files, 1158 tests passed | 61s |
+| build (`vite build`) | pass | 6s |
+| e2e (Playwright, phone + laptop) | 67 passed, 2 skipped | 4.1m (249s) |
+
+Build output (client): `index-*.js` 751.76 kB (gzip 219.55 kB), `keyboard-words-*.js` 45.16 kB (gzip 21.72 kB), `workbox-window-*.js` 5.65 kB (gzip 2.20 kB), `index-*.css` 100.03 kB (gzip 20.75 kB).
+
+## Already failing
+
+Nothing on main fails. The first `vitest run` on a fresh worktree failed every file with "Vitest failed to find the runner" / "Cannot read properties of undefined (reading 'config')" before any test ran. A single file and a full rerun both passed with no change, so it was a cold-start environment flake, not a code failure, and there was nothing to fix.

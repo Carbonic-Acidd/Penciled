@@ -99,3 +99,52 @@ describe('buildItems: an exam or quiz in class takes its place', () => {
     expect(classDays([cw('x1', 'exam', '2026-03-09T14:30:00Z')], ['exam'])).toEqual(['2026-03-16']);
   });
 });
+
+describe('buildItems: New York around the 2027 daylight-saving changes', () => {
+  const cls = { ...data.classes[0], start_date: '2027-01-11', end_date: '2027-12-10', class_patterns: [{ ...data.classes[0].class_patterns[0], weekdays: [1, 5], start_time: '14:00:00', end_time: '15:05:00' }] };
+  const hw = (id: string, due_at: string, extra: object = {}) => ({ ...data.coursework[0], id, due_at, is_completed: false, ...extra });
+  const ev = (id: string, starts_at: string, duration_minutes = 60) => ({ ...data.events[0], id, title: id, starts_at, duration_minutes });
+  const at = (cd: CalendarData, from: string, to: string) => buildItems(cd, from, to, NY);
+  const empty: CalendarData = { classes: [], events: [], coursework: [], completions: [] };
+
+  it('a 2pm class stays 2pm local across both changes, and its UTC instant shifts by an hour', () => {
+    const rows = (from: string, to: string) => at({ ...empty, classes: [cls] }, from, to).map((i) => [i.date, i.time, i.startsAt.toISOString()]);
+    expect(rows('2027-03-12', '2027-03-15')).toEqual([['2027-03-12', '14:00', '2027-03-12T19:00:00.000Z'], ['2027-03-15', '14:00', '2027-03-15T18:00:00.000Z']]);
+    expect(rows('2027-11-05', '2027-11-08')).toEqual([['2027-11-05', '14:00', '2027-11-05T18:00:00.000Z'], ['2027-11-08', '14:00', '2027-11-08T19:00:00.000Z']]);
+  });
+
+  it('marks a meeting done after the change by its local date and time', () => {
+    const completions = [{ id: 'x', user_id: 'u', created_at: '', class_id: 'c1', event_id: null, occurrence_date: '2027-03-15', occurrence_time: '14:00:00' }];
+    expect(at({ ...empty, classes: [cls], completions }, '2027-03-12', '2027-03-15').map((i) => [i.date, i.isCompleted])).toEqual([['2027-03-12', false], ['2027-03-15', true]]);
+  });
+
+  it('keeps work due 11:59pm on its own day, on and around both change days', () => {
+    const coursework = [
+      hw('jan', '2027-01-16T04:59:00Z'),
+      hw('spring', '2027-03-15T03:59:00Z'),
+      hw('before-fall', '2027-11-07T03:59:00Z'),
+      hw('fall', '2027-11-08T04:59:00Z'),
+    ];
+    const items = at({ ...empty, coursework }, '2027-01-01', '2027-12-31');
+    expect(items.map((i) => [i.itemId, i.date, i.isMarker, i.endsAt])).toEqual([
+      ['jan', '2027-01-15', true, null],
+      ['spring', '2027-03-14', true, null],
+      ['before-fall', '2027-11-06', true, null],
+      ['fall', '2027-11-07', true, null],
+    ]);
+    const byDate = groupByDate(items, '2027-01-01', '2027-12-31', NY);
+    expect([...byDate.keys()]).toEqual(['2027-01-15', '2027-03-14', '2027-11-06', '2027-11-07']);
+  });
+
+  it('an exam due 11:59pm on 2027-11-07 ends at that local midnight, not 2 hours later', () => {
+    const items = at({ ...empty, coursework: [hw('x', '2027-11-08T04:59:00Z', { kind: 'exam', duration_minutes: 120 })] }, '2027-11-01', '2027-11-14');
+    expect(items[0]).toMatchObject({ date: '2027-11-07', endsAt: new Date('2027-11-08T05:00:00Z') });
+    expect([...groupByDate(items, '2027-11-01', '2027-11-14', NY).keys()]).toEqual(['2027-11-07']);
+  });
+
+  it('an event at local midnight shows on that day only, and one ending at midnight stays on its day', () => {
+    const items = at({ ...empty, events: [ev('midnight', '2027-03-14T05:00:00Z'), ev('late', '2027-03-15T03:00:00Z')] }, '2027-03-13', '2027-03-16');
+    const byDate = groupByDate(items, '2027-03-13', '2027-03-16', NY);
+    expect([...byDate].map(([d, list]) => [d, list.map((i) => i.title)])).toEqual([['2027-03-14', ['midnight', 'late']]]);
+  });
+});
