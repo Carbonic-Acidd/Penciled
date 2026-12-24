@@ -20,6 +20,9 @@ export const quickAddParseSchema = z.object({
   location: z.string().min(1).nullable(),
   /** Only Gemini sets this: the hex of the saved color or past event color it picked (it answers by name). */
   color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  every: z.boolean().optional(),
+  said: z.string().optional(),
 });
 export type QuickAddParse = z.infer<typeof quickAddParseSchema>;
 
@@ -73,7 +76,13 @@ export type QuickAddDonePlan = {
   summary: string;
 };
 
-export type QuickAddResult = {
+export const MAX_SPAN_DAYS = 31;
+
+export type QuickAddPlans = QuickAddPlan & { plans: QuickAddPlan[] };
+
+export type QuickAddResult = QuickAddItem & { items: QuickAddItem[] };
+
+export type QuickAddItem = {
   action: 'add' | 'done';
   /** "class" only for action "done". */
   type: 'event' | 'coursework' | 'class';
