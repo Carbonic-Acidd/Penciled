@@ -8,16 +8,13 @@ import { execute } from './execute.js';
 import { readPlan } from './parse-gemini.js';
 import { parseRequests } from './parser.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
-import { summarizeChanges } from './summary.js';
+import { clip, summarizeChanges } from './summary.js';
 
 const MAX_ASSUMPTIONS = 3;
 const MAX_NOTES = 2;
-const LINE = 60;
 
 type Ask = { said: string | null | undefined; plan: () => QuickAddPlan[] };
 type Planned = { snap: Snapshot; plans: QuickAddPlan[]; summary: string; details: string[]; assumptions: string[] };
-
-const clip = (text: string) => (text.length > LINE ? `${text.slice(0, LINE - 1).trimEnd()}…` : text);
 
 function geminiAsks(reply: GeminiPlan, snap: Snapshot, text: string): Ask[] {
   return reply.actions.map((action) => ({ said: action.said, plan: () => resolveAction(action, snap, text) }));
@@ -38,7 +35,7 @@ function resolveAll(asks: Ask[]): { plans: QuickAddPlan[]; skipped: HttpError[] 
     } catch (e) {
       if (!(e instanceof HttpError) || asks.length === 1) throw e;
       if (e.status === 409) skipped.push(e);
-      else if (e.message === UNCLEAR_MESSAGE && said) skipped.push(new HttpError(422, `Skipped “${said}”`));
+      else if (e.code === 'unclear' && said) skipped.push(new HttpError(422, `Skipped “${said}”`));
       else throw new HttpError(e.status, said ? `“${said}”: ${e.message}` : e.message);
     }
   }
@@ -48,12 +45,12 @@ function resolveAll(asks: Ask[]): { plans: QuickAddPlan[]; skipped: HttpError[] 
 function notes(skipped: HttpError[]): string[] {
   const done: string[] = [];
   const other: string[] = [];
-  for (const { message } of skipped) {
-    const name = message.match(/^(.+?) (?:is|are) already done\b/)?.[1];
+  for (const { message, code, subject } of skipped) {
+    const name = code === 'already_done' ? subject : undefined;
     if (name) done.push(name);
     else other.push(message);
   }
-  return [...(done.length ? [`Already done: ${[...new Set(done)].join(', ')}`] : []), ...new Set(other)].slice(0, MAX_NOTES).map(clip);
+  return [...(done.length ? [`Already done: ${[...new Set(done)].join(', ')}`] : []), ...new Set(other)].slice(0, MAX_NOTES).map((note) => clip(note));
 }
 
 const union = <T>(a: T[] | undefined, b: T[] | undefined) => (a || b ? [...new Set([...(a ?? []), ...(b ?? [])])].sort() : undefined);

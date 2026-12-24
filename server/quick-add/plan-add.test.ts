@@ -73,3 +73,15 @@ describe('summarize', () => {
     expect(summarize({ title: 'Lunch', date: '2027-01-12' }, '2027-01-12', tz)).toBe('Lunch');
   });
 });
+
+describe('planAdd refusals', () => {
+  it('tags a bare title read by the rules as unclear', () => {
+    let error: unknown;
+    try {
+      add({ title: 'Asdf' }, 'asdf', true);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toMatchObject({ status: 422, code: 'unclear' });
+  });
+});

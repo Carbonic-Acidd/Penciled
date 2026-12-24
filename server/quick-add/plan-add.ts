@@ -3,9 +3,10 @@ import { snapToMeeting } from '../../shared/replace-class.js';
 import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
-import type { Snapshot } from './context.js';
+import { DAYS, type Snapshot } from './context.js';
 import { learnDefaults, matchSavedColor } from './learned-defaults.js';
 import { matchClass } from './match-class.js';
+import { shortDay } from './plan-done.js';
 import { splitLocation } from './title-location.js';
 
 export function summarize(
@@ -15,7 +16,7 @@ export function summarize(
 ): string {
   const days = daysBetween(today, item.date);
   const noon = new Date(`${item.date}T12:00:00Z`);
-  const day = days === 0 ? '' : noon.toLocaleDateString('en-US', days > 0 && days <= 6 ? { timeZone: 'UTC', weekday: 'short' } : { timeZone: 'UTC', month: 'short', day: 'numeric' });
+  const day = days === 0 ? '' : days > 0 && days <= 6 ? noon.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' }) : shortDay(item.date);
   const t = (d: Date) => d.toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(/\s/g, '').toLowerCase();
   let time = '';
   if (item.start) {
@@ -26,8 +27,6 @@ export function summarize(
 }
 
 const REPEAT_DAYS = 120;
-const weekdayName = (day: number) => new Date(Date.UTC(2023, 0, 1 + day)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' });
-const monthDay = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 
 function weekly(repeat: { weekdays: number[]; until: string | null }, start: string, snap: Snapshot) {
   const weekdays = [...new Set(repeat.weekdays)].sort((a, b) => a - b);
@@ -66,7 +65,7 @@ export function planAdd(
   const learned = learnDefaults(parsed.title, past, tz);
   const rulesRead = rulesOnly || !geminiEnabled();
   if (!repeat && rulesRead && !parsed.date && !parsed.time && !parsed.location && !parsed.durationMinutes && !Object.keys(learned).length) {
-    throw new HttpError(422, UNCLEAR_MESSAGE);
+    throw new HttpError(422, UNCLEAR_MESSAGE, 'unclear');
   }
   const filled: string[] = [];
   const pick = <T>(given: T | null, guess: T | undefined, field: string, fallback: T): T => {
@@ -92,7 +91,7 @@ export function planAdd(
   const start = zonedToUtc(date, time, tz);
   const end = new Date(start.getTime() + duration * 60_000);
   const summary = series
-    ? `${summarize({ title: [title, location && `at ${location}`, series.repeat.weekdays.map(weekdayName).join(', ')].filter(Boolean).join(' '), date: today, start, end }, today, tz)} until ${monthDay(series.repeat.until)}`
+    ? `${summarize({ title: [title, location && `at ${location}`, series.repeat.weekdays.map((d) => DAYS[d]).join(', ')].filter(Boolean).join(' '), date: today, start, end }, today, tz)} until ${shortDay(series.repeat.until)}`
     : summarize({ title, date, location, start, end }, today, tz);
   return {
     action: 'add', type: 'event', title, kind: 'event', date, time, startsAt: start.toISOString(),

@@ -119,3 +119,37 @@ describe('spanLabel', () => {
     expect(spanLabel({ from: '2026-12-27', to: '2027-01-02' })).toBe('Dec 27–Jan 2');
   });
 });
+
+describe('already done over several days', () => {
+  const thrown = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (e) {
+      return e;
+    }
+    return null;
+  };
+  const doneRows = (got: { id: string; type: string; date: string; times?: string[] }[]): DoneCompletion[] => got.flatMap((c): DoneCompletion[] =>
+    c.type === 'class'
+      ? (c.times ?? []).map((t) => ({ class_id: c.id, event_id: null, occurrence_date: c.date, occurrence_time: `${t}:00` }))
+      : [{ class_id: null, event_id: c.id, occurrence_date: c.date }]);
+
+  it('names the class', () => {
+    const completions = ['2026-12-14', '2026-12-16', '2026-12-17'].map((d) => ({ class_id: 'deq', event_id: null, occurrence_date: d, occurrence_time: '08:00:00' }));
+    expect(thrown(() => pick('cancel diff eq next week', done({ title: 'Diff eq', date: '2026-12-13', until: '2026-12-19' }), { completions }))).toMatchObject({
+      status: 409, code: 'already_done', subject: expect.stringMatching(/^MATH.2341$/),
+    });
+  });
+
+  it('names the weekly event', () => {
+    const parsed = done({ title: 'Barkada', date: '2026-12-13', until: '2026-12-19' });
+    const completions = doneRows(pick('skip barkada next week', parsed));
+    expect(thrown(() => pick('skip barkada next week', parsed, { completions }))).toMatchObject({ status: 409, code: 'already_done', subject: 'Barkada practice' });
+  });
+
+  it('names every class at once', () => {
+    const parsed = done({ title: 'Classes', date: '2026-12-13', until: '2026-12-19', every: true });
+    const completions = doneRows(pick('cancel all my classes next week', parsed));
+    expect(thrown(() => pick('cancel all my classes next week', parsed, { completions }))).toMatchObject({ status: 409, code: 'already_done', subject: 'Your classes' });
+  });
+});
