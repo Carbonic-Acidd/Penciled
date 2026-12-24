@@ -585,6 +585,48 @@ test('week view: 11:59pm work stays on its day, overnight and multi-day events',
   }
 });
 
+test('week view: dragging 11:59pm work to another day keeps its time', async ({ page }) => {
+  test.skip(phone(page), 'dragging is on the laptop hour grid');
+  await cleanWork();
+  const today = todayIn(NY);
+  const other = weekdayOf(today) === 0 ? addDays(today, 1) : addDays(today, -1);
+  const { data: work } = await service.from('coursework')
+    .insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: zonedToUtc(today, '23:59', NY).toISOString(), source: 'manual' })
+    .select('id').single();
+  try {
+    await signIn(page);
+    await page.goto(`/?view=week&date=${today}`);
+    const block = page.locator('.hg-block', { hasText: WORK });
+    await expect(block).toBeVisible();
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+    await block.scrollIntoViewIfNeeded();
+    const [from, to] = await Promise.all([block.boundingBox(), page.locator('.hg-col').nth(weekdayOf(other)).boundingBox()]);
+    const y = from!.y + from!.height / 2;
+    await page.mouse.move(from!.x + from!.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(to!.x + to!.width / 2, y, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const { data } = await service.from('coursework').select('due_at').eq('id', work!.id).single();
+      return data && new Date(data.due_at).toISOString();
+    }).toBe(zonedToUtc(other, '23:59', NY).toISOString());
+  } finally {
+    await cleanWork();
+  }
+});
+
+test('today moves to the new day at midnight while the calendar stays open', async ({ page }) => {
+  const today = todayIn(NY);
+  await page.clock.install({ time: new Date(zonedToUtc(today, '00:00', NY).getTime() - 60_000) });
+  await signIn(page);
+  const named = (date: string) => new RegExp(`^${new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}, today`);
+  const current = page.locator('[aria-current="date"]');
+  await expect(current).toHaveAttribute('aria-label', named(addDays(today, -1)));
+  await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+  await page.clock.fastForward(90_000);
+  await expect(current).toHaveAttribute('aria-label', named(today));
+});
+
 test('a quiz in class takes the class’s place; deleting it brings the class back', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   await cleanWork();
@@ -757,6 +799,90 @@ test('classes page: the semester header is one compact row, and its menu opens o
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await panel.getByRole('link', { name: /Edit semester/ }).click();
   await expect(page).toHaveURL(/\/semesters\/a0000000-0000-0000-0000-000000000001$/);
+});
+
+test('class form: a failed save of the meeting times saves once on retry, and a moved meeting stays done', async ({ page }) => {
+  const NAME = 'ZZZZ 9997 E2E Retry';
+  const cleanup = () => service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  await cleanup();
+  let failing = 'POST';
+  await page.route('**/rest/v1/class_patterns*', (r) => {
+    if (r.request().method() !== failing) return r.fallback();
+    failing = '';
+    return r.fulfill({ status: 503, json: { message: 'unavailable' } });
+  });
+  const saved = async () => (await service.from('classes').select('id, class_patterns(start_time)').eq('user_id', DEV_USER_ID).eq('name', NAME)).data!;
+  try {
+    await signIn(page);
+    await page.goto('/classes/new');
+    await page.getByLabel('Name', { exact: true }).fill(NAME);
+    const meeting = page.getByRole('group', { name: 'Meeting 1' });
+    await meeting.getByRole('button', { name: 'Monday' }).click();
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await save.click();
+    await expect(page.locator('#class-form-error')).toContainText('Couldn’t save the meeting times');
+    await save.click();
+    await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+    const rows = await saved();
+    expect(rows).toHaveLength(1);
+    const [cls] = rows;
+    expect(cls.class_patterns).toEqual([{ start_time: '10:00:00' }]);
+
+    const today = todayIn(NY);
+    const lastMonday = addDays(today, -((weekdayOf(today) + 6) % 7) - 7);
+    await service.from('occurrence_completions').insert({ user_id: DEV_USER_ID, class_id: cls.id, occurrence_date: lastMonday, occurrence_time: '10:00' });
+    failing = 'DELETE';
+    await page.goto(`/classes/${cls.id}/edit`);
+    await meeting.getByLabel('To', { exact: true }).fill('12:30');
+    await meeting.getByLabel('From', { exact: true }).fill('11:30');
+    await save.click();
+    await expect(page.locator('#class-form-error')).toContainText('Couldn’t save the meeting times');
+    await save.click();
+    await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+    expect((await saved())[0].class_patterns).toEqual([{ start_time: '11:30:00' }]);
+    const { data: done } = await service.from('occurrence_completions').select('occurrence_date, occurrence_time').eq('class_id', cls.id);
+    expect(done).toEqual([{ occurrence_date: lastMonday, occurrence_time: '11:30:00' }]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('class page: a new syllabus replaces the old file, and deleting the class removes it', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());
+  const NAME = 'ZZZZ 9996 E2E Files';
+  const files = async (id: string) => (await service.storage.from('syllabi').list(`${DEV_USER_ID}/${id}`)).data!.map((f) => f.name);
+  const cleanup = async () => {
+    const { data } = await service.from('classes').select('id').eq('user_id', DEV_USER_ID).eq('name', NAME);
+    for (const { id } of data ?? []) {
+      const names = await files(id);
+      if (names.length) await service.storage.from('syllabi').remove(names.map((n) => `${DEV_USER_ID}/${id}/${n}`));
+    }
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  };
+  await cleanup();
+  const { data: sem } = await service.from('semesters').select('id, start_date, end_date').eq('user_id', DEV_USER_ID).order('start_date', { ascending: false }).limit(1).single();
+  const { data: cls } = await service.from('classes').insert({ user_id: DEV_USER_ID, semester_id: sem!.id, name: NAME, start_date: sem!.start_date, end_date: sem!.end_date }).select('id').single();
+  await page.route('**/api/syllabus', (r) => r.fulfill({ json: { exams: 0, coursework: 0, officeHours: 0, contact: false, duplicates: 0, skipped: 0 } }));
+  const pdf = Buffer.from(makePdf([NAME]));
+  try {
+    await signIn(page);
+    await page.goto(`/classes/${cls!.id}`);
+    if (phone(page)) await page.getByRole('button', { name: /Details/ }).click();
+    const upload = page.locator('.syllabus-upload input[type=file]');
+    await upload.setInputFiles({ name: 'first.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await expect(page.getByRole('link', { name: 'first.pdf' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Found' })).toBeVisible();
+    await upload.setInputFiles({ name: 'second.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await expect(page.getByRole('link', { name: 'second.pdf' })).toBeVisible();
+    await expect.poll(() => files(cls!.id)).toEqual(['second.pdf']);
+
+    await page.goto(`/classes/${cls!.id}/edit`);
+    await page.getByRole('button', { name: 'Delete class' }).click();
+    await expect(page).toHaveURL(/\/classes$/);
+    await expect.poll(() => files(cls!.id)).toEqual([]);
+  } finally {
+    await cleanup();
+  }
 });
 
 test('new class from its syllabus: a reading screen until the form opens filled in, Save attaches the file and queues its dates', async ({ page }) => {

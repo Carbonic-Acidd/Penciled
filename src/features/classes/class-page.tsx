@@ -149,7 +149,7 @@ export function ClassPage({ id }: { id: string }) {
                 {syllabusUrl && (
                   <a href={syllabusUrl} target="_blank" rel="noreferrer" className="syllabus-link">{cls.syllabus_path!.split('/').pop()}</a>
                 )}
-                <SyllabusUpload classId={cls.id} hasFile={!!cls.syllabus_path} onUploaded={reload} />
+                <SyllabusUpload classId={cls.id} current={cls.syllabus_path} onUploaded={reload} />
               </span>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildItems, groupByDate, type CalendarData } from './build-items';
+import { zonedToUtc } from '../../../shared/time';
+import { buildItems, groupByDate, isAllDay, type CalendarData } from './build-items';
 
 const NY = 'America/New_York';
 const base = { user_id: 'u', created_at: '', updated_at: '' };
@@ -146,5 +147,18 @@ describe('buildItems: New York around the 2027 daylight-saving changes', () => {
     const items = at({ ...empty, events: [ev('midnight', '2027-03-14T05:00:00Z'), ev('late', '2027-03-15T03:00:00Z')] }, '2027-03-13', '2027-03-16');
     const byDate = groupByDate(items, '2027-03-13', '2027-03-16', NY);
     expect([...byDate].map(([d, list]) => [d, list.map((i) => i.title)])).toEqual([['2027-03-14', ['midnight', 'late']]]);
+  });
+});
+
+describe('isAllDay', () => {
+  it('counts local days, so midnight to midnight on a daylight-saving day is all day', () => {
+    expect(isAllDay(zonedToUtc('2027-03-14', '00:00', NY), zonedToUtc('2027-03-15', '00:00', NY), NY)).toBe(true);
+    expect(isAllDay(zonedToUtc('2027-11-07', '00:00', NY), zonedToUtc('2027-11-07', '23:30', NY), NY)).toBe(false);
+  });
+
+  it('is a day or more of local time', () => {
+    expect(isAllDay(zonedToUtc('2027-02-01', '09:00', NY), zonedToUtc('2027-02-02', '09:00', NY), NY)).toBe(true);
+    expect(isAllDay(zonedToUtc('2027-02-01', '09:00', NY), zonedToUtc('2027-02-02', '08:59', NY), NY)).toBe(false);
+    expect(isAllDay(zonedToUtc('2027-02-01', '09:00', NY), null, NY)).toBe(false);
   });
 });

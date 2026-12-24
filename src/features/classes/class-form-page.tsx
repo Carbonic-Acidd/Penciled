@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { PRESETS } from '../../../shared/colors';
+import { rekeyCompletions, type Meeting } from '../../../shared/completion';
 import type { Tables } from '../../../shared/database.types';
 import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
 import { fitDates } from '../../../shared/time';
@@ -24,7 +25,7 @@ import { SyllabusReading } from './syllabus-reading';
 // too: the group of the picked section a meeting row came from, so picking another section of that group swaps just its rows.
 type Pattern = {
   kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string;
-  showRoom?: boolean; room?: string; section?: string;
+  showRoom?: boolean; room?: string; section?: string; was?: Meeting['was'];
 };
 type State = {
   semesterId: string; name: string; teacher: string; teacherEmail: string; teacherPhone: string; location: string;
@@ -69,6 +70,8 @@ export function ClassFormPage({ id }: { id?: string }) {
   const [semesters, setSemesters] = useState<Tables<'semesters'>[]>([]);
   const [state, setState] = useState<State | null>(null);
   const [oldPatternIds, setOldPatternIds] = useState<string[]>([]);
+  const movedCompletions = useRef(new Set<string>());
+  const createdId = useRef<string | null>(null);
   const [teacherOpen, setTeacherOpen] = useState(false);
   const [error, setError] = useState('');
   const [badPattern, setBadPattern] = useState(-1);
@@ -162,6 +165,7 @@ export function ClassFormPage({ id }: { id?: string }) {
         teacherPhone: data.teacher_phone ?? '', location: data.location ?? '', color: data.color, startDate: data.start_date, endDate: data.end_date,
         patterns: data.class_patterns.map((p) => ({
           kind: p.kind as Pattern['kind'], weekdays: p.weekdays, start_time: p.start_time.slice(0, 5), end_time: p.end_time.slice(0, 5), location: p.location ?? '',
+          was: { weekdays: p.weekdays, start_time: p.start_time },
         })),
       });
     })();
@@ -327,23 +331,40 @@ export function ClassFormPage({ id }: { id?: string }) {
       teacher_phone: state.teacherPhone.trim() || null, location: state.location.trim() || null, color: state.color,
       start_date: state.startDate, end_date: state.endDate,
     };
-    const saved = id
-      ? await supabase.from('classes').update(row).eq('id', id).select('id').single()
+    const target = id ?? createdId.current;
+    const saved = target
+      ? await supabase.from('classes').update(row).eq('id', target).select('id').single()
       : await supabase.from('classes').insert(row).select('id').single();
     if (saved.error) {
       console.error(saved.error);
       return fail('Couldn’t save the class. Check your connection and try again.');
     }
     const classId = saved.data.id;
+    const timesFailed = (err: unknown) => {
+      console.error(err);
+      fail('Couldn’t save the meeting times. Check your connection and try again.');
+    };
+    createdId.current = classId;
     // Insert the new patterns before deleting the old ones, so a failure never leaves the class without its schedule.
     const inserted = await supabase.from('class_patterns').insert(
       state.patterns.filter((p) => !isBlank(p)).map((p) => ({ class_id: classId, kind: p.kind, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location.trim() || null })),
-    );
-    if (inserted.error) {
-      console.error(inserted.error);
-      return fail('Couldn’t save the meeting times. Check your connection and try again.');
+    ).select('id');
+    if (inserted.error) return timesFailed(inserted.error);
+    const removed = oldPatternIds.length ? await supabase.from('class_patterns').delete().in('id', oldPatternIds) : null;
+    if (removed?.error) {
+      setOldPatternIds([...oldPatternIds, ...inserted.data.map((p) => p.id)]);
+      return timesFailed(removed.error);
     }
-    if (oldPatternIds.length) await supabase.from('class_patterns').delete().in('id', oldPatternIds);
+    setOldPatternIds(inserted.data.map((p) => p.id));
+    if (id) {
+      const done = await supabase.from('occurrence_completions').select('id, occurrence_date, occurrence_time').eq('class_id', id);
+      if (done.error) return timesFailed(done.error);
+      for (const move of rekeyCompletions(state.patterns, done.data, movedCompletions.current)) {
+        const moved = await supabase.from('occurrence_completions').update({ occurrence_time: move.to }).in('id', move.ids);
+        if (moved.error) return timesFailed(moved.error);
+        move.ids.forEach((m) => movedCompletions.current.add(m));
+      }
+    }
     if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, keptPicks(choice)) : '');
     setBusy(false);
     notifyDataChanged();
@@ -353,8 +374,10 @@ export function ClassFormPage({ id }: { id?: string }) {
 
   async function remove() {
     if (!id || !confirm('Delete this class and all its coursework?')) return;
-    const { error } = await supabase.from('classes').delete().eq('id', id);
+    const { data, error } = await supabase.from('classes').delete().eq('id', id).select('syllabus_path');
     if (error) return fail('Couldn’t delete the class. Check your connection and try again.');
+    const paths = data.flatMap((c) => c.syllabus_path ?? []);
+    if (paths.length) await supabase.storage.from('syllabi').remove(paths);
     notifyDataChanged();
     allowLeave();
     navigate('/classes');

@@ -9,7 +9,7 @@ import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES }
 import { todayIn } from '../../../shared/time';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
-import type { CalendarItem } from './build-items';
+import { isAllDay, type CalendarItem } from './build-items';
 import { canUndoQuickAdd, undoQuickAdd } from './actions';
 
 const TYPE_LABEL: Record<string, string> = { class: 'Class', event: 'Event', assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
@@ -73,7 +73,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
   const cw = item.coursework;
   const when = item.isMarker
     ? `Due ${formatDateTime(item.startsAt, tz)}`
-    : item.endsAt && item.endsAt.getTime() - item.startsAt.getTime() >= 86_400_000
+    : item.endsAt && isAllDay(item.startsAt, item.endsAt, tz)
       ? `${formatDateTime(item.startsAt, tz)} – ${formatDateTime(item.endsAt, tz)}`
       : `${formatDate(item.date)}, ${formatTime(item.startsAt, tz)}${item.endsAt ? ` – ${formatTime(item.endsAt, tz)}` : ''}`;
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;

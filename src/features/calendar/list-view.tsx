@@ -2,10 +2,9 @@ import { useRef, type CSSProperties, type ReactNode, type TouchEvent } from 'rea
 import { addDays, utcToZoned } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
-import type { CalendarItem } from './build-items';
+import { isAllDay, type CalendarItem } from './build-items';
 
 const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };
-const isMultiDay = (i: CalendarItem) => !!i.endsAt && i.endsAt.getTime() - i.startsAt.getTime() >= 86_400_000;
 const SWIPE_DONE = 80;
 
 /**
@@ -92,13 +91,13 @@ export function Agenda(props: {
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
                   {/* The part of an overnight item after midnight starts at 12am; a span of days is all day. */}
-                  <span className="agenda-time">{i.date < date ? (isMultiDay(i) ? 'All day' : '12am') : formatTime(i.startsAt, tz)}</span>
+                  <span className="agenda-time">{i.date < date ? (isAllDay(i.startsAt, i.endsAt, tz) ? 'All day' : '12am') : formatTime(i.startsAt, tz)}</span>
                   <span className="what">
                     <span className="title"><span className="ink">{i.title}</span>{i.isCompleted && <span className="sr-only">, done</span>}</span>
                     <span className="meta">
                       {i.isMarker
                         ? `${KIND[i.type]} due${i.cls ? `, ${i.cls.name}` : ''}`
-                        : [i.endsAt && !(i.coursework && utcToZoned(i.endsAt, tz).time === '00:00') && (isMultiDay(i) ? `until ${formatDateTime(i.endsAt, tz)}` : `until ${formatTime(i.endsAt, tz)}`), i.location].filter(Boolean).join(', ')}
+                        : [i.endsAt && !(i.coursework && utcToZoned(i.endsAt, tz).time === '00:00') && (isAllDay(i.startsAt, i.endsAt, tz) ? `until ${formatDateTime(i.endsAt, tz)}` : `until ${formatTime(i.endsAt, tz)}`), i.location].filter(Boolean).join(', ')}
                     </span>
                   </span>
                 </button>

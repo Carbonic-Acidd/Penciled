@@ -8,7 +8,7 @@ import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 
 /** Upload a syllabus PDF to the class's private folder, then have the server read it into the review list. */
-export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: string; hasFile?: boolean; onUploaded: () => void }) {
+export function SyllabusUpload({ classId, current, onUploaded }: { classId: string; current?: string | null; onUploaded: () => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -25,7 +25,9 @@ export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: stri
       const path = `${data.user!.id}/${classId}/${file.name.replace(/[^\w.-]+/g, '_')}`;
       const up = await supabase.storage.from('syllabi').upload(path, file, { upsert: true, contentType: 'application/pdf' });
       if (up.error) throw up.error;
-      await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
+      const saved = await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
+      if (saved.error) throw saved.error;
+      if (current && current !== path) await supabase.storage.from('syllabi').remove([current]);
       onUploaded();
       setMessage('Reading the syllabus…');
       const r = await api<SyllabusResult>('/api/syllabus', { classId, path });
@@ -43,7 +45,7 @@ export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: stri
     <div className="syllabus-upload">
       <label className="btn small file-button">
         <Icon name="up" size={16} />
-        {hasFile ? 'Replace syllabus' : 'Upload syllabus'}
+        {current ? 'Replace syllabus' : 'Upload syllabus'}
         <input type="file" className="sr-only" accept="application/pdf" disabled={busy} onChange={upload} />
       </label>
       {message && (
