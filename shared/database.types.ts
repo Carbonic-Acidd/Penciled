@@ -173,14 +173,14 @@ isOneToOne: false
                   ]
                 },"quick_add_batches": {
                   Row: {
-                    "created_at": string,"id": string,"request_id": string | null,"result": Json | null,"user_id": string
+                    "created_at": string,"id": string,"request_id": string | null,"result": Json | null,"started_at": string | null,"undone_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"request_id"?: string | null,"result"?: Json | null,"user_id"?: string
+                    "created_at"?: string,"id"?: string,"request_id"?: string | null,"result"?: Json | null,"started_at"?: string | null,"undone_at"?: string | null,"user_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"request_id"?: string | null,"result"?: Json | null,"user_id"?: string
+                    "created_at"?: string,"id"?: string,"request_id"?: string | null,"result"?: Json | null,"started_at"?: string | null,"undone_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     

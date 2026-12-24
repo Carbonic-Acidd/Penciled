@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { QUICK_ADD_BATCH_TTL_MS, quickAddResultSchema, type QuickAddResult } from '../../../shared/quick-add';
-import { undoChanges } from '../../../shared/quick-add-undo';
+import { QUICK_ADD_UNDO_MS, quickAddResultSchema, type QuickAddResult } from '../../../shared/quick-add';
+import { unchangedSince, undoChanges } from '../../../shared/quick-add-undo';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
@@ -36,14 +36,45 @@ function Squig({ size }: { size: number }) {
   return <svg className="squig" width={size} height={size} viewBox="0 0 30 30" aria-hidden><path d="M4 18c3-1 4-8 8-8s3 9 7 9 4-7 7-8" /></svg>;
 }
 
-/** The visible add button (the phone's + or the laptop sidebar's), where a new item's stroke starts. */
-async function loadBatch(id: string): Promise<QuickAddResult | null> {
-  const since = new Date(Date.now() - QUICK_ADD_BATCH_TTL_MS).toISOString();
-  const { data } = await supabase.from('quick_add_batches').select('result').eq('id', id).gte('created_at', since).maybeSingle();
+type Batch = { kind: 'found'; result: QuickAddResult } | { kind: 'gone' } | { kind: 'unreachable' };
+
+const NOT_A_UUID = '22P02';
+
+async function loadBatch(id: string): Promise<Batch> {
+  const since = new Date(Date.now() - QUICK_ADD_UNDO_MS).toISOString();
+  const { data, error } = await supabase.from('quick_add_batches').select('result').eq('id', id).gte('created_at', since).is('undone_at', null).maybeSingle();
+  if (error && error.code !== NOT_A_UUID) return { kind: 'unreachable' };
   const parsed = quickAddResultSchema.safeParse(data?.result);
-  return parsed.success ? parsed.data : null;
+  return parsed.success ? { kind: 'found', result: parsed.data } : { kind: 'gone' };
 }
 
+const claimUndo = (id: string) => supabase.from('quick_add_batches').update({ undone_at: new Date().toISOString() }).eq('id', id).is('undone_at', null).select('id');
+const reopenUndo = (id: string) => supabase.from('quick_add_batches').update({ undone_at: null }).eq('id', id);
+
+async function takeBack(result: QuickAddResult): Promise<string> {
+  const { undoId, savedAt } = result;
+  if (undoId) {
+    const { data, error } = await claimUndo(undoId);
+    if (error) return error.message;
+    if (!data.length) return 'That was already undone.';
+  }
+  const reopen = async (message: string) => {
+    if (undoId) await reopenUndo(undoId);
+    return message;
+  };
+  const { undo, changed, error: checkError } = savedAt ? await unchangedSince(supabase, result.undo, savedAt) : { undo: result.undo, changed: 0, error: null };
+  if (checkError) return reopen(checkError.message);
+  const erasing = new Set(undo.flatMap((change) => (change.undo === 'delete' ? [change.id] : [])));
+  const restores = await Promise.all(result.items.filter((i) => i.action === 'add' && erasing.has(i.id)).map((i) => eraseItem(i.id)));
+  const error = await undoChanges(supabase, undo);
+  if (error) {
+    restores.forEach((restore) => restore());
+    return reopen(error.message);
+  }
+  return changed ? 'Undone, except what you changed since.' : '';
+}
+
+/** The visible add button (the phone's + or the laptop sidebar's), where a new item's stroke starts. */
 const addButton = () => [...document.querySelectorAll('.fab, .add-anything .plus')].find((el) => el.getClientRects().length > 0) ?? null;
 
 /**
@@ -71,7 +102,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const long = details.length > 0 || assumptions.length > 0;
   const [error, setError] = useState('');
   // A sentence typed offline, waiting on the device to be sent: its toast says so, and its Undo takes it back.
-  const [queuedAdd, setQueued] = useState<Queued | null>(null);
+  const [queuedAdd, setQueued] = useState<(Queued & { sent: boolean }) | null>(null);
   // Only while it's still waiting: once sent (by whichever add sheet sends, the phone's + on a laptop too) it leaves.
   const outbox = useOutbox();
   const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
@@ -183,26 +214,44 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const undoLink = params.get('undo');
   useEffect(() => {
     if (variant !== 'fab' || !undoLink) return;
-    const rest = new URLSearchParams(location.search);
-    rest.delete('undo');
-    const query = rest.toString();
-    navigate(`${location.pathname}${query ? `?${query}` : ''}`, true);
-    void loadBatch(undoLink).then((r) => {
-      if (!r) return setMessage('That quick add can’t be undone anymore.');
-      setColor(r.color ?? '');
-      setResult(r);
+    let current = true;
+    const load = () => void loadBatch(undoLink).then((batch) => {
+      if (!current) return;
+      if (batch.kind === 'unreachable') return setMessage('Couldn’t reach Penciled to undo that yet. Undo shows here once you’re back online.');
+      const rest = new URLSearchParams(location.search);
+      rest.delete('undo');
+      const query = rest.toString();
+      navigate(`${location.pathname}${query ? `?${query}` : ''}`, true);
+      if (batch.kind === 'gone') return setMessage('That quick add can’t be undone anymore.');
+      setColor(batch.result.color ?? '');
+      setMessage('');
+      setResult(batch.result);
     });
+    load();
+    const off = onBackOnline(load);
+    return () => {
+      current = false;
+      off();
+    };
   }, [variant, undoLink]);
 
   async function wait(sentence: string, typedAt?: Date, requestId?: string) {
     setPending('');
     setResult(null);
-    setQueued(await enqueue(sentence, typedAt, requestId));
+    setQueued({ ...(await enqueue(sentence, typedAt, requestId)), sent: requestId !== undefined });
   }
 
-  function unqueue() {
-    if (queued) void dequeue(queued.id);
+  async function unqueue() {
+    if (!queued) return;
+    const { id, sent } = queued;
     setQueued(null);
+    await dequeue(id);
+    if (!sent) return;
+    const { data, error } = await supabase.from('quick_add_batches').select('result').eq('request_id', id).maybeSingle();
+    if (!error && !data) return;
+    const parsed = quickAddResultSchema.safeParse(data?.result);
+    setMessage(parsed.success ? await takeBack(parsed.data) : 'It may have gone in already. Check the calendar.');
+    notifyDataChanged();
   }
 
   async function add(sentence: string) {
@@ -248,15 +297,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   async function undo() {
     if (!result?.undo) return;
-    const added = items.filter((i) => i.action === 'add');
-    if (added.length) setResult(null);
-    const restores = await Promise.all(added.map((i) => eraseItem(i.id)));
-    const error = await undoChanges(supabase, result.undo);
-    if (error) restores.forEach((restore) => restore());
-    else if (result.undoId) await supabase.from('quick_add_batches').delete().eq('id', result.undoId);
+    const taken = result;
     setResult(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
-    setMessage(error ? error.message : '');
+    setMessage(await takeBack(taken));
     notifyDataChanged();
   }
 
@@ -393,7 +437,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         </Modal>
       )}
       {queued && (
-        <Toast onClose={() => setQueued(null)} undo={unqueue}>
+        <Toast onClose={() => setQueued(null)} undo={() => void unqueue()}>
           <span className="added">
             <span>Waiting to add “{queued.text}”<span className="muted"><br />It goes in once you’re back online.</span></span>
           </span>

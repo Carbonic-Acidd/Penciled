@@ -124,6 +124,7 @@ export type QuickAddResult = QuickAddItem & {
   details: string[];
   assumptions: string[];
   undoId?: string;
+  savedAt?: string;
 };
 
 export type QuickAddItem = {
@@ -214,7 +215,8 @@ export const quickAddPlanSchema = z.object({
 });
 export type GeminiPlan = z.infer<typeof quickAddPlanSchema>;
 
-export const QUICK_ADD_BATCH_TTL_MS = 86_400_000;
+export const QUICK_ADD_UNDO_MS = 86_400_000;
+export const QUICK_ADD_BATCH_KEEP_MS = 7 * 86_400_000;
 
 const itemTableSchema = z.enum(['events', 'coursework']);
 const completionRowSchema = z.object({ class_id: z.string().nullable(), event_id: z.string().nullable(), occurrence_date: z.string(), occurrence_time: z.string().nullable() });
@@ -255,4 +257,5 @@ export const quickAddResultSchema = quickAddItemSchema.extend({
   details: z.array(z.string()),
   assumptions: z.array(z.string()),
   undoId: z.string().optional(),
+  savedAt: z.string().optional(),
 }) satisfies z.ZodType<QuickAddResult>;

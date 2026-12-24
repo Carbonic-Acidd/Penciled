@@ -68,3 +68,20 @@ export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: str
     chunks(added[table]).map((ids) => () => owned(db.from(table).delete().in('id', ids).eq('source', 'quick_add').eq('is_edited', false), userId))));
   return set ?? unmarked ?? remarked ?? removed;
 }
+
+const EDIT_SLACK_MS = 5_000;
+const undoesRow = (change: QuickAddUndo): change is Extract<QuickAddUndo, { table: ItemTable }> => change.undo === 'set' || change.undo === 'delete';
+
+export async function unchangedSince(db: Client, undo: QuickAddUndo[], savedAt: string): Promise<{ undo: QuickAddUndo[]; changed: number; error: Failure }> {
+  const after = new Date(new Date(savedAt).getTime() + EDIT_SLACK_MS).toISOString();
+  const ids: Record<ItemTable, Set<string>> = { events: new Set(), coursework: new Set() };
+  for (const change of undo) if (undoesRow(change)) ids[change.table].add(change.id);
+  const changed = new Set<string>();
+  const error = await inParallel((['events', 'coursework'] as const).flatMap((table) => chunks([...ids[table]]).map((list) => async () => {
+    const { data, error } = await db.from(table).select('id').in('id', list).gt('updated_at', after);
+    for (const row of data ?? []) changed.add(`${table}:${row.id}`);
+    return { error };
+  })));
+  const kept = undo.filter((change) => !(undoesRow(change) && changed.has(`${change.table}:${change.id}`)));
+  return { undo: kept, changed: undo.length - kept.length, error };
+}

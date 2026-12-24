@@ -129,7 +129,7 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     expect(result.summary).toBe('Added 12 events');
     expect(result.details).toHaveLength(3);
     expect(result.details[2]).toBe('+10 more');
-    expect(send).toHaveBeenCalledWith(DEV_USER_ID, { title: 'Added 12 events', body: result.details.join('\n'), url: result.url });
+    expect(send).toHaveBeenCalledWith(DEV_USER_ID, { title: 'Added 12 events', body: result.details.join('\n'), url: `/?view=day&date=${result.date}&undo=${result.undoId}` });
     expect(await undoChanges(await signIn('dev@penciled.local'), result.undo)).toBeNull();
     expect(await recitals()).toEqual([]);
   });

@@ -3,7 +3,7 @@ import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
-import { claimRequest, releaseClaim, saveBatch } from './batches.js';
+import { claimRequest, releaseClaim, saveBatch, startClaim } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
 import { readPlan } from './parse-gemini.js';
@@ -124,7 +124,7 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
   const claimed = claim?.id ?? null;
   let result: QuickAddResult;
   try {
-    result = await run(db, userId, text, now);
+    result = await run(db, userId, text, now, claimed);
   } catch (e) {
     if (claimed) await releaseClaim(db, userId, claimed);
     throw e;
@@ -138,8 +138,9 @@ export function pushUrl(result: QuickAddResult): string {
   return result.undoId ? `/?view=day&date=${result.date}&undo=${result.undoId}` : result.url;
 }
 
-async function run(db: Db, userId: string, text: string, now: Date): Promise<QuickAddResult> {
+async function run(db: Db, userId: string, text: string, now: Date, claimed: string | null): Promise<QuickAddResult> {
   const { snap, plans, summary, details, assumptions } = await planSentence(db, userId, text, now, false);
+  if (claimed) await startClaim(db, userId, claimed);
   const { items, undo } = await execute(db, userId, plans, snap);
   const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
     ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };
