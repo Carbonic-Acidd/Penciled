@@ -291,7 +291,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
   });
 
   const many = (count: number) => () => Array.from({ length: count }, (_, n): PlanAction => ({
-    op: 'add_event', title: `ZQ block ${n + 1}`, date: '2027-01-14', time: `${String(n % 24).padStart(2, '0')}:00`,
+    op: 'add_event', said: 'fill my thursday with a hundred blocks', title: `ZQ block ${n + 1}`, date: '2027-01-14', time: `${String(n % 24).padStart(2, '0')}:00`,
   }));
 
   it('adds a hundred events with one short summary, and Undo removes them all', async () => {

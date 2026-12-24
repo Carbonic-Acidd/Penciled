@@ -11,7 +11,7 @@ vi.mock('../../server/gemini', () => ({ geminiEnabled: () => true, geminiJson: a
 const TZ = 'America/New_York';
 const now = zonedToUtc('2026-12-15', '12:00', TZ); // a Tuesday
 const reply = (title: string, location: string | null) =>
-  ({ reading: 'Add a party.', assumptions: [], actions: [{ op: 'add_event', said: null, title, date: '2026-12-18', time: '20:00', location }] });
+  ({ reading: 'Add a party.', assumptions: [], actions: [{ op: 'add_event', said: 'Party at nathans house friday 8pm', title, date: '2026-12-18', time: '20:00', location }] });
 
 describe.skipIf(!supabaseUp)('quick add keeps the place out of the title', () => {
   const service = supabaseUp ? createServiceClient() : null!;

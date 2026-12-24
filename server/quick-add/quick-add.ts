@@ -63,10 +63,16 @@ function mergePlans(plans: QuickAddPlan[]): QuickAddPlan[] {
   plans.forEach((plan, i) => {
     let key = `add:${i}`;
     if (plan.action === 'done' || plan.action === 'undone') key = `${plan.action}:${plan.type}:${plan.id}:${plan.date}`;
-    else if (plan.action === 'move' || plan.action === 'update') key = `${plan.action}:${plan.type}:${plan.id}:${JSON.stringify(plan.set)}`;
+    else if (plan.action === 'move' || plan.action === 'update') key = `edit:${plan.type}:${plan.id}`;
     const same = merged.get(key);
     if (!same) {
       merged.set(key, plan);
+      return;
+    }
+    if (same.action === 'move' || same.action === 'update') {
+      if (plan.action !== 'move' && plan.action !== 'update') return;
+      const set = { ...same.set, ...plan.set };
+      merged.set(key, { ...plan, action: set.starts_at || set.due_at ? 'move' : 'update', set, before: { ...plan.before, ...same.before } });
       return;
     }
     if ((same.action !== 'done' && same.action !== 'undone') || (plan.action !== 'done' && plan.action !== 'undone')) return;
@@ -114,7 +120,7 @@ export async function quickAddTest(userId: string): Promise<QuickAddTestResult> 
 export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true } = {}): Promise<QuickAddResult> {
   const { snap, plans, summary, details, assumptions } = await planSentence(db, userId, text, now, false);
   const { items, undo } = await execute(db, userId, plans, snap);
-  const first: QuickAddItem = items.find((i) => i.action === 'add' || i.action === 'done')
+  const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
     ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };
   const result: QuickAddResult = { ...first, summary, items, undo, details, assumptions };
   if (push) await getPushSender().send(userId, { title: summary, body: details.join('\n'), url: result.url });

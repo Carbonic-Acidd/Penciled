@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { QUICK_ADD_KINDS, QUICK_ADD_OPS, quickAddPlanSchema, stripTrigger, type GeminiPlan, type PlanAction, type PlanTarget } from '../../shared/quick-add.js';
+import { daysBetween } from '../../shared/time.js';
 import { geminiJson } from '../gemini.js';
 import { inView, renderSnapshot, type Snapshot } from './context.js';
 
@@ -177,10 +178,16 @@ const isRealDate = (date: string) => {
 };
 const isRealTime = (time: string) => Number(time.slice(0, 2)) < 24 && Number(time.slice(3)) < 60;
 
-function isPossible(a: PlanAction): boolean {
+const YEAR = 366;
+const LONGEST_EVENT = 14 * 24 * 60;
+
+function isPossible(a: PlanAction, today: string): boolean {
   const dates = [a.date, a.repeatUntil, a.toDate, a.target?.from, a.target?.to];
   const times = [a.time, a.toTime, a.target?.time];
-  return dates.every((d) => !d || isRealDate(d)) && times.every((t) => !t || isRealTime(t));
+  if (!dates.every((d) => !d || isRealDate(d)) || !times.every((t) => !t || isRealTime(t))) return false;
+  const near = dates.every((d) => !d || Math.abs(daysBetween(today, d)) <= YEAR);
+  const repeatEnds = !a.repeatUntil || daysBetween(a.date ?? today, a.repeatUntil) <= YEAR;
+  return near && repeatEnds && (a.durationMinutes ?? 0) <= LONGEST_EVENT;
 }
 
 const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -195,7 +202,7 @@ export async function readPlan(text: string, snap: Snapshot): Promise<GeminiPlan
   });
   if (!raw) return null;
   const parsed = replySchema.safeParse(raw);
-  if (!parsed.success || !parsed.data.actions.every(isPossible)) {
+  if (!parsed.success || !parsed.data.actions.every((a) => isPossible(a, snap.today))) {
     console.error('[gemini] quick-add plan was not usable; using the rule parser', parsed.error?.issues ?? 'impossible date or time');
     return null;
   }
@@ -219,5 +226,11 @@ export async function readPlan(text: string, snap: Snapshot): Promise<GeminiPlan
       ...(target ? { target: { ...target, ids, ...(lost && (kept ?? action.title) ? { words: kept ?? action.title } : {}) } } : {}),
     };
   };
-  return { ...parsed.data, actions: parsed.data.actions.map(checked) };
+  const asked = (a: PlanAction) => {
+    const words = wordsOf(a.said ?? '');
+    return words.filter((w) => typed.has(w)).length * 2 >= words.length && words.length > 0;
+  };
+  const actions = parsed.data.actions.filter(asked);
+  if (!actions.length) return null;
+  return { ...parsed.data, actions: actions.map(checked) };
 }

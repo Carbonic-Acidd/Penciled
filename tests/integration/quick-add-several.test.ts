@@ -82,6 +82,37 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     expect(await recitals()).toEqual([]);
   });
 
+  it('an old cached app gets a done item up top when an add comes first, so it never shows “Added Added …”', async () => {
+    const monday = addDays(sunday, 1);
+    const tuesday = addDays(sunday, 2);
+    const result = await quickAdd(service, DEV_USER_ID, `add ${TITLE} ${weekday(tuesday)} at 3pm and cancel diff eq ${weekday(monday)}`, { push: false });
+    expect(result.items.map((i) => i.action)).toEqual(['add', 'done']);
+    expect(result).toMatchObject({ action: 'done', id: deq, date: monday });
+    expect(await undoChanges(await signIn('dev@penciled.local'), result.undo)).toBeNull();
+  });
+
+  it('two edits of the same item become one change', async () => {
+    const monday = addDays(sunday, 1);
+    const added = await quickAdd(service, DEV_USER_ID, `add ${TITLE} ${weekday(monday)} at 3pm`, { push: false });
+    vi.mocked(geminiEnabled).mockReturnValue(true);
+    const ref = (await loadSnapshot(service, DEV_USER_ID, new Date())).events.find((e) => e.id === added.id)!.ref;
+    vi.mocked(geminiJson).mockResolvedValue({
+      reading: 'Rename the recital and put it in Snell.',
+      assumptions: [],
+      actions: [
+        { op: 'update', said: 'call the recital the zylophone recital finale', target: { type: 'event', ids: [ref] }, title: `${TITLE} finale` },
+        { op: 'update', said: 'its at snell', target: { type: 'event', ids: [ref] }, location: 'Snell Library' },
+      ],
+    });
+    const result = await quickAdd(service, DEV_USER_ID, 'call the recital the zylophone recital finale, its at snell', { push: false });
+    expect(result.items).toHaveLength(1);
+    const { data } = await service.from('events').select('title, location').eq('id', added.id).single();
+    expect(data).toEqual({ title: `${TITLE} finale`, location: 'Snell Library' });
+    expect(await undoChanges(await signIn('dev@penciled.local'), result.undo)).toBeNull();
+    const { data: back } = await service.from('events').select('title, location').eq('id', added.id).single();
+    expect(back).toEqual({ title: TITLE, location: null });
+  });
+
   it('one part it can’t do refuses the whole sentence, naming that part, and writes nothing', async () => {
     const monday = addDays(sunday, 1);
     const err = await quickAdd(service, DEV_USER_ID, `cancel diff eq ${weekday(monday)} and finished my zylophonics essay 99`, { push: false }).catch((e: unknown) => e);
