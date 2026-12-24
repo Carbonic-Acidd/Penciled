@@ -1,12 +1,13 @@
-import type { QuickAddDonePlan, QuickAddParse } from '../../shared/quick-add.js';
+import { MAX_SPAN_DAYS, type QuickAddDonePlan, type QuickAddParse } from '../../shared/quick-add.js';
 import { classOccurrences, eventOccurrences, type Occurrence, type RecurringClass, type RecurringEvent } from '../../shared/recurrence.js';
 import { replacesMeeting } from '../../shared/replace-class.js';
-import { addDays, utcToZoned, zonedToUtc } from '../../shared/time.js';
+import { addDays, dateRange, daysBetween, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { Db } from '../supabase.js';
 import { GENERIC_EVENT_WORDS, isTypo, matchTitle, NEUTRAL_WORDS, STOP_WORDS, SUBJECT_WORDS, tokens, WEAK_WORDS, wordSimilarity } from './fuzzy.js';
 import { classMatchScore, rankClasses, withoutClassNumbers } from './match-class.js';
 import { dateReadings, detectKind, isEmptyDoneTitle, normalizeWords, parseRule } from './parse-rule.js';
+import type { DateSpan } from './span.js';
 
 export type CurrentClass = RecurringClass & { name: string };
 export type DoneCoursework = { id: string; title: string; kind: string; class_id: string; due_at: string; is_completed: boolean; duration_minutes?: number | null };
@@ -26,6 +27,7 @@ export type DoneInput = {
   allClasses?: CurrentClass[];
   /** The sentence fits two classes equally ("cs" for CS 2500 and CS 3500): neither is preferred. */
   classTie?: boolean;
+  span?: DateSpan | null;
   /** Days the sentence could mean, likeliest first; empty when no day was named. */
   dates: string[];
   coursework: DoneCoursework[];
@@ -81,8 +83,8 @@ export function chooseDone(input: DoneInput): Candidate {
   const dateBonus = (date: string) => (!dates.length ? 0 : date === dates[0] ? 3 : dates.includes(date) ? 1.5 : 0);
   const isDone = (id: string, date: string) => input.completions.some((x) => (x.class_id ?? x.event_id) === id && x.occurrence_date === date);
   // A meeting an exam or quiz took the place of isn't on the calendar, so there's nothing to cancel.
-  const takenBy = (cls: RecurringClass, o: Occurrence) => input.coursework.find((cw) => replacesMeeting({ ...cw, duration_minutes: cw.duration_minutes ?? null }, cls.id, o));
-  const meetingsOn = (cls: RecurringClass, date: string) => classOccurrences(cls, date, date, tz).filter((o) => !takenBy(cls, o));
+  const takenBy = (cls: RecurringClass, o: Occurrence) => takenByWork(input, cls, o);
+  const meetingsOn = (cls: RecurringClass, date: string) => openMeetings(input, cls, date);
   const meetingDone = (id: string, date: string, time: string) =>
     input.completions.some((x) => x.class_id === id && x.occurrence_date === date && !!x.occurrence_time && x.occurrence_time.slice(0, 5) === time);
   // Words that name the class ("statics", "diff eq", "3500") aren't expected in a coursework or event title.
@@ -175,7 +177,7 @@ export function chooseDone(input: DoneInput): Candidate {
     };
     if (dates.length) {
       // The likeliest day's meetings are all exams or quizzes: say so (below) rather than pick the same day another week.
-      const taken = classOccurrences(cls, dates[0], dates[0], tz).length > 0 && !meetingsOn(cls, dates[0]).length;
+      const taken = !input.span && classOccurrences(cls, dates[0], dates[0], tz).length > 0 && !meetingsOn(cls, dates[0]).length;
       for (const date of taken ? [] : dates) {
         const o = meetingsOn(cls, date)[0];
         if (o) add(o, dateBonus(date), true);
@@ -249,12 +251,12 @@ export function chooseDone(input: DoneInput): Candidate {
 
   // The class was clearly meant but doesn't meet on the day said: say so rather than "couldn't find".
   const cls = classes[0];
-  const exam = cls && dates.length && (session || kind === 'event') ? classOccurrences(cls, dates[0], dates[0], tz).map((o) => takenBy(cls, o)).find(Boolean) : undefined;
+  const exam = cls && dates.length && !input.span && (session || kind === 'event') ? classOccurrences(cls, dates[0], dates[0], tz).map((o) => takenBy(cls, o)).find(Boolean) : undefined;
   if (exam) throw new HttpError(422, `${shortName(cls.name)} has ${exam.title} in place of class on ${dayLabel(dates[0])}, so nothing was marked done.`);
   if (cls && dates.length && (session || kind === 'event')) {
-    throw new HttpError(422, `${shortName(cls.name)} doesn’t meet on ${dayLabel(dates[0])}, so nothing was marked done.`);
+    throw new HttpError(422, `${shortName(cls.name)} doesn’t meet ${input.span ? spanLabel(input.span) : `on ${dayLabel(dates[0])}`}, so nothing was marked done.`);
   }
-  if (notThatDay.length) throw new HttpError(422, `${notThatDay[0]} isn’t on ${dayLabel(dates[0])}, so nothing was marked done.`);
+  if (notThatDay.length) throw new HttpError(422, `${notThatDay[0]} isn’t on ${input.span ? spanLabel(input.span) : dayLabel(dates[0])}, so nothing was marked done.`);
   if (isEmptyDoneTitle(parsed.title)) throw new HttpError(422, 'Say what to mark done, e.g. “cancel diff eq Monday”.');
   throw new HttpError(422, `Couldn’t find ${parsed.title} to mark done.`);
 }
@@ -269,6 +271,7 @@ export function prepareDone(
   text: string, parsed: QuickAddParse, rule: QuickAddParse, everyClass: CurrentClass[], tz: string, now: Date,
 ): Omit<DoneInput, 'coursework' | 'events' | 'completions'> {
   const today = utcToZoned(now, tz).date;
+  const span = parsed.date && parsed.until && parsed.until >= parsed.date ? { from: parsed.date, to: parsed.until } : null;
   const current = rankClasses(text, everyClass.filter((c) => c.end_date >= today));
   const ranked = current.length ? current : rankClasses(text, everyClass);
   // Equal best scores ("cs" for CS 2500 and CS 3500) keep both, unpreferred.
@@ -283,11 +286,11 @@ export function prepareDone(
     text = plain;
   }
   const readings = dateReadings(text, now, tz);
-  const dates = parsed.date && !readings.includes(parsed.date) ? [parsed.date, ...readings] : readings;
+  const dates = span ? dateRange(span.from, span.to) : parsed.date && !readings.includes(parsed.date) ? [parsed.date, ...readings] : readings;
   const named = [everyClass.find((c) => c.id === parsed.classId), ...best];
   const classes = named.filter((c, i): c is CurrentClass => !!c && named.findIndex((x) => x?.id === c.id) === i);
   const classTie = best.length > 1 && !parsed.classId;
-  return { parsed, text, altTitle: sameParse ? undefined : rule.title, classes, classTie, allClasses: everyClass, dates, tz, today, now };
+  return { parsed, text, altTitle: sameParse ? undefined : rule.title, classes, classTie, allClasses: everyClass, dates, span, tz, today, now };
 }
 
 /** How far ahead an undated sentence looks for a one-off event. */
@@ -306,7 +309,7 @@ export async function findDone(
   db: Db,
   userId: string,
   args: Omit<DoneInput, 'coursework' | 'events' | 'completions'>,
-): Promise<Candidate> {
+): Promise<Candidate[]> {
   const { dates, today, tz } = args;
   const sorted = [...dates].sort();
   const from = sorted[0] ?? addDays(today, -7);
@@ -321,5 +324,81 @@ export async function findDone(
     db.from('occurrence_completions').select('class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId).gte('occurrence_date', from).lte('occurrence_date', to),
   ]);
   for (const r of [coursework, events, completions]) if (r.error) throw r.error;
-  return chooseDone({ ...args, coursework: coursework.data ?? [], events: events.data ?? [], completions: completions.data ?? [] });
+  return chooseMany({ ...args, coursework: coursework.data ?? [], events: events.data ?? [], completions: completions.data ?? [] });
+}
+
+const takenByWork = (input: DoneInput, cls: RecurringClass, o: Occurrence) =>
+  input.coursework.find((cw) => replacesMeeting({ ...cw, duration_minutes: cw.duration_minutes ?? null }, cls.id, o));
+const openMeetings = (input: DoneInput, cls: RecurringClass, date: string) =>
+  classOccurrences(cls, date, date, input.tz).filter((o) => !takenByWork(input, cls, o));
+
+const shortDay = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+
+export function spanLabel({ from, to }: DateSpan): string {
+  if (from === to) return `on ${dayLabel(from)}`;
+  const end = from.slice(0, 7) === to.slice(0, 7) ? String(Number(to.slice(8))) : shortDay(to);
+  return `${shortDay(from)}–${end}`;
+}
+
+const VAGUE_WORDS = new Set(['all', 'every', 'whole', 'entire', 'any', 'today', 'tomorrow', 'week']);
+
+export function chooseMany(input: DoneInput): Candidate[] {
+  const { parsed } = input;
+  const said = [parsed.title, input.altTitle ?? ''].flatMap(tokens);
+  const vague = said.every((w) => STOP_WORDS.has(w) || WEAK_WORDS.has(w) || VAGUE_WORDS.has(w) || isSessionWord(w));
+  const span = input.span ?? (parsed.every && input.dates.length ? { from: input.dates[0], to: input.dates[0] } : null);
+  if (parsed.every && !span) throw new HttpError(422, 'Say which days, e.g. “cancel all my classes this week”, so nothing was marked done.');
+  if (daysBetween(span?.from ?? input.today, span?.to ?? input.today) >= MAX_SPAN_DAYS) {
+    throw new HttpError(422, `That’s more than ${MAX_SPAN_DAYS} days at once, so nothing was marked done. Say a shorter stretch.`);
+  }
+  if (parsed.every && !input.classes.length && vague && span) return everyClass({ ...input, span }, span);
+  if (!span) return [chooseDone(input)];
+  return spread({ ...input, span }, chooseDone({ ...input, span }), span);
+}
+
+function stillAhead(input: DoneInput, o: Occurrence): boolean {
+  return PAST.test(input.text) || o.endsAt > input.now;
+}
+
+function classMeetings(input: DoneInput, cls: CurrentClass, span: DateSpan): { held: number; open: Candidate[] } {
+  const isDone = (date: string, time: string) =>
+    input.completions.some((x) => x.class_id === cls.id && x.occurrence_date === date && !!x.occurrence_time && x.occurrence_time.slice(0, 5) === time);
+  let held = 0;
+  const open: Candidate[] = [];
+  for (const date of dateRange(span.from, span.to)) {
+    const meetings = openMeetings(input, cls, date).filter((o) => stillAhead(input, o));
+    held += meetings.length;
+    const left = meetings.filter((o) => !isDone(date, o.time!));
+    if (left.length) {
+      open.push({ type: 'class', id: cls.id, title: cls.name, date, startsAt: left[0].startsAt.toISOString(), perOccurrence: true, times: left.map((o) => o.time!), done: false, score: 0, full: true });
+    }
+  }
+  return { held, open };
+}
+
+function spread(input: DoneInput, pick: Candidate, span: DateSpan): Candidate[] {
+  const when = spanLabel(span);
+  if (pick.type === 'class') {
+    const cls = [...input.classes, ...(input.allClasses ?? [])].find((c) => c.id === pick.id)!;
+    const { held, open } = classMeetings(input, cls, span);
+    if (!held) throw new HttpError(422, `${shortName(cls.name)} has no classes left ${when}, so nothing was marked done.`);
+    if (!open.length) throw new HttpError(409, `${shortName(cls.name)} is already done ${when}.`);
+    return open;
+  }
+  const event = pick.type === 'event' ? input.events.find((e) => e.id === pick.id) : undefined;
+  if (!event || event.repeat !== 'weekly') return [pick];
+  const held = eventOccurrences(event, span.from, span.to, input.tz).filter((o) => o.date >= span.from && o.date <= span.to && stillAhead(input, o));
+  const open = held.filter((o) => !input.completions.some((x) => x.event_id === event.id && x.occurrence_date === o.date));
+  if (!held.length) throw new HttpError(422, `${event.title} has nothing left ${when}, so nothing was marked done.`);
+  if (!open.length) throw new HttpError(409, `${event.title} is already done ${when}.`);
+  return open.map((o) => ({ type: 'event', id: event.id, title: event.title, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: true, done: false, score: 0 }));
+}
+
+function everyClass(input: DoneInput, span: DateSpan): Candidate[] {
+  const when = spanLabel(span);
+  const meeting = (input.allClasses ?? []).filter((c) => c.start_date <= span.to && c.end_date >= span.from).map((c) => classMeetings(input, c, span));
+  const open = meeting.flatMap((m) => m.open).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  if (!meeting.some((m) => m.held)) throw new HttpError(422, `No classes meet ${when}, so nothing was marked done.`);
+  if (!open.length) throw new HttpError(409, `Your classes are already done ${when}.`);
+  return open;
 }

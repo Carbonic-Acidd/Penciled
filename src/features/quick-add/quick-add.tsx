@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { QuickAddResult } from '../../../shared/quick-add';
+import { undoItems } from '../../../shared/quick-add-undo';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
@@ -41,7 +42,7 @@ const addButton = () => [...document.querySelectorAll('.fab, .add-anything .plus
 /**
  * The one way to add: a sheet with a sentence field (typed or spoken) and links to the manual forms.
  * "fab" is the phone's floating button; "sidebar" is the laptop's button, which also answers the N key.
- * One sentence → one item, written immediately, with an Undo toast.
+ * One sentence → everything it asks for (one item, several, or every day of a stretch), written immediately, with one Undo.
  */
 export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sidebar'; hidden?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -193,11 +194,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     try {
       const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
       notifyDataChanged();
-      if (r.action === 'add' && onCalendar) {
+      const added = (r.items ?? [r]).find((i) => i.action === 'add');
+      if (added && onCalendar) {
         // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.
         const view = new URLSearchParams(location.search).get('view') ?? 'month';
-        if (new URLSearchParams(location.search).get('date') !== r.date) navigate(`/?view=${view}&date=${r.date}`);
-        await landItem(r.id, addButton, () => setPending(''));
+        if (new URLSearchParams(location.search).get('date') !== added.date) navigate(`/?view=${view}&date=${added.date}`);
+        await landItem(added.id, addButton, () => setPending(''));
       }
       setPending('');
       // From the server, not the page: the item may be hidden in a full month cell. No color → the base yellow.
@@ -215,20 +217,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   async function undo() {
     if (!result) return;
-    const table = result.type === 'event' ? 'events' : 'coursework';
-    // Undoing an add: the toast goes and an eraser rubs the new item off the calendar first.
-    if (result.action === 'add') setResult(null);
-    const restore = result.action === 'add' ? await eraseItem(result.id) : () => {};
-    // Done → revert the completion (per date for classes and weekly events); add → delete the new item.
-    const { error } = result.action === 'done'
-      ? result.perOccurrence
-        ? result.type === 'class'
-          // Only the meetings this quick add marked; one already done before stays done.
-          ? await supabase.from('occurrence_completions').delete().eq('class_id', result.id).eq('occurrence_date', result.date).in('occurrence_time', result.times ?? [])
-          : await supabase.from('occurrence_completions').delete().eq('event_id', result.id).eq('occurrence_date', result.date)
-        : await supabase.from(table).update({ is_completed: false, completed_at: null }).eq('id', result.id)
-      : await supabase.from(table).delete().eq('id', result.id).eq('source', 'quick_add').eq('is_edited', false);
-    if (error) restore();
+    const items = result.items ?? [result];
+    const added = items.filter((i) => i.action === 'add');
+    if (added.length) setResult(null);
+    const restores = await Promise.all(added.map((i) => eraseItem(i.id)));
+    const error = await undoItems(supabase, items);
+    if (error) restores.forEach((restore) => restore());
     setResult(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
     setMessage(error ? error.message : '');
@@ -388,7 +382,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                 <path className="mark" d="M9 15.5l4 4 8-9" />
               </svg>
               <span>
-              <button type="button" className="link" onClick={() => (navigate(result.url), close())}>{result.action === 'done' ? result.summary : `Added ${result.summary}`}</button>
+              <button type="button" className="link" onClick={() => (navigate(result.url), close())}>{result.action === 'done' || (result.items?.length ?? 1) > 1 ? result.summary : `Added ${result.summary}`}</button>
               {shownFilled.length > 0 && <span className="muted"><br />Filled in from past events: {shownFilled.join(', ')}</span>}
               </span>
             </span>
