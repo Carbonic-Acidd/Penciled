@@ -1,4 +1,5 @@
 import { SHOWN_DETAILS, type QuickAddPlan } from '../../shared/quick-add.js';
+import { daysBetween } from '../../shared/time.js';
 import { summarize } from './plan-add.js';
 import { shortName, spanLabel } from './plan-done.js';
 
@@ -60,7 +61,14 @@ function detailLines(plans: QuickAddPlan[], today: string, tz: string): string[]
     if (plan.action === 'done' || plan.action === 'undone') key = plan.perOccurrence ? `${plan.action}:${plan.type}:${plan.id}` : plan.action;
     subjects.set(key, [...(subjects.get(key) ?? []), plan]);
   });
-  const dayWord = (date: string) => summarize({ title: '', date }, today, tz) || 'today';
+  const dayList = (dates: string[]) => {
+    if (dates.every((d) => d >= today && daysBetween(today, d) <= 6)) return dates.map((d) => summarize({ title: '', date: d }, today, tz) || 'today').join(', ');
+    return dates.map((d, i) => {
+      const at = new Date(`${d}T12:00:00Z`);
+      const sameMonth = i > 0 && dates[i - 1].slice(0, 7) === d.slice(0, 7);
+      return at.toLocaleDateString('en-US', sameMonth ? { timeZone: 'UTC', day: 'numeric' } : { timeZone: 'UTC', month: 'short', day: 'numeric' });
+    }).join(', ');
+  };
   return [...subjects.values()].map((group) => {
     const [first] = group;
     if (first.action === 'add') return clip(`Added ${first.summary}`);
@@ -71,7 +79,7 @@ function detailLines(plans: QuickAddPlan[], today: string, tz: string): string[]
     const dates = [...new Set(toggled.map((p) => p.date))].sort();
     const count = group.reduce((sum, p) => sum + meetings(p), 0);
     const when = dates.length <= SHOWN_DETAILS
-      ? dates.map(dayWord).join(', ')
+      ? dayList(dates)
       : `${count} ${first.type === 'class' ? 'classes' : 'times'} ${spanLabel({ from: dates[0], to: dates[dates.length - 1] })}`;
     const tail = back ? ` ${when}` : `: ${when}`;
     return `${back}${clip(label(first), LINE - back.length - tail.length)}${tail}`;

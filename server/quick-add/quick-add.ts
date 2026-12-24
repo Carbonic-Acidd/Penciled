@@ -38,6 +38,7 @@ function resolveAll(asks: Ask[]): { plans: QuickAddPlan[]; skipped: HttpError[] 
     } catch (e) {
       if (!(e instanceof HttpError) || asks.length === 1) throw e;
       if (e.status === 409) skipped.push(e);
+      else if (e.message === UNCLEAR_MESSAGE && said) skipped.push(new HttpError(422, `Skipped “${said}”`));
       else throw new HttpError(e.status, said ? `“${said}”: ${e.message}` : e.message);
     }
   }
@@ -84,7 +85,7 @@ async function planSentence(db: Db, userId: string, text: string, now: Date, rul
   if (asks.length > MAX_REQUESTS) throw new HttpError(422, `That’s more than ${MAX_REQUESTS} things at once, so nothing was added. Send them in two goes.`);
   const { plans, skipped } = resolveAll(asks);
   const unique = mergePlans(plans);
-  if (!unique.length) throw skipped[0] ?? new HttpError(422, UNCLEAR_MESSAGE);
+  if (!unique.length) throw skipped.find((e) => e.status === 409) ?? new HttpError(422, UNCLEAR_MESSAGE);
   if (unique.length > MAX_CHANGES) throw new HttpError(422, `That’s more than ${MAX_CHANGES} changes at once, so nothing was changed. Send them in two goes.`);
   const { summary, details } = summarizeChanges(unique, snap.today, snap.tz);
   const assumptions = (reply?.assumptions ?? []).map((a) => clip(a.trim())).filter(Boolean).slice(0, MAX_ASSUMPTIONS);

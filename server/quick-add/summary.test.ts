@@ -62,6 +62,13 @@ describe('summarizeChanges', () => {
     fits(out);
   });
 
+  it('a list of days reads one way: weekdays this week, else dates with the month said once', () => {
+    const plans = [add('Gym'), add('Lunch'), done('MATH 2341 Diff Eq', '2026-12-23'), done('MATH 2341 Diff Eq', '2026-12-30'), done('MATH 2341 Diff Eq', '2027-01-04')];
+    expect(run(plans).details).toContain('MATH 2341: Dec 23, 30, Jan 4');
+    const soon = [add('Gym'), add('Lunch'), done('MATH 2341 Diff Eq', '2026-12-17'), done('MATH 2341 Diff Eq', '2026-12-21')];
+    expect(run(soon).details).toContain('MATH 2341: today, Mon');
+  });
+
   it('updates and coursework', () => {
     const plans = [work('HW 4'), work('HW 5'), work('HW 6'), edit('update', 'Capstone project: 50%')];
     expect(run(plans)).toEqual({ summary: 'Marked 3 items done, updated 1 event', details: ['Done: HW 4, HW 5, HW 6', 'Capstone project: 50%'] });
@@ -83,7 +90,7 @@ describe('summarizeChanges', () => {
 
   it('a weekly event done on several days', () => {
     const plans = ['2026-12-18', '2026-12-22', '2026-12-25'].map((d) => done('Club soccer', d, { type: 'event', times: undefined }));
-    expect(run(plans)).toEqual({ summary: 'Marked 3 events done', details: ['Club soccer: Fri, Tue, Dec 25'] });
+    expect(run(plans)).toEqual({ summary: 'Marked 3 events done', details: ['Club soccer: Dec 18, 22, 25'] });
   });
 
   it('long names are cut so every line fits a phone', () => {

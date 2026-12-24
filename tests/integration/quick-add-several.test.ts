@@ -161,6 +161,23 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     expect(recital).toEqual({ title: TITLE, duration_minutes: 90, location: 'Snell Library' });
   });
 
+  it('a part Gemini can’t do is skipped and named, and the rest still happens', async () => {
+    vi.mocked(geminiEnabled).mockReturnValue(true);
+    const monday = addDays(sunday, 1);
+    vi.mocked(geminiJson).mockResolvedValue({
+      reading: 'Cancel diff eq Monday; the rest is not a calendar request.',
+      assumptions: [],
+      actions: [
+        { op: 'mark_done', said: 'cancel diff eq monday', target: { type: 'class', ids: [await refOf()], from: monday, to: monday, all: true } },
+        { op: 'unclear', said: 'order me a pizza', reason: 'not a calendar change' },
+      ],
+    });
+    const result = await quickAdd(service, DEV_USER_ID, 'cancel diff eq monday and order me a pizza', { push: false });
+    expect(result.items.map((i) => [i.action, i.date])).toEqual([['done', monday]]);
+    expect(result.details).toEqual(['Skipped “order me a pizza”']);
+    expect(await completions()).toEqual([{ occurrence_date: monday, occurrence_time: '08:00:00' }]);
+  });
+
   it('a move alone answers an old cached app with nothing it could delete', async () => {
     const monday = addDays(sunday, 1);
     const added = await quickAdd(service, DEV_USER_ID, `add ${TITLE} ${weekday(monday)} at 3pm`, { push: false });
