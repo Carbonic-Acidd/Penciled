@@ -68,6 +68,8 @@ To run the app and check a change end to end, use the `verify` skill. New skills
 - Say what broadly changed for the app, not how. Never: update, changes, misc, wip, final, a bare ticket number.
 - If the work drifted from the branch name, rename it with `git branch -m` before opening the PR.
 - Commits use the same `<type>(<area>): ...` form.
+- A cloud session (Claude Code on the web) starts on a branch with a random name such as `claude/relaxed-fermi-ye9qko` and is told to push only there. Don't use that name: before the first push, `git branch -m` it to a name by these rules and push that branch. This is the user's standing permission to push it. If the push is refused, say so instead of opening the PR from the random name.
+- CI's Names workflow (`scripts/pr-names.mjs`) fails a PR whose branch or title breaks these rules.
 
 ## Pull requests
 
