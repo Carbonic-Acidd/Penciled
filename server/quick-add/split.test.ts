@@ -48,7 +48,7 @@ const SPLIT: [string, string[]][] = [
   ['done with statics hw, done with pset 7', ['done with statics hw', 'done with pset 7']],
   [
     'add a tue 1pm; add b tue 2pm; add c tue 3pm; add d tue 4pm; add e tue 5pm; add f tue 6pm',
-    ['add a tue 1pm', 'add b tue 2pm', 'add c tue 3pm', 'add d tue 4pm', 'add e tue 5pm; add f tue 6pm'],
+    ['add a tue 1pm', 'add b tue 2pm', 'add c tue 3pm', 'add d tue 4pm', 'add e tue 5pm', 'add f tue 6pm'],
   ],
 ];
 

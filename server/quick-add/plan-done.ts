@@ -341,23 +341,34 @@ export function spanLabel({ from, to }: DateSpan): string {
 }
 
 const VAGUE_WORDS = new Set(['all', 'every', 'whole', 'entire', 'any', 'today', 'tomorrow', 'week']);
+const NEGATED = /\b(?:don['’]?t|do not|never|not)\s+(?:cancel|cancle|skip|mark)\b/i;
+const EXCEPT = /\b(?:except|but not|other than|besides|apart from|aside from|excluding|minus)\b/i;
+const sayWhichDays = () => new HttpError(422, 'Say which days, e.g. “cancel all my classes this week”, so nothing was marked done.');
 
 export function chooseMany(input: DoneInput): Candidate[] {
   const { parsed } = input;
   const said = [parsed.title, input.altTitle ?? ''].flatMap(tokens);
   const vague = said.every((w) => STOP_WORDS.has(w) || WEAK_WORDS.has(w) || VAGUE_WORDS.has(w) || isSessionWord(w));
+  if (NEGATED.test(normalizeWords(input.text))) throw new HttpError(422, 'That says not to, so nothing was marked done.');
+  if (EXCEPT.test(input.text)) throw new HttpError(422, 'Quick add can’t leave some out yet. Say which ones to mark done, so nothing was marked done.');
   const span = input.span ?? (parsed.every && input.dates.length ? { from: input.dates[0], to: input.dates[0] } : null);
-  if (parsed.every && !span) throw new HttpError(422, 'Say which days, e.g. “cancel all my classes this week”, so nothing was marked done.');
   if (daysBetween(span?.from ?? input.today, span?.to ?? input.today) >= MAX_SPAN_DAYS) {
     throw new HttpError(422, `That’s more than ${MAX_SPAN_DAYS} days at once, so nothing was marked done. Say a shorter stretch.`);
   }
-  if (parsed.every && !input.classes.length && vague && span) return everyClass({ ...input, span }, span);
-  if (!span) return [chooseDone(input)];
+  if (parsed.every && !input.classes.length && vague) {
+    if (!span) throw sayWhichDays();
+    return everyClass({ ...input, span }, span);
+  }
+  if (!span) {
+    const pick = chooseDone(input);
+    if (parsed.every && pick.type === 'class') throw sayWhichDays();
+    return [pick];
+  }
   return spread({ ...input, span }, chooseDone({ ...input, span }), span);
 }
 
-function stillAhead(input: DoneInput, o: Occurrence): boolean {
-  return PAST.test(input.text) || o.endsAt > input.now;
+function stillAhead(input: DoneInput, span: DateSpan, o: Occurrence): boolean {
+  return PAST.test(input.text) || span.to < input.today || o.endsAt > input.now;
 }
 
 function classMeetings(input: DoneInput, cls: CurrentClass, span: DateSpan): { held: number; open: Candidate[] } {
@@ -366,7 +377,7 @@ function classMeetings(input: DoneInput, cls: CurrentClass, span: DateSpan): { h
   let held = 0;
   const open: Candidate[] = [];
   for (const date of dateRange(span.from, span.to)) {
-    const meetings = openMeetings(input, cls, date).filter((o) => stillAhead(input, o));
+    const meetings = openMeetings(input, cls, date).filter((o) => stillAhead(input, span, o));
     held += meetings.length;
     const left = meetings.filter((o) => !isDone(date, o.time!));
     if (left.length) {
@@ -379,7 +390,8 @@ function classMeetings(input: DoneInput, cls: CurrentClass, span: DateSpan): { h
 function spread(input: DoneInput, pick: Candidate, span: DateSpan): Candidate[] {
   const when = spanLabel(span);
   if (pick.type === 'class') {
-    const cls = [...input.classes, ...(input.allClasses ?? [])].find((c) => c.id === pick.id)!;
+    const cls = [...input.classes, ...(input.allClasses ?? [])].find((c) => c.id === pick.id);
+    if (!cls) return [pick];
     const { held, open } = classMeetings(input, cls, span);
     if (!held) throw new HttpError(422, `${shortName(cls.name)} has no classes left ${when}, so nothing was marked done.`);
     if (!open.length) throw new HttpError(409, `${shortName(cls.name)} is already done ${when}.`);
@@ -387,7 +399,7 @@ function spread(input: DoneInput, pick: Candidate, span: DateSpan): Candidate[] 
   }
   const event = pick.type === 'event' ? input.events.find((e) => e.id === pick.id) : undefined;
   if (!event || event.repeat !== 'weekly') return [pick];
-  const held = eventOccurrences(event, span.from, span.to, input.tz).filter((o) => o.date >= span.from && o.date <= span.to && stillAhead(input, o));
+  const held = eventOccurrences(event, span.from, span.to, input.tz).filter((o) => o.date >= span.from && o.date <= span.to && stillAhead(input, span, o));
   const open = held.filter((o) => !input.completions.some((x) => x.event_id === event.id && x.occurrence_date === o.date));
   if (!held.length) throw new HttpError(422, `${event.title} has nothing left ${when}, so nothing was marked done.`);
   if (!open.length) throw new HttpError(409, `${event.title} is already done ${when}.`);

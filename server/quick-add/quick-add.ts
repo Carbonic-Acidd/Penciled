@@ -1,5 +1,5 @@
 import { undoItems } from '../../shared/quick-add-undo.js';
-import { TEST_SUMMARY, UNCLEAR_MESSAGE, type QuickAddDonePlan, type QuickAddItem, type QuickAddParse, type QuickAddPlan, type QuickAddPlans, type QuickAddResult, type QuickAddTestResult } from '../../shared/quick-add.js';
+import { MAX_REQUESTS, TEST_SUMMARY, UNCLEAR_MESSAGE, type QuickAddDonePlan, type QuickAddItem, type QuickAddParse, type QuickAddPlan, type QuickAddPlans, type QuickAddResult, type QuickAddTestResult } from '../../shared/quick-add.js';
 import { snapToMeeting } from '../../shared/replace-class.js';
 import { daysBetween, todayIn, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
@@ -62,6 +62,7 @@ async function loadContext(db: Db, userId: string, now: Date, rulesOnly: boolean
 export async function planQuickAdd(db: Db, userId: string, text: string, { now = new Date(), rulesOnly = false } = {}): Promise<QuickAddPlans> {
   const ctx = await loadContext(db, userId, now, rulesOnly);
   const requests = await parseRequests(text, now, ctx.tz, colorChoices(ctx.saved, ctx.past), ctx.classes.map(({ id, name }) => ({ id, name })), { rulesOnly });
+  if (requests.length > MAX_REQUESTS) throw new HttpError(422, `That’s more than ${MAX_REQUESTS} things at once, so nothing was added. Send them in two goes.`);
   const plans: QuickAddPlan[] = [];
   let alreadyDone: HttpError | null = null;
   for (const request of requests) {
@@ -171,7 +172,7 @@ export function summarizeAll(plans: QuickAddPlan[], today: string, tz: string): 
     const label = group[0].type === 'class' ? shortName(group[0].title) : group[0].title;
     const dates = group.map((p) => p.date).sort();
     if (dates.length <= 3) return `${label} ${dates.map(dayWord).join(', ')}`;
-    return `${label}, ${dates.length} ${group[0].type === 'class' ? 'classes' : 'times'} ${spanLabel({ from: dates[0], to: dates.at(-1)! })}`;
+    return `${label}, ${dates.length} ${group[0].type === 'class' ? 'classes' : 'times'} ${spanLabel({ from: dates[0], to: dates[dates.length - 1] })}`;
   });
   const added = plans.filter((p) => p.action === 'add').map((p) => `Added ${p.summary}`);
   return [done.length ? `Marked done: ${done.join('; ')}` : '', ...added].filter(Boolean).join(' · ');

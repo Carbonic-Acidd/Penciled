@@ -85,6 +85,15 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     expect(await completions()).toEqual([]);
   });
 
+  it('more than five things in one sentence is refused whole, and nothing is added', async () => {
+    const monday = weekday(addDays(sunday, 1));
+    const sentence = [1, 2, 3, 4, 5, 6].map((n) => `add ${TITLE} ${n} ${monday} at ${n}pm`).join('; ');
+    const err = await quickAdd(service, DEV_USER_ID, sentence, { push: false }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpError);
+    expect((err as HttpError).message).toMatch(/more than 5 things/);
+    expect(await recitals()).toEqual([]);
+  });
+
   it('a write that fails takes back what the sentence already wrote', async () => {
     const failing = new Proxy(service, {
       get(target, key) {

@@ -77,6 +77,7 @@ export type QuickAddDonePlan = {
 };
 
 export const MAX_SPAN_DAYS = 31;
+export const MAX_REQUESTS = 5;
 
 export type QuickAddPlans = QuickAddPlan & { plans: QuickAddPlan[] };
 

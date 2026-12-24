@@ -106,8 +106,10 @@ const CANCEL = /\bcan(?:cel|cle|el|cl)l?(?:s|e?d|ing|ation)?\b/i;
 // A class, lecture, practice… "no" counts only before one of these, so "No diff eq class Monday" keeps the class name.
 const SESSION = /\b(?:class(?:es)?|clases|calss|clas|lecture|lectures|lab|recitation|seminar|discussion|section|practice|meeting|lesson)\b/i;
 /** Cues that always mean "mark something done": with no match the answer is "Couldn't find", never an add. */
+const CANT_MAKE = /\bcan(?:['’]?t|not)\s+make(?:\s+it)?(?:\s+to)?\b/i;
 const STRONG_DONE: RegExp[] = [
   CANCEL,
+  CANT_MAKE,
   /\b(?:finished|done|completed|submitted|turned in|handed in|check(?:ed)? off|cross(?:ed)? off|called off|skipped|did (?:my|the)|not happening|isn'?t happening|won'?t happen)\b/i,
   // "mark statics hw complete", "mark as done my design problem", "mark it as finished"
   /\bmark(?:ed|ing)?\b.*\b(?:done|complete|completed|finished|off)\b/i,
@@ -130,6 +132,8 @@ const WEAK_DONE: RegExp[] = [
 const DONE_WORDS: RegExp[] = [
   /\bas\s+(?=(?:done|complete|completed|finished)\b)/gi, // "mark midterm 2 as done"
   new RegExp(CANCEL.source, 'gi'),
+  new RegExp(CANT_MAKE.source, 'gi'),
+  /\b(?:lol|lmao|haha|pls|plz|thx|thanks|ty|ok|okay|btw|rn|ugh|tho)\b/gi,
   /\bmark(?:ed|ing)?(?:\s+(?:it|that))?(?:\s+as)?\b/gi,
   /\b(?:don'?t|do not|won'?t|will not|doesn'?t|does not|not)\s+(?:have|having|meet|meeting|happen|happening)\b/gi,
   /\b(?:finished|done(?:\s+with)?|completed|complete|submitted|turned in|handed in|check(?:ed)? off|cross(?:ed)? off|called off|skip(?:ped|ping)?|isn'?t happening|won'?t happen|happening|off)\b/gi,
@@ -164,6 +168,19 @@ const FILLER = new Set('um umm uh uhh hmm hm erm er ah oh ok okay like so yeah y
 const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].flatMap((r) => [r, [...r].reverse().join('')]);
 /** Keyboard mashing: 4+ neighbouring keys ("asdf", "hjkl") or 5+ letters with no vowel ("sdfgx"). */
 const isMash = (w: string) => (w.length >= 4 && KEY_ROWS.some((r) => r.includes(w))) || (w.length >= 5 && !/[aeiouy]/.test(w));
+
+const WEEKDAY_NAMES = '(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|wed|thurs|thur|thu|fri|sat)';
+const WEEK_AND_DAY = new RegExp(`\\b(?:(next|this|last)\\s+week(?:['’]s)?\\s+(?:on\\s+)?${WEEKDAY_NAMES}|${WEEKDAY_NAMES}\\s+(?:of\\s+)?(next|this|last)\\s+week)\\b`, 'gi');
+
+function pinWeekdays(text: string, now: Date, tz: string): string {
+  const today = utcToZoned(now, tz).date;
+  return text.replace(WEEK_AND_DAY, (_m, week1?: string, day1?: string, day2?: string, week2?: string) => {
+    const week = (week1 ?? week2 ?? '').toLowerCase();
+    const day = WEEKDAYS.findIndex((w) => w.startsWith((day1 ?? day2 ?? '').toLowerCase().slice(0, 3)));
+    const date = addDays(today, (week === 'next' ? 7 : week === 'last' ? -7 : 0) - weekdayOf(today) + day);
+    return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+  });
+}
 
 /** chrono reads dates in the machine's zone, so give it a reference whose local fields are the user's wall time. */
 function wallClock(now: Date, tz: string): Date {
@@ -211,6 +228,8 @@ function parseDate(input: string, ref: Date): chrono.ParsedResult | undefined {
   return forward;
 }
 
+const afternoon = (c: chrono.ParsedComponents) => (!c.isCertain('meridiem') && c.get('hour')! >= 1 && c.get('hour')! <= 6 ? 12 : 0);
+
 const isDayOnly = (c: chrono.ParsedComponents) => c.isCertain('day') && !c.isCertain('month') && !c.isCertain('weekday');
 
 /**
@@ -220,7 +239,7 @@ const isDayOnly = (c: chrono.ParsedComponents) => c.isCertain('day') && !c.isCer
  * nearest. Anything else ("tomorrow", "last Monday", "Jan 5 2027") has one reading. Empty when no day is named.
  */
 export function dateReadings(input: string, now: Date, tz: string): string[] {
-  const text = normalizeWords(stripTrigger(input));
+  const text = pinWeekdays(normalizeWords(stripTrigger(input)), now, tz);
   const result = parseDate(text, wallClock(now, tz));
   if (!result) return [];
   const s = result.start;
@@ -263,7 +282,7 @@ export function isPastTense(text: string): boolean {
  */
 export function parseRule(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
   const { text: normalized, originals } = normalizeWithOriginals(stripTrigger(input));
-  const text = normalized.replace(/[.!]+$/, '');
+  const text = pinWeekdays(normalized, now, tz).replace(/[.!]+$/, '');
   // Only obvious noise (filler, keyboard mashing); real gibberish ("asdf blorp") needs Gemini.
   const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
   const noise = words.every((w) => FILLER.has(w) || isMash(w));
@@ -288,14 +307,14 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
       const today = utcToZoned(now, tz).date;
       date = addDays(today, (s.get('weekday')! - weekdayOf(today) + 7) % 7);
     }
-    if (s.isCertain('hour')) time = `${pad(s.get('hour')!)}:${pad(s.get('minute') ?? 0)}`;
+    if (s.isCertain('hour')) time = `${pad(s.get('hour')! + afternoon(s))}:${pad(s.get('minute') ?? 0)}`;
     remaining = rest.slice(0, result.index) + ' ' + rest.slice(result.index + result.text.length);
   }
   // A done sentence may mean a day already gone ("canceled december 7th").
   if (intent === 'done' && date) date = dateReadings(text, now, tz)[0] ?? date;
   let duration = minutes;
   if (!duration && result?.end && result.end.isCertain('hour')) {
-    duration = Math.round((result.end.date().getTime() - result.start.date().getTime()) / 60_000) || null;
+    duration = Math.round((result.end.date().getTime() - result.start.date().getTime()) / 60_000 - (result.end.isCertain('meridiem') ? afternoon(result.start) * 60 : 0)) || null;
   }
 
   // The last "in X" / "at X" left after removing the date is the location.

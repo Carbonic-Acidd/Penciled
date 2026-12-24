@@ -3,8 +3,6 @@ import { classMatchScore, matchClass, rankClasses } from './match-class.js';
 
 export type ClassName = { id: string; name: string };
 
-const MAX_PIECES = 5;
-
 const BOUNDARY =
   /(\s*;\s*|(?<!\b(?:dr|mr|mrs|ms|prof|st|vs|mt|ft|[a-z]))\.\s+(?=\p{L})|\s*,\s*(?:(?:and\s+then|and\s+also|then|also|and|plus)\s+)?|(?<!\b(?:i|oh))\s+(?:and\s+then|and\s+also|then|also|plus|&|and)\s+|\s+(?=(?:i\s+also|oh\s+and)\b))/iu;
 const SOFT = /^\s*(?:,\s*(?:and)?|and|&)\s*$/i;
@@ -37,7 +35,7 @@ export function splitRequests(text: string, now: Date, tz: string, classes: Clas
   let current: Piece = { text: first, inherited: false };
   for (let i = 0; i < rest.length; i += 2) {
     const separator = rest[i];
-    const next = pieces.length < MAX_PIECES - 1 ? cut(current.text, separator, rest.slice(i + 1), context) : null;
+    const next = cut(current.text, separator, rest.slice(i + 1), context);
     if (next) {
       pieces.push(current);
       current = next;

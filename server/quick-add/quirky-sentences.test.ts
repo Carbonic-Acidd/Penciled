@@ -99,6 +99,20 @@ const T: [string, (string | RegExp)[]][] = [
   ['diff eq hw due monday', ['assignment deq 2026-12-14']],
   ['cancel barkada sat and add movie night sat 8pm', ['event barkada 2026-12-12', 'add Movie night 2026-12-12 20:00']],
   ['CANCEL DIFF EQ NXT WK', ['class deq 2026-12-14', 'class deq 2026-12-16', 'class deq 2026-12-17']],
+  ['cancel lin alg nxt wk tue', [/^refused MATH.2331 doesn’t meet on Tue, Dec 15/]],
+  ['cancel lin alg next week wednesday', ['class la 2026-12-16']],
+  ['dentist next week tuesday 3pm', ['add Dentist 2026-12-15 15:00']],
+  ['brunch saturday next week 11am', ['add Brunch 2026-12-19 11:00']],
+  ['hang w alex tmrw at 3', ['add Hang w alex 2026-12-11 15:00']],
+  ['no classes friday lol', ['class stat 2026-12-11']],
+  ['skip barkada saturday, cant make it', ['event barkada 2026-12-12']],
+  ['can’t make it to statics tmrw', ['class stat 2026-12-11']],
+  ['don’t cancel diff eq monday', [/^refused That says not to/]],
+  ['dont skip physics tmrw pls', [/^refused That says not to/]],
+  ['cancel all my classes next week except ood', [/^refused Quick add can’t leave some out yet/]],
+  ['cancel all my classes next week but not ood', [/^refused Quick add can’t leave some out yet/]],
+  ['finished all my statics hw', ['done Homework 9']],
+  ['cancel diff eq last week', ['class deq 2026-11-30', 'class deq 2026-12-02', 'class deq 2026-12-03']],
 ];
 
 describe('quick add without Gemini: quirky sentences, several requests and stretches of days', () => {
