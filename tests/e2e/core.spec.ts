@@ -1171,3 +1171,63 @@ test('quick-add toast: names fields copied from past events, but never the color
     await clean();
   }
 });
+
+test('quick add: one messy sentence cancels a class for a whole week and adds an event, and one Undo takes it all back', async ({ page }) => {
+  const NAME = 'E2E Zylophone Studio';
+  const RECITAL = 'Zylophone recital';
+  const today = todayIn(NY);
+  const sunday = addDays(today, 14 - weekdayOf(today));
+  const [monday, wednesday, thursday] = [1, 3, 4].map((d) => addDays(sunday, d));
+  const day = Number(wednesday.slice(8));
+  const nth = `${day}${[11, 12, 13].includes(day) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[day % 10] ?? 'th'}`;
+  const month = new Date(`${wednesday}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short' }).toLowerCase();
+  const clean = async () => {
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+    await service.from('events').delete().eq('user_id', DEV_USER_ID).eq('title', RECITAL);
+  };
+  await clean();
+  const { data: cls, error } = await service.from('classes')
+    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(today, -30), end_date: addDays(today, 60) })
+    .select('id').single();
+  if (error) throw error;
+  await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: cls.id, weekdays: [1, 3, 4], start_time: '09:00', end_time: '10:00' });
+  const completions = async () => (await service.from('occurrence_completions').select('occurrence_date').eq('class_id', cls.id).order('occurrence_date')).data;
+  const recitals = async () => (await service.from('events').select('starts_at').eq('user_id', DEV_USER_ID).eq('title', RECITAL)).data;
+  try {
+    await signIn(page);
+    await page.goto(`/?view=week&date=${wednesday}`);
+    await openAddSheet(page);
+    await page.getByLabel('Quick add').fill(`cancle all my zylophone studio clases for the week of the ${nth} and add zylophone recital ${month} ${day} at 3pm`);
+    await proofShot(page, 'several-typed');
+    await page.getByLabel('Quick add').press('Enter');
+
+    const toast = page.locator('.toast');
+    await expect(toast).toContainText(`Marked done: ${NAME}`);
+    await expect(toast).toContainText(`Added ${RECITAL}`);
+    const undo = toast.getByRole('button', { name: 'Undo' });
+    await undo.focus();
+    await expect.poll(() => toast.locator('.link').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect.poll(completions).toEqual([monday, wednesday, thursday].map((occurrence_date) => ({ occurrence_date })));
+    await expect.poll(async () => (await recitals())?.length).toBe(1);
+    await expect(page.getByRole('button', { name: new RegExp(`${NAME}.*done`) })).toHaveCount(3);
+    await proofShot(page, 'several-done');
+
+    await undo.click();
+    await expect.poll(completions).toEqual([]);
+    await expect.poll(recitals).toEqual([]);
+    await expect(page.getByRole('button', { name: new RegExp(`${NAME}.*done`) })).toHaveCount(0);
+    await proofShot(page, 'several-undone');
+
+    const refused = 'cancle all my zylophone studio clases';
+    await openAddSheet(page);
+    await page.getByLabel('Quick add').fill(refused);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Say which days');
+    await expect(page.getByLabel('Quick add')).toHaveValue(refused);
+    await expect.poll(() => page.getByLabel('Quick add').evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([refused.length, refused.length]);
+    expect(await completions()).toEqual([]);
+    await proofShot(page, 'several-refused');
+  } finally {
+    await clean();
+  }
+});

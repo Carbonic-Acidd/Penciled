@@ -104,7 +104,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     if (!open) return;
     if (fab.current) morphOpen(fab.current.getBoundingClientRect());
     // Not autoFocus: iOS scrolls the page behind to reveal a field focused without preventScroll (WebKit bug 176896).
-    input.current?.focus({ preventScroll: true });
+    const el = input.current;
+    el?.focus({ preventScroll: true });
+    el?.setSelectionRange(el.value.length, el.value.length);
   }, [open]);
   // The sentence field grows to fit its text (wrapped onto new lines) and shrinks back when it's cleared; past
   // max-height (.add-input) it scrolls. It fits again whenever its width changes (sheet opening, rotation, resize).
@@ -382,7 +384,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                 <path className="mark" d="M9 15.5l4 4 8-9" />
               </svg>
               <span>
-              <button type="button" className="link" onClick={() => (navigate(result.url), close())}>{result.action === 'done' || (result.items?.length ?? 1) > 1 ? result.summary : `Added ${result.summary}`}</button>
+              <button type="button" className={`link${(result.items?.length ?? 1) > 1 ? ' several' : ''}`} onClick={() => (navigate(result.url), close())}>{result.action === 'done' || (result.items?.length ?? 1) > 1 ? result.summary : `Added ${result.summary}`}</button>
               {shownFilled.length > 0 && <span className="muted"><br />Filled in from past events: {shownFilled.join(', ')}</span>}
               </span>
             </span>
