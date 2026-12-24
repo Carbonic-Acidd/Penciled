@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
+import { pullSheet } from './sheet';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
 const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
@@ -333,6 +334,58 @@ test('Inbox shows a Canvas quiz on a class day at the class’s time', async ({ 
   }
 });
 
+test('phone popups close by swiping their top down; the add sheet and the laptop keep the ×', async ({ page }) => {
+  await signIn(page);
+  const sheet = page.getByRole('dialog');
+  const close = sheet.getByRole('button', { name: 'Close' });
+  await page.getByRole('button', { name: 'Scratch pad' }).click();
+  await expect(sheet.getByRole('status')).toHaveText('Saved');
+
+  if (!phone(page)) {
+    await expect(close).toBeVisible();
+    await pullSheet(page);
+    await expect(sheet).toBeVisible();
+    await close.click();
+    await expect(sheet).toHaveCount(0);
+    return;
+  }
+
+  expect((await close.boundingBox())!.width).toBeLessThanOrEqual(1);
+  await test.step('a short, slow pull springs back', async () => {
+    await pullSheet(page, { by: 60, slow: true });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveCSS('transform', 'none');
+  });
+  await test.step('a short flick closes it', async () => {
+    await pullSheet(page, { by: 60 });
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+  });
+  await test.step('a long, slow pull closes it', async () => {
+    await page.getByRole('button', { name: 'Scratch pad' }).click();
+    await expect(sheet.getByRole('status')).toHaveText('Saved');
+    await pullSheet(page, { slow: true });
+    await expect(sheet).toHaveCount(0);
+  });
+  await test.step('a keyboard still reaches the ×, shown while focused', async () => {
+    await page.getByRole('button', { name: 'Scratch pad' }).click();
+    await expect(sheet.getByRole('status')).toHaveText('Saved');
+    await page.keyboard.press('Tab');
+    await expect(close).toBeFocused();
+    expect((await close.boundingBox())!.width).toBeGreaterThan(30);
+    await page.keyboard.press('Enter');
+    await expect(sheet).toHaveCount(0);
+  });
+  await test.step('the add sheet keeps its × and does not swipe', async () => {
+    await openAddSheet(page);
+    await expect(close).toBeVisible();
+    await pullSheet(page);
+    await expect(sheet).toBeVisible();
+    await close.click();
+    await expect(sheet).toHaveCount(0);
+  });
+});
+
 test('settings, scratch pad and keyboard add', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   await signIn(page);
@@ -347,7 +400,9 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved');
     await pad.fill(before);
     await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved');
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    if (phone(page)) await pullSheet(page);
+    else await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
   if (phone(page)) {
@@ -367,7 +422,7 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
       expect(padBottom).toBeLessThanOrEqual((await keys.boundingBox())!.y);
       await pad.fill(before);
       await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved');
-      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
+      await pullSheet(page);
       await expect(keys).toHaveCount(0);
     });
   }
@@ -474,7 +529,8 @@ test('project progress is set on its sheet, saved, and not an edit', async ({ pa
     await expect.poll(progress).toEqual({ progress: 60, is_edited: false });
     // Closing right after a tap still saves it.
     await control.getByRole('button', { name: '100%' }).click();
-    await sheet.getByRole('button', { name: 'Close' }).click();
+    if (phone(page)) await pullSheet(page);
+    else await sheet.getByRole('button', { name: 'Close' }).click();
     await expect.poll(progress).toEqual({ progress: 100, is_edited: false });
     await expect(sheet).toHaveCount(0);
     // Done, the sheet shows progress as a plain field instead.
