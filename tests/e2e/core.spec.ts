@@ -1203,7 +1203,7 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
 
     const toast = page.locator('.toast');
     await expect(toast.locator('.link')).toHaveText(/marked 3\b.*added 1\b/i);
-    await expect(toast.getByRole('listitem').filter({ hasText: NAME })).toContainText(/Mon.*Wed.*Thu/);
+    await expect(toast.getByRole('listitem').filter({ hasText: NAME })).toContainText(new RegExp(`\\b${Number(monday.slice(8))}\\b.*\\b${Number(wednesday.slice(8))}\\b.*\\b${Number(thursday.slice(8))}$`));
     await expect(toast.getByRole('listitem').filter({ hasText: RECITAL })).toBeVisible();
     const undo = toast.getByRole('button', { name: 'Undo' });
     await undo.focus();
