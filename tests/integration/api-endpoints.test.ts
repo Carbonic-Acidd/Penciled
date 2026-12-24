@@ -113,6 +113,14 @@ describe.skipIf(!supabaseUp)('session endpoints: Canvas feed, sync, review and s
     expect(text).not.toContain('AtRest1234');
   });
 
+  it('Canvas feed: a saved link that can no longer be read shows as not connected, and sync asks for it again', async () => {
+    await service.from('user_secrets').update({ canvas_feed_url_encrypted: 'not-a-ciphertext' }).eq('user_id', DEV_USER_ID);
+    expect(await (await call(feedGet, dev)).json()).toMatchObject({ connected: false, hint: null });
+    const res = await call(syncPost, dev, {});
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('paste it in Settings');
+  });
+
   it('Canvas feed: a link that is not a Canvas feed is refused and nothing changes; null disconnects', async () => {
     const sealed = encrypt('https://school.instructure.com/feeds/calendars/user_abc.ics');
     await service.from('user_secrets').update({ canvas_feed_url_encrypted: sealed }).eq('user_id', DEV_USER_ID);

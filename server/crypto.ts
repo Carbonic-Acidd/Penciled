@@ -10,7 +10,7 @@ export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-function key(): Buffer {
+export function key(): Buffer {
   const raw = process.env.TOKEN_ENCRYPTION_KEY;
   const buf = raw ? Buffer.from(raw, 'base64') : Buffer.alloc(0);
   if (buf.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must be 32 bytes, base64-encoded');

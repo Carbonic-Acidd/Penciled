@@ -169,3 +169,42 @@ describe.skipIf(!supabaseUp)('Canvas exams and quizzes on a class day take the c
     expect(new Date((await item(70002)).due_at).getTime()).toBe(at(mon, '11:45'));
   });
 });
+
+describe.skipIf(!supabaseUp)('Canvas syncs that overlap', () => {
+  let service: Db;
+
+  beforeAll(async () => {
+    service = createServiceClient();
+    await clean(service);
+  });
+  afterAll(async () => service && clean(service));
+
+  it('two syncs at once queue each new item once', async () => {
+    let inserted = 0;
+    let release = () => {};
+    const bothRead = new Promise<void>((resolve) => (release = resolve));
+    let waiting = 0;
+    const racing = {
+      from: (table: string) => {
+        const query = service.from(table as 'review_items');
+        if (table !== 'review_items') return query;
+        const insert = query.insert.bind(query);
+        return Object.assign(query, {
+          insert: (rows: Parameters<typeof insert>[0]) => {
+            inserted += Array.isArray(rows) ? rows.length : 1;
+            if (++waiting === 2) release();
+            return {
+              select: (columns: string) => bothRead.then(() => insert(rows).select(columns)),
+              then: (ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) => bothRead.then(() => insert(rows)).then(ok, fail),
+            };
+          },
+        });
+      },
+    } as unknown as Db;
+    await Promise.all([syncCanvas(racing, DEV_USER_ID, fixtureFeed()), syncCanvas(racing, DEV_USER_ID, fixtureFeed())]);
+    expect(inserted).toBe(16);
+    const { data } = await service.from('review_items').select('external_key').eq('user_id', DEV_USER_ID).eq('source', 'canvas').eq('status', 'pending');
+    expect(data).toHaveLength(8);
+    expect(new Set(data!.map((r) => r.external_key)).size).toBe(8);
+  });
+});

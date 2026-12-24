@@ -1,5 +1,5 @@
 import { getPushSender } from '../push/sender.js';
-import type { Db } from '../supabase.js';
+import { selectAll, type Db } from '../supabase.js';
 import { getCanvasFeed } from './client.js';
 import { diffCanvas } from './diff.js';
 import { parseCanvasFeed } from './feed.js';
@@ -29,10 +29,11 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
     if (error) throw error;
   }
 
-  const [{ data: mapping }, { data: classes }] = await Promise.all([
+  const [{ data: mapping, error: mappingError }, { data: classes, error: classesError }] = await Promise.all([
     service.from('canvas_courses').select('id, canvas_course_id, class_id').eq('user_id', userId),
     service.from('classes').select('id, name').eq('user_id', userId),
   ]);
+  if (mappingError || classesError) throw mappingError ?? classesError;
 
   // Match each new course once, by course code ("CS 3500" / "CS3500.12345" ↔ class "CS 3500 …"); the user can change it in Settings.
   for (const row of mapping ?? []) {
@@ -40,38 +41,61 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
     const code = courses.find((c) => c.id === row.canvas_course_id)?.code.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0];
     const match = code && classes?.find((c) => squash(c.name).startsWith(squash(code)));
     if (match) {
-      await service.from('canvas_courses').update({ class_id: match.id }).eq('id', row.id).eq('user_id', userId);
+      const { error } = await service.from('canvas_courses').update({ class_id: match.id }).eq('id', row.id).eq('user_id', userId);
+      if (error) throw error;
       row.class_id = match.id;
     }
   }
 
   const classByCourse = new Map((mapping ?? []).filter((m) => m.class_id).map((m) => [m.canvas_course_id, m.class_id!]));
 
-  const [{ data: coursework }, { data: reviews }] = await Promise.all([
-    service.from('coursework').select('id, canvas_assignment_id, canvas_fingerprint, title, due_at, kind').eq('user_id', userId).not('canvas_assignment_id', 'is', null),
-    service.from('review_items').select('id, external_key, fingerprint, status, created_at').eq('user_id', userId).eq('source', 'canvas'),
+  const [coursework, reviews] = await Promise.all([
+    selectAll((from, to) => service.from('coursework').select('id, canvas_assignment_id, canvas_fingerprint, title, due_at, kind').eq('user_id', userId).not('canvas_assignment_id', 'is', null).order('id').range(from, to)),
+    selectAll((from, to) => service.from('review_items').select('id, external_key, fingerprint, status, created_at').eq('user_id', userId).eq('source', 'canvas').order('id').range(from, to)),
   ]);
-  const plan = diffCanvas(assignments, classByCourse, coursework ?? [], reviews ?? []);
+  const plan = diffCanvas(assignments, classByCourse, coursework, reviews);
 
   if (plan.supersededReviewIds.length) {
-    await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', plan.supersededReviewIds);
-  }
-  if (plan.reviews.length) {
-    const { error } = await service.from('review_items').insert(plan.reviews.map((r) => ({ ...r, user_id: userId, source: 'canvas' })));
+    const { error } = await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', plan.supersededReviewIds);
     if (error) throw error;
   }
-  await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', userId);
-
+  let inserted: { id: string; kind: string }[] = [];
   if (plan.reviews.length) {
-    const n = plan.reviews.length;
+    const { data, error } = await service.from('review_items').insert(plan.reviews.map((r) => ({ ...r, user_id: userId, source: 'canvas' }))).select('id, kind');
+    if (error) throw error;
+    inserted = data;
+  }
+  const dropped = await dropDuplicatePending(service, userId);
+  const queued = inserted.filter((r) => !dropped.includes(r.id));
+  const { error: stampError } = await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', userId);
+  if (stampError) throw stampError;
+
+  if (queued.length) {
+    const n = queued.length;
     await getPushSender().send(userId, { title: `${n} Canvas item${n === 1 ? '' : 's'} to review`, body: 'Tap to open the review list.', url: '/review' });
   }
   return {
     connected: true,
-    newItems: plan.reviews.filter((r) => r.kind === 'coursework_new').length,
-    changedItems: plan.reviews.filter((r) => r.kind === 'coursework_change').length,
+    newItems: queued.filter((r) => r.kind === 'coursework_new').length,
+    changedItems: queued.filter((r) => r.kind === 'coursework_change').length,
     unmatchedCourses: (mapping ?? []).filter((m) => !m.class_id).length,
   };
+}
+
+async function dropDuplicatePending(service: Db, userId: string): Promise<string[]> {
+  const pending = await selectAll((from, to) => service.from('review_items').select('id, external_key, fingerprint')
+    .eq('user_id', userId).eq('source', 'canvas').eq('status', 'pending').order('created_at').order('id').range(from, to));
+  const kept = new Set<string>();
+  const duplicates: string[] = [];
+  for (const r of pending) {
+    const key = `${r.external_key} ${r.fingerprint}`;
+    if (kept.has(key)) duplicates.push(r.id);
+    else kept.add(key);
+  }
+  if (!duplicates.length) return [];
+  const { error } = await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', duplicates);
+  if (error) throw error;
+  return duplicates;
 }
 
 /** Sync every user who can sync (a saved feed link, or everyone when fixtures are on). Used by the daily cron. */
@@ -79,7 +103,8 @@ export async function syncAllUsers(service: Db): Promise<{ users: number; failed
   const query = process.env.CANVAS_USE_FIXTURES === 'true'
     ? service.from('user_secrets').select('user_id')
     : service.from('user_secrets').select('user_id').not('canvas_feed_url_encrypted', 'is', null);
-  const { data } = await query;
+  const { data, error } = await query;
+  if (error) throw error;
   let failed = 0;
   for (const { user_id } of data ?? []) {
     try {
