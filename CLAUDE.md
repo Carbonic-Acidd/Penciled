@@ -1,6 +1,8 @@
 # Penciled
 
-A student calendar PWA for phone and laptop, live at https://penciledd.vercel.app (Vercel deploys every push to `main`). Read `PRD.md` before building a feature. `DECISIONS.md` explains why things work the way they do, including the product rules; add an entry when you make a choice someone would otherwise undo. `REVIEW.md` says what a review looks for. Setup and production details are in `docs/development.md`.
+A student calendar PWA for phone and laptop, live at https://penciledd.vercel.app (Vercel deploys every push to `main`). `PRD.md` says what the app is for; how it works today is the code and tests, and a better idea can change it. `REVIEW.md` says what a review looks for. Setup and production details are in `docs/development.md`.
+
+Write down only what the code can't show: a product choice the user made goes in `PRD.md`, and a fact about an outside system (iOS, Vercel, Supabase, Canvas) goes in `docs/development.md`. A rule a test can check becomes a test. A shortcut or something left for later goes in a GitHub issue as unfinished work, never in a doc as a decision, so the next session doesn't treat it as settled.
 
 ## Commands
 
@@ -17,7 +19,7 @@ npm run test:e2e      # Playwright, phone + laptop (`npm run e2e:install` once; 
 npm run screenshots   # main screens into screenshots/ (SCREENSHOT_DIR=screenshots/before to pick the folder)
 ```
 
-To run the app and check a change end to end, use the `verify` skill. New skills go in `.claude/skills/<name>/SKILL.md` (see `.claude/skills/README.md`).
+To run the app and check a change end to end, use the `verify` skill. New skills go in `.claude/skills/<name>/SKILL.md`.
 
 ## Rules
 

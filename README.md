@@ -52,7 +52,7 @@ A few rules keep it tidy: an exam takes its class's time slot that day, assignme
 
 ## Contributing
 
-- **[docs/development.md](docs/development.md):** architecture, local setup, tests and production.
-- **[PRD.md](PRD.md):** what the app should do.
+- **[docs/development.md](docs/development.md):** local setup, tests and production.
+- **[PRD.md](PRD.md):** what the app is for.
 - **[DECISIONS.md](DECISIONS.md):** why things work the way they do.
 - **[CLAUDE.md](CLAUDE.md):** stack, conventions and the PR workflow.
