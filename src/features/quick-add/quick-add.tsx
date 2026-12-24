@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { QUICK_ADD_UNDO_MS, quickAddResultSchema, type QuickAddResult } from '../../../shared/quick-add';
-import { unchangedSince, undoChanges } from '../../../shared/quick-add-undo';
+import { QUICK_ADD_CLAIM_STALE_MS, QUICK_ADD_UNDO_MS, quickAddResultSchema, type QuickAddResult } from '../../../shared/quick-add';
+import { undoBatch, type Erase } from '../../../shared/quick-add-undo';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
@@ -8,7 +8,7 @@ import { Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
-import { dequeue, enqueue, flushOutbox, useOutbox, type Queued } from '../../lib/outbox';
+import { cancel, enqueue, flushOutbox, isWaiting, useOutbox, waiting, type Queued, type TakeBack } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
@@ -39,7 +39,6 @@ function Squig({ size }: { size: number }) {
 type Batch = { kind: 'found'; result: QuickAddResult } | { kind: 'gone' } | { kind: 'unreachable' };
 
 const NOT_A_UUID = '22P02';
-const tried = new Set<string>();
 
 async function loadBatch(id: string): Promise<Batch> {
   const since = new Date(Date.now() - QUICK_ADD_UNDO_MS).toISOString();
@@ -49,31 +48,27 @@ async function loadBatch(id: string): Promise<Batch> {
   return parsed.success ? { kind: 'found', result: parsed.data } : { kind: 'gone' };
 }
 
-const claimUndo = (id: string) => supabase.from('quick_add_batches').update({ undone_at: new Date().toISOString() }).eq('id', id).is('undone_at', null).select('id');
-const reopenUndo = (id: string) => supabase.from('quick_add_batches').update({ undone_at: null }).eq('id', id);
+const erase: Erase = async (ids) => {
+  const restores = await Promise.all(ids.map((id) => eraseItem(id)));
+  return () => restores.forEach((restore) => restore());
+};
 
-async function takeBack(result: QuickAddResult): Promise<string> {
-  const { undoId, savedAt } = result;
-  if (undoId) {
-    const { data, error } = await claimUndo(undoId);
-    if (error) return error.message;
-    if (!data.length) return 'That was already undone.';
-  }
-  const reopen = async (message: string) => {
-    if (undoId) await reopenUndo(undoId);
-    return message;
-  };
-  const { undo, changed, error: checkError } = savedAt ? await unchangedSince(supabase, result.undo, savedAt) : { undo: result.undo, changed: 0, error: null };
-  if (checkError) return reopen(checkError.message);
-  if (!undo.length) return reopen('Nothing was undone: it was all changed since.');
-  const erasing = new Set(undo.flatMap((change) => (change.undo === 'delete' ? [change.id] : [])));
-  const restores = await Promise.all(result.items.filter((i) => i.action === 'add' && erasing.has(i.id)).map((i) => eraseItem(i.id)));
-  const error = await undoChanges(supabase, undo);
-  if (error) {
-    restores.forEach((restore) => restore());
-    return reopen(error.message);
-  }
-  return changed ? 'Undone, except what you changed since.' : '';
+const MAYBE_IN = 'It may have gone in already. Check the calendar.';
+const RETRY_MS = 5_000;
+const MAX_RETRY_MS = 300_000;
+const outboxFlusher = { run: () => {} };
+
+async function takeBackQueued(q: Queued): Promise<{ outcome: TakeBack; message: string }> {
+  const { data, error } = await supabase.from('quick_add_batches').select('result, created_at').eq('request_id', q.id).maybeSingle();
+  if (error) return { outcome: 'later', message: '' };
+  const stale = (since: string | undefined) => !!since && Date.now() - Date.parse(since) > QUICK_ADD_CLAIM_STALE_MS;
+  if (!data) return { outcome: stale(q.sentAt) ? 'done' : 'later', message: '' };
+  if (!data.result) return stale(data.created_at) ? { outcome: 'done', message: MAYBE_IN } : { outcome: 'later', message: '' };
+  const parsed = quickAddResultSchema.safeParse(data.result);
+  if (!parsed.success) return { outcome: 'done', message: MAYBE_IN };
+  const { message, failed } = await undoBatch(supabase, parsed.data, erase);
+  if (!failed) return { outcome: 'done', message };
+  return Date.now() - Date.parse(data.created_at) > QUICK_ADD_UNDO_MS ? { outcome: 'done', message: 'Couldn’t take that one back. Check the calendar.' } : { outcome: 'later', message: '' };
 }
 
 /** The visible add button (the phone's + or the laptop sidebar's), where a new item's stroke starts. */
@@ -107,7 +102,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [queuedAdd, setQueued] = useState<Queued | null>(null);
   // Only while it's still waiting: once sent (by whichever add sheet sends, the phone's + on a laptop too) it leaves.
   const outbox = useOutbox();
-  const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
+  const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id && isWaiting(q)) ? queuedAdd : null;
   const hasError = useRef(false);
   useEffect(() => {
     hasError.current = !!error;
@@ -195,22 +190,55 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // online or into view (iOS has no Background Sync). The phone's + is always mounted, so it does the sending.
   useEffect(() => {
     if (variant !== 'fab') return;
-    const flush = () => void flushOutbox(
-      (q) => (tried.add(q.id), api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id })),
-      (_q, r) => {
-        notifyDataChanged();
-        setColor(r.color ?? '');
-        setResult(r);
-      },
-      (q, e) => {
-        setMessage(`Couldn’t add “${q.text}”: ${e}`);
-      },
-    );
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let delay = RETRY_MS;
+    let live = true;
+    let last: Promise<void> | undefined;
+    const flush = () => {
+      if (!live) return;
+      clearTimeout(retry);
+      const running = flushOutbox(
+        (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }),
+        (_q, r) => {
+          notifyDataChanged();
+          setColor(r.color ?? '');
+          setResult(r);
+        },
+        (q, e) => {
+          setMessage(`Couldn’t add “${q.text}”: ${e}`);
+        },
+        async (q) => {
+          const { outcome, message } = await takeBackQueued(q);
+          if (outcome === 'done') {
+            notifyDataChanged();
+            setMessage(message);
+          }
+          return outcome;
+        },
+      );
+      if (running === last) return;
+      last = running;
+      void running.then(() => {
+        if (!live) return;
+        if (!waiting().length) return void (delay = RETRY_MS);
+        if (!isOnline()) return;
+        clearTimeout(retry);
+        retry = setTimeout(flush, delay);
+        delay = Math.min(delay * 2, MAX_RETRY_MS);
+      });
+    };
+    outboxFlusher.run = flush;
     if (isOnline()) flush();
     const onVisible = () => document.visibilityState === 'visible' && isOnline() && flush();
     document.addEventListener('visibilitychange', onVisible);
     const off = onBackOnline(flush);
-    return () => (off(), document.removeEventListener('visibilitychange', onVisible));
+    return () => {
+      live = false;
+      clearTimeout(retry);
+      outboxFlusher.run = () => {};
+      off();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [variant]);
 
   const undoLink = params.get('undo');
@@ -237,24 +265,19 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     };
   }, [variant, undoLink]);
 
-  async function wait(sentence: string, typedAt?: Date, requestId?: string) {
+  async function wait(sentence: string, sent?: { typedAt: Date; requestId: string }) {
     setPending('');
     setResult(null);
-    if (requestId) tried.add(requestId);
-    setQueued(await enqueue(sentence, typedAt, requestId));
+    setQueued(await enqueue(sentence, sent ? { typedAt: sent.typedAt, id: sent.requestId, sentAt: sent.typedAt } : {}));
   }
 
   async function unqueue() {
     if (!queued) return;
     const { id } = queued;
     setQueued(null);
-    await dequeue(id);
-    if (!tried.has(id)) return;
-    const { data, error } = await supabase.from('quick_add_batches').select('result').eq('request_id', id).maybeSingle();
-    if (!error && !data) return;
-    const parsed = quickAddResultSchema.safeParse(data?.result);
-    setMessage(parsed.success ? await takeBack(parsed.data) : 'It may have gone in already. Check the calendar.');
-    notifyDataChanged();
+    if ((await cancel(id)) === 'dropped') return;
+    if (!isOnline()) setMessage('It’ll be taken back once you’re online.');
+    outboxFlusher.run();
   }
 
   async function add(sentence: string) {
@@ -290,7 +313,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setResult(r);
     } catch (e) {
       // The connection dropped on the way: it waits like any offline add.
-      if (isNetworkError(e)) return wait(sentence.trim(), typedAt, requestId);
+      if (isNetworkError(e)) return wait(sentence.trim(), { typedAt, requestId });
       setPending('');
       setText(sentence);
       setError((e as Error).message);
@@ -303,7 +326,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     const taken = result;
     setResult(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
-    setMessage(await takeBack(taken));
+    setMessage((await undoBatch(supabase, taken, erase)).message);
     notifyDataChanged();
   }
 

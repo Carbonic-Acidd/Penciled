@@ -21,7 +21,7 @@ import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
 import { startCache } from '../lib/cache';
 import { useOnline } from '../lib/online';
-import { startOutbox, useOutbox } from '../lib/outbox';
+import { isWaiting, startOutbox, useOutbox } from '../lib/outbox';
 import { Link, matchPath, usePath } from '../lib/router';
 import '../lib/sign-out';
 import { useProfileTheme } from '../lib/use-profile';
@@ -89,7 +89,7 @@ function useSavedData(userId: string | undefined): boolean {
 /** A small, quiet tag while there's no connection: the screens show the saved copy and changes wait. */
 function OfflineTag({ className }: { className: string }) {
   const online = useOnline();
-  const waiting = useOutbox().length;
+  const waiting = useOutbox().filter(isWaiting).length;
   if (online) return null;
   return (
     <span className={`offline-tag ${className}`} role="status" title="Showing what’s saved on this device. Quick adds wait until you’re back online.">

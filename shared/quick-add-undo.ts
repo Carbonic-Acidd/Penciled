@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './database.types.js';
-import type { CompletionRow, QuickAddUndo } from './quick-add.js';
+import type { CompletionRow, QuickAddResult, QuickAddUndo } from './quick-add.js';
 
 type Client = SupabaseClient<Database>;
 export type ItemTable = 'events' | 'coursework';
@@ -84,4 +84,30 @@ export async function unchangedSince(db: Client, undo: QuickAddUndo[], savedAt: 
   })));
   const kept = undo.filter((change) => !(undoesRow(change) && changed.has(`${change.table}:${change.id}`)));
   return { undo: kept, changed: undo.length - kept.length, error };
+}
+
+export type Undone = { message: string; failed: boolean };
+export type Erase = (ids: string[]) => Promise<() => void>;
+
+export async function undoBatch(db: Client, result: QuickAddResult, erase: Erase = async () => () => {}): Promise<Undone> {
+  const { undoId, savedAt } = result;
+  if (undoId) {
+    const { data, error } = await db.from('quick_add_batches').select('undone_at').eq('id', undoId).maybeSingle();
+    if (error) return { message: error.message, failed: true };
+    if (data?.undone_at) return { message: 'That was already undone.', failed: false };
+  }
+  const { undo, changed, error: checkError } = savedAt ? await unchangedSince(db, result.undo, savedAt) : { undo: result.undo, changed: 0, error: null };
+  if (checkError) return { message: checkError.message, failed: true };
+  if (!undo.length) return { message: 'Nothing was undone: it was all changed since.', failed: false };
+  const restore = await erase(undo.flatMap((change) => (change.undo === 'delete' ? [change.id] : [])));
+  const error = await undoChanges(db, undo);
+  if (error) {
+    restore();
+    return { message: error.message, failed: true };
+  }
+  if (undoId) {
+    const { error: markError } = await db.from('quick_add_batches').update({ undone_at: new Date().toISOString() }).eq('id', undoId);
+    if (markError) console.error('[quick-add] couldn’t mark the batch undone', markError);
+  }
+  return { message: changed ? 'Undone, except what you changed since.' : '', failed: false };
 }

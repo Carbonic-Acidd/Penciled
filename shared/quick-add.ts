@@ -216,6 +216,7 @@ export const quickAddPlanSchema = z.object({
 export type GeminiPlan = z.infer<typeof quickAddPlanSchema>;
 
 export const QUICK_ADD_UNDO_MS = 86_400_000;
+export const QUICK_ADD_CLAIM_STALE_MS = 70_000;
 export const QUICK_ADD_BATCH_KEEP_MS = 7 * 86_400_000;
 
 const itemTableSchema = z.enum(['events', 'coursework']);

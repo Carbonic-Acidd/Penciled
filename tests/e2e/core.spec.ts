@@ -1331,3 +1331,36 @@ test('Undo on a quick add whose answer was lost takes back what already went in'
     await cleanQuickAdds();
   }
 });
+
+test('Undo on a quick add whose answer was lost, pressed offline, takes it back once online', async ({ page, context }) => {
+  try {
+    await signIn(page);
+    await addWithLostAnswer(page);
+    await context.setOffline(true);
+    await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('.toast')).toContainText('It’ll be taken back once you’re online.');
+    expect(await quickAddEvents()).toHaveLength(1);
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(quickAddEvents, { timeout: 15_000 }).toEqual([]);
+  } finally {
+    await cleanQuickAdds();
+  }
+});
+
+test('a quick add the server is still working on is tried again while the app stays open', async ({ page }) => {
+  try {
+    await signIn(page);
+    await addWithLostAnswer(page);
+    await page.unroute('**/api/quick-add');
+    let busy = 1;
+    await page.route('**/api/quick-add', (route) => (busy-- > 0
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Still adding that one. Try again in a minute.' }) })
+      : route.continue()));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('.toast')).toContainText(`Added ${TITLE}`, { timeout: 20_000 });
+    expect(await quickAddEvents()).toHaveLength(1);
+  } finally {
+    await cleanQuickAdds();
+  }
+});

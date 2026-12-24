@@ -37,6 +37,10 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBO
 }
 
 export const idbAll = async <T>(store: StoreName) => (await run<T[]>(store, 'readonly', (s) => s.getAll())) ?? [];
+export const idbFind = async <T>(store: StoreName, key: string): Promise<T | null | undefined> => {
+  const found = await run<T[]>(store, 'readonly', (s) => s.getAll(key));
+  return found && (found[0] ?? null);
+};
 export const idbPut = (store: StoreName, value: unknown) => run(store, 'readwrite', (s) => void s.put(value));
 export const idbDelete = (store: StoreName, key: string) => run(store, 'readwrite', (s) => void s.delete(key));
 export const idbClear = (store: StoreName) => run(store, 'readwrite', (s) => void s.clear());

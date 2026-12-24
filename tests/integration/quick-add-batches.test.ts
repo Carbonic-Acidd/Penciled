@@ -5,7 +5,7 @@ import { claimRequest } from '../../server/quick-add/batches';
 import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { quickAddResultSchema, UNCLEAR_MESSAGE, type QuickAddUndo } from '../../shared/quick-add';
-import { unchangedSince, undoChanges } from '../../shared/quick-add-undo';
+import { unchangedSince, undoBatch, undoChanges } from '../../shared/quick-add-undo';
 import { accessToken, DEV_USER_ID, signIn, supabaseUp } from './helpers';
 
 const TITLE = 'Batchy recital';
@@ -137,6 +137,23 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence, and a re
     expect(stored).toEqual(body);
     expect(await undoChanges(session, stored.undo)).toBeNull();
     expect(await recitals()).toEqual([]);
+  });
+
+  it('an Undo runs once, and only counts once it worked', async () => {
+    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const added = quickAddResultSchema.parse(await (await call(token, `${TITLE} tomorrow 3pm`)).json());
+    const session = await signIn('dev@penciled.local');
+    const undoneAt = async () => (await service.from('quick_add_batches').select('undone_at').eq('id', added.undoId!).single()).data?.undone_at;
+
+    const broken = { ...added, undo: [...added.undo, { undo: 'set' as const, table: 'events' as const, id: added.id, values: { duration_minutes: -5 } }] };
+    expect(await undoBatch(session, broken)).toMatchObject({ failed: true });
+    expect(await undoneAt()).toBeNull();
+
+    await service.from('events').insert({ id: added.id, user_id: DEV_USER_ID, title: `${TITLE} again`, starts_at: new Date().toISOString(), source: 'quick_add' });
+    expect(await undoBatch(session, added)).toEqual({ message: '', failed: false });
+    expect(await undoneAt()).toEqual(expect.any(String));
+    expect(await recitals()).toEqual([]);
+    expect(await undoBatch(session, added)).toEqual({ message: 'That was already undone.', failed: false });
   });
 
   it('another account can’t read or take back the batch', async () => {

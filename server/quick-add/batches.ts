@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { QUICK_ADD_BATCH_KEEP_MS, quickAddResultSchema, type QuickAddResult } from '../../shared/quick-add.js';
+import { QUICK_ADD_BATCH_KEEP_MS, QUICK_ADD_CLAIM_STALE_MS, quickAddResultSchema, type QuickAddResult } from '../../shared/quick-add.js';
 import { HttpError } from '../http.js';
 import type { Db } from '../supabase.js';
 
 const UNIQUE_VIOLATION = '23505';
-export const CLAIM_STALE_MS = 70_000;
 const WAIT_MS = 50_000;
 const POLL_MS = 500;
 const TAKEOVER_MS = 10_000;
@@ -39,7 +38,7 @@ export async function claimRequest(db: Db, userId: string, requestId: string, { 
       if (!result) throw new HttpError(409, MAYBE_ADDED);
       return { kind: 'answered', result };
     }
-    if (Date.now() - new Date(first.created_at).getTime() > CLAIM_STALE_MS) {
+    if (Date.now() - new Date(first.created_at).getTime() > QUICK_ADD_CLAIM_STALE_MS) {
       if (first.started_at) throw new HttpError(409, MAYBE_ADDED);
       if (Date.now() - began > TAKEOVER_MS) throw new HttpError(503, STILL_ADDING);
       const { error: dropError } = await unclaimed(db, userId, first.id);

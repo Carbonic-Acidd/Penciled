@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearOutbox, dequeue, enqueue, flushOutbox, isRetryable, startOutbox, waiting, type Queued } from './outbox';
+import { cancel, clearOutbox, dequeue, enqueue, flushOutbox, isRetryable, isWaiting, startOutbox, waiting, type Queued } from './outbox';
 
 const httpError = (status: number, message = 'Nope') => Object.assign(new Error(message), { status });
 
@@ -10,8 +10,8 @@ beforeEach(async () => {
 
 describe('outbox', () => {
   it('keeps adds typed offline with when they were typed, in order', async () => {
-    await enqueue('Lunch with Sam tomorrow', new Date('2026-12-18T15:00:00Z'));
-    await enqueue('CS 3500 hw due friday', new Date('2026-12-18T15:01:00Z'));
+    await enqueue('Lunch with Sam tomorrow', { typedAt: new Date('2026-12-18T15:00:00Z') });
+    await enqueue('CS 3500 hw due friday', { typedAt: new Date('2026-12-18T15:01:00Z') });
     expect(waiting().map((q) => [q.text, q.typedAt, q.owner])).toEqual([
       ['Lunch with Sam tomorrow', '2026-12-18T15:00:00.000Z', 'user-a'],
       ['CS 3500 hw due friday', '2026-12-18T15:01:00.000Z', 'user-a'],
@@ -19,11 +19,50 @@ describe('outbox', () => {
   });
 
   it('a sentence whose send dropped waits under the id it was sent with, so its retry is the same request', async () => {
-    const q = await enqueue('Lunch tomorrow', new Date('2026-12-18T15:00:00Z'), 'f1e2d3c4-0000-4000-8000-000000000001');
+    const q = await enqueue('Lunch tomorrow', { typedAt: new Date('2026-12-18T15:00:00Z'), id: 'f1e2d3c4-0000-4000-8000-000000000001' });
     expect(q).toMatchObject({ id: 'f1e2d3c4-0000-4000-8000-000000000001', typedAt: '2026-12-18T15:00:00.000Z' });
     const ids: string[] = [];
     await flushOutbox(async (sent) => ids.push(sent.id), vi.fn(), vi.fn());
     expect(ids).toEqual(['f1e2d3c4-0000-4000-8000-000000000001']);
+  });
+
+  it('notes when a send was first tried, so a later Undo knows the server may have it', async () => {
+    await enqueue('Lunch tomorrow');
+    await flushOutbox(() => Promise.reject(new TypeError('Load failed')), vi.fn(), vi.fn());
+    expect(waiting()[0].sentAt).toEqual(expect.any(String));
+  });
+
+  it('Undo on an add never sent drops it; on one that may have gone in, it waits to be taken back', async () => {
+    const unsent = await enqueue('never sent');
+    const sent = await enqueue('lost answer', { sentAt: new Date() });
+    expect(await cancel(unsent.id)).toBe('dropped');
+    expect(await cancel(sent.id)).toBe('taking-back');
+    expect(waiting().map((q) => [q.text, isWaiting(q)])).toEqual([['lost answer', false]]);
+  });
+
+  it('a waiting take-back runs instead of a send and stays until it can be done, without holding up the adds after it', async () => {
+    const q = await enqueue('lost answer', { sentAt: new Date() });
+    await enqueue('next');
+    await cancel(q.id);
+    const send = vi.fn(async () => 'ok');
+    const takeBack = vi.fn<(q: Queued) => Promise<'done' | 'later'>>().mockResolvedValueOnce('later').mockResolvedValueOnce('done');
+    await flushOutbox(send, vi.fn(), vi.fn(), takeBack);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: 'next' }));
+    expect(waiting().map((w) => [w.text, isWaiting(w)])).toEqual([['lost answer', false]]);
+    await flushOutbox(send, vi.fn(), vi.fn(), takeBack);
+    expect(takeBack).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(waiting()).toEqual([]);
+  });
+
+  it('an Undo pressed while its send is on the way takes it back instead of announcing it', async () => {
+    const q = await enqueue('in flight');
+    const onSent = vi.fn();
+    const takeBack = vi.fn(async () => 'done' as const);
+    await flushOutbox(async () => (await cancel(q.id), 'ok'), onSent, vi.fn(), takeBack);
+    expect(onSent).not.toHaveBeenCalled();
+    expect(takeBack).toHaveBeenCalledWith(expect.objectContaining({ id: q.id, takeBack: true }));
+    expect(waiting()).toEqual([]);
   });
 
   it('sends them in order once back online and empties the queue', async () => {

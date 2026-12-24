@@ -1,5 +1,5 @@
 import { clearCache } from './cache';
-import { clearOutbox, waiting } from './outbox';
+import { clearOutbox, isWaiting, waiting } from './outbox';
 import { supabase } from './supabase';
 
 /**
@@ -8,7 +8,7 @@ import { supabase } from './supabase';
  * dropped on this device only. Resolves false if the user chose to stay.
  */
 export async function signOut(): Promise<boolean> {
-  const n = waiting().length;
+  const n = waiting().filter(isWaiting).length;
   if (n && !confirm(`${n === 1 ? 'A quick add is' : `${n} quick adds are`} still waiting for a connection. Sign out and drop ${n === 1 ? 'it' : 'them'}?`)) return false;
   await Promise.all([clearCache(), clearOutbox()]);
   const { error } = await supabase.auth.signOut();
