@@ -50,7 +50,9 @@ export function EventFormPage({ id }: { id?: string }) {
       setState({ title: '', startDate: d, startTime: '12:00', endDate: d, endTime: '13:00', multiDay: false, repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
       return;
     }
+    let live = true;
     supabase.from('events').select('*').eq('id', id).single().then(({ data, error }) => {
+      if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       const start = utcToZoned(new Date(data.starts_at), tz);
       const end = utcToZoned(new Date(new Date(data.starts_at).getTime() + data.duration_minutes * 60_000), tz);
@@ -60,6 +62,7 @@ export function EventFormPage({ id }: { id?: string }) {
         color: data.color, location: data.location ?? '', notes: data.notes ?? '', link: data.link ?? '',
       });
     });
+    return () => void (live = false);
   }, [id, tz, date, setError]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;

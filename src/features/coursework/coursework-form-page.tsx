@@ -40,14 +40,17 @@ export function CourseworkFormPage({ id }: { id?: string }) {
 
   useEffect(() => {
     if (!tz) return;
+    let live = true;
     (async () => {
       const { data: current } = await supabase.from('classes').select(CLASS_FIELDS).gte('end_date', todayIn(tz)).order('name');
+      if (!live) return;
       let cls = current ?? [];
       setClasses(cls);
       if (!id) {
         // A class that has ended (opened from its meeting on the calendar) isn't in the list: add it, as editing does.
         if (presetClass && !cls.some((c) => c.id === presetClass)) {
           const { data: own } = await supabase.from('classes').select(CLASS_FIELDS).eq('id', presetClass).maybeSingle();
+          if (!live) return;
           if (own) setClasses((cls = [...cls, own]));
         }
         const date = presetDate && /^\d{4}-\d{2}-\d{2}$/.test(presetDate) ? presetDate : todayIn(tz);
@@ -63,9 +66,11 @@ export function CourseworkFormPage({ id }: { id?: string }) {
       setTimeTouched(true);
       await progressSaved(); // a progress tap on the sheet just before Edit is written first, so the form shows it
       const { data, error } = await supabase.from('coursework').select('*').eq('id', id).single();
+      if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       if (!cls.some((c) => c.id === data.class_id)) {
         const { data: own } = await supabase.from('classes').select(CLASS_FIELDS).eq('id', data.class_id).single();
+        if (!live) return;
         if (own) setClasses([...cls, own]);
       }
       const due = utcToZoned(new Date(data.due_at), tz);
@@ -74,6 +79,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
         duration: data.duration_minutes?.toString() ?? '', details: data.details ?? '', progress: data.progress?.toString() ?? '',
       });
     })();
+    return () => void (live = false);
   }, [id, tz, presetClass, presetDate, presetTime, presetKind, setError]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;

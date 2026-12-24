@@ -111,6 +111,50 @@ test('event form: Back asks before dropping typed changes, and Cancel in a fresh
   await expect(fresh).toHaveURL(/\/$/);
 });
 
+test('forms: a load that finishes late never wipes what was typed', async ({ page }) => {
+  const TITLE = 'E2E late load';
+  const cleanup = () => service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  await cleanup();
+  const { data: ev } = await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: new Date().toISOString(), duration_minutes: 60 }).select('id').single();
+  const lateSecond = async (match: (url: string) => boolean) => {
+    let seen = 0;
+    let done!: () => void;
+    const late = new Promise<void>((resolve) => (done = resolve));
+    await page.route(
+      (url) => match(url.href),
+      async (route) => {
+        if (route.request().method() !== 'GET' || ++seen !== 2) return route.fallback();
+        const response = await route.fetch();
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.fulfill({ response });
+        done();
+      },
+    );
+    return { late, seen: () => seen };
+  };
+  try {
+    await signIn(page);
+    const forms: [string, (url: string) => boolean, string][] = [
+      ['/classes/new', (u) => u.includes('/rest/v1/semesters'), 'Name'],
+      ['/coursework/new', (u) => u.includes('/rest/v1/classes') && u.includes('end_date=gte'), 'Title'],
+      [`/events/${ev!.id}`, (u) => u.includes('/rest/v1/events') && u.includes(`id=eq.${ev!.id}`), 'Title'],
+    ];
+    for (const [path, match, label] of forms) await test.step(path, async () => {
+      const { late, seen } = await lateSecond(match);
+      await page.goto(path);
+      const field = page.getByLabel(label, { exact: true });
+      await field.fill(`${TITLE} typed`);
+      await expect.poll(seen, { message: 'the form loads twice under StrictMode' }).toBeGreaterThanOrEqual(2);
+      await late;
+      await page.waitForLoadState('networkidle');
+      await expect(field).toHaveValue(`${TITLE} typed`);
+      await page.unrouteAll();
+    });
+  } finally {
+    await cleanup();
+  }
+});
+
 test('class form: Cancel in a fresh tab goes to the calendar', async ({ page }) => {
   await signIn(page);
   const fresh = await page.context().newPage();

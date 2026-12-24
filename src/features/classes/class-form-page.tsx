@@ -144,13 +144,16 @@ export function ClassFormPage({ id }: { id?: string }) {
   }, [glowAt, formShown, revealed]);
 
   useEffect(() => {
+    let live = true;
     (async () => {
       const { data: sems } = await supabase.from('semesters').select('*').order('start_date', { ascending: false });
+      if (!live) return;
       setSemesters(sems ?? []);
       if (!id) {
         const sem = sems?.find((s) => s.id === presetSemester) ?? sems?.[0];
         // Start each new class on a color the semester's other classes don't use yet.
         const { data: current } = sem ? await supabase.from('classes').select('color').eq('semester_id', sem.id) : { data: [] };
+        if (!live) return;
         const used = new Set((current ?? []).map((c) => c.color.toLowerCase()));
         return setState({
           semesterId: sem?.id ?? '', name: '', teacher: '', teacherEmail: '', teacherPhone: '', location: '', color: PRESETS.find((p) => !used.has(p)) ?? PRESETS[0],
@@ -158,6 +161,7 @@ export function ClassFormPage({ id }: { id?: string }) {
         });
       }
       const { data, error } = await supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single();
+      if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       setOldPatternIds(data.class_patterns.map((p) => p.id));
       setState({
@@ -169,6 +173,7 @@ export function ClassFormPage({ id }: { id?: string }) {
         })),
       });
     })();
+    return () => void (live = false);
   }, [id, presetSemester, setError]);
 
   const readySemester = !id && state ? state.semesterId : '';
