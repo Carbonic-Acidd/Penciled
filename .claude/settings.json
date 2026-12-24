@@ -40,7 +40,6 @@
       "Bash(git restore *)",
       "Bash(git checkout -- *)",
       "Bash(git stash drop *)",
-      "Bash(gh pr merge *)",
       "Bash(gh api *merge*)",
       "Bash(vercel build --prod*)",
       "Bash(vercel deploy*)",
