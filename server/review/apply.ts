@@ -39,7 +39,6 @@ async function placeInClass(
 }
 
 /** Write one approved review item to the calendar/class. Returns what undo needs to reverse it; throws on failure. */
-/** `editedDue`: the due time the user's review edit sent, if any. */
 async function applyItem(db: Db, userId: string, item: Tables<'review_items'>, payload: Payload, editedDue?: unknown): Promise<Payload> {
   const p = payload as Record<string, never>;
   switch (item.kind) {

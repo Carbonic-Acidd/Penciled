@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { DEV_USER_ID, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, MATH_ID, service, signIn } from './helpers';
 
 // Picture proof for PRs: one shot of each main screen at phone and laptop width.
 // Writes to $SCREENSHOT_DIR (default screenshots/) as <project>-<screen>.png. Run alone with `npm run screenshots`;
@@ -11,8 +11,6 @@ const TOAST_EVENT = 'Screenshot party';
 // The next Monday in the dev user's timezone (or today, if it is one): CS 3500 meets then in the seed.
 const today = todayIn('America/New_York');
 const MONDAY = addDays(today, (8 - weekdayOf(today)) % 7);
-const MATH_ID = 'c0000000-0000-0000-0000-000000000002'; // seeded MATH 2331, Mon/Wed/Thu 10:30–11:35
-const CS_ID = 'c0000000-0000-0000-0000-000000000001'; // seeded CS 3500, Mon/Thu 11:45–1:25
 
 /** The next date after today (New York) when MATH 2331 meets, and its 10:30 start. */
 function nextMathMeeting(): { date: string; start: string } {

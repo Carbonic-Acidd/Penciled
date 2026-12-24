@@ -1,5 +1,4 @@
 // Word smarts for the quick-add keyboard: completions, next-word guesses, typo fixes to suggest and next-letter odds.
-// Shared with sketch-keyboard.tsx; keep the exported signatures in step with it.
 import { CALENDAR_WORDS, NAMES, WORDS } from './keyboard-wordlist';
 
 /** Known words: the built-in list plus the user's own (class names, event titles) and kept words. */
@@ -29,8 +28,6 @@ const KEPT_RANK = -5000;
 const OWN_WEIGHT = 0.25;
 const MARGIN = 0.3;
 const FIRST = 0.25;
-
-// ---------- Built-in words (shared by every lexicon, built on first use) ----------
 
 type Base = {
   rank: Map<string, number>;
@@ -74,8 +71,6 @@ function getBase(): Base {
   return base;
 }
 
-// ---------- Keyboard geometry ----------
-
 /** Each letter's neighbors on a QWERTY keyboard. */
 const ADJ_KEYS = new Map<string, string>();
 const ADJ_TABLE = new Uint8Array(128 * 128);
@@ -97,8 +92,6 @@ const ADJ_TABLE = new Uint8Array(128 * 128);
 
 /** Whether two char codes are neighboring keys (false for anything off the letter rows, or undefined). */
 const adjacent = (a: number, b: number | undefined) => b !== undefined && a < 128 && b < 128 && ADJ_TABLE[a * 128 + b] === 1;
-
-// ---------- Hand-written rules ----------
 
 const CONTRACTIONS: Record<string, string> = Object.fromEntries(
   ("don't I'm can't won't didn't isn't doesn't that's you're they're I've wasn't couldn't shouldn't wouldn't aren't " +
@@ -138,8 +131,6 @@ for (const day of WEEKDAYS) {
   for (const key of [lw, lw.slice(0, 3)]) BIGRAMS[key] = 'at morning night';
 }
 Object.assign(BIGRAMS, { tue: BIGRAMS.tuesday, tues: BIGRAMS.tuesday, thu: BIGRAMS.thursday, thur: BIGRAMS.thursday, thurs: BIGRAMS.thursday });
-
-// ---------- Lexicon ----------
 
 /** Splits free text into word tokens; null marks a break (numbers, times, symbols). */
 function tokens(text: string): (string | null)[] {
@@ -244,8 +235,6 @@ function isSentenceStart(prev: string | undefined): boolean {
 
 const normalize = (w: string) => w.replace(/’/g, "'");
 
-// ---------- Prefix lookups ----------
-
 function lowerBound(list: string[], key: string): number {
   let lo = 0, hi = list.length;
   while (lo < hi) {
@@ -273,8 +262,6 @@ function completions(lex: Lexicon, prefix: string, limit: number): string[] {
   }
   return top.map((t) => t.w);
 }
-
-// ---------- Typo distance ----------
 
 /** A word with its char codes and letter mask, for fast distance checks. */
 type Entry = { w: string; c: Uint16Array; mask: number };
@@ -400,8 +387,6 @@ function pickFix(lex: Lexicon, lw: string, cands: Candidate[]): string | null {
   if (lw.length <= 3 && best.w.slice(0, 2).toLowerCase() !== lw.slice(0, 2) && completions(lex, lw, 1).length) return null;
   return best.w;
 }
-
-// ---------- Public API ----------
 
 /** Next-word guesses after `prev`: the user's own phrases first, then the built-in pairs. */
 function predictions(lex: Lexicon, prev: string | undefined): string[] {

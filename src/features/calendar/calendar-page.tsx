@@ -40,7 +40,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const tz = profile?.timezone ?? 'America/New_York';
   const params = useSearchParams();
   const wide = useMediaQuery(WIDE);
-  // Same width where the week agenda used to become 7 columns.
   const hourGrid = useMediaQuery('(min-width: 1000px)');
   const today = todayIn(tz);
   const [, recheckToday] = useReducer((n: number) => n + 1, 0);

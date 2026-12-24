@@ -1,14 +1,3 @@
-// Phone: the yellow + button and the add sheet's × are one button, and it pulls the sheet. Opening, the + lifts off its
-// spot and the sheet comes up after it, catching up within the first instant; from there the two travel as one piece,
-// the + turning into the ×, and settle into place together. Closing, the × carries the sheet back down, turning into a +;
-// near its spot it lets go, the sheet slides on off the screen and the + settles where it lives.
-//
-// Motion follows Apple's guidance for fluid interfaces: everything rides a critically damped spring (no bounce, like
-// SwiftUI's default .smooth spring), things that are attached move together, and either motion can be interrupted:
-// closing mid-open (or a failed add reopening mid-close) starts from wherever the button and sheet are on screen.
-//
-// The × lives inside the sheet, so each frame its transform is its place on screen minus where the sheet has carried it.
-//
 // The page's dim clears with the press of the × (.leaving on the backdrop: a CSS fade over --undim, LET_GO_MS + FALL_MS,
 // which the iPhone status bar runs in the same frame, styles.css), and comes back the same way if the sheet is wanted
 // again mid-close. Each switch nudges the status bar at once, so WebKit reads its strip in the frame the fade starts

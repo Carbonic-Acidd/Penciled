@@ -4,10 +4,10 @@ How Penciled is run, tested and deployed. What the app is: [README.md](../README
 
 ## Run locally
 
-Needs Docker Desktop and Node.
+Needs Node 22 and Docker Desktop.
 
 ```sh
-npm install
+npm ci
 npm run db:start      # local Supabase in Docker
 npm run env:local     # writes .env from local Supabase (or copy .env.example and fill it in)
 npm run db:reset      # apply migrations + seed data

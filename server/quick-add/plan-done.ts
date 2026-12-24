@@ -100,7 +100,6 @@ export function chooseDone(input: DoneInput): Candidate {
     (w) => w.length >= 3 && !/^\d+$/.test(w) && !STOP_WORDS.has(w) && !isFiller(w) && !isSessionWord(w) && !namesClass(w),
   );
 
-  // Coursework of any kind and class.
   const classIds = classes.map((c) => c.id);
   // A kind said outright ("midterm", "quiz", "hw") rules out work of another kind.
   const saidKind = detectKind(text);
@@ -160,7 +159,6 @@ export function chooseDone(input: DoneInput): Candidate {
     several = meeting.length;
   }
 
-  // Class meetings.
   classes.forEach((cls, rank) => {
     if (!fitsSubjects(cls.name)) return;
     let score = 3 + (rank === 0 && !input.classTie ? 1 : 0) + (session ? 4 : 0) - unexplained(distinct);

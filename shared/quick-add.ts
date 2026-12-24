@@ -28,7 +28,6 @@ export type QuickAddParse = {
   said?: string;
 };
 
-/** `preview: true` returns the plan without writing (rule parser only, so typing never spends Gemini quota). */
 // typedAt: when a sentence typed offline was typed (it's sent later), so "tomorrow" means the day after that.
 export const quickAddRequestSchema = z.object({
   text: z.string().trim().min(1).max(MAX_TEXT),
@@ -59,7 +58,6 @@ export type QuickAddAddPlan = {
   summary: string;
 };
 
-/** The existing item a "done" sentence matched. Nothing is written until the real (non-preview) request. */
 export type QuickAddDonePlan = {
   action: 'done';
   type: 'class' | 'event' | 'coursework';

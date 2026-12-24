@@ -2,6 +2,8 @@ import { expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 
 export const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
+export const CS_ID = 'c0000000-0000-0000-0000-000000000001';
+export const MATH_ID = 'c0000000-0000-0000-0000-000000000002';
 export const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 
 export async function signIn(page: Page) {
@@ -13,6 +15,8 @@ export async function signIn(page: Page) {
 }
 
 export const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760;
+
+export const item = (page: Page, text: string) => page.locator('.hg-block, .agenda-item', { hasText: text });
 
 export async function openAddSheet(page: Page) {
   if (phone(page)) await page.locator('.fab').click();

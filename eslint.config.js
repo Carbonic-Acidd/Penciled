@@ -30,7 +30,6 @@ export default tseslint.config(
     },
   },
   {
-    // Features never import from each other (CLAUDE.md layout rule).
     files: ['src/features/**/*.{ts,tsx}'],
     rules: {
       // Feature folders are flat, so any "../x" (single level up) or "features/" import crosses features.

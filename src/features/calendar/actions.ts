@@ -28,7 +28,6 @@ export async function setCourseworkCompleted(id: string, completed: boolean): Pr
   if (error) throw error;
 }
 
-/** Reschedule a one-off event (its duration is kept) or a coursework item to start/be due at `start`. */
 /** `edited` is false only when Undo puts an unedited item back, so quick-add Undo stays available. */
 export async function moveItem(item: CalendarItem, start: Date, edited = true): Promise<void> {
   const { error } = item.type === 'event'
