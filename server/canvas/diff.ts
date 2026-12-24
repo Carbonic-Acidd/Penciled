@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { CanvasAssignment } from './feed.js';
 
-export type CourseworkKind = 'assignment' | 'quiz' | 'exam';
+export type CanvasKind = 'assignment' | 'quiz' | 'exam';
 
-export function classify(a: Pick<CanvasAssignment, 'name'>): CourseworkKind {
+export function classify(a: Pick<CanvasAssignment, 'name'>): CanvasKind {
   if (/\b(exams?|examinations?|midterms?|final\s+tests?)\b|\bfinal\b(?!\s+[a-z])/i.test(a.name)) return 'exam';
   if (/\bquiz/i.test(a.name)) return 'quiz';
   return 'assignment';
@@ -16,7 +16,7 @@ export function fingerprint(a: CanvasAssignment): string {
 
 export type CanvasPayload = {
   title: string;
-  kind: CourseworkKind;
+  kind: CanvasKind;
   due_at: string;
   class_id: string;
   canvas_assignment_id: number;

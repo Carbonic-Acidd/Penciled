@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { COURSEWORK_KINDS } from './coursework.js';
 
 export const MAX_TEXT = 4000;
 
-export const QUICK_ADD_KINDS = ['event', 'assignment', 'quiz', 'exam', 'project'] as const;
+export const QUICK_ADD_KINDS = ['event', ...COURSEWORK_KINDS] as const;
 /** add: create an item. done: mark an existing item done ("diff eq class was canceled Monday"). unclear: gibberish or an accidental press; nothing is written. */
 export const QUICK_ADD_INTENTS = ['add', 'done', 'unclear'] as const;
 

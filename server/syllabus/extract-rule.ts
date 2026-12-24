@@ -1,12 +1,12 @@
 import * as chrono from 'chrono-node';
 import type { ClassDraft, SyllabusExtraction } from '../../shared/syllabus.js';
+import { pad } from '../../shared/time.js';
 
 const DAYS: [RegExp, number][] = [
   [/\bsun(day)?s?\b/i, 0], [/\bmon(day)?s?\b/i, 1], [/\btue(s|sday)?s?\b/i, 2], [/\bwed(nesday)?s?\b/i, 3],
   [/\bthu(r|rs|rsday)?s?\b/i, 4], [/\bfri(day)?s?\b/i, 5], [/\bsat(urday)?s?\b/i, 6],
 ];
 const RANGE = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|–|—|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i;
-const pad = (n: number) => String(n).padStart(2, '0');
 
 function to24(h: number, m: number, meridiem: string): string {
   const hour = (h % 12) + (meridiem.toLowerCase() === 'pm' ? 12 : 0);

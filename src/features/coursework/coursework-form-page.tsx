@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { progressSaved } from '../../components/progress-control';
 import { flushSync } from 'react-dom';
+import { COURSEWORK_KINDS, COURSEWORK_LABELS, isTest, type CourseworkKind as Kind } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
@@ -13,12 +14,9 @@ import { allowLeave, canLeave, goBack, navigate, useLeaveGuard, useSearchParams 
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
-type Kind = 'assignment' | 'quiz' | 'exam' | 'project';
 type State = { classId: string; kind: Kind; title: string; date: string; time: string; duration: string; details: string; progress: string };
-const KINDS: [Kind, string][] = [['assignment', 'Assignment'], ['quiz', 'Quiz'], ['exam', 'Exam'], ['project', 'Project']];
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
 const CLASS_FIELDS = 'id, name, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)';
-const isTest = (k: Kind) => k === 'exam' || k === 'quiz';
 const asClass = (c: ClassRow) => ({ ...c, patterns: c.class_patterns });
 const minutesOf = (o: Occurrence) => (o.endsAt.getTime() - o.startsAt.getTime()) / 60_000;
 
@@ -55,7 +53,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
         }
         const date = presetDate && /^\d{4}-\d{2}-\d{2}$/.test(presetDate) ? presetDate : todayIn(tz);
         const time = presetTime && /^\d{2}:\d{2}$/.test(presetTime) ? presetTime : null;
-        const kind = KINDS.find(([k]) => k === presetKind)?.[0] ?? 'assignment';
+        const kind = COURSEWORK_KINDS.find((k) => k === presetKind) ?? 'assignment';
         setTimeTouched(!!time);
         const fresh: State = { classId: presetClass ?? '', kind, title: '', date, time: time ?? '23:59', duration: '', details: '', progress: '' };
         // A preset meeting time picks that meeting: the exam lasts it.
@@ -168,8 +166,8 @@ export function CourseworkFormPage({ id }: { id?: string }) {
       <div className="label">
         Type
         <div className="seg full" role="group" aria-label="Type">
-          {KINDS.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={state.kind === k} onClick={() => set({ kind: k })}>{label}</button>
+          {COURSEWORK_KINDS.map((k) => (
+            <button key={k} type="button" aria-pressed={state.kind === k} onClick={() => set({ kind: k })}>{COURSEWORK_LABELS[k]}</button>
           ))}
         </div>
       </div>

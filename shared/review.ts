@@ -1,15 +1,16 @@
 import { z } from 'zod';
+import { COURSEWORK_KINDS } from './coursework.js';
 
 const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
 
 /** Editable fields per review kind ("edit before approving"). Unknown keys are dropped. */
 export const reviewEditSchemas = {
   coursework_new: z.object({
-    title: z.string().trim().min(1), kind: z.enum(['assignment', 'quiz', 'exam', 'project']), due_at: z.iso.datetime({ offset: true }),
+    title: z.string().trim().min(1), kind: z.enum(COURSEWORK_KINDS), due_at: z.iso.datetime({ offset: true }),
     class_id: z.guid(), duration_minutes: z.number().int().positive().nullable(), details: z.string().nullable(), is_completed: z.boolean(),
   }).partial(),
   coursework_change: z.object({
-    title: z.string().trim().min(1), kind: z.enum(['assignment', 'quiz', 'exam', 'project']), due_at: z.iso.datetime({ offset: true }),
+    title: z.string().trim().min(1), kind: z.enum(COURSEWORK_KINDS), due_at: z.iso.datetime({ offset: true }),
   }).partial(),
   office_hours: z.object({
     weekdays: z.array(z.number().int().min(0).max(6)).min(1), start_time: time, end_time: time, location: z.string().nullable(),

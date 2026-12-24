@@ -36,7 +36,7 @@ export function tzOffset(instant: Date, tz: string): number {
   return asUtc - Math.floor(instant.getTime() / 1000) * 1000;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
+export const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The local calendar date and wall time of an instant in `tz`. */
 export function utcToZoned(instant: Date, tz: string): { date: string; time: string; weekday: number } {

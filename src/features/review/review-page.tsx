@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../../shared/replace-class';
 import { doneOnApprove, type ReviewResult } from '../../../shared/review';
@@ -16,7 +17,7 @@ import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format'
 import { settle } from '../../lib/settle';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { flyToCalendar, leave, slideOut } from './leave';
+import { flyToCalendar, leave, slideOut, wait } from './leave';
 
 type Item = Tables<'review_items'> & { classes: { name: string; color: string } | null };
 type P = Record<string, unknown>;
@@ -26,15 +27,13 @@ type SyncResult = { connected: false } | { connected: true; newItems: number; ch
 type Step = { approved: number; rejected: number; ids: string[]; title?: string; color?: string };
 const NO_STEP: Step = { approved: 0, rejected: 0, ids: [] };
 const KIND_TITLE: Record<string, string> = { office_hours: 'Office hours', teacher_contact: 'Teacher contact' };
-const COURSEWORK_KINDS: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
-const kindLabel = (k: unknown) => COURSEWORK_KINDS[String(k)] ?? String(k);
+const kindLabel = (k: unknown) => COURSEWORK_LABELS[String(k)] ?? String(k);
 const itemName = (i: Item) => String((i.payload as P).title ?? `${KIND_TITLE[i.kind]}${i.classes ? `, ${i.classes.name}` : ''}`);
 const isCoursework = (i: Item) => i.kind === 'coursework_new' || i.kind === 'coursework_change';
 // A swipe past this share of the card's width decides it.
 const SWIPE_SHARE = 0.33;
 // The spinner shows at least this long, so a quick check still reads as one.
 const MIN_CHECK_MS = 900;
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Due date order; items without one (office hours, teacher contact) last, in the order they came. */
 const dueOrder = (i: Item) => (isCoursework(i) ? Date.parse(String((i.payload as P).due_at)) : Infinity);
@@ -100,7 +99,7 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
         <div className="two">
           <label>Type
             <select value={String(value.kind)} onChange={(e) => set({ kind: e.target.value })}>
-              {Object.entries(COURSEWORK_KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              {Object.entries(COURSEWORK_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
           </label>
           {item.kind === 'coursework_new' && (

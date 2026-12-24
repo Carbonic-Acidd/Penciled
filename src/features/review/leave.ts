@@ -3,7 +3,7 @@ import { settle } from '../../lib/settle';
 
 const REDUCED = '(prefers-reduced-motion: reduce)';
 const WASH_MS = 200;
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The Calendar link on screen now: the tab bar's on a phone, the sidebar's on a laptop. */
 const calendarLink = () => [...document.querySelectorAll<HTMLElement>('a.tab[href="/"], a.side-link[href="/"]')].find((el) => el.getClientRects().length > 0);

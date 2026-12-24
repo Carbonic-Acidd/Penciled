@@ -14,6 +14,7 @@
 // again mid-close. Each switch nudges the status bar at once, so WebKit reads its strip in the frame the fade starts
 // (its transitionrun comes a frame later).
 
+import { springAt } from '../../lib/spring';
 import { nudgeStatusBar } from '../../lib/status-bar';
 
 // Perceptual durations in seconds, as in SwiftUI's .spring(duration:); a sheet presents in about half a second.
@@ -38,8 +39,8 @@ const clamp = (t: number) => Math.min(1, Math.max(0, t));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 /** A critically damped spring from rest: 0 → 1, never overshooting. t in ms. */
 const spring = (duration: number) => {
-  const w = (2 * Math.PI) / duration;
-  return (ms: number) => 1 - (1 + (w * ms) / 1000) * Math.exp((-w * ms) / 1000);
+  const x = springAt(duration);
+  return (ms: number) => x(ms / 1000);
 };
 /** When a spring covering `distance` px is within half a pixel of its end. */
 function settleMs(duration: number, distance: number) {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isTest } from '../../shared/coursework.js';
 import type { Json, Tables } from '../../shared/database.types.js';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../shared/replace-class.js';
 import { doneOnApprove, reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
@@ -16,7 +17,7 @@ async function placeInClass(
   db: Db, userId: string, item: Tables<'review_items'>, p: Record<string, never>, editedDue: unknown,
   old?: { kind: string; due_at: string; duration_minutes: number | null },
 ): Promise<{ due_at: string; duration_minutes: number | null } | null> {
-  if (p.kind !== 'exam' && p.kind !== 'quiz') return null;
+  if (!isTest(p.kind)) return null;
   const classId: string | null = p.class_id ?? item.class_id;
   if (!classId) return null;
   const [{ data: profile, error: e1 }, { data: row, error: e2 }] = await Promise.all([
