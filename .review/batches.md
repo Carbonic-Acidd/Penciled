@@ -20,3 +20,10 @@
 - dropped: none
 - migrations: none
 - suite: dbreset rc=0 34s, typecheck rc=0 17s, lint rc=0 19s, unit_integration rc=0 81s, build rc=0 8s, e2e rc=0 426s, dbreset_after rc=0 27s
+
+## B2f — chore(repo): lint the .js import rule and typecheck scripts
+- done: F41 no-restricted-imports rule in eslint.config.js for api/ server/ shared/ flags relative imports without .js (red: lint fails on `./http` in server/auth.ts; fixed the one existing offender shared/quick-add.test.ts:2); F42 "scripts" in tsconfig include, typechecks clean (red: a temporary TS2322 in scripts/eval-quick-add.ts failed typecheck).
+- dropped: none
+- red check: lane2 confirmed lint passes on the batch and fails with a `.js` removed from server/auth.ts
+- migrations: none
+- lane suite (lane2): typecheck 0, lint 0, vitest 68 files / 1257 tests passed, build 0; e2e smoke.spec.ts on mobile: first run after a cold dev server timed out waiting for the quick-add toast, repeats 2-4 passed (3/4, twice). The batch changes only lint config, tsconfig include and one test import, nothing that runs in the app, so the lead landed it and logged the cold-start timeout as an environment flake.
