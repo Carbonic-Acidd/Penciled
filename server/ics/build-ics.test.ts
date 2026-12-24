@@ -86,7 +86,7 @@ describe('buildIcs: events and coursework', () => {
     const [hw, exam] = events(buildIcs({ ...base, classes: [], coursework: cw }));
     expect(hw).toContain('SUMMARY:Due: HW 1 (Algebra)');
     expect(hw).toContain('DTSTART:20260310T035900Z');
-    expect(hw).toContain('DURATION:PT15M');
+    expect(hw).toContain('DURATION:PT1M');
     expect(hw).toContain('URL:https://canvas/1');
     expect(exam).toContain('DURATION:PT90M');
   });
@@ -187,5 +187,19 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
     expect(spring).toContain('SUMMARY:Due: spring');
     expect(spring).toContain('DTSTART:20270315T035900Z');
     expect(fall).toContain('DTSTART:20271108T045900Z');
+  });
+
+  it('coursework ends by local midnight; an earlier marker stays 15 minutes', () => {
+    const cw = (id: string, kind: string, due_at: string, duration_minutes: number | null) => ({ id, title: id, kind, due_at, duration_minutes, details: null, canvas_url: null, is_completed: false });
+    const [late, exam, early, canvas] = events(buildIcs({ ...base, classes: [], coursework: [
+      cw('late', 'assignment', '2027-03-15T03:59:00Z', null),
+      cw('exam', 'exam', '2027-03-15T03:00:00Z', 120),
+      cw('early', 'assignment', '2027-03-14T21:00:00Z', null),
+      cw('canvas', 'assignment', '2027-03-15T03:59:59Z', null),
+    ] }));
+    expect(late).toContain('DURATION:PT1M');
+    expect(exam).toContain('DURATION:PT60M');
+    expect(early).toContain('DURATION:PT15M');
+    expect(canvas).toContain('DURATION:PT0M');
   });
 });

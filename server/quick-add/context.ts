@@ -44,7 +44,7 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
     db.from('saved_colors').select('name, hex').eq('user_id', userId).order('created_at'),
     db.from('events').select('title, starts_at, duration_minutes, location, color').eq('user_id', userId).order('starts_at', { ascending: false }).limit(300),
   ]);
-  for (const { error } of results.slice(1)) if (error) throw error;
+  for (const { error } of results) if (error) throw error;
   const [profile, semesters, classRows, coursework, events, completions, saved, past] = results;
   const tz = profile.data?.timezone ?? 'America/New_York';
   const today = todayIn(tz, now);

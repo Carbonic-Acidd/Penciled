@@ -24,11 +24,12 @@ const DEFAULT_TIME = { exam: '09:00', quiz: '09:00', assignment: '23:59', projec
  */
 export async function processSyllabus(db: Db, userId: string, classId: string, path: string, section?: string): Promise<SyllabusResult> {
   if (!path.startsWith(`${userId}/${classId}/`)) throw new HttpError(400, 'File is not in this class’s folder');
-  const [{ data: cls }, { data: profile }] = await Promise.all([
+  const [{ data: cls }, { data: profile, error: profileError }] = await Promise.all([
     db.from('classes').select('id, name, start_date, end_date, teacher, teacher_email, teacher_phone').eq('id', classId).eq('user_id', userId).single(),
     db.from('profiles').select('timezone').eq('user_id', userId).single(),
   ]);
   if (!cls) throw new HttpError(404, 'Class not found');
+  if (profileError) throw profileError;
   const tz = profile?.timezone ?? 'America/New_York';
 
   const file = await db.storage.from('syllabi').download(path);
