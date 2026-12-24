@@ -1,9 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearOutbox, dequeue, enqueue, flushOutbox, isRetryable, ownedBy, startOutbox, waiting, type Queued } from './outbox';
+import { clearOutbox, dequeue, enqueue, flushOutbox, isRetryable, ownedBy, startOutbox, stopOutbox, waiting, type Queued } from './outbox';
+
+const device = vi.hoisted(() => new Map<string, Queued>());
+vi.mock('./idb', () => ({
+  idbAll: async () => [...device.values()],
+  idbPut: async (_store: string, q: Queued) => void device.set(q.id, q),
+  idbDelete: async (_store: string, id: string) => void device.delete(id),
+  idbClear: async () => device.clear(),
+}));
 
 const httpError = (status: number, message = 'Nope') => Object.assign(new Error(message), { status });
 
 beforeEach(async () => {
+  device.clear();
   await clearOutbox();
   await startOutbox('user-a');
 });
@@ -91,6 +100,31 @@ describe('outbox', () => {
     await clearOutbox();
     expect(waiting()).toEqual([]);
     await expect(enqueue('anything')).rejects.toThrow('Not signed in');
+  });
+
+  it('a session that ends by itself keeps the adds on the device, sent only once the same user is back', async () => {
+    await enqueue('Lunch tomorrow');
+    stopOutbox();
+    expect(waiting()).toEqual([]);
+    expect([...device.values()].map((q) => q.text)).toEqual(['Lunch tomorrow']);
+    const sent: string[] = [];
+    const send = async (q: Queued) => void sent.push(`${q.owner}: ${q.text}`);
+    await startOutbox('user-b');
+    await flushOutbox(send, vi.fn(), vi.fn());
+    expect(sent).toEqual([]);
+    stopOutbox();
+    await startOutbox('user-a');
+    await flushOutbox(send, vi.fn(), vi.fn());
+    expect(sent).toEqual(['user-a: Lunch tomorrow']);
+  });
+
+  it('signing out drops only that user’s adds from the device', async () => {
+    await enqueue('A’s lunch');
+    stopOutbox();
+    await startOutbox('user-b');
+    await enqueue('B’s lunch');
+    await clearOutbox();
+    expect([...device.values()].map((q) => q.text)).toEqual(['A’s lunch']);
   });
 
   it('loads only the signed-in user’s adds from the device, oldest first', () => {

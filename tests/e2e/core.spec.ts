@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
 import { DEV_USER_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot } from './helpers';
@@ -239,6 +239,25 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await expect(page.locator('.section-title')).toHaveCount(0);
   await expect(cards.first().locator('.class-tag')).toBeVisible();
 
+  if (phone(page)) {
+    await test.step('a swipe the system interrupts puts the card back undecided', async () => {
+      const touch = (steps: [string, number][]) => cards.first().locator('.review-card').evaluate((el, steps) => {
+        const r = el.getBoundingClientRect();
+        for (const [type, share] of steps) {
+          const at = [new Touch({ identifier: 1, target: el, clientX: r.left + r.width * share, clientY: r.top + 20 })];
+          el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchcancel' ? [] : at, changedTouches: at }));
+        }
+      }, steps);
+      await touch([['touchstart', 0.05], ['touchmove', 0.1], ['touchmove', 0.95]]);
+      await expect(cards.first()).toHaveClass(/armed/);
+      await touch([['touchcancel', 0.95]]);
+      await page.waitForTimeout(800);
+      await expect(cards).toHaveCount(8);
+      await expect(cards.first()).not.toHaveClass(/swiping/);
+      await expect(page.locator('.toast')).toHaveCount(0);
+    });
+  }
+
   await cards.first().getByRole('button', { name: 'Reject', exact: true }).click();
   await expect(cards).toHaveCount(7);
   await expect(page.locator('.toast .toast-action')).not.toHaveClass(/item-color/); // a reject stays yellow
@@ -367,6 +386,52 @@ test('phone popups close by swiping their top down; the add sheet and the laptop
     await close.click();
     await expect(sheet).toHaveCount(0);
   });
+});
+
+test('laptop: Escape closes a popup', async ({ page }) => {
+  test.skip(phone(page), 'keyboard only');
+  await signIn(page);
+  const sheet = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Scratch pad' }).click();
+  await expect(sheet.getByRole('status')).toHaveText('Saved');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+});
+
+test('scratch pad: closed while newer text waits to save, the newest text is the one kept', async ({ page }) => {
+  test.skip(phone(page), 'one width is enough');
+  const note = async () => (await service.from('profiles').select('scratch_pad').eq('user_id', DEV_USER_ID).single()).data?.scratch_pad;
+  const before = (await note()) ?? '';
+  const saving = (text: string) => (q: Request) => q.method() === 'PATCH' && !!q.postData()?.includes(JSON.stringify(text));
+  let releaseFirst = () => {};
+  let releaseNewest = () => {};
+  const first = new Promise<void>((r) => (releaseFirst = r));
+  const newest = new Promise<void>((r) => (releaseNewest = r));
+  await page.route('**/rest/v1/profiles*', async (r) => {
+    if (saving('E2E buy')(r.request())) await first;
+    if (saving('E2E buy milk')(r.request())) await newest;
+    await r.fallback();
+  });
+  try {
+    await signIn(page);
+    await page.getByRole('button', { name: 'Scratch pad' }).click();
+    const dialog = page.getByRole('dialog');
+    const pad = dialog.getByLabel('Scratch pad');
+    const sent = page.waitForRequest(saving('E2E buy'));
+    await pad.fill('E2E buy');
+    await sent;
+    await pad.pressSequentially(' milk');
+    const landed = page.waitForResponse((r) => saving('E2E buy')(r.request()));
+    releaseFirst();
+    await landed;
+    await expect(dialog.getByRole('status')).toHaveText('Saving…');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toHaveCount(0);
+    releaseNewest();
+    await expect.poll(note).toBe('E2E buy milk');
+  } finally {
+    await service.from('profiles').update({ scratch_pad: before }).eq('user_id', DEV_USER_ID);
+  }
 });
 
 test('settings, scratch pad and keyboard add', async ({ page }) => {

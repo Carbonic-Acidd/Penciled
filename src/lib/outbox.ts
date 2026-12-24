@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { idbAll, idbClear, idbDelete, idbPut } from './idb';
+import { idbAll, idbDelete, idbPut } from './idb';
 import { isNetworkError } from './online';
 
 /** A quick add typed with no connection, waiting on the device (IndexedDB) to be sent. */
@@ -57,10 +57,15 @@ export async function dequeue(id: string): Promise<void> {
 
 /** Drops every waiting add, on the device too: sign-out. */
 export async function clearOutbox(): Promise<void> {
+  const mine = [...queue, ...(owner ? await stored(owner) : [])];
+  stopOutbox();
+  await Promise.all(mine.map((q) => idbDelete('outbox', q.id)));
+}
+
+export function stopOutbox(): void {
   owner = null;
   queue = [];
   emit();
-  await idbClear('outbox');
 }
 
 /** Worth trying again later: never reached the server, the session needs refreshing, or the server is struggling. */

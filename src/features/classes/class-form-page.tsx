@@ -12,7 +12,7 @@ import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
-import { allowLeave, canLeave, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { allowLeave, canLeave, goBack, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useSavedColors } from '../../lib/use-saved-colors';
 import { groupKey, groupsOf, pickedSections, pickMessage, SectionPicker, sectionLine, type Picks } from './section-picker';
@@ -197,7 +197,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   const formBar = (
     <div className="form-bar">
       {/* While reading, nothing on screen was typed yet (even if the read just filled the form behind it): no "leave?" ask. */}
-      <button type="button" className="text-button" onClick={() => (reading ? (allowLeave(), true) : canLeave()) && history.back()}>Cancel</button>
+      <button type="button" className="text-button" onClick={() => (reading ? (allowLeave(), true) : canLeave()) && goBack()}>Cancel</button>
       <h1 className="display">{id ? 'Edit class' : 'New class'}</h1>
       <button type="submit" className="btn primary small" disabled={busy || !!reading}>Save</button>
     </div>

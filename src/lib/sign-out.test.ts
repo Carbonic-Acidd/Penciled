@@ -7,7 +7,7 @@ const calls: string[] = [];
 let deleteResult: () => Promise<{ error: Error | null }>;
 
 vi.mock('./cache', () => ({ clearCache: async () => void calls.push('clearCache') }));
-vi.mock('./outbox', () => ({ clearOutbox: async () => void calls.push('clearOutbox'), waiting: () => [] }));
+vi.mock('./outbox', () => ({ clearOutbox: async () => void calls.push('clearOutbox'), stopOutbox: () => void calls.push('stopOutbox'), waiting: () => [] }));
 vi.mock('./supabase', () => ({
   supabase: {
     from: (table: string) => ({
@@ -89,5 +89,13 @@ describe('signOut', () => {
     await tick();
     expect(store.has(KEPT_KEY)).toBe(false);
     expect(calls).toContain('unsubscribe');
+  });
+
+  it('keeps quick adds waiting on the device when the session ends by itself, and forgets the saved copy', async () => {
+    device(undefined);
+    auth.listener('SIGNED_OUT');
+    await tick();
+    expect(calls).toEqual(expect.arrayContaining(['clearCache', 'stopOutbox']));
+    expect(calls).not.toContain('clearOutbox');
   });
 });

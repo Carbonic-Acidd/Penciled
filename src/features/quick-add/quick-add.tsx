@@ -156,7 +156,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   useEffect(() => {
     if (variant !== 'fab') return;
     const flush = () => void flushOutbox(
-      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }),
+      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }, q.owner),
       (_q, r) => {
         notifyDataChanged();
         setColor(r.color ?? '');

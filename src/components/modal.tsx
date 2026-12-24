@@ -132,6 +132,7 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
         onPointerMove={pull}
         onPointerUp={letGo}
         onPointerCancel={letGo}
+        onKeyDown={(e) => e.key === 'Escape' && !e.repeat && !e.nativeEvent.isComposing && swipeToClose && void onClose()}
       >
         <div className="modal-grip" aria-hidden />
         <div className="modal-head" ref={headRef}>

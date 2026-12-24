@@ -1,11 +1,11 @@
 import { clearCache } from './cache';
-import { clearOutbox, waiting } from './outbox';
+import { clearOutbox, stopOutbox, waiting } from './outbox';
 import { turnOffPush } from './push';
 import { supabase } from './supabase';
 
 function forget(): Promise<unknown> {
   localStorage.removeItem('penciled.kept-words');
-  return Promise.all([clearCache(), clearOutbox(), Promise.race([turnOffPush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))])]);
+  return Promise.all([clearCache(), stopOutbox(), Promise.race([turnOffPush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))])]);
 }
 
 /**
@@ -16,6 +16,7 @@ function forget(): Promise<unknown> {
 export async function signOut(): Promise<boolean> {
   const n = waiting().length;
   if (n && !confirm(`${n === 1 ? 'A quick add is' : `${n} quick adds are`} still waiting for a connection. Sign out and drop ${n === 1 ? 'it' : 'them'}?`)) return false;
+  await clearOutbox();
   await forget();
   const { error } = await supabase.auth.signOut();
   if (error) await supabase.auth.signOut({ scope: 'local' });

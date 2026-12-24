@@ -7,7 +7,7 @@ import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { notifyDataChanged } from '../../lib/data-events';
 import { keepLength } from '../../lib/format';
-import { allowLeave, canLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { allowLeave, canLeave, goBack, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -122,7 +122,7 @@ export function EventFormPage({ id }: { id?: string }) {
   return (
     <form className="form page" onSubmit={submit}>
       <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => canLeave() && history.back()}>Cancel</button>
+        <button type="button" className="text-button" onClick={() => canLeave() && goBack()}>Cancel</button>
         <h1 className="display">{id ? 'Edit event' : 'New event'}</h1>
         <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>

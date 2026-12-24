@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn } from '../../shared/time';
-import { DEV_USER_ID, service, signIn } from './helpers';
+import { DEV_USER_ID, openAddSheet, service, signIn } from './helpers';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
 const WORK = 'E2E form item';
@@ -85,6 +85,39 @@ test('coursework form: create, edit and delete an assignment', async ({ page }) 
   } finally {
     await cleanWork();
   }
+});
+
+test('event form: Back asks before dropping typed changes, and Cancel in a fresh tab goes to the calendar', async ({ page }) => {
+  await signIn(page);
+  await openAddSheet(page);
+  await page.getByRole('link', { name: 'Event', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New event' })).toBeVisible();
+  const title = page.getByLabel('Title', { exact: true });
+  await title.fill('E2E unsaved event');
+  const asked: string[] = [];
+  page.once('dialog', (d) => (asked.push(d.message()), void d.dismiss()));
+  await page.goBack();
+  await expect(page).toHaveURL(/\/events\/new/);
+  expect(asked).toEqual(['Leave without saving? Your changes will be lost.']);
+  await expect(title).toHaveValue('E2E unsaved event');
+  page.once('dialog', (d) => void d.accept());
+  await page.goBack();
+  await expect(page.locator('.month')).toBeVisible();
+
+  const fresh = await page.context().newPage();
+  await fresh.goto('/events/new');
+  await fresh.getByRole('button', { name: 'Cancel' }).click();
+  await expect(fresh.locator('.month')).toBeVisible();
+  await expect(fresh).toHaveURL(/\/$/);
+});
+
+test('class form: Cancel in a fresh tab goes to the calendar', async ({ page }) => {
+  await signIn(page);
+  const fresh = await page.context().newPage();
+  await fresh.goto('/classes/new');
+  await fresh.getByRole('button', { name: 'Cancel' }).click();
+  await expect(fresh.locator('.month')).toBeVisible();
+  await expect(fresh).toHaveURL(/\/$/);
 });
 
 test('color wheel: a double tap on "Save and use" saves the color once', async ({ page }) => {

@@ -9,7 +9,7 @@ import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
-import { allowLeave, canLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { allowLeave, canLeave, goBack, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
@@ -154,7 +154,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   return (
     <form className="form page" onSubmit={submit}>
       <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => canLeave() && history.back()}>Cancel</button>
+        <button type="button" className="text-button" onClick={() => canLeave() && goBack()}>Cancel</button>
         <h1 className="display">{id ? 'Edit coursework' : 'New coursework'}</h1>
         <button type="submit" className="btn primary small" disabled={busy}>Save</button>
       </div>

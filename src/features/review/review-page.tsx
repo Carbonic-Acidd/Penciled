@@ -175,8 +175,12 @@ function SwipeCard({ className, disabled, onSwipe, children }: { className: stri
     if (swiped) return onSwipe(dx.current > 0 ? 1 : -1, card.current!);
     set(0);
   };
+  const onTouchCancel = () => {
+    start.current = null;
+    set(0);
+  };
   return (
-    <article ref={card} className={className} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+    <article ref={card} className={className} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
       {children}
     </article>
   );
