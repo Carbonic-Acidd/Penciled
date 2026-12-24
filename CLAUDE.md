@@ -1,6 +1,8 @@
 # Penciled
 
-A student calendar PWA for phone and laptop, live at https://penciledd.vercel.app (Vercel deploys every push to `main`). Read `PRD.md` before building a feature. `DECISIONS.md` explains why things work the way they do, including the product rules; add an entry when you make a choice someone would otherwise undo. `REVIEW.md` says what a review looks for. Setup and production details are in `docs/development.md`.
+A student calendar PWA for phone and laptop, live at https://penciledd.vercel.app (Vercel deploys every push to `main`). `PRD.md` says what the app is for; how it works today is the code and tests, and a better idea can change it. `REVIEW.md` says what a review looks for. Setup and production details are in `docs/development.md`.
+
+Write down only what the code can't show: a product choice the user made goes in `PRD.md`, and a fact about an outside system (iOS, Vercel, Supabase, Canvas) goes in `docs/development.md`. A rule a test can check becomes a test. A shortcut or something left for later goes in a GitHub issue as unfinished work, never in a doc as a decision, so the next session doesn't treat it as settled.
 
 ## Commands
 
@@ -17,7 +19,7 @@ npm run test:e2e      # Playwright, phone + laptop (`npm run e2e:install` once; 
 npm run screenshots   # main screens into screenshots/ (SCREENSHOT_DIR=screenshots/before to pick the folder)
 ```
 
-To run the app and check a change end to end, use the `verify` skill. New skills go in `.claude/skills/<name>/SKILL.md` (see `.claude/skills/README.md`).
+To run the app and check a change end to end, use the `verify` skill. New skills go in `.claude/skills/<name>/SKILL.md`.
 
 ## Rules
 
@@ -25,7 +27,7 @@ To run the app and check a change end to end, use the `verify` skill. New skills
 - Every user-owned row has a `user_id`, and every table has RLS scoped to `auth.uid()`. The worst bug here is one user seeing another's data.
 - Grant table privileges explicitly in each migration, `service_role` included. Hosted Supabase doesn't add them, so a migration that works locally can fail in production.
 - Change the schema only with `supabase migration new`, and keep it backward compatible (add first, drop later). Production applies migrations before the new code is live, so the old code briefly runs on the new schema.
-- Store times as UTC `timestamptz` and render them in the user's timezone (default America/New_York; weeks start Sunday). Coursework at 11:59pm and recurrence across daylight-saving changes are where this breaks.
+- Store one-off times (event starts, due dates) as UTC `timestamptz`. Store weekly meeting times (class and office-hour patterns) as a local wall-clock `time` plus weekdays, expanded in the user's timezone, because a UTC time would move a 2pm class by an hour at every daylight-saving change. Render everything in the user's timezone (default America/New_York; weeks start Sunday). Coursework at 11:59pm and recurrence across daylight-saving changes are where this breaks.
 - Classes are stored as recurring patterns, not one row per meeting, so an edit changes every meeting at once. Completion is the per-occurrence exception.
 - Canvas and syllabus imports go to the Inbox for review, never straight onto the calendar, because students must approve what lands there. Quick adds write right away and can be undone.
 - Secrets stay on the server. Canvas feed links are encrypted at rest. Quick-add and ICS tokens are stored hashed and can be reset. Only `VITE_` env vars reach the browser, so a secret never gets that prefix. The service-role key is used only in `server/`.

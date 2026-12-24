@@ -25,6 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: No new code comments
+        run: node scripts/new-comments.mjs
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22

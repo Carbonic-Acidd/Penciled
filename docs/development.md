@@ -1,28 +1,6 @@
 # Development
 
-How Penciled is built, run and deployed. What the app is: [README.md](../README.md).
-
-## Architecture
-
-| Part | Where | What it does |
-|---|---|---|
-| App | `src/` | Vite + React PWA. Plain saves (classes, events, completions, colors, scratch pad) go straight to Supabase from the browser, where row-level security limits each user to their own rows. |
-| API | `api/` (thin) + `server/` (logic) | Vercel Functions for anything needing secrets or outside services: quick add, Canvas sync, syllabus reading, review approvals, the ICS feed, token resets and the daily cron. Locally, a Vite plugin serves the same files at `/api/*`. |
-| Database | Supabase | Postgres, login and the private `syllabi` storage bucket. Schema lives in `supabase/migrations/`; local test data in `supabase/seed.sql`. |
-| Shared | `shared/` | Time zones, recurrence, completion rules, Zod schemas and generated database types, used by both sides. |
-
-**Canvas:**
-1. Each user pastes their Canvas Calendar Feed link (Canvas → Calendar → Calendar Feed). It's stored encrypted, and unlike a Canvas token it never expires.
-2. Sync reads the feed's assignments and works out each one's course and type (exam, quiz or assignment, from the name).
-3. New or changed items go to the Review list, never straight onto the calendar.
-
-Sync runs on "Sync now", on app open (if the last sync was over 6 hours ago) and once a day from the Vercel cron. The feed doesn't say what you've submitted, so you mark work done in the app.
-
-**Security:**
-- Every table has row-level security.
-- Child rows can only point at parent rows the same user owns.
-- `user_secrets` (the Canvas feed link, token hashes) is readable only by server code.
-- Quick-add and calendar-link tokens are stored as hashes and can be reset in Settings.
+How Penciled is run, tested and deployed. What the app is: [README.md](../README.md).
 
 ## Run locally
 
@@ -69,4 +47,3 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
   3. On the iPhone: Add to Home Screen, open it from there, Settings → Turn on notifications.
 - **Logo and icons:** `design/Polished Penciled Logo on Cream.png` is the source; `npm run icons` cuts out the pencil and squiggle and writes the in-app logo (`src/components/logo.png`, `logo-dark.png`) and the favicon, Apple touch icon and PWA icons in `public/`. The Home Screen icon is light only (cream background) in every phone theme.
 - **AI parsing (optional):** set `GEMINI_API_KEY` in Vercel (free key from Google AI Studio). Without it, quick add and syllabus reading use rule-based parsers. Set `GEMINI_LOG=true` to see each prompt and answer in the logs.
-- **Design:** the UI is deliberately plain, and week and day views are lists rather than hour grids.
