@@ -319,3 +319,4 @@ Picked from three rounds of mockups; shipped in 48d99d6.
 - The project's ship and review commands are `/open-pr` and `/merge-review`. Claude Code's bundled `/ship` loads in place of a project skill or command with that name, and `/review` is an alias of the bundled `/code-review`. Renaming them back makes them silently stop loading.
 - PR proof uses `gh pr create --attach` (gh 2.99.0 or later), which uploads the file and rewrites its local path in the body to the uploaded URL. `.pr-assets/` holds the body and the files and is never committed.
 - Skills that spawn agents have a fixed agent count and one review round, so one PR doesn't turn into an hour of agents arguing.
+- `gh pr merge` is not in the deny list, so a session, local or cloud, can merge when the user asks for it by name. Workflows still end with an open PR and never merge on their own, and auto mode still blocks a merge into main unless the request names main.
