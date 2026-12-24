@@ -5,7 +5,7 @@ import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
 import { claimRequest, releaseClaim, saveBatch, startClaim } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
-import { execute } from './execute.js';
+import { execute, PartialWriteError } from './execute.js';
 import { readPlan } from './parse-gemini.js';
 import { parseRequests } from './parser.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
@@ -126,7 +126,7 @@ export async function quickAdd(db: Db, userId: string, text: string, { now = new
   try {
     result = await run(db, userId, text, now, claimed);
   } catch (e) {
-    if (claimed) await releaseClaim(db, userId, claimed);
+    if (claimed && !(e instanceof PartialWriteError)) await releaseClaim(db, userId, claimed);
     throw e;
   }
   const saved = await saveBatch(db, userId, claimed, result);

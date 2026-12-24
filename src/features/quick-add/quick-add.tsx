@@ -39,6 +39,7 @@ function Squig({ size }: { size: number }) {
 type Batch = { kind: 'found'; result: QuickAddResult } | { kind: 'gone' } | { kind: 'unreachable' };
 
 const NOT_A_UUID = '22P02';
+const tried = new Set<string>();
 
 async function loadBatch(id: string): Promise<Batch> {
   const since = new Date(Date.now() - QUICK_ADD_UNDO_MS).toISOString();
@@ -64,6 +65,7 @@ async function takeBack(result: QuickAddResult): Promise<string> {
   };
   const { undo, changed, error: checkError } = savedAt ? await unchangedSince(supabase, result.undo, savedAt) : { undo: result.undo, changed: 0, error: null };
   if (checkError) return reopen(checkError.message);
+  if (!undo.length) return reopen('Nothing was undone: it was all changed since.');
   const erasing = new Set(undo.flatMap((change) => (change.undo === 'delete' ? [change.id] : [])));
   const restores = await Promise.all(result.items.filter((i) => i.action === 'add' && erasing.has(i.id)).map((i) => eraseItem(i.id)));
   const error = await undoChanges(supabase, undo);
@@ -102,7 +104,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const long = details.length > 0 || assumptions.length > 0;
   const [error, setError] = useState('');
   // A sentence typed offline, waiting on the device to be sent: its toast says so, and its Undo takes it back.
-  const [queuedAdd, setQueued] = useState<(Queued & { sent: boolean }) | null>(null);
+  const [queuedAdd, setQueued] = useState<Queued | null>(null);
   // Only while it's still waiting: once sent (by whichever add sheet sends, the phone's + on a laptop too) it leaves.
   const outbox = useOutbox();
   const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
@@ -194,7 +196,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   useEffect(() => {
     if (variant !== 'fab') return;
     const flush = () => void flushOutbox(
-      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }),
+      (q) => (tried.add(q.id), api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id })),
       (_q, r) => {
         notifyDataChanged();
         setColor(r.color ?? '');
@@ -238,15 +240,16 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function wait(sentence: string, typedAt?: Date, requestId?: string) {
     setPending('');
     setResult(null);
-    setQueued({ ...(await enqueue(sentence, typedAt, requestId)), sent: requestId !== undefined });
+    if (requestId) tried.add(requestId);
+    setQueued(await enqueue(sentence, typedAt, requestId));
   }
 
   async function unqueue() {
     if (!queued) return;
-    const { id, sent } = queued;
+    const { id } = queued;
     setQueued(null);
     await dequeue(id);
-    if (!sent) return;
+    if (!tried.has(id)) return;
     const { data, error } = await supabase.from('quick_add_batches').select('result').eq('request_id', id).maybeSingle();
     if (!error && !data) return;
     const parsed = quickAddResultSchema.safeParse(data?.result);

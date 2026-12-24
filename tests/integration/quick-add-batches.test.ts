@@ -79,6 +79,20 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence, and a re
     expect(await recitals()).toHaveLength(1);
   });
 
+  it('a retry that waited long for a stale claim leaves the takeover to a fresh request', async () => {
+    const requestId = randomUUID();
+    const { error } = await service.from('quick_add_batches').insert({ user_id: DEV_USER_ID, request_id: requestId, created_at: new Date(Date.now() - 65_000).toISOString() });
+    if (error) throw error;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.now();
+    vi.setSystemTime(start);
+    const waiting = claimRequest(service, DEV_USER_ID, requestId);
+    vi.setSystemTime(start + 20_000);
+    await expect(waiting).rejects.toMatchObject({ status: 503 });
+    vi.useRealTimers();
+    expect(await recitals()).toEqual([]);
+  });
+
   it('a claim whose first run had started writing is never run again', async () => {
     const token = await resetToken(service, DEV_USER_ID, 'quick_add');
     const requestId = randomUUID();

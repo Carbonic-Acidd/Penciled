@@ -7,6 +7,7 @@ const UNIQUE_VIOLATION = '23505';
 export const CLAIM_STALE_MS = 70_000;
 const WAIT_MS = 50_000;
 const POLL_MS = 500;
+const TAKEOVER_MS = 10_000;
 
 export type Claim = { kind: 'claimed'; id: string } | { kind: 'answered'; result: QuickAddResult };
 
@@ -17,10 +18,12 @@ function storedResult(value: unknown): QuickAddResult | null {
   return parsed.success ? parsed.data : null;
 }
 
+const STILL_ADDING = 'Still adding that one. Try again in a minute.';
 const MAYBE_ADDED = 'That one may already be on your calendar, so it wasn’t added again. Check before you send it again.';
 
 export async function claimRequest(db: Db, userId: string, requestId: string, { waitMs = WAIT_MS } = {}): Promise<Claim> {
-  const deadline = Date.now() + waitMs;
+  const began = Date.now();
+  const deadline = began + waitMs;
   for (;;) {
     const id = randomUUID();
     const { error } = await db.from('quick_add_batches').insert({ id, user_id: userId, request_id: requestId });
@@ -38,11 +41,12 @@ export async function claimRequest(db: Db, userId: string, requestId: string, { 
     }
     if (Date.now() - new Date(first.created_at).getTime() > CLAIM_STALE_MS) {
       if (first.started_at) throw new HttpError(409, MAYBE_ADDED);
+      if (Date.now() - began > TAKEOVER_MS) throw new HttpError(503, STILL_ADDING);
       const { error: dropError } = await unclaimed(db, userId, first.id);
       if (dropError) throw dropError;
       continue;
     }
-    if (Date.now() >= deadline) throw new HttpError(503, 'Still adding that one. Try again in a minute.');
+    if (Date.now() >= deadline) throw new HttpError(503, STILL_ADDING);
     await pause(POLL_MS);
   }
 }
