@@ -25,11 +25,15 @@ export async function pullSheet(page: Page, { by, slow = false }: { by?: number;
   const head = (await page.locator('.modal-head').boundingBox())!;
   const x = head.x + head.width * 0.3;
   const y = head.y + 8;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, by === undefined ? page.viewportSize()!.height - 10 : y + by, { steps: 6 });
-  if (slow) await page.waitForTimeout(200);
-  await page.mouse.up();
+  const to = by === undefined ? page.viewportSize()!.height - 10 : y + by;
+  const cdp = await page.context().newCDPSession(page);
+  let at = Date.now() / 1000;
+  const send = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', toY: number, buttons: number, wait = 0) =>
+    cdp.send('Input.dispatchMouseEvent', { type, x, y: toY, button: 'left', buttons, clickCount: 1, timestamp: (at += wait / 1000) });
+  await send('mousePressed', y, 1);
+  for (let i = 1; i <= 6; i++) await send('mouseMoved', y + ((to - y) * i) / 6, 1, 8);
+  await send('mouseReleased', to, 0, slow ? 200 : 8);
+  await cdp.detach();
 }
 
 export async function proofShot(page: Page, name: string) {

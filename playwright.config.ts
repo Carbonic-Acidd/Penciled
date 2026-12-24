@@ -15,6 +15,7 @@ const PROOF_DIR = process.env.PROOF_DIR;
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  globalSetup: './tests/e2e/warm-dev-server.ts',
   timeout: 60_000,
   workers: 1,
   fullyParallel: false,
