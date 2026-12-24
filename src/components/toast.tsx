@@ -128,6 +128,7 @@ export function Toast({ children, onClose, undo, action, color, lane, ms = TOAST
   useEffect(() => {
     const copy = ref.current!.cloneNode(true) as HTMLElement;
     copy.querySelectorAll('button:not(.link)').forEach((b) => b.remove());
+    copy.querySelectorAll('li, .toast-note').forEach((line) => line.prepend('. '));
     const text = `${copy.textContent?.trim() ?? ''}${undo ? `. Press ${UNDO_KEY} to undo.` : ''}`;
     if (said.current === text) return;
     if (said.current) restart.current();

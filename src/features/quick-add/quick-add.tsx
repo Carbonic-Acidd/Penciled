@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { QuickAddResult } from '../../../shared/quick-add';
-import { undoItems } from '../../../shared/quick-add-undo';
+import { undoChanges } from '../../../shared/quick-add-undo';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
@@ -58,6 +58,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [color, setColor] = useState('');
   // The toast names the fields copied from past events, but not the color: it already shows on the check and Undo.
   const shownFilled = result?.filled.filter((f) => f !== 'color') ?? [];
+  const items = result ? result.items ?? [result] : [];
+  const details = result?.details ?? [];
+  const assumptions = result?.assumptions ?? [];
+  const long = details.length > 0 || assumptions.length > 0;
   const [error, setError] = useState('');
   // A sentence typed offline, waiting on the device to be sent: its toast says so, and its Undo takes it back.
   const [queuedAdd, setQueued] = useState<Queued | null>(null);
@@ -196,12 +200,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     try {
       const r = await api<QuickAddResult>('/api/quick-add', { text: sentence });
       notifyDataChanged();
-      const added = (r.items ?? [r]).find((i) => i.action === 'add');
-      if (added && onCalendar) {
+      const changed = r.items ?? [r];
+      const added = changed.find((i) => i.action === 'add');
+      if (onCalendar) {
         // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.
         const view = new URLSearchParams(location.search).get('view') ?? 'month';
-        if (new URLSearchParams(location.search).get('date') !== added.date) navigate(`/?view=${view}&date=${added.date}`);
-        await landItem(added.id, addButton, () => setPending(''));
+        const day = (added ?? changed[0]).date;
+        if (new URLSearchParams(location.search).get('date') !== day) navigate(`/?view=${view}&date=${day}`);
+        if (added) await landItem(added.id, addButton, () => setPending(''));
       }
       setPending('');
       // From the server, not the page: the item may be hidden in a full month cell. No color → the base yellow.
@@ -218,12 +224,11 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   }
 
   async function undo() {
-    if (!result) return;
-    const items = result.items ?? [result];
+    if (!result?.undo) return;
     const added = items.filter((i) => i.action === 'add');
     if (added.length) setResult(null);
     const restores = await Promise.all(added.map((i) => eraseItem(i.id)));
-    const error = await undoItems(supabase, items);
+    const error = await undoChanges(supabase, result.undo);
     if (error) restores.forEach((restore) => restore());
     setResult(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
@@ -372,9 +377,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       )}
       {(result || message) && !queued && (
         // The check and the Undo button take the new item's color; the button runs out as the toast's time does.
-        <Toast onClose={close} undo={result ? undo : undefined} color={result ? color || undefined : undefined}>
+        <Toast onClose={close} undo={result?.undo ? undo : undefined} color={result ? color || undefined : undefined}>
           {result ? (
-            <span className="added">
+            <span className={`added${long ? ' long' : ''}`}>
               <svg
                 className={`added-check${color ? ' item-color' : ''}`}
                 style={color ? ({ '--c': color } as CSSProperties) : undefined}
@@ -383,9 +388,15 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                 <path className="blob" d="M15 2.5c7 0 12.5 4.6 12.5 12S22.3 27.5 15 27.5 2.5 22 2.5 15.2 8 2.5 15 2.5z" />
                 <path className="mark" d="M9 15.5l4 4 8-9" />
               </svg>
-              <span>
-              <button type="button" className={`link${(result.items?.length ?? 1) > 1 ? ' several' : ''}`} onClick={() => (navigate(result.url), close())}>{result.action === 'done' || (result.items?.length ?? 1) > 1 ? result.summary : `Added ${result.summary}`}</button>
-              {shownFilled.length > 0 && <span className="muted"><br />Filled in from past events: {shownFilled.join(', ')}</span>}
+              <span className="added-text">
+                <button type="button" className={`link${items.length > 1 || long ? ' several' : ''}`} onClick={() => (navigate(items[0].url), close())}>{items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
+                {details.length > 0 && (
+                  <ul className="toast-details">
+                    {details.map((line, i) => <li key={i}>{line}</li>)}
+                  </ul>
+                )}
+                {assumptions.map((line, i) => <span key={i} className="toast-note muted">{line}</span>)}
+                {shownFilled.length > 0 && <span className="toast-note muted">Filled in from past events: {shownFilled.join(', ')}</span>}
               </span>
             </span>
           ) : (

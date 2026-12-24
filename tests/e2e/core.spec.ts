@@ -1202,11 +1202,16 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
     await page.getByLabel('Quick add').press('Enter');
 
     const toast = page.locator('.toast');
-    await expect(toast).toContainText(`Marked done: ${NAME}`);
-    await expect(toast).toContainText(`Added ${RECITAL}`);
+    await expect(toast.locator('.link')).toHaveText(/marked 3\b.*added 1\b/i);
+    await expect(toast.getByRole('listitem').filter({ hasText: NAME })).toContainText(/Mon.*Wed.*Thu/);
+    await expect(toast.getByRole('listitem').filter({ hasText: RECITAL })).toBeVisible();
     const undo = toast.getByRole('button', { name: 'Undo' });
     await undo.focus();
     await expect.poll(() => toast.locator('.link').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect.poll(() => toast.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return el.scrollHeight <= el.clientHeight + 1 && box.top >= 0 && box.left >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight;
+    })).toBe(true);
     await expect.poll(completions).toEqual([monday, wednesday, thursday].map((occurrence_date) => ({ occurrence_date })));
     await expect.poll(async () => (await recitals())?.length).toBe(1);
     await expect(page.getByRole('button', { name: new RegExp(`${NAME}.*done`) })).toHaveCount(3);

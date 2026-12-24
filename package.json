@@ -13,6 +13,7 @@
     "test:e2e": "node scripts/playwright.mjs test",
     "e2e:install": "node scripts/playwright.mjs install chromium",
     "screenshots": "node scripts/playwright.mjs test tests/e2e/screenshots.spec.ts",
+    "eval:quick-add": "node --input-type=module -e \"import { runnerImport } from 'vite'; await runnerImport('./scripts/eval-quick-add.ts');\"",
     "check": "bash scripts/check.sh",
     "db:start": "supabase start",
     "db:stop": "supabase stop",

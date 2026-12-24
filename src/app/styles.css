@@ -682,6 +682,12 @@ body:has(.modal-backdrop) .toasts { visibility: hidden; }
 /* Phone: the toast sits beside the + button, so its message stops at two lines (screen readers still hear all of it). */
 @media (max-width: 759px) { .toast .link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .toast .link.several { display: block; overflow: visible; } }
 .toast .muted { color: color-mix(in srgb, var(--sheet) 70%, transparent); font-size: 0.875rem; }
+.added-text { display: block; min-width: 0; overflow-wrap: anywhere; }
+.toast-details { margin: 4px 0 0; padding: 0; list-style: none; font-size: 0.875rem; line-height: 1.35; }
+.toast-details li + li { margin-top: 2px; }
+.toast .toast-note { display: block; margin-top: 4px; font-size: var(--text-sm); line-height: 1.35; }
+.added.long { align-items: flex-start; }
+@media (max-width: 759px) { .toast:has(.added.long) { flex-direction: column; align-items: stretch; padding: 12px; } }
 /* The action (Undo, View) is the countdown: its fill runs out over the toast's time (--toast-ms, set with the JS
    timer). Yellow, or the new item's color for a quick add (.item-color), on a light base in both themes so the charcoal
    label always reads. Held (data-held: pointer, focus or a sheet over it) it shows full, and starts over after. */

@@ -1,17 +1,447 @@
-import type { PlanAction, QuickAddPlan } from '../../shared/quick-add.js';
-import type { Snapshot } from './context.js';
+import {
+  MAX_SPAN_DAYS, UNCLEAR_MESSAGE,
+  type EditFields, type PlanAction, type PlanTarget, type QuickAddDonePlan, type QuickAddEditPlan, type QuickAddParse, type QuickAddPlan, type QuickAddUndonePlan,
+} from '../../shared/quick-add.js';
+import { classOccurrences, eventOccurrences, type Occurrence } from '../../shared/recurrence.js';
+import { replacesMeeting, snapToMeeting } from '../../shared/replace-class.js';
+import { addDays, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
+import { HttpError } from '../http.js';
+import type { SnapClass, SnapEvent, SnapWork, Snapshot } from './context.js';
+import { matchClass } from './match-class.js';
+import { detectKind, doneFallback } from './parse-rule.js';
 import type { QuickAddRequest } from './parser.js';
+import { planAdd, summarize } from './plan-add.js';
+import { chooseDone, chooseMany, doneWindow, PAST, prepareDone, shortName, spanLabel, type Candidate, type DoneInput } from './plan-done.js';
+import { readRule, type DateSpan } from './span.js';
+
+const unclear = () => new HttpError(422, UNCLEAR_MESSAGE);
 
 export function resolveAction(action: PlanAction, snap: Snapshot, input: string): QuickAddPlan[] {
-  void action;
-  void snap;
-  void input;
-  throw new Error('not built');
+  switch (action.op) {
+    case 'add_event':
+    case 'add_coursework':
+      return [resolveAdd(action, snap, input)];
+    case 'mark_done':
+      return markDone(action, targetOf(action), snap);
+    case 'undo_done':
+      return undoDone(action, targetOf(action), snap);
+    case 'move':
+      return move(action, targetOf(action), snap);
+    case 'update':
+      return update(action, targetOf(action), snap);
+    case 'unclear':
+      throw unclear();
+  }
 }
 
-export function planRuleRequest(request: QuickAddRequest, snap: Snapshot, rulesOnly: boolean): QuickAddPlan[] {
-  void request;
-  void snap;
-  void rulesOnly;
-  throw new Error('not built');
+export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, snap: Snapshot, rulesOnly: boolean): QuickAddPlan[] {
+  let parsed = given;
+  if (parsed.intent === 'unclear' && rule.intent === 'done' && matchClass(said, snap.classes)) parsed = rule;
+  if (parsed.intent === 'unclear') throw unclear();
+  if (parsed.intent === 'done') {
+    try {
+      return planDone(said, parsed, rule, snap);
+    } catch (e) {
+      const asAdd = e instanceof HttpError && e.status === 422 && e.message.startsWith('Couldn’t find') ? doneFallback(said, snap.now, snap.tz) : null;
+      if (!asAdd) throw e;
+      parsed = asAdd;
+    }
+  }
+  return [planAdd(said, parsed, rule, snap, rulesOnly)];
+}
+
+function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAddPlan {
+  const title = action.title?.trim();
+  if (!title) throw unclear();
+  const coursework = action.op === 'add_coursework';
+  const parsed: QuickAddParse = {
+    intent: 'add',
+    title,
+    kind: coursework ? (action.kind && action.kind !== 'event' ? action.kind : 'assignment') : 'event',
+    classId: action.classId ?? null,
+    date: action.date ?? snap.today,
+    time: action.time ?? null,
+    durationMinutes: action.durationMinutes ?? null,
+    location: action.location ?? null,
+    color: action.color ?? null,
+  };
+  const rule = readRule(action.said ?? input, snap.now, snap.tz);
+  const repeat = !coursework && action.repeatWeekdays?.length ? { weekdays: action.repeatWeekdays, until: action.repeatUntil ?? null } : null;
+  return planAdd(action.said ?? title, parsed, rule, snap, false, repeat);
+}
+
+function targetOf(action: PlanAction): PlanTarget {
+  if (!action.target) throw unclear();
+  return action.target;
+}
+
+function planDone(said: string, parsed: QuickAddParse, rule: QuickAddParse, snap: Snapshot): QuickAddDonePlan[] {
+  const picks = chooseFromSnapshot(prepareDone(said, parsed, rule, snap.allClasses, snap.tz, snap.now), snap);
+  return doneFromPicks(picks, snap);
+}
+
+function chooseFromSnapshot(args: ReturnType<typeof prepareDone>, snap: Snapshot): Candidate[] {
+  const { from, to, workFrom, workBefore, eventsFrom, eventsBefore } = doneWindow(args);
+  const between = (value: string, start: string, end: string) => Date.parse(value) >= Date.parse(start) && Date.parse(value) < Date.parse(end);
+  return chooseMany({
+    ...args,
+    coursework: snap.coursework.filter((c) => between(c.due_at, workFrom, workBefore)),
+    events: snap.events.filter((e) => Date.parse(e.starts_at) < Date.parse(eventsBefore) && (e.repeat === 'weekly' || Date.parse(e.starts_at) >= Date.parse(eventsFrom))),
+    completions: snap.completions.filter((c) => c.occurrence_date >= from && c.occurrence_date <= to),
+  });
+}
+
+function doneFromPicks(picks: Candidate[], snap: Snapshot): QuickAddDonePlan[] {
+  if (picks.length === 1 && picks[0].done) throw new HttpError(409, `${picks[0].title} is already done.`);
+  return picks.map(({ type, id, title, date, startsAt, perOccurrence, times }) =>
+    donePlan({ type, id, title, date, startsAt, perOccurrence, ...(times ? { times } : {}) }, snap));
+}
+
+function donePlan(item: Omit<QuickAddDonePlan, 'action' | 'summary'>, snap: Snapshot): QuickAddDonePlan {
+  const label = item.type === 'class' ? shortName(item.title) : item.title;
+  return { action: 'done', ...item, summary: summarize({ title: `Marked done: ${label}`, date: item.date }, snap.today, snap.tz) };
+}
+
+function undonePlan(item: Omit<QuickAddUndonePlan, 'action' | 'summary'>, snap: Snapshot): QuickAddUndonePlan {
+  const text = item.type === 'coursework' ? `Open again: ${item.title}` : `Back on: ${item.type === 'class' ? shortName(item.title) : item.title}`;
+  return { action: 'undone', ...item, summary: summarize({ title: text, date: item.date }, snap.today, snap.tz) };
+}
+
+function spanOf({ from, to }: PlanTarget): DateSpan | null {
+  const start = from ?? to;
+  if (!start) return null;
+  const end = to && to >= start ? to : start;
+  if (daysBetween(start, end) >= MAX_SPAN_DAYS) {
+    throw new HttpError(422, `That’s more than ${MAX_SPAN_DAYS} days at once, so nothing was changed. Say a shorter stretch.`);
+  }
+  return { from: start, to: end };
+}
+
+type Found = { classes: SnapClass[]; events: SnapEvent[]; works: SnapWork[] };
+
+function byIds(target: PlanTarget, snap: Snapshot): Found {
+  const ids = new Set(target.ids ?? []);
+  const pick = <T extends { id: string }>(list: T[], type: PlanTarget['type']) => (target.type === type ? list.filter((x) => ids.has(x.id)) : []);
+  return { classes: pick(snap.allClasses, 'class'), events: pick(snap.events, 'event'), works: pick(snap.coursework, 'coursework') };
+}
+
+const isEmpty = (f: Found) => !f.classes.length && !f.events.length && !f.works.length;
+const wordsOf = (action: PlanAction) => action.target?.words ?? action.title ?? action.said;
+
+function wordsParse(words: string, text: string, target: PlanTarget): QuickAddParse {
+  const span = spanOf(target);
+  return {
+    intent: 'done', title: words, kind: target.type === 'coursework' ? detectKind(text) : 'event',
+    date: span?.from ?? null, time: null, durationMinutes: null, location: null,
+    ...(span && span.to !== span.from ? { until: span.to } : {}),
+    ...(span && target.all ? { every: true } : {}),
+  };
+}
+
+function locate(action: PlanAction, target: PlanTarget, snap: Snapshot): Found {
+  const found = byIds(target, snap);
+  if (!isEmpty(found)) return found;
+  const words = wordsOf(action);
+  if (!words) throw unclear();
+  const parsed = wordsParse(words, words, { ...target, to: target.from, all: false });
+  const input: DoneInput = {
+    ...prepareDone(words, parsed, parsed, snap.allClasses, snap.tz, snap.now),
+    dates: target.from ? [target.from] : [],
+    coursework: snap.coursework.map((c) => ({ ...c, is_completed: false })),
+    events: snap.events.map((e) => ({ ...e, is_completed: false })),
+    completions: [],
+  };
+  try {
+    const { type, id } = chooseDone(input);
+    return byIds({ type, ids: [id] }, snap);
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    const message = e.message.startsWith('Couldn’t find') || !e.message.includes('?')
+      ? `Couldn’t find ${words}, so nothing was changed.`
+      : e.message.replace('marked done', 'changed');
+    throw new HttpError(422, message);
+  }
+}
+
+function nearest<T>(items: T[], endsAt: (item: T) => Date, now: Date): T[] {
+  const item = items.find((x) => endsAt(x) > now) ?? items.at(-1);
+  return item ? [item] : [];
+}
+
+function fits(target: PlanTarget, o: Occurrence, tz: string): boolean {
+  if (target.weekdays?.length && !target.weekdays.includes(weekdayOf(o.date))) return false;
+  if (!target.time) return true;
+  const wanted = zonedToUtc(o.date, target.time, tz).getTime();
+  return (wanted >= o.startsAt.getTime() && wanted < o.endsAt.getTime()) || Math.abs(wanted - o.startsAt.getTime()) <= 30 * 60_000;
+}
+
+const LOOK_BACK = 14;
+const LOOK_AHEAD = 60;
+const windowFor = (span: DateSpan | null, snap: Snapshot): DateSpan => span ?? { from: addDays(snap.today, -LOOK_BACK), to: addDays(snap.today, LOOK_AHEAD) };
+
+function chosen<T>(open: T[], span: DateSpan | null, target: PlanTarget, snap: Snapshot, at: (item: T) => { date: string; endsAt: Date }): T[] {
+  if (span && target.all !== false) return open;
+  const near = nearest(open, (x) => at(x).endsAt, snap.now);
+  if (!span) return near;
+  return open.filter((x) => near.some((n) => at(n).date === at(x).date));
+}
+
+type Tally = { plans: QuickAddDonePlan[]; finished: string[]; empty: string[] };
+
+function classDone(cls: SnapClass, target: PlanTarget, span: DateSpan | null, text: string, snap: Snapshot): Tally & { replaced?: SnapWork } {
+  const { from, to } = windowFor(span, snap);
+  const all = classOccurrences(cls, from, to, snap.tz).filter((o) => fits(target, o, snap.tz));
+  const takenBy = (o: Occurrence) => snap.coursework.find((w) => replacesMeeting({ ...w, duration_minutes: w.duration_minutes ?? null }, cls.id, o));
+  const keepPast = !span || span.from === span.to || span.to < snap.today || PAST.test(text);
+  const held = all.filter((o) => !takenBy(o) && (keepPast || o.endsAt > snap.now));
+  const open = held.filter((o) => !snap.completions.some((x) => x.class_id === cls.id && x.occurrence_date === o.date && x.occurrence_time?.slice(0, 5) === o.time));
+  const meetings = chosen(open, span, target, snap, (o) => o);
+  const plans = [...new Set(meetings.map((o) => o.date))].map((date) => {
+    const day = meetings.filter((o) => o.date === date);
+    return donePlan({ type: 'class', id: cls.id, title: cls.name, date, startsAt: day[0].startsAt.toISOString(), perOccurrence: true, times: day.map((o) => o.time!) }, snap);
+  });
+  const name = shortName(cls.name);
+  return {
+    plans,
+    finished: held.length && !open.length ? [name] : [],
+    empty: held.length ? [] : [name],
+    replaced: all.length && all.every((o) => takenBy(o)) ? takenBy(all[0]) : undefined,
+  };
+}
+
+function eventDone(event: SnapEvent, target: PlanTarget, span: DateSpan | null, snap: Snapshot): Tally {
+  const weekly = event.repeat === 'weekly';
+  const start = utcToZoned(new Date(event.starts_at), snap.tz).date;
+  const { from, to } = weekly ? windowFor(span, snap) : (span ?? { from: start, to: start });
+  const held = eventOccurrences(event, from, to, snap.tz).filter((o) => (!weekly || (o.date >= from && o.date <= to)) && fits(target, o, snap.tz));
+  const open = held.filter((o) => (weekly ? !snap.completions.some((x) => x.event_id === event.id && x.occurrence_date === o.date) : !event.is_completed));
+  const plans = chosen(open, span, target, snap, (o) => o).map((o) =>
+    donePlan({ type: 'event', id: event.id, title: event.title, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: weekly }, snap));
+  return { plans, finished: held.length && !open.length ? [event.title] : [], empty: held.length ? [] : [event.title] };
+}
+
+function workDone(work: SnapWork, snap: Snapshot): Tally {
+  if (work.is_completed) return { plans: [], finished: [work.title], empty: [] };
+  const due = new Date(work.due_at);
+  const plan = donePlan({ type: 'coursework', id: work.id, title: work.title, date: utcToZoned(due, snap.tz).date, startsAt: due.toISOString(), perOccurrence: false }, snap);
+  return { plans: [plan], finished: [], empty: [] };
+}
+
+function markDone(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAddDonePlan[] {
+  const found = byIds(target, snap);
+  const span = spanOf(target);
+  if (isEmpty(found)) {
+    const words = wordsOf(action);
+    if (!words) throw unclear();
+    const text = action.said ?? words;
+    const parsed = wordsParse(words, text, target);
+    const picks = chooseFromSnapshot(prepareDone(text, parsed, parsed, snap.allClasses, snap.tz, snap.now), snap);
+    return doneFromPicks(picks.filter((p) => !target.weekdays?.length || target.weekdays.includes(weekdayOf(p.date))), snap);
+  }
+  const text = action.said ?? '';
+  const classes = found.classes.map((c) => classDone(c, target, span, text, snap));
+  const tallies = [...classes, ...found.events.map((e) => eventDone(e, target, span, snap)), ...found.works.map((w) => workDone(w, snap))];
+  const plans = tallies.flatMap((t) => t.plans).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  if (plans.length) return plans;
+  const when = span ? ` ${spanLabel(span)}` : '';
+  const finished = tallies.flatMap((t) => t.finished);
+  if (finished.length) throw new HttpError(409, `${finished.length === 1 ? finished[0] : 'Those'} ${finished.length === 1 ? 'is' : 'are'} already done${when}.`);
+  const nothing = 'so nothing was marked done.';
+  if (found.classes.length > 1) throw new HttpError(422, `No classes meet${when}, ${nothing}`);
+  if (found.classes.length === 1) {
+    const [{ replaced, empty }] = classes;
+    if (replaced && span) throw new HttpError(422, `${empty[0]} has ${replaced.title} in place of class ${spanLabel(span)}, ${nothing}`);
+    const verb = span && span.from !== span.to ? 'has no classes left' : 'doesn’t meet';
+    throw new HttpError(422, `${empty[0]} ${verb}${when || ' then'}, ${nothing}`);
+  }
+  const names = tallies.flatMap((t) => t.empty);
+  throw new HttpError(422, `${names[0]} isn’t${when || ' on then'}, ${nothing}`);
+}
+
+function undoDone(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAddUndonePlan[] {
+  const found = locate(action, target, snap);
+  const span = spanOf(target);
+  const inRange = (date: string) => !span || (date >= span.from && date <= span.to);
+  const at = (p: QuickAddUndonePlan) => ({ date: p.date, endsAt: new Date(p.startsAt) });
+  const names: string[] = [];
+  const plans: QuickAddUndonePlan[] = [];
+
+  for (const cls of found.classes) {
+    names.push(shortName(cls.name));
+    const rows = snap.completions.flatMap((row) => {
+      if (row.class_id !== cls.id || !row.occurrence_time || !inRange(row.occurrence_date)) return [];
+      const time = row.occurrence_time.slice(0, 5);
+      const meeting = classOccurrences(cls, row.occurrence_date, row.occurrence_date, snap.tz).find((o) => o.time === time);
+      const startsAt = meeting?.startsAt ?? zonedToUtc(row.occurrence_date, time, snap.tz);
+      const o = { itemId: cls.id, date: row.occurrence_date, startsAt, endsAt: meeting?.endsAt ?? startsAt };
+      return fits(target, o, snap.tz) ? [{ ...o, time, row: row.id }] : [];
+    }).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+    const meetings = chosen(rows, span, target, snap, (o) => o);
+    for (const date of new Set(meetings.map((o) => o.date))) {
+      const day = meetings.filter((o) => o.date === date);
+      plans.push(undonePlan({
+        type: 'class', id: cls.id, title: cls.name, date, startsAt: day[0].startsAt.toISOString(), perOccurrence: true,
+        times: day.map((o) => o.time), completionIds: day.map((o) => o.row),
+      }, snap));
+    }
+  }
+
+  for (const event of found.events) {
+    names.push(event.title);
+    const clock = utcToZoned(new Date(event.starts_at), snap.tz);
+    if (event.repeat !== 'weekly') {
+      if (event.is_completed) {
+        plans.push(undonePlan({ type: 'event', id: event.id, title: event.title, date: clock.date, startsAt: new Date(event.starts_at).toISOString(), perOccurrence: false }, snap));
+      }
+      continue;
+    }
+    const rows = snap.completions
+      .filter((row) => row.event_id === event.id && inRange(row.occurrence_date) && (!target.weekdays?.length || target.weekdays.includes(weekdayOf(row.occurrence_date))))
+      .map((row) => undonePlan({
+        type: 'event', id: event.id, title: event.title, date: row.occurrence_date,
+        startsAt: zonedToUtc(row.occurrence_date, clock.time, snap.tz).toISOString(), perOccurrence: true, completionIds: [row.id],
+      }, snap))
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    plans.push(...chosen(rows, span, target, snap, at));
+  }
+
+  for (const work of found.works) {
+    names.push(work.title);
+    if (!work.is_completed) continue;
+    const due = new Date(work.due_at);
+    plans.push(undonePlan({ type: 'coursework', id: work.id, title: work.title, date: utcToZoned(due, snap.tz).date, startsAt: due.toISOString(), perOccurrence: false }, snap));
+  }
+
+  if (!plans.length) throw new HttpError(409, `${names[0]} isn’t marked done.`);
+  return plans;
+}
+
+const IMPORTED = ['canvas', 'syllabus'];
+const classOf = (work: SnapWork, snap: Snapshot) => snap.allClasses.find((c) => c.id === work.class_id);
+const workLabel = (work: SnapWork, snap: Snapshot) => {
+  const cls = classOf(work, snap);
+  return cls ? `${work.title} (${shortName(cls.name)})` : work.title;
+};
+const editedFlag = (item: { source: string; is_edited: boolean }): { set: EditFields; before: EditFields } =>
+  IMPORTED.includes(item.source) ? { set: { is_edited: true }, before: { is_edited: item.is_edited } } : { set: {}, before: {} };
+
+function move(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAddEditPlan[] {
+  if (target.type === 'class') throw new HttpError(422, 'Penciled can’t move a class meeting yet, so nothing was changed.');
+  const { events, works, classes } = locate(action, target, snap);
+  if (classes.length) throw new HttpError(422, 'Penciled can’t move a class meeting yet, so nothing was changed.');
+  const { toDate, toTime, shiftDays } = action;
+  const destination = (name: string, iso: string) => {
+    if (!toDate && !toTime && !shiftDays) throw new HttpError(422, `Say where to move ${name} to, so nothing was changed.`);
+    const was = utcToZoned(new Date(iso), snap.tz);
+    return { was, date: toDate ?? (shiftDays ? addDays(was.date, shiftDays) : was.date), time: toTime ?? was.time };
+  };
+  const moved = (name: string, before: string, after: Date) => {
+    if (after.getTime() === Date.parse(before)) throw new HttpError(409, `${name} is already at that time.`);
+  };
+
+  return [
+    ...events.map((event): QuickAddEditPlan => {
+      if (event.repeat === 'weekly') throw new HttpError(422, 'Penciled can’t move one week of a repeating event yet, so nothing was changed.');
+      const { date, time } = destination(event.title, event.starts_at);
+      const start = zonedToUtc(date, time, snap.tz);
+      moved(event.title, event.starts_at, start);
+      return {
+        action: 'move', type: 'event', id: event.id, title: event.title, date, startsAt: start.toISOString(),
+        set: { starts_at: start.toISOString() }, before: { starts_at: new Date(event.starts_at).toISOString() },
+        summary: summarize({ title: `Moved ${event.title} to`, date, start }, snap.today, snap.tz),
+      };
+    }),
+    ...works.map((work): QuickAddEditPlan => {
+      const { was, date, time } = destination(work.title, work.due_at);
+      const given = zonedToUtc(date, time, snap.tz);
+      const cls = classOf(work, snap);
+      const duration = work.duration_minutes ?? null;
+      const hadMeeting = cls ? classOccurrences(cls, was.date, was.date, snap.tz) : [];
+      const outsideClass = work.source !== 'canvas' && hadMeeting.length > 0
+        && !hadMeeting.some((o) => replacesMeeting({ ...work, duration_minutes: duration }, work.class_id, o));
+      const slot = cls ? snapToMeeting({ kind: work.kind, due_at: given.toISOString(), duration_minutes: duration }, cls, snap.tz, !!toTime || outsideClass) : null;
+      const due = slot ? new Date(slot.due_at) : given;
+      moved(work.title, work.due_at, due);
+      const edited = editedFlag(work);
+      const resized = slot && slot.duration_minutes !== null && slot.duration_minutes !== duration ? slot.duration_minutes : null;
+      const length = resized ?? duration;
+      return {
+        action: 'move', type: 'coursework', id: work.id, title: work.title, date: utcToZoned(due, snap.tz).date, startsAt: due.toISOString(),
+        set: { due_at: due.toISOString(), ...(resized ? { duration_minutes: resized } : {}), ...edited.set },
+        before: { due_at: new Date(work.due_at).toISOString(), ...(resized ? { duration_minutes: duration } : {}), ...edited.before },
+        summary: summarize({
+          title: `Moved ${workLabel(work, snap)} to`, date, start: due, end: work.kind === 'exam' && length ? new Date(due.getTime() + length * 60_000) : null,
+        }, snap.today, snap.tz),
+      };
+    }),
+  ];
+}
+
+function changes(wanted: EditFields, current: EditFields) {
+  const set: EditFields = {};
+  const before: EditFields = {};
+  const keep = <K extends keyof EditFields>(key: K) => {
+    if (wanted[key] === undefined || wanted[key] === current[key]) return;
+    set[key] = wanted[key];
+    before[key] = current[key];
+  };
+  for (const key of ['title', 'location', 'duration_minutes', 'color', 'progress'] as const) keep(key);
+  return { set, before };
+}
+
+function describe(title: string, set: EditFields): string {
+  if (set.title && Object.keys(set).length === 1) return `Renamed ${title} to ${set.title}`;
+  const parts = [
+    set.title && `now ${set.title}`,
+    set.location && `at ${set.location}`,
+    set.duration_minutes && `${set.duration_minutes} min`,
+    set.color && 'new color',
+    set.progress != null && `${set.progress}%`,
+  ].filter(Boolean);
+  return `${title}: ${parts.join(', ')}`;
+}
+
+function update(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAddEditPlan[] {
+  const classError = () => new HttpError(422, 'Quick add can’t change a class yet, so nothing was changed.');
+  if (target.type === 'class') throw classError();
+  const { events, works, classes } = locate(action, target, snap);
+  if (classes.length) throw classError();
+  const wanted: EditFields = {
+    title: action.title?.trim() || undefined,
+    location: action.location ?? undefined,
+    duration_minutes: action.durationMinutes ?? undefined,
+    color: action.color ?? undefined,
+    progress: action.progress ?? undefined,
+  };
+  if (Object.values(wanted).every((v) => v === undefined)) throw new HttpError(422, 'Say what to change, so nothing was changed.');
+  const same = (name: string) => new HttpError(409, `${name} is already that way.`);
+
+  return [
+    ...events.map((event): QuickAddEditPlan => {
+      if (wanted.progress !== undefined) throw new HttpError(422, 'Only projects have progress, so nothing was changed.');
+      const { set, before } = changes(wanted, {
+        title: event.title, location: event.location, duration_minutes: event.duration_minutes, color: event.color,
+      });
+      if (!Object.keys(set).length) throw same(event.title);
+      const next = event.repeat === 'weekly' ? eventOccurrences(event, snap.today, addDays(snap.today, LOOK_AHEAD), snap.tz)[0] : undefined;
+      const start = next?.startsAt ?? new Date(event.starts_at);
+      return {
+        action: 'update', type: 'event', id: event.id, title: set.title ?? event.title, date: utcToZoned(start, snap.tz).date,
+        startsAt: start.toISOString(), set, before, summary: describe(event.title, set),
+      };
+    }),
+    ...works.map((work): QuickAddEditPlan => {
+      if (wanted.progress !== undefined && work.kind !== 'project') throw new HttpError(422, 'Only projects have progress, so nothing was changed.');
+      if (wanted.location !== undefined || wanted.color !== undefined) throw new HttpError(422, 'Only events have a place or their own color, so nothing was changed.');
+      if (wanted.duration_minutes !== undefined && work.kind !== 'exam') throw new HttpError(422, 'Only events and exams have a length, so nothing was changed.');
+      const { set, before } = changes(wanted, { title: work.title, duration_minutes: work.duration_minutes ?? null, progress: work.progress });
+      if (!Object.keys(set).length) throw same(work.title);
+      const edited = set.title !== undefined || set.duration_minutes !== undefined ? editedFlag(work) : { set: {}, before: {} };
+      const due = new Date(work.due_at);
+      return {
+        action: 'update', type: 'coursework', id: work.id, title: set.title ?? work.title, date: utcToZoned(due, snap.tz).date,
+        startsAt: due.toISOString(), set: { ...set, ...edited.set }, before: { ...before, ...edited.before }, summary: describe(work.title, set),
+      };
+    }),
+  ];
 }

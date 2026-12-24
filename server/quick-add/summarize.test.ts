@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { zonedToUtc } from '../../shared/time.js';
-import { summarize } from './quick-add.js';
+import { summarize } from './plan-add.js';
 
 const tz = 'America/New_York';
 const today = '2026-12-17'; // a Thursday

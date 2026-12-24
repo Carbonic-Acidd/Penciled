@@ -8,10 +8,12 @@ export function geminiEnabled(): boolean {
  * (network, quota, bad output), so callers can fall back to the rule-based path.
  * `pdf` attaches a document (syllabus reading).
  */
-export async function geminiJson(prompt: string, responseSchema: object, pdf?: Uint8Array): Promise<unknown> {
+export async function geminiJson(
+  prompt: string, responseSchema: object, pdf?: Uint8Array, options: { model?: string; timeoutMs?: number } = {},
+): Promise<unknown> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
-  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const model = options.model || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const parts: object[] = [{ text: prompt }];
   if (pdf) parts.push({ inline_data: { mime_type: 'application/pdf', data: Buffer.from(pdf).toString('base64') } });
   try {
@@ -22,7 +24,7 @@ export async function geminiJson(prompt: string, responseSchema: object, pdf?: U
         contents: [{ role: 'user', parts }],
         generationConfig: { responseMimeType: 'application/json', responseSchema, temperature: 0 },
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
     });
     if (!res.ok) {
       console.error(`[gemini] ${res.status} ${await res.text()}`);

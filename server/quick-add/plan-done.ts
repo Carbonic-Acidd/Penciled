@@ -38,7 +38,7 @@ export type DoneInput = {
   now: Date;
 };
 
-type Candidate = Omit<QuickAddDonePlan, 'action' | 'summary'> & {
+export type Candidate = Omit<QuickAddDonePlan, 'action' | 'summary'> & {
   done: boolean;
   score: number;
   /** Only the title's kind word was said ("midterm" for Midterm 2). */
@@ -60,7 +60,7 @@ const SESSION_WORDS = ['class', 'classes', 'lecture', 'lab', 'recitation', 'semi
 const isSessionWord = (w: string) => w === 'clas' || SESSION_WORDS.some((s) => w === s || isTypo(w, s));
 /** A filler or kind word, typos and shortenings included ("assignmnet", "hw"). */
 const isFiller = (w: string) => NEUTRAL_WORDS.has(w) || [...NEUTRAL_WORDS].some((n) => n.length >= 5 && wordSimilarity(w, n) >= 0.75);
-const PAST = /\b(?:was|were|got|had|did|didn'?t|yesterday|ago|already|earlier)\b/i;
+export const PAST = /\b(?:was|were|got|had|did|didn'?t|yesterday|ago|already|earlier)\b/i;
 /** Verbs said of work, not of a class meeting. */
 const WORK_VERB = /\b(?:finish\w*|submit\w*|complet\w*|(?:turn|hand)(?:ed)?\s+in|done\s+with|did)\b/i;
 
@@ -304,23 +304,34 @@ export function shortName(name: string): string {
   return name.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0].replace(/\s+/, ' ') ?? name;
 }
 
+export function doneWindow({ dates, today, tz }: Pick<DoneInput, 'dates' | 'today' | 'tz'>) {
+  const sorted = [...dates].sort();
+  const from = sorted[0] ?? addDays(today, -7);
+  const to = sorted.at(-1) ?? addDays(today, LOOK_AHEAD_DAYS);
+  return {
+    from,
+    to,
+    workFrom: zonedToUtc(addDays(today, -180), '00:00', tz).toISOString(),
+    workBefore: zonedToUtc(addDays(today, 365), '00:00', tz).toISOString(),
+    eventsFrom: zonedToUtc(addDays(from, -3), '00:00', tz).toISOString(),
+    eventsBefore: zonedToUtc(addDays(to, 1), '00:00', tz).toISOString(),
+  };
+}
+
 /** Load what `chooseDone` needs for `userId` and pick the item. `db` may be a service client, so every query filters by user_id. */
 export async function findDone(
   db: Db,
   userId: string,
   args: Omit<DoneInput, 'coursework' | 'events' | 'completions'>,
 ): Promise<Candidate[]> {
-  const { dates, today, tz } = args;
-  const sorted = [...dates].sort();
-  const from = sorted[0] ?? addDays(today, -7);
-  const to = sorted.at(-1) ?? addDays(today, LOOK_AHEAD_DAYS);
+  const { from, to, workFrom, workBefore, eventsFrom, eventsBefore } = doneWindow(args);
   const [coursework, events, completions] = await Promise.all([
     db.from('coursework').select('id, title, kind, class_id, due_at, duration_minutes, is_completed').eq('user_id', userId)
-      .gte('due_at', zonedToUtc(addDays(today, -180), '00:00', tz).toISOString())
-      .lt('due_at', zonedToUtc(addDays(today, 365), '00:00', tz).toISOString()),
+      .gte('due_at', workFrom)
+      .lt('due_at', workBefore),
     db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, is_completed').eq('user_id', userId)
-      .lt('starts_at', zonedToUtc(addDays(to, 1), '00:00', tz).toISOString())
-      .or(`repeat.eq.weekly,starts_at.gte."${zonedToUtc(addDays(from, -3), '00:00', tz).toISOString()}"`),
+      .lt('starts_at', eventsBefore)
+      .or(`repeat.eq.weekly,starts_at.gte."${eventsFrom}"`),
     db.from('occurrence_completions').select('class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId).gte('occurrence_date', from).lte('occurrence_date', to),
   ]);
   for (const r of [coursework, events, completions]) if (r.error) throw r.error;

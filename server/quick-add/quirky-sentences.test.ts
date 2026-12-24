@@ -29,7 +29,7 @@ const events: DoneEvent[] = [
 ];
 
 async function run(text: string): Promise<string[]> {
-  const requests = await parseRequests(text, now, tz, [], classes.map(({ id, name }) => ({ id, name })), { rulesOnly: true });
+  const requests = parseRequests(text, now, tz, classes.map(({ id, name }) => ({ id, name })));
   const out: string[] = [];
   for (const { said, parsed: first, rule } of requests) {
     let parsed = first;
