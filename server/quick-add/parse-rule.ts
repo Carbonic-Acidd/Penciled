@@ -236,6 +236,16 @@ export function dateReadings(input: string, now: Date, tz: string): string[] {
   return [isoOf(s)];
 }
 
+export function datePhrase(input: string, now: Date, tz: string): string | null {
+  const { text, originals } = normalizeWithOriginals(input);
+  const result = parseDate(text, wallClock(now, tz));
+  return result ? result.text.replace(/\p{L}+/gu, (w) => originals.get(w.toLowerCase()) ?? w) : null;
+}
+
+export function isPastTense(text: string): boolean {
+  return PAST.test(normalizeWords(text));
+}
+
 /**
  * Rule-based parser (chrono-node). Used when no Gemini key is set, and in tests.
  * `asAdd` reads the sentence as a new item even if it has a done cue (a weak cue whose item wasn't found).
