@@ -22,11 +22,19 @@ describe('styles stay split by feature', () => {
   it('styles.css holds only the imports, whose order is the cascade', () => {
     expect(index).toBe(files.map((path) => `@import '${path}';\n`).join(''));
   });
+  const src = new URL('../', import.meta.url);
+  const inSrc = (type: RegExp) => readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((path) => type.test(path)).map((path) => new URL(path.replaceAll('\\', '/'), src).href);
   it('every stylesheet in src is imported exactly once', () => {
-    const src = new URL('../', import.meta.url);
-    const onDisk = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.css')).map((path) => new URL(path.replaceAll('\\', '/'), src).href);
+    const onDisk = inSrc(/\.css$/);
     const imported = [new URL('./styles.css', import.meta.url), ...files.map((path) => new URL(path, import.meta.url))].map((url) => url.href);
     expect(imported.sort()).toEqual(onDisk.sort());
+    expect(css).not.toMatch(/@import\b/);
+  });
+  it('styles.css is the only stylesheet the code imports, and only main.tsx imports it', () => {
+    const imports = inSrc(/\.tsx?$/).flatMap((url) =>
+      [...readFileSync(new URL(url), 'utf8').matchAll(/\b(?:import|from|glob)\b[\s([]*['"`]([^'"`]*\.css\b[^'"`]*)['"`]/g)].map(([, path]) => [url.slice(src.href.length), path]),
+    );
+    expect(imports).toEqual([['app/main.tsx', './styles.css']]);
   });
   it.each(files)(`%s is at most ${MAX_BYTES} bytes, small enough to read whole`, (path) => {
     expect(Buffer.byteLength(read(path))).toBeLessThanOrEqual(MAX_BYTES);
