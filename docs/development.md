@@ -23,6 +23,8 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
 - `npm run screenshots`: one shot of each main screen into `screenshots/`, to check UI changes.
 - Tests write to the dev user's data. Run `npm run db:reset` to get the clean seed back.
 - CI (`.github/workflows/ci.yml`) runs `scripts/check.sh` and the e2e tests on every PR and push to `main`. Working rules: [CLAUDE.md](../CLAUDE.md).
+- GitHub's runners unpack Docker images slowly: about 30 of the 48 seconds local Supabase takes to start there, whichever registry they come from. So `scripts/ci-setup.sh` keeps Docker's files in memory and restores a cached database that was already started, then seeds it, because the seed's dates are relative to today. Without a cache, or if the restore fails, it starts Supabase the normal way.
+- The `ubuntu-24.04` runner already has Chromium's system libraries, so CI skips Playwright's `install-deps`, whose apt mirror once took 3.5 minutes. It runs only if a library goes missing.
 
 ## Production
 
