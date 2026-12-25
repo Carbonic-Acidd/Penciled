@@ -7,6 +7,8 @@ restoring="${RUNNER_TEMP:?}/supabase-restore"
 docker_root=/var/lib/docker
 unused=$(grep -oP 'supabase start -x \K\S+' scripts/check.sh)
 
+hash() { xargs sha256sum | sha256sum | cut -c1-16; }
+
 start_docker_in_memory() {
   sudo systemctl stop docker.socket docker
   if mountpoint -q "$docker_root"; then sudo umount "$docker_root"; fi
@@ -57,9 +59,10 @@ case "$1" in
     image="${ImageOS:-linux}"
     docker=$(docker version -f '{{.Server.Version}}')
     cli=$(jq -r '.packages["node_modules/supabase"].version' package-lock.json)
-    schema=$(cat scripts/{ci-setup,check}.sh supabase/config.jsonc supabase/migrations/*.sql | sha256sum | cut -c1-16)
+    schema=$(find supabase scripts/{ci-setup,check}.sh -type f ! -path supabase/seed.sql | sort | hash)
+    modules=$(printf '%s\n' package.json package-lock.json .github/actions/setup/action.yml scripts/{ci-setup.sh,playwright.mjs} | hash)
     echo "database=supabase-$image-$docker-$cli-$schema" >> "$GITHUB_OUTPUT"
-    echo "modules=modules-$image-node22-$(sha256sum package-lock.json | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    echo "modules=modules-$image-$modules" >> "$GITHUB_OUTPUT"
     ;;
   modules)
     npm ci
