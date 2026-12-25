@@ -5,6 +5,35 @@ on:
 permissions:
   contents: read
 jobs:
+  cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy: { matrix: { registry: [public.ecr.aws, ghcr.io], rep: [1, 2, 3, 4] } }
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ${{ matrix.registry }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo x >> scripts/check.sh; echo >> package-lock.json
+      - id: setup
+        uses: ./.github/actions/setup
+      - run: |
+          echo "BENCH db=${{ steps.setup.outputs.database-hit }} modules=${{ steps.setup.outputs.modules-hit }}"
+          docker exec supabase_db_penciled pg_dump -U postgres --data-only --schema=public --schema=auth postgres | grep -v '^--\|restrict' | sed -E 's/\$2a\$06\S+/HASH/; s/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f-]+/UUID/g; s/[0-9]{2}:[0-9]{2}:[0-9.]+\+00/T/g' | sort | sha256sum | sed 's/^/BENCH dump /'
+  broken:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy: { matrix: { kind: [garbage, empty-state] } }
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir ~/supabase-snapshot
+          if [ ${{ matrix.kind }} = garbage ]; then echo nope > ~/supabase-snapshot/state.tar.zst
+          else mkdir /tmp/e; tar -C /tmp/e -I zstd -cf ~/supabase-snapshot/state.tar.zst .; fi
+          bash scripts/ci-setup.sh restore; bash scripts/ci-setup.sh modules
+      - run: bash scripts/ci-setup.sh ready
+      - run: |
+          docker exec supabase_db_penciled pg_dump -U postgres --data-only --schema=public --schema=auth postgres | grep -v '^--\|restrict' | sed -E 's/\$2a\$06\S+/HASH/; s/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f-]+/UUID/g; s/[0-9]{2}:[0-9]{2}:[0-9.]+\+00/T/g' | sort | sha256sum | sed 's/^/BENCH dump /'
+          npx supabase status | head -5; test -f .env
   save:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -12,44 +41,21 @@ jobs:
       - uses: actions/checkout@v7
       - id: keys
         run: bash scripts/ci-setup.sh keys
-      - id: modules
-        uses: actions/cache@v6
+      - uses: actions/cache@v6
         with: { path: node_modules, key: "${{ steps.keys.outputs.modules }}", lookup-only: true }
-      - id: database
-        uses: actions/cache@v6
+      - uses: actions/cache@v6
         with: { path: ~/supabase-snapshot, key: "${{ steps.keys.outputs.database }}", lookup-only: true }
-      - uses: actions/setup-node@v7
-        with: { node-version: 22, package-manager-cache: false }
       - run: bash scripts/ci-setup.sh modules
       - run: bash scripts/ci-setup.sh snapshot
   warm:
     needs: save
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy: { matrix: { rep: [1, 2, 3, 4] } }
+    strategy: { matrix: { rep: [1, 2, 3, 4, 5, 6, 7, 8] } }
     steps:
       - uses: actions/checkout@v7
       - id: setup
         uses: ./.github/actions/setup
       - run: |
           echo "BENCH db=${{ steps.setup.outputs.database-hit }} modules=${{ steps.setup.outputs.modules-hit }}"
-          docker exec supabase_db_penciled pg_dump -U postgres --data-only --schema=public --schema=auth postgres | grep -v '^--\|restrict' | sed -E 's/\$2a\$06\S+/HASH/; s/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f-]+/UUID/g; s/[0-9]{2}:[0-9]{2}:[0-9.]+\+00/T/g' | sort | sha256sum | sed 's/^/BENCH dump /'
-          docker exec supabase_db_penciled pg_dump -U postgres --schema-only postgres | grep -v restrict | sha256sum | sed 's/^/BENCH schema /'
-          docker logs supabase_db_penciled 2>&1 | grep -iE 'shut down|interrupted|recovery' | tail -4
-          REQUIRE_SUPABASE=1 npx vitest run tests/integration 2>&1 | tail -5
-          free -m
-  fresh:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy: { matrix: { registry: [public.ecr.aws, ghcr.io], rep: [1, 2, 3, 4] } }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: |
-          s=$(date +%s%3N)
-          SUPABASE_INTERNAL_IMAGE_REGISTRY=${{ matrix.registry }} npx supabase start -x studio,imgproxy,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta > /tmp/o 2>&1
-          e=$(date +%s%3N)
-          echo "BENCH disk ${{ matrix.registry }} total $((e-s)) refused $(grep -c toomany /tmp/o)"
           docker exec supabase_db_penciled pg_dump -U postgres --data-only --schema=public --schema=auth postgres | grep -v '^--\|restrict' | sed -E 's/\$2a\$06\S+/HASH/; s/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f-]+/UUID/g; s/[0-9]{2}:[0-9]{2}:[0-9.]+\+00/T/g' | sort | sha256sum | sed 's/^/BENCH dump /'
