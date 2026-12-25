@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useState, type FormEvent } from 'react';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
+import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
-import { notifyDataChanged } from '../../lib/data-events';
 import { keepLength } from '../../lib/format';
-import { allowLeave, canLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -32,26 +31,33 @@ type Optional = 'location' | 'notes' | 'link';
 const OPTIONAL: [Optional, string][] = [['location', 'Location'], ['notes', 'Notes'], ['link', 'Link']];
 
 export function EventFormPage({ id }: { id?: string }) {
+  return <EventForm key={useSearchParams().toString()} id={id} />;
+}
+
+function EventForm({ id }: { id?: string }) {
   const tz = useProfile()?.timezone;
   const params = useSearchParams();
   const { colors, save: saveColor } = useSavedColors();
   const [state, setState] = useState<State | null>(null);
   const [shown, setShown] = useState<Optional[]>([]);
-  const [error, setError] = useState('');
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const { error, setError, errorRef, fail } = useFormError();
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
+  const finish = useFinish();
+  const [newId] = useState(() => crypto.randomUUID());
   const date = params.get('date');
 
   useEffect(() => {
     if (!tz) return;
     if (!id) {
-      const d = date ?? todayIn(tz);
+      const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIn(tz);
       setState({ title: '', startDate: d, startTime: '12:00', endDate: d, endTime: '13:00', multiDay: false, repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
       return;
     }
+    let live = true;
     supabase.from('events').select('*').eq('id', id).single().then(({ data, error }) => {
+      if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       const start = utcToZoned(new Date(data.starts_at), tz);
       const end = utcToZoned(new Date(new Date(data.starts_at).getTime() + data.duration_minutes * 60_000), tz);
@@ -61,35 +67,31 @@ export function EventFormPage({ id }: { id?: string }) {
         color: data.color, location: data.location ?? '', notes: data.notes ?? '', link: data.link ?? '',
       });
     });
-  }, [id, tz, date]);
+    return () => void (live = false);
+  }, [id, tz, date, setError]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
 
   const endDate = state.multiDay ? state.endDate : state.startDate;
-  const startsAt = zonedToUtc(state.startDate, state.startTime, tz);
-  const duration = Math.round((zonedToUtc(endDate, state.endTime, tz).getTime() - startsAt.getTime()) / 60_000);
-  const badEnd = !!error && duration <= 0;
-
-  // The message sits at the bottom of the form: focus it and bring it to the middle of the screen.
-  function fail(message: string) {
-    flushSync(() => setError(message));
-    errorRef.current?.focus({ preventScroll: true });
-    errorRef.current?.scrollIntoView({ block: 'center' });
-  }
+  const startsAt = state.startDate && state.startTime ? zonedToUtc(state.startDate, state.startTime, tz) : null;
+  const endsAt = endDate && state.endTime ? zonedToUtc(endDate, state.endTime, tz) : null;
+  const badEnd = !!error && !!startsAt && !!endsAt && endsAt <= startsAt;
+  const weekdays = state.weekdays.length || !state.startDate ? state.weekdays : [weekdayOf(state.startDate)];
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state || !tz) return;
-    if (duration <= 0) return fail('The end must be after the start.');
-    const weekdays = state.repeat === 'weekly' ? (state.weekdays.length ? state.weekdays : [weekdayOf(state.startDate)]) : [];
+    if (!state.title.trim()) return fail('Give the event a title.');
+    if (!startsAt || !endsAt) return fail('Choose a date and time.');
+    if (endsAt <= startsAt) return fail('The end must be after the start.');
     const row = {
       title: state.title.trim(),
       starts_at: startsAt.toISOString(),
-      duration_minutes: duration,
+      duration_minutes: Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000),
       repeat: state.repeat,
-      weekdays,
+      weekdays: state.repeat === 'weekly' ? weekdays : [],
       repeat_until: state.repeat === 'weekly' && state.repeatUntil ? state.repeatUntil : null,
       color: state.color,
       location: state.location.trim() || null,
@@ -97,35 +99,28 @@ export function EventFormPage({ id }: { id?: string }) {
       link: withScheme(state.link.trim()) || null,
     };
     setBusy(true);
-    const { error } = id
-      ? await supabase.from('events').update({ ...row, is_edited: true }).eq('id', id)
-      : await supabase.from('events').insert(row);
+    const { data: saved, error } = id
+      ? await supabase.from('events').update({ ...row, is_edited: true }).eq('id', id).select('id').maybeSingle()
+      : await supabase.from('events').upsert({ ...row, id: newId }).select('id').maybeSingle();
     setBusy(false);
     if (error) {
       console.error(error);
       return fail('Couldn’t save the event. Check your connection and try again.');
     }
-    notifyDataChanged();
-    allowLeave();
-    navigate(`/?date=${state.startDate}`);
+    if (!saved) return fail('This event has been deleted, so your changes can’t be saved.');
+    finish(`/?date=${state.startDate}`);
   }
 
   async function remove() {
     if (!id || !confirm(state?.repeat === 'weekly' ? 'Delete this event? It repeats weekly, so every week is removed. This can’t be undone.' : 'Delete this event? This can’t be undone.')) return;
     const { error } = await supabase.from('events').delete().eq('id', id);
     if (error) return fail('Couldn’t delete the event. Check your connection and try again.');
-    notifyDataChanged();
-    allowLeave();
-    navigate('/');
+    finish('/');
   }
 
   return (
     <form className="form page" onSubmit={submit}>
-      <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => canLeave() && history.back()}>Cancel</button>
-        <h1 className="display">{id ? 'Edit event' : 'New event'}</h1>
-        <button type="submit" className="btn primary small" disabled={busy}>Save</button>
-      </div>
+      <FormBar title={id ? 'Edit event' : 'New event'} busy={busy} />
       <label>Title<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
       <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
       {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}
@@ -148,7 +143,7 @@ export function EventFormPage({ id }: { id?: string }) {
         <>
           <div className="label">
             On
-            <WeekdayPicker value={state.weekdays.length ? state.weekdays : [weekdayOf(state.startDate)]} onChange={(weekdays) => set({ weekdays })} />
+            <WeekdayPicker value={weekdays} onChange={(weekdays) => set({ weekdays })} />
           </div>
           <label>Until (optional)<input type="date" value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
         </>

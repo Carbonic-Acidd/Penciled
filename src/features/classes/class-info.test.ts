@@ -37,6 +37,11 @@ describe('nextMeeting', () => {
     expect(nextMeeting(cls, { date: '2027-04-23', time: '08:00' })).toBeNull();
     expect(nextMeeting({ ...cls, class_patterns: [] }, { date: '2027-02-16', time: '08:00' })).toBeNull();
   });
+
+  it('finds next week’s meeting once a weekly class has met today', () => {
+    const weekly = { ...cls, class_patterns: [{ kind: 'meeting', weekdays: [1], start_time: '10:00:00', location: null }] };
+    expect(nextMeeting(weekly, { date: '2027-02-15', time: '15:00' })).toEqual({ date: '2027-02-22', time: '10:00:00', location: 'Richards 300' });
+  });
 });
 
 describe('dayLabel', () => {

@@ -2,17 +2,17 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from '
 import { createPortal } from 'react-dom';
 import { spring } from '../lib/spring';
 import { nudgeStatusBar } from '../lib/status-bar';
+import { reducedMotion } from '../lib/use-media-query';
 import { Icon } from './icon';
 
 const PHONE = '(max-width: 759px)';
 const UNDIM_MS = 340;
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
-const stillMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const twoFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
 function settleBack(dialog: HTMLElement, from: number) {
-  if (!from || stillMotion()) return;
+  if (!from || reducedMotion()) return;
   const { easing, ms } = spring(0.4);
   dialog.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration: ms, easing });
 }
@@ -106,7 +106,7 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
     const gone = dialog.offsetHeight + 24;
     backdrop.classList.add('leaving');
     nudgeStatusBar();
-    if (!stillMotion()) {
+    if (!reducedMotion()) {
       dialog.animate([{ transform: `translateY(${dy}px)` }, { transform: `translateY(${gone}px)` }], { duration: UNDIM_MS, easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)', fill: 'forwards' });
       await new Promise((r) => setTimeout(r, UNDIM_MS));
     }
@@ -132,6 +132,7 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
         onPointerMove={pull}
         onPointerUp={letGo}
         onPointerCancel={letGo}
+        onKeyDown={(e) => e.key === 'Escape' && !e.repeat && !e.nativeEvent.isComposing && swipeToClose && void onClose()}
       >
         <div className="modal-grip" aria-hidden />
         <div className="modal-head" ref={headRef}>

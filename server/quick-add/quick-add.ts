@@ -8,16 +8,13 @@ import { execute } from './execute.js';
 import { readPlan } from './parse-gemini.js';
 import { parseRequests } from './parser.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
-import { summarizeChanges } from './summary.js';
+import { clip, summarizeChanges } from './summary.js';
 
 const MAX_ASSUMPTIONS = 3;
 const MAX_NOTES = 2;
-const LINE = 60;
 
 type Ask = { said: string | null | undefined; plan: () => QuickAddPlan[] };
 type Planned = { snap: Snapshot; plans: QuickAddPlan[]; summary: string; details: string[]; assumptions: string[] };
-
-const clip = (text: string) => (text.length > LINE ? `${text.slice(0, LINE - 1).trimEnd()}…` : text);
 
 function geminiAsks(reply: GeminiPlan, snap: Snapshot, text: string): Ask[] {
   return reply.actions.map((action) => ({ said: action.said, plan: () => resolveAction(action, snap, text) }));
@@ -38,7 +35,7 @@ function resolveAll(asks: Ask[]): { plans: QuickAddPlan[]; skipped: HttpError[] 
     } catch (e) {
       if (!(e instanceof HttpError) || asks.length === 1) throw e;
       if (e.status === 409) skipped.push(e);
-      else if (e.message === UNCLEAR_MESSAGE && said) skipped.push(new HttpError(422, `Skipped “${said}”`));
+      else if (e.code === 'unclear' && said) skipped.push(new HttpError(422, `Skipped “${said}”`));
       else throw new HttpError(e.status, said ? `“${said}”: ${e.message}` : e.message);
     }
   }
@@ -48,12 +45,12 @@ function resolveAll(asks: Ask[]): { plans: QuickAddPlan[]; skipped: HttpError[] 
 function notes(skipped: HttpError[]): string[] {
   const done: string[] = [];
   const other: string[] = [];
-  for (const { message } of skipped) {
-    const name = message.match(/^(.+?) (?:is|are) already done\b/)?.[1];
+  for (const { message, code, subject } of skipped) {
+    const name = code === 'already_done' ? subject : undefined;
     if (name) done.push(name);
     else other.push(message);
   }
-  return [...(done.length ? [`Already done: ${[...new Set(done)].join(', ')}`] : []), ...new Set(other)].slice(0, MAX_NOTES).map(clip);
+  return [...(done.length ? [`Already done: ${[...new Set(done)].join(', ')}`] : []), ...new Set(other)].slice(0, MAX_NOTES).map((note) => clip(note));
 }
 
 const union = <T>(a: T[] | undefined, b: T[] | undefined) => (a || b ? [...new Set([...(a ?? []), ...(b ?? [])])].sort() : undefined);
@@ -117,12 +114,51 @@ export async function quickAddTest(userId: string): Promise<QuickAddTestResult> 
   return { action: 'test', summary: TEST_SUMMARY };
 }
 
-export async function quickAdd(db: Db, userId: string, text: string, { now = new Date(), push = true } = {}): Promise<QuickAddResult> {
-  const { snap, plans, summary, details, assumptions } = await planSentence(db, userId, text, now, false);
-  const { items, undo } = await execute(db, userId, plans, snap);
-  const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
-    ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };
-  const result: QuickAddResult = { ...first, summary, items, undo, details, assumptions };
-  if (push) await getPushSender().send(userId, { title: summary, body: details.join('\n'), url: result.url });
+const STALE_CLAIM_MS = 120_000;
+const busy = () => new HttpError(503, 'Still adding that one. Try again in a minute.');
+
+async function claim(db: Db, userId: string, id: string): Promise<QuickAddResult | null> {
+  const requests = () => db.from('quick_add_requests');
+  const { error } = await requests().insert({ user_id: userId, id });
+  if (!error) return null;
+  if (error.code !== '23505') throw error;
+  const { data, error: readError } = await requests().select('result, created_at').eq('user_id', userId).eq('id', id).maybeSingle();
+  if (readError) throw readError;
+  if (data?.result) return data.result as unknown as QuickAddResult;
+  if (!data || Date.now() - Date.parse(data.created_at) < STALE_CLAIM_MS) throw busy();
+  const { data: taken, error: takeError } = await requests().update({ created_at: new Date().toISOString() })
+    .eq('user_id', userId).eq('id', id).eq('created_at', data.created_at).is('result', null).select('id');
+  if (takeError) throw takeError;
+  if (!taken.length) throw busy();
+  return null;
+}
+
+async function record(db: Db, userId: string, id: string, result: QuickAddResult) {
+  const requests = () => db.from('quick_add_requests');
+  const [saved] = await Promise.all([
+    requests().update({ result }).eq('user_id', userId).eq('id', id),
+    requests().delete().eq('user_id', userId).lt('created_at', new Date(Date.now() - TYPED_AT_MAX_AGE_MS).toISOString()),
+  ]);
+  if (saved.error) console.error('[quick-add] couldn’t keep the answer for a resend', saved.error);
+}
+
+export async function quickAdd(
+  db: Db, userId: string, text: string, { now = new Date(), push = true, requestId }: { now?: Date; push?: boolean; requestId?: string } = {},
+): Promise<QuickAddResult> {
+  const sent = requestId ? await claim(db, userId, requestId) : null;
+  if (sent) return sent;
+  let result: QuickAddResult;
+  try {
+    const { snap, plans, summary, details, assumptions } = await planSentence(db, userId, text, now, false);
+    const { items, undo } = await execute(db, userId, plans, snap);
+    const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
+      ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };
+    result = { ...first, summary, items, undo, details, assumptions };
+  } catch (e) {
+    if (requestId) await db.from('quick_add_requests').delete().eq('user_id', userId).eq('id', requestId);
+    throw e;
+  }
+  if (requestId) await record(db, userId, requestId, result);
+  if (push) await getPushSender().send(userId, { title: result.summary, body: result.details.join('\n'), url: result.url });
   return result;
 }

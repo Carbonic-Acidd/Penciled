@@ -270,3 +270,48 @@ describe('planRuleRequest', () => {
     expect(rule('Skip day party saturday')[0]).toMatchObject({ action: 'add' });
   });
 });
+
+describe('error codes', () => {
+  const thrown = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (e) {
+      return e;
+    }
+    return null;
+  };
+  const moveWords = (words: string, snap: Snapshot) =>
+    run({ op: 'move', said: `move ${words} to friday`, target: target('coursework', [], { words }), toDate: '2027-01-22' }, snap);
+
+  it('asks which one when the words fit two items equally, and changes nothing', () => {
+    const quizzes = [...coursework, work('q1', 'qood', 'Quiz 2', 'quiz', 'ood', at('2027-01-15', '13:35')), work('q2', 'qdeq', 'Quiz 2', 'quiz', 'deq', at('2027-01-14', '11:45'))];
+    expect(refusal(() => moveWords('quiz 2', make({ coursework: quizzes })))).toMatch(/\? Say which one, so nothing was changed\.$/);
+  });
+
+  it('asks which one when only words both titles share were said, and changes nothing', () => {
+    const quizzes = [...coursework, work('q1', 'qood', 'Quiz 2', 'quiz', 'ood', at('2027-01-15', '13:35')), work('q2', 'ear', 'Ear training quiz 2', 'quiz', 'deq', at('2027-01-14', '11:45'))];
+    expect(refusal(() => moveWords('quiz 2', make({ coursework: quizzes })))).toMatch(/\? Say which one, so nothing was changed\.$/);
+  });
+
+  it('tags an unclear action', () => {
+    expect(thrown(() => run({ op: 'unclear', reason: 'no' }))).toMatchObject({ status: 422, code: 'unclear' });
+  });
+
+  it('names what is already done', () => {
+    const rows = ['2027-01-18', '2027-01-20', '2027-01-21'].map((d, i) => done(`k${i}`, 'deq', null, d, '11:45:00'));
+    const week = { from: '2027-01-17', to: '2027-01-23', all: true };
+    expect(thrown(() => mark(target('class', ['deq'], week), make({ completions: rows })))).toMatchObject({ status: 409, code: 'already_done', subject: expect.stringMatching(/^MATH.2341$/) });
+    expect(thrown(() => mark(target('coursework', ['hw5'])))).toMatchObject({ status: 409, code: 'already_done', subject: 'HW 5' });
+    const both = [...coursework, work('w6', 'hw6', 'HW 6', 'assignment', 'fund', at('2027-01-15', '23:59'), { is_completed: true })];
+    expect(thrown(() => mark(target('coursework', ['hw5', 'hw6']), make({ coursework: both })))).toMatchObject({ status: 409, code: 'already_done', subject: 'Those' });
+  });
+
+  it('names a meeting the rules find already done', () => {
+    const said = 'cancel diff eq monday';
+    const parsed = readRule(said, now, tz);
+    const snap = make({ completions: [done('k', 'deq', null, '2027-01-18', '11:45:00')] });
+    expect(thrown(() => planRuleRequest({ said, parsed, rule: parsed }, snap, true))).toMatchObject({
+      status: 409, code: 'already_done', subject: 'MATH 2341 Differential Equations',
+    });
+  });
+});

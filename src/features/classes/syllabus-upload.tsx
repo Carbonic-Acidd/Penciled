@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react';
-import type { SyllabusResult } from '../../../shared/syllabus';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type SyllabusResult } from '../../../shared/syllabus';
 import { Icon } from '../../components/icon';
 import { ReadingPage } from '../../components/reading-page';
 import { api } from '../../lib/api';
@@ -8,7 +8,7 @@ import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 
 /** Upload a syllabus PDF to the class's private folder, then have the server read it into the review list. */
-export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: string; hasFile?: boolean; onUploaded: () => void }) {
+export function SyllabusUpload({ classId, current, onUploaded }: { classId: string; current?: string | null; onUploaded: () => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -17,17 +17,30 @@ export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: stri
     e.target.value = '';
     if (!file) return;
     if (file.type !== 'application/pdf') return setMessage('Please choose a PDF.');
+    if (file.size > MAX_SYLLABUS_BYTES) return setMessage(SYLLABUS_TOO_BIG);
     setBusy(true);
     setMessage('Uploading…');
     try {
       const { data } = await supabase.auth.getUser();
-      const path = `${data.user!.id}/${classId}/${file.name.replace(/[^\w.-]+/g, '_')}`;
-      const up = await supabase.storage.from('syllabi').upload(path, file, { upsert: true, contentType: 'application/pdf' });
+      const folder = `${data.user!.id}/${classId}`;
+      const name = file.name.replace(/[^\w.-]+/g, '_');
+      const path = current === `${folder}/${name}` ? `${folder}/${Date.now()}/${name}` : `${folder}/${name}`;
+      const files = supabase.storage.from('syllabi');
+      const attach = async () => {
+        const saved = await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
+        if (saved.error) throw saved.error;
+        if (current) await files.remove([current]);
+        onUploaded();
+      };
+      const up = await files.upload(path, file, { upsert: true, contentType: 'application/pdf' });
       if (up.error) throw up.error;
-      await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
-      onUploaded();
+      if (!current) await attach();
       setMessage('Reading the syllabus…');
-      const r = await api<SyllabusResult>('/api/syllabus', { classId, path });
+      const r = await api<SyllabusResult>('/api/syllabus', { classId, path }).catch(async (err: unknown) => {
+        if (current) await files.remove([path]);
+        throw err;
+      });
+      if (current) await attach();
       const parts = [`${r.exams} exam${r.exams === 1 ? '' : 's'}`, `${r.coursework} other due date${r.coursework === 1 ? '' : 's'}`, `${r.officeHours} office-hours time${r.officeHours === 1 ? '' : 's'}`, r.contact ? 'teacher contact' : null].filter(Boolean);
       setMessage(`Found ${parts.join(', ')}.${r.duplicates ? ` ${r.duplicates} look like Canvas duplicates.` : ''}${r.skipped ? ` ${r.skipped} were already in review.` : ''}`);
       notifyDataChanged();
@@ -42,7 +55,7 @@ export function SyllabusUpload({ classId, hasFile, onUploaded }: { classId: stri
     <div className="syllabus-upload">
       <label className="btn small file-button">
         <Icon name="up" size={16} />
-        {hasFile ? 'Replace syllabus' : 'Upload syllabus'}
+        {current ? 'Replace syllabus' : 'Upload syllabus'}
         <input type="file" className="sr-only" accept="application/pdf" disabled={busy} onChange={upload} />
       </label>
       {message && (

@@ -3,7 +3,6 @@ import { classOccurrences, eventOccurrences, type Occurrence, type RecurringClas
 import { replacesMeeting } from '../../shared/replace-class.js';
 import { addDays, dateRange, daysBetween, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
-import type { Db } from '../supabase.js';
 import { GENERIC_EVENT_WORDS, isTypo, matchTitle, NEUTRAL_WORDS, STOP_WORDS, SUBJECT_WORDS, tokens, WEAK_WORDS, wordSimilarity } from './fuzzy.js';
 import { classMatchScore, rankClasses, withoutClassNumbers } from './match-class.js';
 import { dateReadings, detectKind, isEmptyDoneTitle, normalizeWords, parseRule } from './parse-rule.js';
@@ -24,7 +23,7 @@ export type DoneInput = {
   /** Classes the sentence names, best first (Gemini's pick, then the rule matcher's). */
   classes: CurrentClass[];
   /** Every class, for "cancel class monday" when exactly one meets that day, and for naming coursework's class. */
-  allClasses?: CurrentClass[];
+  allClasses: CurrentClass[];
   /** The sentence fits two classes equally ("cs" for CS 2500 and CS 3500): neither is preferred. */
   classTie?: boolean;
   span?: DateSpan | null;
@@ -91,7 +90,7 @@ export function chooseDone(input: DoneInput): Candidate {
   const classWords = classes.flatMap((c) => tokens(c.name));
   const namesClass = (w: string) => classWords.some((c) => wordSimilarity(w, c) > 0);
   // A subject said that names none of the user's classes ("bio" with no biology class) must be in the item's own title.
-  const otherSubjects = said.filter((w) => SUBJECT_WORDS.has(w) && !namesClass(w) && !(input.allClasses ?? classes).some((c) => classMatchScore(w, c.name) > 0));
+  const otherSubjects = said.filter((w) => SUBJECT_WORDS.has(w) && !namesClass(w) && !input.allClasses.some((c) => classMatchScore(w, c.name) > 0));
   const fitsSubjects = (title: string) => otherSubjects.every((w) => tokens(title).some((t) => wordSimilarity(w, t) > 0));
   const unexplained = (extra: string[]) =>
     1.5 * extra.filter((w) => w.length >= 3 && !isFiller(w) && !classWords.some((c) => wordSimilarity(w, c) > 0)).length;
@@ -101,7 +100,6 @@ export function chooseDone(input: DoneInput): Candidate {
     (w) => w.length >= 3 && !/^\d+$/.test(w) && !STOP_WORDS.has(w) && !isFiller(w) && !isSessionWord(w) && !namesClass(w),
   );
 
-  // Coursework of any kind and class.
   const classIds = classes.map((c) => c.id);
   // A kind said outright ("midterm", "quiz", "hw") rules out work of another kind.
   const saidKind = detectKind(text);
@@ -156,12 +154,11 @@ export function chooseDone(input: DoneInput): Candidate {
   const vague = said.every((w) => STOP_WORDS.has(w) || WEAK_WORDS.has(w) || isSessionWord(w));
   let several = 0;
   if (!classes.length && session && vague && dates.length && kind === 'event') {
-    const meeting = (input.allClasses ?? []).filter((c) => c.end_date >= dates[0] && meetingsOn(c, dates[0]).length);
+    const meeting = input.allClasses.filter((c) => c.end_date >= dates[0] && meetingsOn(c, dates[0]).length);
     if (meeting.length === 1) classes.push(meeting[0]);
     several = meeting.length;
   }
 
-  // Class meetings.
   classes.forEach((cls, rank) => {
     if (!fitsSubjects(cls.name)) return;
     let score = 3 + (rank === 0 && !input.classTie ? 1 : 0) + (session ? 4 : 0) - unexplained(distinct);
@@ -228,18 +225,18 @@ export function chooseDone(input: DoneInput): Candidate {
   const plausible = found.filter((c) => (c.dayless ?? c.score) >= 2);
   plausible.sort((a, b) => rank(b) - rank(a) || distance(a) - distance(b));
   const pick = plausible[0];
-  const className = (id?: string) => shortName((input.allClasses ?? classes).find((c) => c.id === id)?.name ?? '');
+  const className = (id?: string) => shortName(input.allClasses.find((c) => c.id === id)?.name ?? '');
   const label = (c: Candidate) => (c.type === 'class' ? shortName(c.title) : c.classId && className(c.classId) ? `${c.title} (${className(c.classId)})` : c.title);
   // Two different items fit equally well and fully ("quiz 4" in two classes, "cs" for two CS classes): ask, don't guess.
   const rival = plausible.find((c) => c.id !== pick?.id && !c.done && Math.abs(rank(c) - rank(pick!)) < 0.01 && c.type === pick!.type);
   if (pick && !pick.done && rival && pick.full && rival.full) {
-    throw new HttpError(422, `${label(pick)} or ${label(rival)}? Say which one, so nothing was marked done.`);
+    throw new HttpError(422, `${label(pick)} or ${label(rival)}? Say which one, so nothing was marked done.`, 'ambiguous');
   }
   // Nothing but shared words was said ("quiz 2" for Quiz 2 and Ear training quiz 2, no class named): ask.
   const alike = pick?.type === 'coursework' && pick.allSaid && !pick.done && !classes.length && !distinct.length
     ? plausible.find((c) => c.type === 'coursework' && c.id !== pick.id && !c.done && c.allSaid)
     : undefined;
-  if (pick && alike) throw new HttpError(422, `${label(pick)} or ${label(alike)}? Say which one, so nothing was marked done.`);
+  if (pick && alike) throw new HttpError(422, `${label(pick)} or ${label(alike)}? Say which one, so nothing was marked done.`, 'ambiguous');
   // Only the kind word was said and other such items fit too (within the class named, if one was).
   if (pick?.vague && plausible.some((c) => c.vague && c.id !== pick.id && !c.done && c.linked === pick.linked)) {
     throw new HttpError(422, `More than one ${KIND_NAMES[pick.kind ?? ''] ?? 'item'} matches “${parsed.title}”, so nothing was marked done. Say which one.`);
@@ -258,7 +255,7 @@ export function chooseDone(input: DoneInput): Candidate {
   }
   if (notThatDay.length) throw new HttpError(422, `${notThatDay[0]} isn’t on ${input.span ? spanLabel(input.span) : dayLabel(dates[0])}, so nothing was marked done.`);
   if (isEmptyDoneTitle(parsed.title)) throw new HttpError(422, 'Say what to mark done, e.g. “cancel diff eq Monday”.');
-  throw new HttpError(422, `Couldn’t find ${parsed.title} to mark done.`);
+  throw new HttpError(422, `Couldn’t find ${parsed.title} to mark done.`, 'not_found');
 }
 
 /**
@@ -318,32 +315,12 @@ export function doneWindow({ dates, today, tz }: Pick<DoneInput, 'dates' | 'toda
   };
 }
 
-/** Load what `chooseDone` needs for `userId` and pick the item. `db` may be a service client, so every query filters by user_id. */
-export async function findDone(
-  db: Db,
-  userId: string,
-  args: Omit<DoneInput, 'coursework' | 'events' | 'completions'>,
-): Promise<Candidate[]> {
-  const { from, to, workFrom, workBefore, eventsFrom, eventsBefore } = doneWindow(args);
-  const [coursework, events, completions] = await Promise.all([
-    db.from('coursework').select('id, title, kind, class_id, due_at, duration_minutes, is_completed').eq('user_id', userId)
-      .gte('due_at', workFrom)
-      .lt('due_at', workBefore),
-    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, is_completed').eq('user_id', userId)
-      .lt('starts_at', eventsBefore)
-      .or(`repeat.eq.weekly,starts_at.gte."${eventsFrom}"`),
-    db.from('occurrence_completions').select('class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId).gte('occurrence_date', from).lte('occurrence_date', to),
-  ]);
-  for (const r of [coursework, events, completions]) if (r.error) throw r.error;
-  return chooseMany({ ...args, coursework: coursework.data ?? [], events: events.data ?? [], completions: completions.data ?? [] });
-}
-
 const takenByWork = (input: DoneInput, cls: RecurringClass, o: Occurrence) =>
   input.coursework.find((cw) => replacesMeeting({ ...cw, duration_minutes: cw.duration_minutes ?? null }, cls.id, o));
 const openMeetings = (input: DoneInput, cls: RecurringClass, date: string) =>
   classOccurrences(cls, date, date, input.tz).filter((o) => !takenByWork(input, cls, o));
 
-const shortDay = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+export const shortDay = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 
 export function spanLabel({ from, to }: DateSpan): string {
   if (from === to) return `on ${dayLabel(from)}`;
@@ -401,11 +378,11 @@ function classMeetings(input: DoneInput, cls: CurrentClass, span: DateSpan): { h
 function spread(input: DoneInput, pick: Candidate, span: DateSpan): Candidate[] {
   const when = spanLabel(span);
   if (pick.type === 'class') {
-    const cls = [...input.classes, ...(input.allClasses ?? [])].find((c) => c.id === pick.id);
+    const cls = [...input.classes, ...input.allClasses].find((c) => c.id === pick.id);
     if (!cls) return [pick];
     const { held, open } = classMeetings(input, cls, span);
     if (!held) throw new HttpError(422, `${shortName(cls.name)} has no classes left ${when}, so nothing was marked done.`);
-    if (!open.length) throw new HttpError(409, `${shortName(cls.name)} is already done ${when}.`);
+    if (!open.length) throw new HttpError(409, `${shortName(cls.name)} is already done ${when}.`, 'already_done', shortName(cls.name));
     return open;
   }
   const event = pick.type === 'event' ? input.events.find((e) => e.id === pick.id) : undefined;
@@ -413,15 +390,15 @@ function spread(input: DoneInput, pick: Candidate, span: DateSpan): Candidate[] 
   const held = eventOccurrences(event, span.from, span.to, input.tz).filter((o) => o.date >= span.from && o.date <= span.to && stillAhead(input, span, o));
   const open = held.filter((o) => !input.completions.some((x) => x.event_id === event.id && x.occurrence_date === o.date));
   if (!held.length) throw new HttpError(422, `${event.title} has nothing left ${when}, so nothing was marked done.`);
-  if (!open.length) throw new HttpError(409, `${event.title} is already done ${when}.`);
+  if (!open.length) throw new HttpError(409, `${event.title} is already done ${when}.`, 'already_done', event.title);
   return open.map((o) => ({ type: 'event', id: event.id, title: event.title, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: true, done: false, score: 0 }));
 }
 
 function everyClass(input: DoneInput, span: DateSpan): Candidate[] {
   const when = spanLabel(span);
-  const meeting = (input.allClasses ?? []).filter((c) => c.start_date <= span.to && c.end_date >= span.from).map((c) => classMeetings(input, c, span));
+  const meeting = input.allClasses.filter((c) => c.start_date <= span.to && c.end_date >= span.from).map((c) => classMeetings(input, c, span));
   const open = meeting.flatMap((m) => m.open).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   if (!meeting.some((m) => m.held)) throw new HttpError(422, `No classes meet ${when}, so nothing was marked done.`);
-  if (!open.length) throw new HttpError(409, `Your classes are already done ${when}.`);
+  if (!open.length) throw new HttpError(409, `Your classes are already done ${when}.`, 'already_done', 'Your classes');
   return open;
 }

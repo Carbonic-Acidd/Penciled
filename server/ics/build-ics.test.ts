@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addDays, dateRange, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { buildIcs, escapeText, foldLine, type IcsInput } from './build-ics.js';
 
 const NY = 'America/New_York';
@@ -29,7 +30,7 @@ describe('buildIcs: classes', () => {
     expect(ev).toContain('LOCATION:Richards 300');
     expect(ev).toContain('DTSTART;TZID=America/New_York:20260112T140000');
     expect(ev).toContain('DURATION:PT65M');
-    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260425T040000Z'); // end of Apr 24 in EDT
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260425T035959Z');
     expect(ev).not.toContain('EXDATE');
   });
 
@@ -65,7 +66,7 @@ describe('buildIcs: events and coursework', () => {
   it('weekly events keep their local time across the November DST change', () => {
     const [e] = events(buildIcs({ ...base, classes: [], events: [ev], completions: [{ class_id: null, event_id: 'e1', occurrence_date: '2026-11-05' }] }));
     expect(e).toContain('DTSTART;TZID=America/New_York:20261029T190000'); // 7pm EDT
-    expect(e).toContain('RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261120T050000Z'); // end of Nov 19 in EST
+    expect(e).toContain('RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261120T045959Z');
     expect(e).toContain('EXDATE;TZID=America/New_York:20261105T190000'); // still 7pm, now EST
     expect(e).toContain('SUMMARY:Club\\; meeting\\, weekly');
     expect(e).toContain('DESCRIPTION:Line 1\\nLine 2');
@@ -86,7 +87,7 @@ describe('buildIcs: events and coursework', () => {
     const [hw, exam] = events(buildIcs({ ...base, classes: [], coursework: cw }));
     expect(hw).toContain('SUMMARY:Due: HW 1 (Algebra)');
     expect(hw).toContain('DTSTART:20260310T035900Z');
-    expect(hw).toContain('DURATION:PT15M');
+    expect(hw).toContain('DURATION:PT1M');
     expect(hw).toContain('URL:https://canvas/1');
     expect(exam).toContain('DURATION:PT90M');
   });
@@ -139,5 +140,83 @@ describe('text helpers', () => {
     for (const part of folded.split('\r\n')) expect(enc.encode(part).length).toBeLessThanOrEqual(75);
     expect(folded.replace(/\r\n /g, '')).toBe(line);
     expect(foldLine('SHORT:x')).toBe('SHORT:x');
+  });
+});
+
+describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
+  const cls = (start_date: string, end_date: string, weekdays: number[], start_time: string, end_time: string) =>
+    ({ ...base.classes[0], start_date, end_date, class_patterns: [{ id: 'p1', kind: 'meeting', weekdays, start_time, end_time, location: null }] });
+  const done = (occurrence_date: string, occurrence_time: string) => ({ class_id: 'c1', event_id: null, occurrence_date, occurrence_time });
+  const one = (input: Partial<IcsInput>) => events(buildIcs({ ...base, ...input }))[0];
+
+  it('a 2pm class is 2pm wall time with a TZID on both sides of 2027-03-14, ending in UTC at the last local day', () => {
+    const ev = one({ classes: [cls('2027-01-11', '2027-04-23', [1, 5], '14:00:00', '15:05:00')], completions: [done('2027-03-12', '14:00:00'), done('2027-03-15', '14:00:00')] });
+    expect(ev).toContain('DTSTART;TZID=America/New_York:20270111T140000');
+    expect(ev).toContain('DURATION:PT65M');
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,FR;UNTIL=20270424T035959Z');
+    expect(ev).toContain('EXDATE;TZID=America/New_York:20270312T140000,20270315T140000');
+  });
+
+  it('a 2pm class is 2pm wall time with a TZID on both sides of 2027-11-07', () => {
+    const ev = one({ classes: [cls('2027-09-08', '2027-12-10', [1, 5], '14:00:00', '15:05:00')], completions: [done('2027-11-05', '14:00:00'), done('2027-11-08', '14:00:00')] });
+    expect(ev).toContain('DTSTART;TZID=America/New_York:20270910T140000');
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,FR;UNTIL=20271211T045959Z');
+    expect(ev).toContain('EXDATE;TZID=America/New_York:20271105T140000,20271108T140000');
+  });
+
+  it('meetings at a missing (02:30 on 03-14) or repeated (01:30 on 11-07) time keep that wall time', () => {
+    expect(one({ classes: [cls('2027-03-14', '2027-04-23', [0], '02:30:00', '04:00:00')] })).toContain('DTSTART;TZID=America/New_York:20270314T023000');
+    expect(one({ classes: [cls('2027-11-07', '2027-12-10', [0], '01:30:00', '02:30:00')] })).toContain('DTSTART;TZID=America/New_York:20271107T013000');
+  });
+
+  it('a weekly event at local midnight stays at midnight across 2027-03-14', () => {
+    const midnight = { id: 'e1', title: 'Midnight', starts_at: '2027-03-07T05:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [0], repeat_until: '2027-03-28', location: null, notes: null, link: null, is_completed: false };
+    const ev = one({ classes: [], events: [midnight], completions: [{ class_id: null, event_id: 'e1', occurrence_date: '2027-03-14' }, { class_id: null, event_id: 'e1', occurrence_date: '2027-03-21' }] });
+    expect(ev).toContain('DTSTART;TZID=America/New_York:20270307T000000');
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=SU;UNTIL=20270329T035959Z');
+    expect(ev).toContain('EXDATE;TZID=America/New_York:20270314T000000,20270321T000000');
+  });
+
+  it('a weekly event and a class that start at midnight stop on their end date', () => {
+    const meetings = (ev: string) => {
+      const [, start] = ev.match(/DTSTART;TZID=America\/New_York:(\d{8})T000000/)!;
+      const [, days, until] = ev.match(/BYDAY=([A-Z,]+);UNTIL=(\w+)/)!;
+      const iso = until.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z');
+      const first = start.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
+      return dateRange(first, addDays(first, 60)).filter((d) =>
+        days.split(',').includes(['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][weekdayOf(d)]) && zonedToUtc(d, '00:00', NY).getTime() <= Date.parse(iso));
+    };
+    const event = { id: 'e1', title: 'Break', starts_at: '2027-03-08T05:00:00Z', duration_minutes: 1440, repeat: 'weekly', weekdays: [1, 2, 3, 4, 5], repeat_until: '2027-03-17', location: null, notes: null, link: null, is_completed: false };
+    const days = ['2027-03-08', '2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12', '2027-03-15', '2027-03-16', '2027-03-17'];
+    expect(meetings(one({ classes: [], events: [event] }))).toEqual(days);
+    expect(meetings(one({ classes: [cls('2027-03-08', '2027-03-17', [1, 2, 3, 4, 5], '00:00:00', '01:00:00')] }))).toEqual(days);
+  });
+
+  it('a one-off event at local midnight is its UTC instant', () => {
+    const once = { id: 'e2', title: 'Midnight', starts_at: '2027-03-14T05:00:00Z', duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null, location: null, notes: null, link: null, is_completed: false };
+    expect(one({ classes: [], events: [once] })).toContain('DTSTART:20270314T050000Z');
+  });
+
+  it('work due 11:59pm on either change day starts at that local 11:59pm', () => {
+    const due = (id: string, due_at: string) => ({ id, title: id, kind: 'assignment', due_at, duration_minutes: null, details: null, canvas_url: null, is_completed: false });
+    const [spring, fall] = events(buildIcs({ ...base, classes: [], coursework: [due('spring', '2027-03-15T03:59:00Z'), due('fall', '2027-11-08T04:59:00Z')] }));
+    expect(spring).toContain('SUMMARY:Due: spring');
+    expect(spring).toContain('DTSTART:20270315T035900Z');
+    expect(fall).toContain('DTSTART:20271108T045900Z');
+  });
+
+  it('coursework ends by local midnight; an earlier marker stays 15 minutes', () => {
+    const cw = (id: string, kind: string, due_at: string, duration_minutes: number | null) => ({ id, title: id, kind, due_at, duration_minutes, details: null, canvas_url: null, is_completed: false });
+    const [late, exam, early, canvas] = events(buildIcs({ ...base, classes: [], coursework: [
+      cw('late', 'assignment', '2027-03-15T03:59:00Z', null),
+      cw('exam', 'exam', '2027-03-15T03:00:00Z', 120),
+      cw('early', 'assignment', '2027-03-14T21:00:00Z', null),
+      cw('canvas', 'assignment', '2027-03-15T03:59:59Z', null),
+    ] }));
+    expect(late).toContain('DURATION:PT1M');
+    expect(exam).toContain('DURATION:PT60M');
+    expect(early).toContain('DURATION:PT15M');
+    expect(canvas).toContain('DTSTART:20270315T035900Z');
+    expect(canvas).toContain('DURATION:PT1M');
   });
 });

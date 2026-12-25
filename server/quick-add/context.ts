@@ -2,7 +2,7 @@ import { eventOccurrences } from '../../shared/recurrence.js';
 import { addDays, dateRange, todayIn, utcToZoned, weekdayOf } from '../../shared/time.js';
 import type { Db } from '../supabase.js';
 import type { learnDefaults } from './learned-defaults.js';
-import type { CurrentClass, DoneCompletion, DoneCoursework, DoneEvent } from './plan-done.js';
+import { spanLabel, type CurrentClass, type DoneCompletion, type DoneCoursework, type DoneEvent } from './plan-done.js';
 
 export type SnapClass = CurrentClass & { ref: string; color: string | null };
 export type SnapWork = DoneCoursework & { ref: string; progress: number | null; source: string; is_edited: boolean };
@@ -24,7 +24,7 @@ export type Snapshot = {
   past: PastEvent[];
 };
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAYS_BACK = 14;
 const DAYS_AHEAD = 42;
 
@@ -44,7 +44,7 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
     db.from('saved_colors').select('name, hex').eq('user_id', userId).order('created_at'),
     db.from('events').select('title, starts_at, duration_minutes, location, color').eq('user_id', userId).order('starts_at', { ascending: false }).limit(300),
   ]);
-  for (const { error } of results.slice(1)) if (error) throw error;
+  for (const { error } of results) if (error) throw error;
   const [profile, semesters, classRows, coursework, events, completions, saved, past] = results;
   const tz = profile.data?.timezone ?? 'America/New_York';
   const today = todayIn(tz, now);
@@ -93,7 +93,6 @@ export function inView(snap: Snapshot) {
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 80);
 const dayName = (date: string) => DAYS[weekdayOf(date)];
 const weekdayList = (days: number[]) => [...days].sort((a, b) => a - b).map((d) => DAYS[d]).join(' ');
-const monthDay = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 
 function dateTable(today: string): string[] {
   const sunday = (date: string) => addDays(date, -weekdayOf(date));
@@ -101,9 +100,8 @@ function dateTable(today: string): string[] {
   const lines: string[] = [];
   for (let start = sunday(addDays(today, -DAYS_BACK)); start <= addDays(today, DAYS_AHEAD); start = addDays(start, 7)) {
     const end = addDays(start, 6);
-    const range = `${monthDay(start)}–${start.slice(0, 7) === end.slice(0, 7) ? Number(end.slice(8)) : monthDay(end)}`;
     const tag = start === thisWeek ? ' (this week)' : start === addDays(thisWeek, 7) ? ' (next week)' : '';
-    lines.push(`Week ${range}${tag}: ${dateRange(start, end).map((d) => `${dayName(d)} ${d}`).join(', ')}`);
+    lines.push(`Week ${spanLabel({ from: start, to: end })}${tag}: ${dateRange(start, end).map((d) => `${dayName(d)} ${d}`).join(', ')}`);
   }
   return lines;
 }

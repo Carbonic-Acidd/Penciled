@@ -1,14 +1,14 @@
 import { SHOWN_DETAILS, type QuickAddPlan } from '../../shared/quick-add.js';
 import { daysBetween } from '../../shared/time.js';
 import { summarize } from './plan-add.js';
-import { shortName, spanLabel } from './plan-done.js';
+import { shortDay, shortName, spanLabel } from './plan-done.js';
 
 const LINE = 60;
 const VERBS = ['done', 'add', 'move', 'update', 'undone'] as const;
 type Verb = (typeof VERBS)[number];
 type Toggled = Extract<QuickAddPlan, { action: 'done' | 'undone' }>;
 
-const clip = (text: string, room = LINE) => (text.length > room ? `${text.slice(0, room - 1).trimEnd()}…` : text);
+export const clip = (text: string, room = LINE) => (text.length > room ? `${text.slice(0, room - 1).trimEnd()}…` : text);
 const meetings = (plan: QuickAddPlan) => (plan.action === 'done' || plan.action === 'undone' ? plan.times?.length || 1 : 1);
 const label = (plan: QuickAddPlan) => (plan.type === 'class' ? shortName(plan.title) : plan.title);
 const toggles = (plan: QuickAddPlan): plan is Toggled => plan.action === 'done' || plan.action === 'undone';
@@ -63,11 +63,7 @@ function detailLines(plans: QuickAddPlan[], today: string, tz: string): string[]
   });
   const dayList = (dates: string[]) => {
     if (dates.every((d) => d >= today && daysBetween(today, d) <= 6)) return dates.map((d) => summarize({ title: '', date: d }, today, tz) || 'today').join(', ');
-    return dates.map((d, i) => {
-      const at = new Date(`${d}T12:00:00Z`);
-      const sameMonth = i > 0 && dates[i - 1].slice(0, 7) === d.slice(0, 7);
-      return at.toLocaleDateString('en-US', sameMonth ? { timeZone: 'UTC', day: 'numeric' } : { timeZone: 'UTC', month: 'short', day: 'numeric' });
-    }).join(', ');
+    return dates.map((d, i) => (i > 0 && dates[i - 1].slice(0, 7) === d.slice(0, 7) ? String(Number(d.slice(8))) : shortDay(d))).join(', ');
   };
   return [...subjects.values()].map((group) => {
     const [first] = group;

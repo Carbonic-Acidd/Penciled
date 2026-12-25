@@ -1,15 +1,18 @@
 import { z } from 'zod';
+import { COURSEWORK_KINDS } from './coursework.js';
 
 const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
+const title = z.string().trim().min(1, 'Give it a title.');
+const dueAt = z.iso.datetime({ offset: true, error: 'Choose a date and time.' });
 
 /** Editable fields per review kind ("edit before approving"). Unknown keys are dropped. */
 export const reviewEditSchemas = {
   coursework_new: z.object({
-    title: z.string().trim().min(1), kind: z.enum(['assignment', 'quiz', 'exam', 'project']), due_at: z.iso.datetime({ offset: true }),
+    title, kind: z.enum(COURSEWORK_KINDS), due_at: dueAt,
     class_id: z.guid(), duration_minutes: z.number().int().positive().nullable(), details: z.string().nullable(), is_completed: z.boolean(),
   }).partial(),
   coursework_change: z.object({
-    title: z.string().trim().min(1), kind: z.enum(['assignment', 'quiz', 'exam', 'project']), due_at: z.iso.datetime({ offset: true }),
+    title, kind: z.enum(COURSEWORK_KINDS), due_at: dueAt,
   }).partial(),
   office_hours: z.object({
     weekdays: z.array(z.number().int().min(0).max(6)).min(1), start_time: time, end_time: time, location: z.string().nullable(),
@@ -35,4 +38,4 @@ export function doneOnApprove(p: { is_completed?: unknown; due_at?: unknown }, n
   return typeof p.is_completed === 'boolean' ? p.is_completed : Date.parse(String(p.due_at)) < now.getTime();
 }
 
-export type ReviewResult = { approved: number; rejected: number; undone: number; failed: { id: string; error: string }[] };
+export type ReviewResult = { approved: number; rejected: number; undone: number; failed: { id: string; error: string }[]; skipped?: string[] };

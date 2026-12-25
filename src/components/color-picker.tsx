@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { cleanHex, hexToHsv, hsvToHex, type Hsv } from '../lib/color';
 
 type Named = { id: string; name: string; hex: string };
@@ -13,7 +13,14 @@ export function ColorPicker(props: {
 }) {
   const { value, onChange, saved, onSave, allowNone } = props;
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const custom = !!value && !saved.some((c) => c.hex === value);
+  const close = () => {
+    const active = document.activeElement;
+    if (active === document.body || panel.current?.contains(active)) toggle.current?.focus();
+    setOpen(false);
+  };
   return (
     <>
       <div className="color-picker" role="group" aria-label="Color">
@@ -27,17 +34,18 @@ export function ColorPicker(props: {
             <span className="color-dot" style={{ '--c': c.hex } as CSSProperties} />{c.name}
           </button>
         ))}
-        <button type="button" className="swatch" aria-pressed={custom} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button ref={toggle} type="button" className="swatch" aria-pressed={custom} aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className={`color-dot${custom ? '' : ' rainbow'}`} style={custom ? ({ '--c': value } as CSSProperties) : undefined} />
           {custom ? 'Custom' : 'Choose a color'}
         </button>
       </div>
       {open && (
         <ColorWheel
+          panel={panel}
           initial={value ?? '#fcd056'}
-          onUse={(hex) => (onChange(hex), setOpen(false))}
-          onCancel={() => setOpen(false)}
-          onSave={onSave && ((name, hex) => onSave(name, hex).then(() => (onChange(hex), setOpen(false))))}
+          onUse={(hex) => (onChange(hex), close())}
+          onCancel={close}
+          onSave={onSave && ((name, hex) => onSave(name, hex).then(() => (onChange(hex), close())))}
         />
       )}
     </>
@@ -47,7 +55,8 @@ export function ColorPicker(props: {
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 /** Hue around the wheel, saturation out from the white center, brightness on the slider; a live preview of the result. */
-function ColorWheel({ initial, onUse, onCancel, onSave }: {
+function ColorWheel({ panel, initial, onUse, onCancel, onSave }: {
+  panel: RefObject<HTMLDivElement | null>;
   initial: string;
   onUse: (hex: string) => void;
   onCancel: () => void;
@@ -84,8 +93,14 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
     set({ ...hsv, ...moves[e.key] });
   }
 
+  function onEnter(e: KeyboardEvent, act: () => void) {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    act();
+  }
+
   async function save() {
-    if (saving.current || !onSave) return;
+    if (saving.current || !onSave || !name.trim()) return;
     saving.current = true;
     setBusy(true);
     setError('');
@@ -102,7 +117,7 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
   const rad = (hsv.h * Math.PI) / 180;
   const thumb = { left: `${50 + Math.sin(rad) * hsv.s * 50}%`, top: `${50 - Math.cos(rad) * hsv.s * 50}%` };
   return (
-    <div className="color-wheel-panel" style={{ '--c': hex } as CSSProperties}>
+    <div ref={panel} className="color-wheel-panel" style={{ '--c': hex } as CSSProperties}>
       <div className="color-wheel-row">
         <div
           ref={wheel}
@@ -126,7 +141,7 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
           <span className="chip color-preview-chip">How it looks on the calendar</span>
           <label className="color-hex">
             Hex
-            <input value={hexText} spellCheck={false} maxLength={7} onChange={(e) => {
+            <input value={hexText} spellCheck={false} maxLength={7} onKeyDown={(e) => onEnter(e, () => { if (cleanHex(hexText)) onUse(hex); })} onChange={(e) => {
               setHexText(e.target.value);
               const clean = cleanHex(e.target.value);
               if (clean) setHsv(hexToHsv(clean));
@@ -137,7 +152,7 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
       <label className="color-brightness">
         Brightness
         <input type="range" min={0} max={100} value={Math.round(hsv.v * 100)} style={{ '--full': hsvToHex({ ...hsv, v: 1 }) } as CSSProperties}
-          onChange={(e) => set({ ...hsv, v: Number(e.target.value) / 100 })} />
+          onKeyDown={(e) => onEnter(e, () => onUse(hex))} onChange={(e) => set({ ...hsv, v: Number(e.target.value) / 100 })} />
       </label>
       <div className="color-wheel-actions">
         <button type="button" className="btn primary small" onClick={() => onUse(hex)}>Use this color</button>
@@ -145,7 +160,7 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
       </div>
       {onSave && (
         <div className="save-color">
-          <input aria-label="Name to save this color as" placeholder="Name it to save, e.g. Clubs" value={name} onChange={(e) => (setName(e.target.value), setError(''))} />
+          <input aria-label="Name to save this color as" placeholder="Name it to save, e.g. Clubs" value={name} onKeyDown={(e) => onEnter(e, () => void save())} onChange={(e) => (setName(e.target.value), setError(''))} />
           <button type="button" className="btn small" disabled={!name.trim() || busy} onClick={() => void save()}>Save and use</button>
         </div>
       )}

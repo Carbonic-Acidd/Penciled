@@ -42,11 +42,23 @@ export function useLeaveGuard(dirty: boolean) {
   }, [dirty]);
 }
 
+const at = () => location.pathname + location.search;
+let here = at();
+window.addEventListener('popstate', () => {
+  if (at() === here || canLeave()) here = at();
+  else history.pushState({ fromApp: true }, '', here);
+});
+
 export function navigate(to: string, replace = false) {
   if (!canLeave()) return;
-  if (replace) history.replaceState(null, '', to);
-  else history.pushState(null, '', to);
+  if (replace) history.replaceState(history.state, '', to);
+  else history.pushState({ fromApp: true }, '', to);
   window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+export function goBack() {
+  if (history.state?.fromApp) history.back();
+  else navigate('/', true);
 }
 
 export function usePath(): string {

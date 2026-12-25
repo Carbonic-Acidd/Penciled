@@ -54,11 +54,12 @@ export function useProfileTheme(): void {
  * Changes the profile everywhere at once, then saves it. Offline it changes nothing and throws OFFLINE_EDIT (the
  * saved copy on the device must never hold a change the server doesn't have); a failed save puts the old values back.
  */
-export async function updateProfile(changes: TablesUpdate<'profiles'>): Promise<void> {
+export async function updateProfile(changes: TablesUpdate<'profiles'>, userId?: string): Promise<void> {
   if (!isOnline()) throw new Error(OFFLINE_EDIT);
   if (!read<Profile>(KEY).data) await revalidate(KEY);
   const current = read<Profile>(KEY).data;
   if (!current) throw new Error('Couldn’t load your settings.');
+  if (userId !== undefined && current.user_id !== userId) throw new Error('Signed in as someone else.');
   const id = ++calls;
   const keys = Object.keys(changes) as (keyof Profile)[];
   for (const k of keys) {

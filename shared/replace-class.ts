@@ -1,3 +1,4 @@
+import { isTest } from './coursework.js';
 import { classOccurrences, type Occurrence, type RecurringClass } from './recurrence.js';
 import { addDays, utcToZoned } from './time.js';
 
@@ -6,7 +7,6 @@ import { addDays, utcToZoned } from './time.js';
 
 export type ClassWork = { class_id: string; kind: string; due_at: string; duration_minutes: number | null };
 
-const isTest = (kind: string) => kind === 'exam' || kind === 'quiz';
 /** Same default length the calendar and the ICS feed give an exam without one. */
 const EXAM_MINUTES = 60;
 

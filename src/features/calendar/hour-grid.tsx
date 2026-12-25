@@ -1,22 +1,21 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
-import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
-import { itemDates, type CalendarItem } from './build-items';
+import { isAllDay, itemDates, type CalendarItem } from './build-items';
 
 const HOUR = 64; // px per hour
 const DAY = 24 * 60;
 const MIN_BLOCK = 45; // minutes of height the shortest block (and every due item) takes: room for its name and time
 const SNAP = 15;
 
+export const dropMinute = (top: number, dy: number) => Math.min(Math.max(top + Math.round((dy / HOUR) * 60 / SNAP) * SNAP, 0), DAY - 1);
+
 const minutesOf = (d: Date, tz: string) => {
   const [h, m] = utcToZoned(d, tz).time.split(':').map(Number);
   return h * 60 + m;
 };
-const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
-/** 24 hours or longer: one bar in the All day row. Shorter overnight items continue in the grid. */
-const isSpan = (i: CalendarItem) => !!i.endsAt && i.endsAt.getTime() - i.startsAt.getTime() >= 86_400_000;
 /** Classes and weekly events are series; moving one occurrence would move them all. */
 const canDrag = (i: CalendarItem) => i.type !== 'class' && i.event?.repeat !== 'weekly';
 
@@ -98,8 +97,8 @@ export function HourGrid(props: {
   const scroller = useRef<HTMLDivElement>(null);
   const cols = useRef<HTMLDivElement>(null);
 
-  const timed = days.map((d) => (byDate.get(d) ?? []).filter((i) => !isSpan(i)));
-  const spans = [...new Map(days.flatMap((d) => byDate.get(d) ?? []).filter(isSpan).map((i) => [i.key, i])).values()];
+  const timed = days.map((d) => (byDate.get(d) ?? []).filter((i) => !isAllDay(i.startsAt, i.endsAt, tz)));
+  const spans = [...new Map(days.flatMap((d) => byDate.get(d) ?? []).filter((i) => isAllDay(i.startsAt, i.endsAt, tz)).map((i) => [i.key, i])).values()];
   const bars = spanBars(spans, days, tz);
   const y = (min: number) => (min / 60) * HOUR;
   const nowMin = minutesOf(new Date(), tz);
@@ -138,9 +137,7 @@ export function HourGrid(props: {
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     const rect = cols.current!.getBoundingClientRect();
     const toCol = Math.min(days.length - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * days.length)));
-    const raw = Math.round((drag.top + (dy / HOUR) * 60) / SNAP) * SNAP;
-    const toMin = Math.min(Math.max(raw, 0), DAY - SNAP);
-    setDrag({ ...drag, moved: true, toCol, toMin });
+    setDrag({ ...drag, moved: true, toCol, toMin: dropMinute(drag.top, dy) });
   }
   function up() {
     if (!drag) return;

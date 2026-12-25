@@ -14,7 +14,7 @@ import { planAdd, summarize } from './plan-add.js';
 import { chooseDone, chooseMany, doneWindow, PAST, prepareDone, shortName, spanLabel, type Candidate, type DoneInput } from './plan-done.js';
 import { readRule, type DateSpan } from './span.js';
 
-const unclear = () => new HttpError(422, UNCLEAR_MESSAGE);
+const unclear = () => new HttpError(422, UNCLEAR_MESSAGE, 'unclear');
 
 export function resolveAction(action: PlanAction, snap: Snapshot, input: string): QuickAddPlan[] {
   switch (action.op) {
@@ -42,7 +42,7 @@ export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, 
     try {
       return planDone(said, parsed, rule, snap);
     } catch (e) {
-      const asAdd = e instanceof HttpError && e.status === 422 && e.message.startsWith('Couldn’t find') ? doneFallback(said, snap.now, snap.tz) : null;
+      const asAdd = e instanceof HttpError && e.code === 'not_found' ? doneFallback(said, snap.now, snap.tz) : null;
       if (!asAdd) throw e;
       parsed = asAdd;
     }
@@ -92,7 +92,7 @@ function chooseFromSnapshot(args: ReturnType<typeof prepareDone>, snap: Snapshot
 }
 
 function doneFromPicks(picks: Candidate[], snap: Snapshot): QuickAddDonePlan[] {
-  if (picks.length === 1 && picks[0].done) throw new HttpError(409, `${picks[0].title} is already done.`);
+  if (picks.length === 1 && picks[0].done) throw new HttpError(409, `${picks[0].title} is already done.`, 'already_done', picks[0].title);
   return picks.map(({ type, id, title, date, startsAt, perOccurrence, times }) =>
     donePlan({ type, id, title, date, startsAt, perOccurrence, ...(times ? { times } : {}) }, snap));
 }
@@ -156,9 +156,7 @@ function locate(action: PlanAction, target: PlanTarget, snap: Snapshot): Found {
     return byIds({ type, ids: [id] }, snap);
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
-    const message = e.message.startsWith('Couldn’t find') || !e.message.includes('?')
-      ? `Couldn’t find ${words}, so nothing was changed.`
-      : e.message.replace('marked done', 'changed');
+    const message = e.code === 'ambiguous' ? e.message.replace('marked done', 'changed') : `Couldn’t find ${words}, so nothing was changed.`;
     throw new HttpError(422, message);
   }
 }
@@ -245,7 +243,8 @@ function markDone(action: PlanAction, target: PlanTarget, snap: Snapshot): Quick
   if (plans.length) return plans;
   const when = span ? ` ${spanLabel(span)}` : '';
   const finished = tallies.flatMap((t) => t.finished);
-  if (finished.length) throw new HttpError(409, `${finished.length === 1 ? finished[0] : 'Those'} ${finished.length === 1 ? 'is' : 'are'} already done${when}.`);
+  const who = finished.length === 1 ? finished[0] : 'Those';
+  if (finished.length) throw new HttpError(409, `${who} ${finished.length === 1 ? 'is' : 'are'} already done${when}.`, 'already_done', who);
   const nothing = 'so nothing was marked done.';
   if (found.classes.length > 1) throw new HttpError(422, `No classes meet${when}, ${nothing}`);
   if (found.classes.length === 1) {

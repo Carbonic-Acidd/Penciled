@@ -1,28 +1,29 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { progressSaved } from '../../components/progress-control';
-import { flushSync } from 'react-dom';
+import { COURSEWORK_KINDS, COURSEWORK_LABELS, isTest, type CourseworkKind as Kind } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
 import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
-import { allowLeave, canLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
-type Kind = 'assignment' | 'quiz' | 'exam' | 'project';
 type State = { classId: string; kind: Kind; title: string; date: string; time: string; duration: string; details: string; progress: string };
-const KINDS: [Kind, string][] = [['assignment', 'Assignment'], ['quiz', 'Quiz'], ['exam', 'Exam'], ['project', 'Project']];
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
 const CLASS_FIELDS = 'id, name, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)';
-const isTest = (k: Kind) => k === 'exam' || k === 'quiz';
 const asClass = (c: ClassRow) => ({ ...c, patterns: c.class_patterns });
 const minutesOf = (o: Occurrence) => (o.endsAt.getTime() - o.startsAt.getTime()) / 60_000;
 
 export function CourseworkFormPage({ id }: { id?: string }) {
+  return <CourseworkForm key={useSearchParams().toString()} id={id} />;
+}
+
+function CourseworkForm({ id }: { id?: string }) {
   const tz = useProfile()?.timezone;
   const params = useSearchParams();
   const [classes, setClasses] = useState<ClassRow[]>([]);
@@ -32,9 +33,10 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
+  const finish = useFinish();
+  const [newId] = useState(() => crypto.randomUUID());
   const [showDetails, setShowDetails] = useState(false);
-  const [error, setError] = useState('');
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const { error, setError, errorRef, fail } = useFormError();
   const presetClass = params.get('class');
   const presetDate = params.get('date');
   // From a class meeting's sheet: that meeting's time and "exam".
@@ -43,19 +45,22 @@ export function CourseworkFormPage({ id }: { id?: string }) {
 
   useEffect(() => {
     if (!tz) return;
+    let live = true;
     (async () => {
       const { data: current } = await supabase.from('classes').select(CLASS_FIELDS).gte('end_date', todayIn(tz)).order('name');
+      if (!live) return;
       let cls = current ?? [];
       setClasses(cls);
       if (!id) {
         // A class that has ended (opened from its meeting on the calendar) isn't in the list: add it, as editing does.
         if (presetClass && !cls.some((c) => c.id === presetClass)) {
           const { data: own } = await supabase.from('classes').select(CLASS_FIELDS).eq('id', presetClass).maybeSingle();
+          if (!live) return;
           if (own) setClasses((cls = [...cls, own]));
         }
         const date = presetDate && /^\d{4}-\d{2}-\d{2}$/.test(presetDate) ? presetDate : todayIn(tz);
         const time = presetTime && /^\d{2}:\d{2}$/.test(presetTime) ? presetTime : null;
-        const kind = KINDS.find(([k]) => k === presetKind)?.[0] ?? 'assignment';
+        const kind = COURSEWORK_KINDS.find((k) => k === presetKind) ?? 'assignment';
         setTimeTouched(!!time);
         const fresh: State = { classId: presetClass ?? '', kind, title: '', date, time: time ?? '23:59', duration: '', details: '', progress: '' };
         // A preset meeting time picks that meeting: the exam lasts it.
@@ -66,9 +71,11 @@ export function CourseworkFormPage({ id }: { id?: string }) {
       setTimeTouched(true);
       await progressSaved(); // a progress tap on the sheet just before Edit is written first, so the form shows it
       const { data, error } = await supabase.from('coursework').select('*').eq('id', id).single();
+      if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       if (!cls.some((c) => c.id === data.class_id)) {
         const { data: own } = await supabase.from('classes').select(CLASS_FIELDS).eq('id', data.class_id).single();
+        if (!live) return;
         if (own) setClasses([...cls, own]);
       }
       const due = utcToZoned(new Date(data.due_at), tz);
@@ -77,7 +84,8 @@ export function CourseworkFormPage({ id }: { id?: string }) {
         duration: data.duration_minutes?.toString() ?? '', details: data.details ?? '', progress: data.progress?.toString() ?? '',
       });
     })();
-  }, [id, tz, presetClass, presetDate, presetTime, presetKind]);
+    return () => void (live = false);
+  }, [id, tz, presetClass, presetDate, presetTime, presetKind, setError]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const cls = classes.find((c) => c.id === state.classId);
@@ -102,16 +110,10 @@ export function CourseworkFormPage({ id }: { id?: string }) {
     set({ date: o.date, time: utcToZoned(o.startsAt, tz!).time, ...(exam && { duration: String(minutesOf(o)) }) });
   }
 
-  // The message sits at the bottom of the form: focus it and bring it to the middle of the screen.
-  function fail(message: string) {
-    flushSync(() => setError(message));
-    errorRef.current?.focus({ preventScroll: true });
-    errorRef.current?.scrollIntoView({ block: 'center' });
-  }
-
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state || !tz) return;
+    if (!state.title.trim()) return fail('Give it a title.');
     if (!state.classId) return fail(classes.length ? 'Choose a class.' : 'Add a class first: coursework belongs to a class.');
     // An exam or quiz in a class meeting takes its place: store the meeting's start (and an exam its length), as the
     // calendar draws it. A time outside class (an evening midterm, a final) stays as typed.
@@ -129,35 +131,28 @@ export function CourseworkFormPage({ id }: { id?: string }) {
       progress: state.kind === 'project' && state.progress !== '' ? Math.max(0, Math.min(100, Number(state.progress))) : null,
     };
     setBusy(true);
-    const { error } = id
-      ? await supabase.from('coursework').update({ ...row, is_edited: true }).eq('id', id)
-      : await supabase.from('coursework').insert(row);
+    const { data: saved, error } = id
+      ? await supabase.from('coursework').update({ ...row, is_edited: true }).eq('id', id).select('id').maybeSingle()
+      : await supabase.from('coursework').upsert({ ...row, id: newId }).select('id').maybeSingle();
     setBusy(false);
     if (error) {
       console.error(error);
       return fail('Couldn’t save it. Check your connection and try again.');
     }
-    notifyDataChanged();
-    allowLeave();
-    navigate(`/?date=${state.date}`);
+    if (!saved) return fail('This item has been deleted, so your changes can’t be saved.');
+    finish(`/?date=${state.date}`);
   }
 
   async function remove() {
     if (!id || !confirm('Delete this item?')) return;
     const { error } = await supabase.from('coursework').delete().eq('id', id);
     if (error) return fail('Couldn’t delete it. Check your connection and try again.');
-    notifyDataChanged();
-    allowLeave();
-    navigate('/');
+    finish('/');
   }
 
   return (
     <form className="form page" onSubmit={submit}>
-      <div className="form-bar">
-        <button type="button" className="text-button" onClick={() => canLeave() && history.back()}>Cancel</button>
-        <h1 className="display">{id ? 'Edit coursework' : 'New coursework'}</h1>
-        <button type="submit" className="btn primary small" disabled={busy}>Save</button>
-      </div>
+      <FormBar title={id ? 'Edit coursework' : 'New coursework'} busy={busy} />
       <label>
         Class
         <select required value={state.classId} onChange={(e) => set({ classId: e.target.value })}>
@@ -168,8 +163,8 @@ export function CourseworkFormPage({ id }: { id?: string }) {
       <div className="label">
         Type
         <div className="seg full" role="group" aria-label="Type">
-          {KINDS.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={state.kind === k} onClick={() => set({ kind: k })}>{label}</button>
+          {COURSEWORK_KINDS.map((k) => (
+            <button key={k} type="button" aria-pressed={state.kind === k} onClick={() => set({ kind: k })}>{COURSEWORK_LABELS[k]}</button>
           ))}
         </div>
       </div>

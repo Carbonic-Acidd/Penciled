@@ -7,7 +7,7 @@ import { notifyDataChanged } from '../../lib/data-events';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassGrid, SEMESTER_DATES_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
+import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassGrid, SEMESTER_DATES_ERROR, SEMESTER_NAME_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
 
 /** One semester, current or archived: edit its name and dates, archive, bring it back or delete it, open its classes. */
 export function SemesterPage({ id }: { id: string }) {
@@ -67,6 +67,7 @@ export function SemesterPage({ id }: { id: string }) {
 
   const save = (e: FormEvent) => {
     e.preventDefault();
+    if (!form.name.trim()) return (setMessage(''), setError(SEMESTER_NAME_ERROR));
     if (form.end < form.start) return (setMessage(''), setError(SEMESTER_DATES_ERROR));
     void update({ name: form.name.trim(), start_date: form.start, end_date: form.end }, 'Saved.');
   };

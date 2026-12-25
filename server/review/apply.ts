@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isTest } from '../../shared/coursework.js';
 import type { Json, Tables } from '../../shared/database.types.js';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../shared/replace-class.js';
 import { doneOnApprove, reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
@@ -16,7 +17,7 @@ async function placeInClass(
   db: Db, userId: string, item: Tables<'review_items'>, p: Record<string, never>, editedDue: unknown,
   old?: { kind: string; due_at: string; duration_minutes: number | null },
 ): Promise<{ due_at: string; duration_minutes: number | null } | null> {
-  if (p.kind !== 'exam' && p.kind !== 'quiz') return null;
+  if (!isTest(p.kind)) return null;
   const classId: string | null = p.class_id ?? item.class_id;
   if (!classId) return null;
   const [{ data: profile, error: e1 }, { data: row, error: e2 }] = await Promise.all([
@@ -38,7 +39,6 @@ async function placeInClass(
 }
 
 /** Write one approved review item to the calendar/class. Returns what undo needs to reverse it; throws on failure. */
-/** `editedDue`: the due time the user's review edit sent, if any. */
 async function applyItem(db: Db, userId: string, item: Tables<'review_items'>, payload: Payload, editedDue?: unknown): Promise<Payload> {
   const p = payload as Record<string, never>;
   switch (item.kind) {
@@ -112,20 +112,33 @@ export async function decideReviews(
 ): Promise<ReviewResult> {
   const result: ReviewResult = { approved: 0, rejected: 0, undone: 0, failed: [] };
   const statuses = action === 'undo' ? ['approved', 'rejected'] : ['pending'];
-  const { data: items, error } = await db.from('review_items').select('*').eq('user_id', userId).in('status', statuses).in('id', ids);
+  const { data: found, error } = await db.from('review_items').select('*').eq('user_id', userId).in('id', ids);
   if (error) throw error;
+  const skip = (id: string) => (result.skipped ??= []).push(id);
+  const items = found.filter((i) => statuses.includes(i.status));
+  found.filter((i) => !statuses.includes(i.status)).forEach((i) => skip(i.id));
   const decided_at = new Date().toISOString();
 
   if (action === 'undo') {
-    for (const item of items ?? []) {
+    for (const item of items) {
       try {
         const { undo, ...payload } = item.payload as Payload;
-        if (item.status === 'approved') {
-          if (!undo) throw new Error('This item was approved before undo existed');
-          await unapplyItem(db, userId, item, undo as Record<string, never>);
-        }
-        const { error: e } = await db.from('review_items').update({ status: 'pending', decided_at: null, payload }).eq('id', item.id).eq('user_id', userId);
+        if (item.status === 'approved' && !undo) throw new Error('This item was approved before undo existed');
+        const { data: claimed, error: e } = await db.from('review_items').update({ status: 'pending', decided_at: null, payload })
+          .eq('id', item.id).eq('user_id', userId).eq('status', item.status).select('id');
         if (e) throw e;
+        if (!claimed.length) {
+          skip(item.id);
+          continue;
+        }
+        if (item.status === 'approved') {
+          await unapplyItem(db, userId, item, undo as Record<string, never>).catch(async (err: unknown) => {
+            const { error: revertError } = await db.from('review_items').update({ status: item.status, decided_at: item.decided_at, payload: item.payload })
+              .eq('id', item.id).eq('user_id', userId);
+            if (revertError) throw new Error(`${(err as Error).message} (and it could not be put back as approved: ${revertError.message})`, { cause: err });
+            throw err;
+          });
+        }
         result.undone++;
       } catch (err) {
         result.failed.push({ id: item.id, error: (err as Error).message });
@@ -135,24 +148,42 @@ export async function decideReviews(
   }
 
   if (action === 'reject') {
-    const found = (items ?? []).map((i) => i.id);
-    if (found.length) {
-      const { error: e } = await db.from('review_items').update({ status: 'rejected', decided_at }).eq('user_id', userId).in('id', found);
+    const pending = items.map((i) => i.id);
+    if (pending.length) {
+      const { data: rejected, error: e } = await db.from('review_items').update({ status: 'rejected', decided_at })
+        .eq('user_id', userId).in('id', pending).eq('status', 'pending').select('id');
       if (e) throw e;
+      result.rejected = rejected.length;
+      pending.filter((id) => !rejected.some((r) => r.id === id)).forEach(skip);
     }
-    result.rejected = found.length;
     return result;
   }
 
-  for (const item of items ?? []) {
+  for (const item of items) {
     try {
       const edit = edits[item.id] ? reviewEditSchemas[item.kind as ReviewKind].parse(edits[item.id]) : {};
       const payload = { ...(item.payload as Payload), ...(edit as Payload) };
-      const undo = await applyItem(db, userId, item, payload, (edit as Payload).due_at);
-      await db.from('review_items').update({ status: 'approved', decided_at, payload: { ...payload, undo } }).eq('id', item.id).eq('user_id', userId);
+      const { data: claimed, error: claimError } = await db.from('review_items').update({ status: 'approved', decided_at })
+        .eq('id', item.id).eq('user_id', userId).eq('status', 'pending').select('id');
+      if (claimError) throw claimError;
+      if (!claimed.length) {
+        skip(item.id);
+        continue;
+      }
+      let undo: Payload | undefined;
+      try {
+        undo = await applyItem(db, userId, item, payload, (edit as Payload).due_at);
+        const { error: e } = await db.from('review_items').update({ payload: { ...payload, undo } }).eq('id', item.id).eq('user_id', userId);
+        if (e) throw e;
+      } catch (err) {
+        if (undo) await unapplyItem(db, userId, item, undo as Record<string, never>);
+        const { error: revertError } = await db.from('review_items').update({ status: 'pending', decided_at: null }).eq('id', item.id).eq('user_id', userId);
+        if (revertError) throw new Error(`${(err as Error).message} (and it could not be put back in the Inbox: ${revertError.message})`, { cause: err });
+        throw err;
+      }
       result.approved++;
     } catch (err) {
-      result.failed.push({ id: item.id, error: err instanceof z.ZodError ? z.prettifyError(err) : (err as Error).message });
+      result.failed.push({ id: item.id, error: err instanceof z.ZodError ? err.issues[0].message : (err as Error).message });
     }
   }
   return result;

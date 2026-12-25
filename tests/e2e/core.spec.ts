@@ -1,7 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { DEV_USER_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot } from './helpers';
+import { CS_ID, DEV_USER_ID, item, MATH_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot } from './helpers';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
 const TITLE = 'E2E study session';
@@ -30,7 +30,6 @@ test('sign in and move around the calendar', async ({ page }) => {
   await page.getByRole('button', { name: 'Month', exact: true }).click();
   await expect(page.locator('.month')).toBeVisible();
 
-  // Every destination opens.
   for (const [name, heading] of [['Classes', 'Classes'], [/^Inbox/, 'Inbox'], ['Settings', 'Settings']] as const) {
     await page.getByRole('link', { name }).first().click();
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
@@ -125,7 +124,6 @@ test('add, edit, complete and delete an item', async ({ page }) => {
   await test.step('mark it done', async () => {
     await page.getByRole('button', { name: new RegExp(`${TITLE} edited`) }).first().click();
     await page.getByRole('dialog').getByRole('button', { name: 'Mark done' }).click();
-    // The item turns gray; no toast or Undo for done.
     await expect(page.getByRole('button', { name: new RegExp(`${TITLE} edited.*done`) }).first()).toBeVisible();
     await expect(page.locator('.toast')).toHaveCount(0);
     await page.getByRole('button', { name: new RegExp(`${TITLE} edited`) }).first().click();
@@ -239,6 +237,25 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await expect(page.locator('.section-title')).toHaveCount(0);
   await expect(cards.first().locator('.class-tag')).toBeVisible();
 
+  if (phone(page)) {
+    await test.step('a swipe the system interrupts puts the card back undecided', async () => {
+      const touch = (steps: [string, number][]) => cards.first().locator('.review-card').evaluate((el, steps) => {
+        const r = el.getBoundingClientRect();
+        for (const [type, share] of steps) {
+          const at = [new Touch({ identifier: 1, target: el, clientX: r.left + r.width * share, clientY: r.top + 20 })];
+          el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchcancel' ? [] : at, changedTouches: at }));
+        }
+      }, steps);
+      await touch([['touchstart', 0.05], ['touchmove', 0.1], ['touchmove', 0.95]]);
+      await expect(cards.first()).toHaveClass(/armed/);
+      await touch([['touchcancel', 0.95]]);
+      await page.waitForTimeout(800);
+      await expect(cards).toHaveCount(8);
+      await expect(cards.first()).not.toHaveClass(/swiping/);
+      await expect(page.locator('.toast')).toHaveCount(0);
+    });
+  }
+
   await cards.first().getByRole('button', { name: 'Reject', exact: true }).click();
   await expect(cards).toHaveCount(7);
   await expect(page.locator('.toast .toast-action')).not.toHaveClass(/item-color/); // a reject stays yellow
@@ -263,14 +280,13 @@ test('review list: reject, undo, reject all', async ({ page }) => {
 
 test('a past-due syllabus item waits in the Inbox set to go in done; flipped off, it goes in not done', async ({ page }) => {
   const keys = ['syllabus:e2e-past-due-a', 'syllabus:e2e-past-due-b'];
-  const MATH = 'c0000000-0000-0000-0000-000000000002';
   const due = zonedToUtc(addDays(todayIn('America/New_York'), -2), '23:59', 'America/New_York').toISOString();
   const titles = ['E2E Old Lab A', 'E2E Old Lab B'];
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).in('external_key', keys);
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).in('title', titles);
   await service.from('review_items').insert(keys.map((key, i) => ({
-    user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: MATH, external_key: key, fingerprint: key,
-    payload: { title: titles[i], kind: 'assignment', class_id: MATH, due_at: due },
+    user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: MATH_ID, external_key: key, fingerprint: key,
+    payload: { title: titles[i], kind: 'assignment', class_id: MATH_ID, due_at: due },
   })));
   try {
     await signIn(page);
@@ -300,8 +316,8 @@ test('Inbox shows a Canvas quiz on a class day at the class’s time', async ({ 
   const key = 'canvas:e2e-class-day-quiz';
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', key);
   await service.from('review_items').insert({
-    user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: 'c0000000-0000-0000-0000-000000000001', external_key: key, fingerprint: key,
-    payload: { title: 'E2E Quiz 9', kind: 'quiz', class_id: 'c0000000-0000-0000-0000-000000000001', due_at: zonedToUtc(mon, '23:59', 'America/New_York').toISOString() },
+    user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: CS_ID, external_key: key, fingerprint: key,
+    payload: { title: 'E2E Quiz 9', kind: 'quiz', class_id: CS_ID, due_at: zonedToUtc(mon, '23:59', 'America/New_York').toISOString() },
   });
   try {
     await signIn(page);
@@ -367,6 +383,52 @@ test('phone popups close by swiping their top down; the add sheet and the laptop
     await close.click();
     await expect(sheet).toHaveCount(0);
   });
+});
+
+test('laptop: Escape closes a popup', async ({ page }) => {
+  test.skip(phone(page), 'keyboard only');
+  await signIn(page);
+  const sheet = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Scratch pad' }).click();
+  await expect(sheet.getByRole('status')).toHaveText('Saved');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+});
+
+test('scratch pad: closed while newer text waits to save, the newest text is the one kept', async ({ page }) => {
+  test.skip(phone(page), 'one width is enough');
+  const note = async () => (await service.from('profiles').select('scratch_pad').eq('user_id', DEV_USER_ID).single()).data?.scratch_pad;
+  const before = (await note()) ?? '';
+  const saving = (text: string) => (q: Request) => q.method() === 'PATCH' && !!q.postData()?.includes(JSON.stringify(text));
+  let releaseFirst = () => {};
+  let releaseNewest = () => {};
+  const first = new Promise<void>((r) => (releaseFirst = r));
+  const newest = new Promise<void>((r) => (releaseNewest = r));
+  await page.route('**/rest/v1/profiles*', async (r) => {
+    if (saving('E2E buy')(r.request())) await first;
+    if (saving('E2E buy milk')(r.request())) await newest;
+    await r.fallback();
+  });
+  try {
+    await signIn(page);
+    await page.getByRole('button', { name: 'Scratch pad' }).click();
+    const dialog = page.getByRole('dialog');
+    const pad = dialog.getByLabel('Scratch pad');
+    const sent = page.waitForRequest(saving('E2E buy'));
+    await pad.fill('E2E buy');
+    await sent;
+    await pad.pressSequentially(' milk');
+    const landed = page.waitForResponse((r) => saving('E2E buy')(r.request()));
+    releaseFirst();
+    await landed;
+    await expect(dialog.getByRole('status')).toHaveText('Saving…');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toHaveCount(0);
+    releaseNewest();
+    await expect.poll(note).toBe('E2E buy milk');
+  } finally {
+    await service.from('profiles').update({ scratch_pad: before }).eq('user_id', DEV_USER_ID);
+  }
 });
 
 test('settings, scratch pad and keyboard add', async ({ page }) => {
@@ -449,7 +511,6 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     for (const name of ['Canvas', 'Other apps', 'Calendar subscription', 'Preferences', 'Account']) {
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     }
-    // The top bar is the title only; the email and Sign out share one row in the Account card.
     await expect(page.locator('.settings-bar').getByRole('button')).toHaveCount(0);
     const account = page.locator('.setting-card', { has: page.getByRole('heading', { name: 'Account', exact: true }) });
     const email = account.getByText('dev@penciled.local');
@@ -585,11 +646,52 @@ test('week view: 11:59pm work stays on its day, overnight and multi-day events',
   }
 });
 
+test('week view: dragging 11:59pm work to another day keeps its time', async ({ page }) => {
+  test.skip(phone(page), 'dragging is on the laptop hour grid');
+  await cleanWork();
+  const today = todayIn(NY);
+  const other = weekdayOf(today) === 0 ? addDays(today, 1) : addDays(today, -1);
+  const { data: work } = await service.from('coursework')
+    .insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: zonedToUtc(today, '23:59', NY).toISOString(), source: 'manual' })
+    .select('id').single();
+  try {
+    await signIn(page);
+    await page.goto(`/?view=week&date=${today}`);
+    const block = page.locator('.hg-block', { hasText: WORK });
+    await expect(block).toBeVisible();
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+    await block.scrollIntoViewIfNeeded();
+    const [from, to] = await Promise.all([block.boundingBox(), page.locator('.hg-col').nth(weekdayOf(other)).boundingBox()]);
+    const y = from!.y + from!.height / 2;
+    await page.mouse.move(from!.x + from!.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(to!.x + to!.width / 2, y, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const { data } = await service.from('coursework').select('due_at').eq('id', work!.id).single();
+      return data && new Date(data.due_at).toISOString();
+    }).toBe(zonedToUtc(other, '23:59', NY).toISOString());
+  } finally {
+    await cleanWork();
+  }
+});
+
+test('today moves to the new day at midnight while the calendar stays open', async ({ page }) => {
+  const today = todayIn(NY);
+  await page.clock.install({ time: new Date(zonedToUtc(today, '00:00', NY).getTime() - 60_000) });
+  await signIn(page);
+  const named = (date: string) => new RegExp(`^${new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}, today`);
+  const current = page.locator('[aria-current="date"]');
+  await expect(current).toHaveAttribute('aria-label', named(addDays(today, -1)));
+  await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+  await page.clock.fastForward(90_000);
+  await expect(current).toHaveAttribute('aria-label', named(today));
+});
+
 test('a quiz in class takes the class’s place; deleting it brings the class back', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   await cleanWork();
   // The next day MATH 2331 meets (Mon/Wed/Thu 10:30–11:35); the quiz says 10:40, a time inside class.
-  const MATH_ID = 'c0000000-0000-0000-0000-000000000002';
   let day = addDays(todayIn(NY), 1);
   while (![1, 3, 4].includes(weekdayOf(day))) day = addDays(day, 1);
   const { data: inserted } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: `${WORK} quiz`, due_at: zonedToUtc(day, '10:40', NY).toISOString(), source: 'manual' }).select('id').single();
@@ -605,20 +707,19 @@ test('a quiz in class takes the class’s place; deleting it brings the class ba
       await expect(cell).toHaveAttribute('aria-label', /1 exam or quiz/);
     }
     await page.goto(`/?view=day&date=${day}`);
-    const item = (text: string) => page.locator('.hg-block, .agenda-item', { hasText: text }); // laptop grid, phone list
     const slot = /10:30am.*11:35am/;
-    const quiz = item(`${WORK} quiz`);
+    const quiz = item(page, `${WORK} quiz`);
     await expect(quiz).toContainText(slot);
-    await expect(item('MATH 2331')).toHaveCount(0);
-    await expect(item('CS 3500').first()).toBeVisible(); // other classes stay
+    await expect(item(page, 'MATH 2331')).toHaveCount(0);
+    await expect(item(page, 'CS 3500').first()).toBeVisible();
 
     await quiz.click();
     await page.getByRole('dialog').getByRole('button', { name: 'Edit' }).click();
     await page.getByRole('button', { name: /Delete quiz/ }).click();
     await expect(page).not.toHaveURL(/\/coursework\//);
     await page.goto(`/?view=day&date=${day}`);
-    await expect(item('MATH 2331')).toContainText(slot);
-    await expect(item(`${WORK} quiz`)).toHaveCount(0);
+    await expect(item(page, 'MATH 2331')).toContainText(slot);
+    await expect(item(page, `${WORK} quiz`)).toHaveCount(0);
     if (phone) {
       await page.goto(`/?view=month&date=${day}`);
       await expect(cell.locator(`.bar[data-item-id="${MATH_ID}"]`)).toBeVisible();
@@ -631,11 +732,9 @@ test('a quiz in class takes the class’s place; deleting it brings the class ba
 
 test('manual exam or quiz: pick a class meeting, or start from the class on the calendar', async ({ page }) => {
   await cleanWork();
-  const MATH_ID = 'c0000000-0000-0000-0000-000000000002'; // Mon/Wed/Thu 10:30–11:35
   let day = todayIn(NY);
   while (![1, 3, 4].includes(weekdayOf(day))) day = addDays(day, 1);
   const stored = async (title: string) => (await service.from('coursework').select('due_at, duration_minutes').eq('user_id', DEV_USER_ID).eq('title', title).single()).data!;
-  const item = (text: string) => page.locator('.hg-block, .agenda-item', { hasText: text }); // laptop grid, phone list
   try {
     await signIn(page);
     // On a class day, an exam's untouched time is the class's.
@@ -661,13 +760,13 @@ test('manual exam or quiz: pick a class meeting, or start from the class on the 
     await expect(page).not.toHaveURL(/\/coursework\//);
     expect(new Date((await stored(`${WORK} quiz`)).due_at).getTime()).toBe(zonedToUtc(day, '10:30', NY).getTime());
     await page.goto(`/?view=day&date=${day}`);
-    await expect(item(`${WORK} quiz`)).toContainText(/10:30am.*11:35am/);
-    await expect(item('MATH 2331')).toHaveCount(0);
+    await expect(item(page, `${WORK} quiz`)).toContainText(/10:30am.*11:35am/);
+    await expect(item(page, 'MATH 2331')).toHaveCount(0);
     await cleanWork();
 
     // The calendar: the class's sheet opens the form with that meeting picked; a time typed inside class still takes it.
     await page.reload();
-    await item('MATH 2331').click();
+    await item(page, 'MATH 2331').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Exam or quiz' }).click();
     await expect(page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Exam' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByLabel('Start time')).toHaveValue('10:30');
@@ -759,6 +858,90 @@ test('classes page: the semester header is one compact row, and its menu opens o
   await expect(page).toHaveURL(/\/semesters\/a0000000-0000-0000-0000-000000000001$/);
 });
 
+test('class form: a failed save of the meeting times saves once on retry, and a moved meeting stays done', async ({ page }) => {
+  const NAME = 'ZZZZ 9997 E2E Retry';
+  const cleanup = () => service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  await cleanup();
+  let failing = 'POST';
+  await page.route('**/rest/v1/class_patterns*', (r) => {
+    if (r.request().method() !== failing) return r.fallback();
+    failing = '';
+    return r.fulfill({ status: 503, json: { message: 'unavailable' } });
+  });
+  const saved = async () => (await service.from('classes').select('id, class_patterns(start_time)').eq('user_id', DEV_USER_ID).eq('name', NAME)).data!;
+  try {
+    await signIn(page);
+    await page.goto('/classes/new');
+    await page.getByLabel('Name', { exact: true }).fill(NAME);
+    const meeting = page.getByRole('group', { name: 'Meeting 1' });
+    await meeting.getByRole('button', { name: 'Monday' }).click();
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await save.click();
+    await expect(page.locator('#class-form-error')).toContainText('Couldn’t save the meeting times');
+    await save.click();
+    await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+    const rows = await saved();
+    expect(rows).toHaveLength(1);
+    const [cls] = rows;
+    expect(cls.class_patterns).toEqual([{ start_time: '10:00:00' }]);
+
+    const today = todayIn(NY);
+    const lastMonday = addDays(today, -((weekdayOf(today) + 6) % 7) - 7);
+    await service.from('occurrence_completions').insert({ user_id: DEV_USER_ID, class_id: cls.id, occurrence_date: lastMonday, occurrence_time: '10:00' });
+    failing = 'DELETE';
+    await page.goto(`/classes/${cls.id}/edit`);
+    await meeting.getByLabel('To', { exact: true }).fill('12:30');
+    await meeting.getByLabel('From', { exact: true }).fill('11:30');
+    await save.click();
+    await expect(page.locator('#class-form-error')).toContainText('Couldn’t save the meeting times');
+    await save.click();
+    await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+    expect((await saved())[0].class_patterns).toEqual([{ start_time: '11:30:00' }]);
+    const { data: done } = await service.from('occurrence_completions').select('occurrence_date, occurrence_time').eq('class_id', cls.id);
+    expect(done).toEqual([{ occurrence_date: lastMonday, occurrence_time: '11:30:00' }]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('class page: a new syllabus replaces the old file, and deleting the class removes it', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());
+  const NAME = 'ZZZZ 9996 E2E Files';
+  const files = async (id: string) => (await service.storage.from('syllabi').list(`${DEV_USER_ID}/${id}`)).data!.map((f) => f.name);
+  const cleanup = async () => {
+    const { data } = await service.from('classes').select('id').eq('user_id', DEV_USER_ID).eq('name', NAME);
+    for (const { id } of data ?? []) {
+      const names = await files(id);
+      if (names.length) await service.storage.from('syllabi').remove(names.map((n) => `${DEV_USER_ID}/${id}/${n}`));
+    }
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  };
+  await cleanup();
+  const { data: sem } = await service.from('semesters').select('id, start_date, end_date').eq('user_id', DEV_USER_ID).order('start_date', { ascending: false }).limit(1).single();
+  const { data: cls } = await service.from('classes').insert({ user_id: DEV_USER_ID, semester_id: sem!.id, name: NAME, start_date: sem!.start_date, end_date: sem!.end_date }).select('id').single();
+  await page.route('**/api/syllabus', (r) => r.fulfill({ json: { exams: 0, coursework: 0, officeHours: 0, contact: false, duplicates: 0, skipped: 0 } }));
+  const pdf = Buffer.from(makePdf([NAME]));
+  try {
+    await signIn(page);
+    await page.goto(`/classes/${cls!.id}`);
+    if (phone(page)) await page.getByRole('button', { name: /Details/ }).click();
+    const upload = page.locator('.syllabus-upload input[type=file]');
+    await upload.setInputFiles({ name: 'first.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await expect(page.getByRole('link', { name: 'first.pdf' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Found' })).toBeVisible();
+    await upload.setInputFiles({ name: 'second.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await expect(page.getByRole('link', { name: 'second.pdf' })).toBeVisible();
+    await expect.poll(() => files(cls!.id)).toEqual(['second.pdf']);
+
+    await page.goto(`/classes/${cls!.id}/edit`);
+    await page.getByRole('button', { name: 'Delete class' }).click();
+    await expect(page).toHaveURL(/\/classes$/);
+    await expect.poll(() => files(cls!.id)).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+});
+
 test('new class from its syllabus: a reading screen until the form opens filled in, Save attaches the file and queues its dates', async ({ page }) => {
   const NAME = 'ZZZZ 9999 E2E Physics';
   const cleanup = async () => {
@@ -846,6 +1029,20 @@ test('new class from its syllabus: Cancel on the reading screen goes back to Cla
   expect(dialogs).toEqual([]);
   const { data } = await service.storage.from('syllabi').list(`${DEV_USER_ID}/drafts`);
   for (const d of data ?? []) await service.storage.from('syllabi').remove([`${DEV_USER_ID}/drafts/${d.name}/e2e-cancel.pdf`]);
+});
+
+test('a syllabus over 10 MB is refused with the reason before it uploads, on Classes and on the class page', async ({ page }) => {
+  await signIn(page);
+  const uploads: string[] = [];
+  page.on('request', (r) => void (r.url().includes('/storage/v1/object/syllabi') && uploads.push(r.url())));
+  const big = { name: 'e2e-big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) };
+  await page.goto('/classes');
+  await page.locator('.notebook-add input[type=file]').setInputFiles(big);
+  await expect(page.locator('.syllabus-drop-status')).toContainText('over 10 MB');
+  await page.goto(`/classes/${await firstClassId()}`);
+  await page.locator('.syllabus-upload input[type=file]').setInputFiles(big);
+  await expect(page.locator('.syllabus-upload [role=status]')).toContainText('over 10 MB');
+  expect(uploads).toEqual([]);
 });
 
 test('light and dark: light by default, the choice follows the account', async ({ page }) => {

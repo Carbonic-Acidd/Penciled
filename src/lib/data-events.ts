@@ -15,10 +15,7 @@ export function onDataChanged(callback: () => void): () => void {
 }
 
 export function useDataChanged(callback: () => void): void {
-  useEffect(() => {
-    window.addEventListener(EVENT, callback);
-    return () => window.removeEventListener(EVENT, callback);
-  }, [callback]);
+  useEffect(() => onDataChanged(callback), [callback]);
 }
 
 // Items taken off the screen before the server has deleted them (an erased quick add), so the page changes at once

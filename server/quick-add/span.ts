@@ -129,7 +129,7 @@ const relativeWeek: Reader = (context) => {
 const weekend: Reader = (context) => {
   const m = match(context.text, `\\b(?:all\\s+)?(?:(?:the|this)\\s+)?${WHOLE}(?:(?<=this\\s+|the\\s+|all\\s+|whole\\s+|entire\\s+)|(next|last|this)\\s+)weekend\\b`);
   if (!m) return null;
-  const saturday = addDays(sundayOf(context.today), 6 + weekOffset(m[1] ?? 'this'));
+  const saturday = addDays(sundayOf(addDays(context.today, -1)), 6 + weekOffset(m[1] ?? 'this'));
   return namedWeek(m, context, { from: saturday, to: addDays(saturday, 1) });
 };
 

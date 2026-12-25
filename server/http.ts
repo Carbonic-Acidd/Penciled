@@ -9,7 +9,12 @@ export function errorResponse(status: number, message: string): Response {
 }
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+    public code?: 'unclear' | 'not_found' | 'ambiguous' | 'already_done',
+    public subject?: string,
+  ) {
     super(message);
   }
 }

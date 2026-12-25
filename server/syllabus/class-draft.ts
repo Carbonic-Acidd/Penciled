@@ -1,5 +1,5 @@
 import { PRESET_NAMES, PRESETS } from '../../shared/colors.js';
-import type { ClassDraft, ClassSection } from '../../shared/syllabus.js';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../shared/syllabus.js';
 import { fitDates } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
@@ -96,6 +96,7 @@ export async function draftClass(db: Db, userId: string, path: string, semesterI
 
   const file = await db.storage.from('syllabi').download(path);
   if (file.error) throw new HttpError(404, 'Syllabus file not found');
+  if (file.data.size > MAX_SYLLABUS_BYTES) throw new HttpError(413, SYLLABUS_TOO_BIG);
   const bytes = new Uint8Array(await file.data.arrayBuffer());
 
   const usedNames = used.map((c) => PRESET_NAMES[PRESETS.indexOf(c.toLowerCase())]).filter(Boolean);

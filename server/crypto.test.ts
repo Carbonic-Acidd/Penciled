@@ -18,6 +18,12 @@ describe('crypto', () => {
     expect(() => decrypt([iv, tag, flipped.toString('base64url')].join('.'))).toThrow();
   });
 
+  it('rejects a truncated auth tag', () => {
+    const [iv, tag, data] = encrypt('secret').split('.');
+    const short = Buffer.from(tag, 'base64url').subarray(0, 4).toString('base64url');
+    expect(() => decrypt([iv, short, data].join('.'))).toThrow();
+  });
+
   it('makes distinct tokens with stable hashes', () => {
     const t = randomToken();
     expect(t).not.toBe(randomToken());

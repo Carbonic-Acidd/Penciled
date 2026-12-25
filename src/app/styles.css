@@ -6,7 +6,6 @@
   font-display: swap;
 }
 
-/* === section: tokens === */
 :root {
   /* Logo palette */
   --cream: #fcf8ec;
@@ -47,9 +46,6 @@
   --focus: var(--charcoal);
   --tint: 16%;
   --shadow: 0 1px 2px rgb(52 52 52 / 0.06), 0 10px 28px rgb(52 52 52 / 0.1);
-  /* Old names, kept so every section reads the same palette */
-  --highlight: var(--accent);
-  --on-highlight: var(--on-accent);
 
   /* Type */
   --font: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
@@ -114,7 +110,6 @@
   color-scheme: dark;
 }
 
-/* === section: base === */
 * { box-sizing: border-box; }
 /* The scrollbar's room stays reserved while a sheet locks scrolling (modal.tsx), so the page never shifts sideways
    when the sheet opens or closes (browsers with classic, always-shown scrollbars). */
@@ -151,7 +146,6 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .display { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.02em; }
 
-/* === section: buttons and controls === */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 44px; padding: 0 16px;
@@ -294,7 +288,6 @@ html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not
 /* Put in and taken out every frame while the strip fades (status-bar.ts), so WebKit reads it. 1px: never sampled itself. */
 .status-nudge { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none; }
 
-/* === section: shell (owner: shell + calendar) === */
 .app { min-height: 100dvh; }
 .main {
   padding: 0 16px calc(var(--tabbar-h) + 28px + env(safe-area-inset-bottom));
@@ -398,7 +391,6 @@ html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not
 /* What can't be done offline, said where it would be done (the item sheet). */
 .offline-note { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-sm); }
 
-/* === section: page layout, lists, fields (shared: orchestrator) === */
 .page { max-width: 640px; }
 .page.wide { max-width: none; }
 .page-head { display: flex; align-items: center; gap: 8px; min-height: 48px; margin: 4px 0 14px; }
@@ -435,7 +427,6 @@ html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not
 .field-label { color: var(--ink-soft); font-size: 0.875rem; padding-top: 1px; }
 .field-value { min-width: 0; overflow-wrap: anywhere; }
 
-/* === section: forms and pickers (owner: classes + forms) === */
 .form-bar {
   position: sticky; top: 0; z-index: 12;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
@@ -590,7 +581,6 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
 .form label.check-line > input { margin: 0; }
 .label > .copy-block, .label > .weekdays, .label > .color-picker { margin-top: 6px; }
 
-/* === section: sheet, menu, toast (shared: orchestrator) === */
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 40;
   display: flex; align-items: flex-end; justify-content: center;
@@ -711,10 +701,8 @@ body:has(.modal-backdrop) .toasts { visibility: hidden; }
    After the rules above so it wins over them. */
 @media (prefers-reduced-motion: reduce) { .toast .toast-action::before, .toast::after { animation: none; } }
 
-/* === section: calendar (owner: shell + calendar) === */
 .cal-head { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 4px 0 6px; }
 @media (max-width: 759px) { .cal-tools { order: 1; } .cal-nav { order: 2; } }
-/* A plain heading now; the Today pill (and T) is the way back. */
 .cal-h1 { margin-right: auto; min-width: 0; font-size: var(--text-2xl); line-height: 1.1; letter-spacing: -0.03em; }
 .cal-h1 .year { font-weight: 400; color: var(--ink-faint); }
 .cal-tools { display: flex; align-items: center; gap: 2px; margin-right: -8px; }
@@ -862,7 +850,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-empty { display: none; }
 /* Day view has no visible day heading to say it, so the empty line shows. */
 .day-view .agenda-empty { display: block; margin: 18px 2px 24px; color: var(--ink-soft); }
-/* 18px: the wrapper is a flow-root ([data-settle]), so this margin no longer merges with the one above it; same gap as before. */
 /* Short phones (iPhone SE): shorter cells so the agenda starts above the fold. */
 @media (max-height: 700px) and (max-width: 759px) { .month.compact .month-cell { min-height: 50px; } }
 .agenda-day.quiet { margin-bottom: 12px; }
@@ -1017,7 +1004,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .hg-now::before { content: ''; position: absolute; left: -6px; top: -4.5px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 var(--line) var(--outline); }
 .hg:has(.hg-ghost), .hg:has(.hg-ghost) .hg-cols * { cursor: grabbing; user-select: none; }
 
-/* === section: add sheet, scratch pad (owner: inbox + quick add) === */
 /* The sentence is written on one ruled line; on focus the line turns to ink and the pencil underline draws under it.
    A long sentence wraps onto more lines and the field grows (quick-add.tsx); the buttons stay by its last line. */
 .add-form {
@@ -1233,7 +1219,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 :root[data-sketch-keys] .scratch { min-height: min(42dvh, calc(100dvh - var(--keys-h, 0px) - 190px)); }
 @media (prefers-reduced-motion: reduce) { .phone-keys { animation: none; } }
 
-/* === section: inbox (owner: inbox + quick add) === */
 .inbox-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: -2px 0 12px; }
 .inbox-message { margin: 0 0 10px; color: var(--ink-soft); font-size: var(--text-md); }
 .inbox-message:empty { margin: 0; }
@@ -1350,7 +1335,6 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .review-item.swipe-ok .review-under .no, .review-item.swipe-no .review-under .ok { visibility: hidden; }
 .review-item.armed .review-under .icon { transform: scale(1.35); }
 
-/* === section: settings (owner: settings + login) === */
 .setting-text { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-md); max-width: 62ch; }
 /* Settings: a title-only bar, then two columns of compact cards on a laptop, one on a phone. The signed-in email and
    Sign out sit in the last card (Account); a long email wraps instead of crowding the bar. */
@@ -1478,7 +1462,6 @@ code, .secret {
 .two > * { min-width: 0; }
 .card .form { max-width: none; }
 
-/* === section: login (owner: settings + login) === */
 /* One calm screen: the logo large, one line, the form on a sheet of good paper. Fits 390x844 without scrolling. */
 .login-wrap {
   min-height: 100dvh; display: grid; place-items: center;
@@ -1516,7 +1499,6 @@ code, .secret {
 @keyframes roll-in { from { transform: translateY(70%); opacity: 0; } }
 @keyframes roll-out { to { transform: translateY(-70%); opacity: 0; } }
 
-/* === section: classes (owner: classes + forms) === */
 .list .done .row-title { text-decoration: line-through; text-decoration-thickness: 1.5px; }
 /* New class: one dashed drop target on paper; the syllabus fills the form below it. */
 .form label.syllabus-drop { display: flex; align-items: center; gap: 14px; padding: 16px 18px; background: var(--sheet); border: 1.5px dashed var(--graphite); border-radius: var(--r-card); cursor: pointer; font-weight: 400; }

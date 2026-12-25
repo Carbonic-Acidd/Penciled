@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../../shared/replace-class';
 import { doneOnApprove, type ReviewResult } from '../../../shared/review';
@@ -16,25 +17,23 @@ import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format'
 import { settle } from '../../lib/settle';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { flyToCalendar, leave, slideOut } from './leave';
+import { flyToCalendar, leave, slideOut, wait } from './leave';
 
 type Item = Tables<'review_items'> & { classes: { name: string; color: string } | null };
 type P = Record<string, unknown>;
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
 // One user action's decisions, so the toast can undo all of them; `title` and `color` belong to a single decided item.
-type Step = { approved: number; rejected: number; ids: string[]; title?: string; color?: string };
-const NO_STEP: Step = { approved: 0, rejected: 0, ids: [] };
+type Step = { approved: number; rejected: number; ids: string[]; refused: string[]; skipped: number; title?: string; color?: string };
+const NO_STEP: Step = { approved: 0, rejected: 0, ids: [], refused: [], skipped: 0 };
 const KIND_TITLE: Record<string, string> = { office_hours: 'Office hours', teacher_contact: 'Teacher contact' };
-const COURSEWORK_KINDS: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', exam: 'Exam', project: 'Project' };
-const kindLabel = (k: unknown) => COURSEWORK_KINDS[String(k)] ?? String(k);
+const kindLabel = (k: unknown) => COURSEWORK_LABELS[String(k)] ?? String(k);
 const itemName = (i: Item) => String((i.payload as P).title ?? `${KIND_TITLE[i.kind]}${i.classes ? `, ${i.classes.name}` : ''}`);
 const isCoursework = (i: Item) => i.kind === 'coursework_new' || i.kind === 'coursework_change';
 // A swipe past this share of the card's width decides it.
 const SWIPE_SHARE = 0.33;
 // The spinner shows at least this long, so a quick check still reads as one.
 const MIN_CHECK_MS = 900;
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Due date order; items without one (office hours, teacher contact) last, in the order they came. */
 const dueOrder = (i: Item) => (isCoursework(i) ? Date.parse(String((i.payload as P).due_at)) : Infinity);
@@ -50,7 +49,10 @@ function Summary({ item, original, tz, classes, done, onDone }: { item: Item; or
   const due = (v: unknown) => formatDateTime(new Date(String(v)), tz);
   let kind = '';
   let when: ReactNode;
-  if (isCoursework(item)) {
+  if (isCoursework(item) && !p.due_at) {
+    kind = kindLabel(p.kind);
+    when = <strong>No date and time yet</strong>;
+  } else if (isCoursework(item)) {
     // Show where approving will put it: an exam or quiz on a class day takes the class's slot (server/review/apply.ts).
     const cls = classes.find((c) => c.id === (p.class_id ?? item.class_id));
     const keepTime = timeChanged(original.due_at, p.due_at, tz) || importKeepsTime(item.source, p, tz);
@@ -92,15 +94,15 @@ function Summary({ item, original, tz, classes, done, onDone }: { item: Item; or
 function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string; classes: { id: string; name: string }[]; value: P; onChange: (v: P) => void }) {
   const set = (patch: P) => onChange({ ...value, ...patch });
   if (isCoursework(item)) {
-    const local = utcToZoned(new Date(String(value.due_at)), tz);
-    const setDue = (date: string, time: string) => set({ due_at: zonedToUtc(date, time, tz).toISOString() });
+    const due = (value.due as { date: string; time: string } | undefined) ?? utcToZoned(new Date(String(value.due_at)), tz);
+    const setDue = (date: string, time: string) => set({ due: { date, time }, due_at: date && time ? zonedToUtc(date, time, tz).toISOString() : '' });
     return (
       <div className="review-editor">
         <label>Title<input value={String(value.title)} onChange={(e) => set({ title: e.target.value })} /></label>
         <div className="two">
           <label>Type
             <select value={String(value.kind)} onChange={(e) => set({ kind: e.target.value })}>
-              {Object.entries(COURSEWORK_KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              {Object.entries(COURSEWORK_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
           </label>
           {item.kind === 'coursework_new' && (
@@ -112,8 +114,8 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
           )}
         </div>
         <div className="two">
-          <label>Date<input type="date" value={local.date} onChange={(e) => setDue(e.target.value, local.time)} /></label>
-          <label>Time<input type="time" value={local.time} onChange={(e) => setDue(local.date, e.target.value)} /></label>
+          <label>Date<input type="date" value={due.date} onChange={(e) => setDue(e.target.value, due.time)} /></label>
+          <label>Time<input type="time" value={due.time} onChange={(e) => setDue(due.date, e.target.value)} /></label>
         </div>
       </div>
     );
@@ -175,8 +177,12 @@ function SwipeCard({ className, disabled, onSwipe, children }: { className: stri
     if (swiped) return onSwipe(dx.current > 0 ? 1 : -1, card.current!);
     set(0);
   };
+  const onTouchCancel = () => {
+    start.current = null;
+    set(0);
+  };
   return (
-    <article ref={card} className={className} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+    <article ref={card} className={className} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
       {children}
     </article>
   );
@@ -208,6 +214,7 @@ export function ReviewPage() {
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   // Ids coming back by Undo: those don't get the wash.
   const returning = useRef(new Set<string>());
+  const decidedElsewhere = useRef(new Set<string>());
   if (!shown && items) setShown(items);
   useEffect(() => {
     if (!shown || !items || items === shown) return;
@@ -219,6 +226,8 @@ export function ReviewPage() {
         setShown(items);
         if (arrived.length) setFresh(new Set(arrived));
       }));
+      decidedElsewhere.current.forEach((id) => setItemHidden(id, false));
+      decidedElsewhere.current.clear();
     });
     return () => clearTimeout(t);
   }, [items, shown]);
@@ -266,17 +275,22 @@ export function ReviewPage() {
     try {
       const r = await api<ReviewResult>('/api/review', { action, ids, edits: withEdits ? editsFor(ids) : undefined });
       const failed = new Set(r.failed.map((f) => f.id));
-      const step: Step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))] };
+      r.skipped?.forEach((id) => decidedElsewhere.current.add(id));
+      const step: Step = {
+        approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, refused: [...prev.refused, ...failed],
+        ids: [...prev.ids, ...ids.filter((id) => !failed.has(id) && !r.skipped?.includes(id))],
+        skipped: prev.skipped + ids.length - r.approved - r.rejected - r.failed.length,
+      };
       const one = step.ids.length === 1 && items?.find((i) => i.id === step.ids[0]);
-      if (one) Object.assign(step, { title: itemName(one), color: one.classes?.color });
-      if (r.failed.length) setMessage(`${r.failed.length} failed: ${r.failed[0].error}`);
+      if (one) Object.assign(step, { title: itemName(withEdits ? { ...one, payload: { ...(one.payload as P), ...editing[one.id] } as Item['payload'] } : one), color: one.classes?.color });
+      setMessage([r.failed.length && `${r.failed.length} failed: ${r.failed[0].error}`, step.skipped && `${step.skipped} already handled somewhere else.`].filter(Boolean).join(' '));
       if (step.approved + step.rejected) setToast(step);
       setEditing((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id) || failed.has(id))));
       notifyDataChanged();
       return step;
     } catch (e) {
       setMessage((e as Error).message);
-      return prev;
+      return { ...prev, refused: [...prev.refused, ...ids] };
     } finally {
       setBusy(false);
     }
@@ -336,7 +350,7 @@ export function ReviewPage() {
     try {
       const restore = await leaving$();
       const step = await decide(action, [item.id], action === 'approve');
-      if (!step.ids.includes(item.id)) restore();
+      if (step.refused.length) restore();
     } finally {
       setBusy(false);
       leaving.current.delete(item.id);
@@ -361,9 +375,10 @@ export function ReviewPage() {
     });
     try {
       const restore = await leave(ids, Promise.all(motions));
-      const step = approve ? await decide('reject', dupes, false, await decide('approve', rest, true)) : await decide('reject', ids);
-      // Only the ones the server refused come back.
-      restore(ids.filter((id) => !step.ids.includes(id)));
+      const first = approve ? await decide('approve', rest, true) : await decide('reject', ids);
+      const kept = first.refused.length ? dupes : [];
+      const step = approve && !kept.length ? await decide('reject', dupes, false, first) : first;
+      restore([...step.refused, ...kept]);
     } finally {
       setBusy(false);
     }

@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { CanvasAssignment } from './feed.js';
 
-export type CourseworkKind = 'assignment' | 'quiz' | 'exam';
+export type CanvasKind = 'assignment' | 'quiz' | 'exam';
 
-/** The feed has no assignment type, so classify by name: exam/midterm/final → exam; quiz → quiz; else assignment. */
-export function classify(a: Pick<CanvasAssignment, 'name'>): CourseworkKind {
-  if (/\b(exam|midterm|final)\b/i.test(a.name)) return 'exam';
+export function classify(a: Pick<CanvasAssignment, 'name'>): CanvasKind {
+  if (/\b(exams?|examinations?|midterms?|final\s+tests?)\b|\bfinal\b(?!\s+[a-z])/i.test(a.name)) return 'exam';
   if (/\bquiz/i.test(a.name)) return 'quiz';
   return 'assignment';
 }
@@ -17,7 +16,7 @@ export function fingerprint(a: CanvasAssignment): string {
 
 export type CanvasPayload = {
   title: string;
-  kind: CourseworkKind;
+  kind: CanvasKind;
   due_at: string;
   class_id: string;
   canvas_assignment_id: number;
@@ -41,10 +40,11 @@ export type NewReview = {
 export type SyncPlan = { reviews: NewReview[]; supersededReviewIds: string[] };
 
 /**
- * Compare Canvas's current list with what's stored. Only new or changed items become review items;
- * a fingerprint already pending, rejected or approved is never re-queued (rejected stays hidden until
- * Canvas changes it). Completion is the user's to mark: the feed carries no submission status, so a
- * new item already past due is proposed as done (the user can untick it in review).
+ * Compare Canvas's current list with what's stored. Only new or changed items become review items:
+ * an item on the calendar is queued when Canvas differs from both it and the last version reviewed;
+ * one not on the calendar is never brought back once approved (the user deleted it), and a rejected
+ * version stays hidden until Canvas changes it. A pending older version is dropped. Completion is the
+ * user's to mark: the feed carries no submission status, so a new item already past due is proposed as done (the user can untick it in review).
  * `classByCourse` holds only matched courses; assignments of unmatched courses wait.
  */
 export function diffCanvas(
@@ -71,11 +71,12 @@ export function diffCanvas(
     const cw = cwByCanvasId.get(a.id);
     const history = reviewsByKey.get(key) ?? [];
 
-    if (cw?.canvas_fingerprint === fp) continue;
-    if (history.some((r) => r.fingerprint === fp)) continue;
+    plan.supersededReviewIds.push(...history.filter((r) => r.status === 'pending' && r.fingerprint !== fp).map((r) => r.id));
+    const seen = cw
+      ? cw.canvas_fingerprint === fp || history[0]?.fingerprint === fp || history.some((r) => r.status === 'pending' && r.fingerprint === fp)
+      : history.some((r) => r.status === 'approved' || r.fingerprint === fp);
+    if (seen) continue;
 
-    // A newer version replaces any older version still waiting in the review list.
-    plan.supersededReviewIds.push(...history.filter((r) => r.status === 'pending').map((r) => r.id));
     plan.reviews.push({
       kind: cw ? 'coursework_change' : 'coursework_new',
       class_id: classId,

@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { COURSEWORK_KINDS } from './coursework.js';
 
 export const MAX_TEXT = 4000;
 
-export const QUICK_ADD_KINDS = ['event', 'assignment', 'quiz', 'exam', 'project'] as const;
+export const QUICK_ADD_KINDS = ['event', ...COURSEWORK_KINDS] as const;
 /** add: create an item. done: mark an existing item done ("diff eq class was canceled Monday"). unclear: gibberish or an accidental press; nothing is written. */
 export const QUICK_ADD_INTENTS = ['add', 'done', 'unclear'] as const;
 
@@ -10,30 +11,29 @@ export const QUICK_ADD_INTENTS = ['add', 'done', 'unclear'] as const;
  * What a parser extracts from one sentence. Date/time are local to the user's timezone.
  * For intent "done", title/kind/date describe the item to mark done (kind "event" covers class meetings and events).
  */
-export const quickAddParseSchema = z.object({
-  intent: z.enum(QUICK_ADD_INTENTS),
+export type QuickAddParse = {
+  intent: (typeof QUICK_ADD_INTENTS)[number];
   /** Only Gemini sets this: the id of the user's class the sentence refers to, chosen from the list it was given. */
-  classId: z.string().nullable().optional(),
-  title: z.string().min(1),
-  kind: z.enum(QUICK_ADD_KINDS),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
-  time: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
-  durationMinutes: z.number().int().positive().nullable(),
-  location: z.string().min(1).nullable(),
+  classId?: string | null;
+  title: string;
+  kind: (typeof QUICK_ADD_KINDS)[number];
+  date: string | null;
+  time: string | null;
+  durationMinutes: number | null;
+  location: string | null;
   /** Only Gemini sets this: the hex of the saved color or past event color it picked (it answers by name). */
-  color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
-  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  every: z.boolean().optional(),
-  said: z.string().optional(),
-});
-export type QuickAddParse = z.infer<typeof quickAddParseSchema>;
+  color?: string | null;
+  until?: string | null;
+  every?: boolean;
+  said?: string;
+};
 
-/** `preview: true` returns the plan without writing (rule parser only, so typing never spends Gemini quota). */
 // typedAt: when a sentence typed offline was typed (it's sent later), so "tomorrow" means the day after that.
 export const quickAddRequestSchema = z.object({
   text: z.string().trim().min(1).max(MAX_TEXT),
   preview: z.boolean().optional(),
   typedAt: z.iso.datetime({ offset: true }).optional(),
+  requestId: z.uuid().optional(),
 });
 
 export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan;
@@ -58,7 +58,6 @@ export type QuickAddAddPlan = {
   summary: string;
 };
 
-/** The existing item a "done" sentence matched. Nothing is written until the real (non-preview) request. */
 export type QuickAddDonePlan = {
   action: 'done';
   type: 'class' | 'event' | 'coursework';

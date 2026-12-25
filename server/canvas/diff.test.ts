@@ -22,6 +22,11 @@ describe('classify', () => {
     expect(classify(a(1, { name: 'Reading Quizzes week 4' }))).toBe('quiz');
     expect(classify(a(1, { name: 'Finalize proposal' }))).toBe('assignment');
   });
+
+  it('counts a final as an exam only when it is the final itself', () => {
+    for (const name of ['Final Project', 'Final Paper', 'Final Essay']) expect(classify(a(1, { name }))).toBe('assignment');
+    for (const name of ['Final Exam', 'Final Exams', 'Final Examination', 'Final', 'Midterm 2', 'Final Test', 'Final Tests', 'CS 3500 Final']) expect(classify(a(1, { name }))).toBe('exam');
+  });
 });
 
 describe('diffCanvas', () => {
@@ -73,5 +78,38 @@ describe('diffCanvas', () => {
       previous: { title: 'HW 1', due_at: '2026-12-20T04:59:00Z' },
       payload: { title: 'HW 1 (revised)', due_at: '2026-12-22T04:59:00Z' },
     });
+  });
+
+  it('queues a due date that changes and changes back', () => {
+    const x = a(1);
+    const moved = a(1, { due_at: '2026-12-21T04:59:00Z' });
+    const history = [review(moved, 'approved', 'r-b'), { ...review(x, 'approved', 'r-a'), created_at: '2026-11-01T00:00:00Z' }];
+    const plan = diffCanvas([x], classes, [cw(x, { canvas_fingerprint: fingerprint(moved), due_at: moved.due_at })], history);
+    expect(plan.reviews).toHaveLength(1);
+    expect(plan.reviews[0]).toMatchObject({ kind: 'coursework_change', payload: { due_at: x.due_at }, previous: { due_at: moved.due_at } });
+  });
+
+  it('drops a pending change once Canvas changes back to what the calendar has', () => {
+    const x = a(1);
+    const moved = a(1, { due_at: '2026-12-21T04:59:00Z' });
+    expect(diffCanvas([x], classes, [cw(x)], [review(moved, 'pending', 'stale')])).toEqual({ reviews: [], supersededReviewIds: ['stale'] });
+  });
+
+  it('does not bring back an item deleted after an approved change', () => {
+    const x = a(1);
+    const moved = a(1, { due_at: '2026-12-21T04:59:00Z' });
+    expect(diffCanvas([moved], classes, [], [review(x, 'approved')]).reviews).toEqual([]);
+  });
+
+  it('does not queue a change again when its undone approval is back in the list', () => {
+    const x = a(1);
+    const b = a(1, { due_at: '2026-12-21T04:59:00Z' });
+    const c = a(1, { due_at: '2026-12-22T04:59:00Z' });
+    const history = [
+      { ...review(c, 'rejected'), created_at: '2026-12-03T00:00:00Z' },
+      { ...review(b, 'pending'), created_at: '2026-12-02T00:00:00Z' },
+      review(x, 'approved'),
+    ];
+    expect(diffCanvas([b], classes, [cw(x)], history)).toEqual({ reviews: [], supersededReviewIds: [] });
   });
 });

@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { PRESETS } from '../../../shared/colors';
+import { rekeyCompletions, type Meeting } from '../../../shared/completion';
 import type { Tables } from '../../../shared/database.types';
-import type { ClassDraft, ClassSection } from '../../../shared/syllabus';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
 import { fitDates } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
+import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { ReadingPage } from '../../components/reading-page';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
-import { allowLeave, canLeave, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useSavedColors } from '../../lib/use-saved-colors';
+import { reducedMotion } from '../../lib/use-media-query';
 import { groupKey, groupsOf, pickedSections, pickMessage, SectionPicker, sectionLine, type Picks } from './section-picker';
 import { SyllabusReading } from './syllabus-reading';
 
@@ -23,8 +26,8 @@ import { SyllabusReading } from './syllabus-reading';
 // there: room is UI-only, the syllabus's room for that row, and location is set from it (placeRoom). section is UI-only
 // too: the group of the picked section a meeting row came from, so picking another section of that group swaps just its rows.
 type Pattern = {
-  kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string;
-  showRoom?: boolean; room?: string; section?: string;
+  id: string; kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string;
+  showRoom?: boolean; room?: string; section?: string; was?: Meeting['was'];
 };
 type State = {
   semesterId: string; name: string; teacher: string; teacherEmail: string; teacherPhone: string; location: string;
@@ -37,9 +40,9 @@ type State = {
  */
 type SectionChoice = { sections: ClassSection[]; picks: Picks; autoLocation: string; baseRoom: string; file: string };
 
-const emptyPattern = (kind: Pattern['kind']): Pattern => ({ kind, weekdays: [], start_time: '10:00', end_time: '11:00', location: '' });
+const emptyPattern = (kind: Pattern['kind']): Pattern => ({ id: crypto.randomUUID(), kind, weekdays: [], start_time: '10:00', end_time: '11:00', location: '' });
 const toPattern = (kind: Pattern['kind'], section?: string) => (p: ClassDraft['meetings'][number]): Pattern => ({
-  kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: p.location ?? '', ...(kind === 'meeting' && { room: p.location ?? '' }), section,
+  id: crypto.randomUUID(), kind, weekdays: p.weekdays, start_time: p.startTime, end_time: p.endTime, location: p.location ?? '', ...(kind === 'meeting' && { room: p.location ?? '' }), section,
 });
 const sameRoom = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 // A meeting read from the syllabus shows its own room only where it isn't the class's Location; there it follows the Location.
@@ -63,19 +66,25 @@ export function newClassFromSyllabus(file: File, semesterId: string) {
 }
 
 export function ClassFormPage({ id }: { id?: string }) {
+  return <ClassForm key={useSearchParams().toString()} id={id} />;
+}
+
+function ClassForm({ id }: { id?: string }) {
   const params = useSearchParams();
   const presetSemester = params.get('semester');
   const { colors, save: saveColor } = useSavedColors();
   const [semesters, setSemesters] = useState<Tables<'semesters'>[]>([]);
   const [state, setState] = useState<State | null>(null);
-  const [oldPatternIds, setOldPatternIds] = useState<string[]>([]);
+  const [knownPatternIds, setKnownPatternIds] = useState<string[]>([]);
+  const movedCompletions = useRef(new Set<string>());
   const [teacherOpen, setTeacherOpen] = useState(false);
-  const [error, setError] = useState('');
+  const { error, setError, errorRef, fail: showError } = useFormError();
   const [badPattern, setBadPattern] = useState(-1);
-  const errorRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
+  const finish = useFinish();
+  const [newId] = useState(() => crypto.randomUUID());
   // A new class's syllabus, read into the form and waiting in the drafts folder until Save.
   const [draftPath, setDraftPath] = useState('');
   const [fill, setFill] = useState({ busy: false, text: '' });
@@ -93,6 +102,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   const fillFromSyllabus = useCallback(async (file: File | undefined, semesterId: string) => {
     if (!file) return false;
     if (file.type !== 'application/pdf') return (setFill({ busy: false, text: 'Please choose a PDF.' }), false);
+    if (file.size > MAX_SYLLABUS_BYTES) return (setFill({ busy: false, text: SYLLABUS_TOO_BIG }), false);
     setFill({ busy: true, text: `Reading ${file.name}…` });
     try {
       const { data } = await supabase.auth.getUser();
@@ -140,13 +150,16 @@ export function ClassFormPage({ id }: { id?: string }) {
   }, [glowAt, formShown, revealed]);
 
   useEffect(() => {
+    let live = true;
     (async () => {
       const { data: sems } = await supabase.from('semesters').select('*').order('start_date', { ascending: false });
+      if (!live) return;
       setSemesters(sems ?? []);
       if (!id) {
         const sem = sems?.find((s) => s.id === presetSemester) ?? sems?.[0];
         // Start each new class on a color the semester's other classes don't use yet.
         const { data: current } = sem ? await supabase.from('classes').select('color').eq('semester_id', sem.id) : { data: [] };
+        if (!live) return;
         const used = new Set((current ?? []).map((c) => c.color.toLowerCase()));
         return setState({
           semesterId: sem?.id ?? '', name: '', teacher: '', teacherEmail: '', teacherPhone: '', location: '', color: PRESETS.find((p) => !used.has(p)) ?? PRESETS[0],
@@ -154,17 +167,20 @@ export function ClassFormPage({ id }: { id?: string }) {
         });
       }
       const { data, error } = await supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single();
+      if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
-      setOldPatternIds(data.class_patterns.map((p) => p.id));
+      setKnownPatternIds(data.class_patterns.map((p) => p.id));
       setState({
         semesterId: data.semester_id, name: data.name, teacher: data.teacher ?? '', teacherEmail: data.teacher_email ?? '',
         teacherPhone: data.teacher_phone ?? '', location: data.location ?? '', color: data.color, startDate: data.start_date, endDate: data.end_date,
         patterns: data.class_patterns.map((p) => ({
-          kind: p.kind as Pattern['kind'], weekdays: p.weekdays, start_time: p.start_time.slice(0, 5), end_time: p.end_time.slice(0, 5), location: p.location ?? '',
+          id: p.id, kind: p.kind as Pattern['kind'], weekdays: p.weekdays, start_time: p.start_time.slice(0, 5), end_time: p.end_time.slice(0, 5), location: p.location ?? '',
+          was: { weekdays: p.weekdays, start_time: p.start_time },
         })),
       });
     })();
-  }, [id, presetSemester]);
+    return () => void (live = false);
+  }, [id, presetSemester, setError]);
 
   const readySemester = !id && state ? state.semesterId : '';
   const noSemester = !id && !!state && !state.semesterId;
@@ -178,7 +194,7 @@ export function ClassFormPage({ id }: { id?: string }) {
     void fillFromSyllabus(file, readySemester).then((filled) => {
       // Not read: straight to the empty form, with the message under the syllabus tile.
       if (!filled) return setReading(null);
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setReading(null);
+      if (reducedMotion()) return setReading(null);
       setReading({ file: file.name, done: true });
       setTimeout(() => {
         setReading(null);
@@ -189,14 +205,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   }, [readySemester, fillFromSyllabus]);
 
   // The form's bar stays put from the reading screen to the filled form; only what's under it changes.
-  const formBar = (
-    <div className="form-bar">
-      {/* While reading, nothing on screen was typed yet (even if the read just filled the form behind it): no "leave?" ask. */}
-      <button type="button" className="text-button" onClick={() => (reading ? (allowLeave(), true) : canLeave()) && history.back()}>Cancel</button>
-      <h1 className="display">{id ? 'Edit class' : 'New class'}</h1>
-      <button type="submit" className="btn primary small" disabled={busy || !!reading}>Save</button>
-    </div>
-  );
+  const formBar = <FormBar title={id ? 'Edit class' : 'New class'} busy={busy || !!reading} leaveFreely={!!reading} />;
   // While semesters load too, so the screen doesn't restart once they're in.
   if (reading && (!state || semesters.length)) {
     return (
@@ -218,6 +227,10 @@ export function ClassFormPage({ id }: { id?: string }) {
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const setPattern = (i: number, patch: Partial<Pattern>) => set({ patterns: state.patterns.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   const addPattern = (kind: Pattern['kind']) => set({ patterns: [...state.patterns, emptyPattern(kind)] });
+  const openOfficeHours = () => {
+    flushSync(() => addPattern('office_hours'));
+    formRef.current?.querySelector<HTMLElement>('[aria-label="Office hours 1"] button')?.focus();
+  };
   const count = (kind: Pattern['kind']) => state.patterns.filter((p) => p.kind === kind).length;
   const showTeacher = teacherOpen || !!(state.teacher || state.teacherEmail);
   const showOfficeHours = count('office_hours') > 0;
@@ -225,9 +238,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   // Show the error where the eye is (next to the faulty time when there is one): render it, then focus and center it.
   function fail(message: string, pattern = -1) {
     setBusy(false);
-    flushSync(() => (setError(message), setBadPattern(pattern)));
-    errorRef.current?.focus({ preventScroll: true });
-    errorRef.current?.scrollIntoView({ block: 'center' });
+    showError(message, () => setBadPattern(pattern));
   }
 
   // Location still holds what the draft or the last pick put there (or nothing), so a pick may replace it.
@@ -314,6 +325,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state) return;
+    if (!state.name.trim()) return fail('Give the class a name.');
     if (choice && pickMessage(choice.sections, choice.picks)) return fail(pickMessage(choice.sections, choice.picks), AT_PICKER);
     const bad = state.patterns.findIndex((p) => !isBlank(p) && (!p.weekdays.length || p.end_time <= p.start_time));
     if (bad >= 0) return fail(state.patterns[bad].weekdays.length ? 'The end time has to be after the start time.' : 'Pick at least one day.', bad);
@@ -328,35 +340,46 @@ export function ClassFormPage({ id }: { id?: string }) {
     };
     const saved = id
       ? await supabase.from('classes').update(row).eq('id', id).select('id').single()
-      : await supabase.from('classes').insert(row).select('id').single();
+      : await supabase.from('classes').upsert({ ...row, id: newId }).select('id').single();
     if (saved.error) {
       console.error(saved.error);
       return fail('Couldn’t save the class. Check your connection and try again.');
     }
     const classId = saved.data.id;
+    const timesFailed = (err: unknown) => {
+      console.error(err);
+      fail('Couldn’t save the meeting times. Check your connection and try again.');
+    };
     // Insert the new patterns before deleting the old ones, so a failure never leaves the class without its schedule.
-    const inserted = await supabase.from('class_patterns').insert(
-      state.patterns.filter((p) => !isBlank(p)).map((p) => ({ class_id: classId, kind: p.kind, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location.trim() || null })),
-    );
-    if (inserted.error) {
-      console.error(inserted.error);
-      return fail('Couldn’t save the meeting times. Check your connection and try again.');
+    const rows = state.patterns.filter((p) => !isBlank(p)).map((p) => ({ id: p.id, class_id: classId, kind: p.kind, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location.trim() || null }));
+    const ids = rows.map((p) => p.id);
+    const known = [...new Set([...knownPatternIds, ...ids])];
+    setKnownPatternIds(known);
+    const written = await supabase.from('class_patterns').upsert(rows);
+    if (written.error) return timesFailed(written.error);
+    const removed = await supabase.from('class_patterns').delete().eq('class_id', classId).not('id', 'in', `(${ids})`).or(`kind.eq.meeting,id.in.(${known})`);
+    if (removed.error) return timesFailed(removed.error);
+    if (id) {
+      const done = await supabase.from('occurrence_completions').select('id, occurrence_date, occurrence_time').eq('class_id', id);
+      if (done.error) return timesFailed(done.error);
+      for (const move of rekeyCompletions(state.patterns, done.data, movedCompletions.current)) {
+        const moved = await supabase.from('occurrence_completions').update({ occurrence_time: move.to }).in('id', move.ids);
+        if (moved.error) return timesFailed(moved.error);
+        move.ids.forEach((m) => movedCompletions.current.add(m));
+      }
     }
-    if (oldPatternIds.length) await supabase.from('class_patterns').delete().in('id', oldPatternIds);
     if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, keptPicks(choice)) : '');
     setBusy(false);
-    notifyDataChanged();
-    allowLeave();
-    navigate(`/classes/${classId}`);
+    finish(`/classes/${classId}`);
   }
 
   async function remove() {
     if (!id || !confirm('Delete this class and all its coursework?')) return;
-    const { error } = await supabase.from('classes').delete().eq('id', id);
+    const { data, error } = await supabase.from('classes').delete().eq('id', id).select('syllabus_path');
     if (error) return fail('Couldn’t delete the class. Check your connection and try again.');
-    notifyDataChanged();
-    allowLeave();
-    navigate('/classes');
+    const paths = data.flatMap((c) => c.syllabus_path ?? []);
+    if (paths.length) await supabase.storage.from('syllabi').remove(paths);
+    finish('/classes');
   }
 
   const errorText = <p ref={errorRef} id="class-form-error" className="error" role="alert" tabIndex={-1}>{error}</p>;
@@ -461,7 +484,7 @@ export function ClassFormPage({ id }: { id?: string }) {
       {(!showTeacher || !showOfficeHours) && (
         <div className="add-chips">
           {!showTeacher && <button type="button" className="add-chip" onClick={() => setTeacherOpen(true)}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Teacher</button>}
-          {!showOfficeHours && <button type="button" className="add-chip" onClick={() => addPattern('office_hours')}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Office hours</button>}
+          {!showOfficeHours && <button type="button" className="add-chip" onClick={openOfficeHours}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Office hours</button>}
         </div>
       )}
 

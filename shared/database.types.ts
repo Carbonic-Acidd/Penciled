@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "canvas_courses": {
                   Row: {
-                    "canvas_course_id": number,"class_id": string | null,"created_at": string,"id": string,"name": string,"updated_at": string,"user_id": string
+                    "canvas_course_id": number,"class_id": string | null,"created_at": string,"id": string,"is_skipped": boolean,"name": string,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canvas_course_id": number,"class_id"?: string | null,"created_at"?: string,"id"?: string,"name": string,"updated_at"?: string,"user_id"?: string
+                    "canvas_course_id": number,"class_id"?: string | null,"created_at"?: string,"id"?: string,"is_skipped"?: boolean,"name": string,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "canvas_course_id"?: number,"class_id"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"updated_at"?: string,"user_id"?: string
+                    "canvas_course_id"?: number,"class_id"?: string | null,"created_at"?: string,"id"?: string,"is_skipped"?: boolean,"name"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -167,6 +167,20 @@ isOneToOne: false
                   }
                   Update: {
                     "auth"?: string,"created_at"?: string,"endpoint"?: string,"id"?: string,"p256dh"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"quick_add_requests": {
+                  Row: {
+                    "created_at": string,"id": string,"result": Json | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id": string,"result"?: Json | null,"user_id"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"result"?: Json | null,"user_id"?: string
                   }
                   Relationships: [
                     

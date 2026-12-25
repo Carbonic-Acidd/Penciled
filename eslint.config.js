@@ -24,7 +24,12 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
-    // Features never import from each other (CLAUDE.md layout rule).
+    files: ['api/**/*.ts', 'server/**/*.ts', 'shared/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ regex: '^\\.{1,2}/(?!.*\\.js$)', message: 'Relative imports in api/, server/ and shared/ must end in .js (Vercel runs them with Node ESM).' }] }],
+    },
+  },
+  {
     files: ['src/features/**/*.{ts,tsx}'],
     rules: {
       // Feature folders are flat, so any "../x" (single level up) or "features/" import crosses features.
