@@ -71,14 +71,15 @@ export function PhoneKeyboard() {
   useEffect(() => {
     if (!on) return;
     let n = 0;
+    let pressed: TypingField | null = null;
     const focus = (el: TypingField) => {
       tag(el);
       setTarget((t) => (t?.el === el ? t : { el, id: ++n }));
     };
     // Tagged before the tap focuses it, so the system keyboard never starts to open.
     const onDown = (e: PointerEvent) => {
-      const el = fieldFor(e.target);
-      if (el) tag(el);
+      pressed = fieldFor(e.target);
+      if (pressed) tag(pressed);
     };
     const onFocusIn = (e: FocusEvent) => {
       if (typable(e.target)) focus(e.target);
@@ -90,8 +91,11 @@ export function PhoneKeyboard() {
     // A tap on anything but a field or the keys (a button, the page) puts the keys away once its own click is done.
     const onClick = (e: MouseEvent) => {
       const el = document.activeElement;
-      if (!typable(el) || fieldFor(e.target) || (e.target as Element).closest?.('.phone-keys')) return;
-      setTimeout(() => document.activeElement === el && el.blur());
+      if (!typable(el) || el === pressed || fieldFor(e.target) || (e.target as Element).closest?.('.phone-keys')) return;
+      setTimeout(() => {
+        if (document.activeElement === el) el.blur();
+        else if (!el.isConnected && !typable(document.activeElement)) setTarget(null);
+      });
     };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('focusin', onFocusIn, true);

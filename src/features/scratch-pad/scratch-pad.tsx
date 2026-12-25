@@ -1,93 +1,106 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { Toast } from '../../components/toast';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
-import { saveNote, useUnsavedNote } from './save-note';
+import { PadTabs } from './pad-tabs';
+import { addTab, editTab, flushTabs, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 
-/** One running note, opened from a quiet button (calendar header on phone, sidebar on laptop); saves itself as you type. */
+const LAST_TAB = 'penciled.scratch-tab';
+
 export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const profile = useProfile();
+  const userId = profile?.user_id;
+  const { tabs, status, failure } = useScratchTabs(profile);
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
-  const [saving, setSaving] = useState(false);
-  const owner = useRef('');
-  const unsaved = useUnsavedNote(profile?.user_id ?? '');
-  const [told, setTold] = useState<typeof unsaved>();
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const typed = useRef('');
-  const sent = useRef('');
-  // Phones type on the app's notebook keyboard (src/app/phone-keyboard.tsx); set here too, since the pad opens focused.
+  const [selectedId, setSelectedId] = useState('');
+  const [switched, setSwitched] = useState(false);
+  const [removed, setRemoved] = useState<ScratchTab | null>(null);
+  const [told, setTold] = useState<typeof failure>();
+  const text = useRef<HTMLTextAreaElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
   const ownKeys = useMediaQuery(OWN_KEYS);
-  // Offline the note can be read (from the saved copy) but not changed: the change couldn't be saved.
   const offline = !useOnline();
+  const selected = tabs.find((t) => t.id === selectedId) ?? tabs[0];
 
-  useEffect(() => () => {
-    clearTimeout(timer.current);
-    if (typed.current !== sent.current) saveNote(typed.current, owner.current).catch(() => {});
-  }, []);
+  useEffect(() => (userId ? () => void flushTabs(userId) : undefined), [userId]);
 
-  function save(value: string) {
-    sent.current = value;
-    return saveNote(value, owner.current);
+  function select(tab: ScratchTab) {
+    setSelectedId(tab.id);
+    setSwitched(true);
+    localStorage.setItem(LAST_TAB, tab.id);
   }
 
-  function change(value: string) {
-    typed.current = value;
-    setText(value);
-    setSaving(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      save(value).catch(() => {}).then(() => typed.current === value && setSaving(false));
-    }, 600);
-  }
-
-  // Load the note when opening (not on every profile change), so typing is never overwritten by our own saves.
   function openPad() {
-    const note = unsaved?.text ?? profile?.scratch_pad ?? '';
-    owner.current = profile?.user_id ?? '';
-    setTold(unsaved);
-    typed.current = sent.current = note;
-    setText(note);
-    setSaving(false);
+    if (userId) refreshTabs(userId);
+    setSelectedId(localStorage.getItem(LAST_TAB) ?? '');
+    setSwitched(false);
+    setRemoved(null);
+    setTold(failure);
     setOpen(true);
   }
 
   function close() {
-    clearTimeout(timer.current);
-    // Mid-typing: flush the pending save rather than drop it (the sheet closes at once).
-    if (typed.current !== sent.current || unsaved) save(typed.current).catch(() => {});
+    if (userId) void flushTabs(userId);
     setOpen(false);
+  }
+
+  function selectAndType(tab: ScratchTab) {
+    flushSync(() => select(tab));
+    text.current?.focus();
+  }
+
+  function remove(tab: ScratchTab) {
+    const at = tabs.indexOf(tab);
+    select(tabs[at + 1] ?? tabs[at - 1]);
+    removeTab(tab);
+    flushSync(() => setRemoved(tab));
+    undo.current?.focus();
+  }
+
+  function undoRemove(tab: ScratchTab) {
+    editTab(tab, {});
+    setRemoved(null);
+    selectAndType(tab);
   }
 
   return (
     <>
       {variant === 'icon' ? (
-        <button type="button" className="icon-button scratch-trigger" aria-label="Scratch pad" disabled={!profile} onClick={openPad}><Icon name="note" /></button>
+        <button type="button" className="icon-button scratch-trigger" aria-label="Scratch pad" disabled={!selected} onClick={openPad}><Icon name="note" /></button>
       ) : (
-        <button type="button" className="side-link" disabled={!profile} onClick={openPad}><Icon name="note" />Scratch pad</button>
+        <button type="button" className="side-link" disabled={!selected} onClick={openPad}><Icon name="note" />Scratch pad</button>
       )}
-      {open && (
+      {open && selected && (
         <Modal title="Scratch pad" onClose={close}>
-          <textarea
-            className="scratch"
-            aria-label="Scratch pad"
-            placeholder="Anything to remember…"
-            autoFocus
-            inputMode={ownKeys ? 'none' : undefined}
-            // Start typing after the existing note, not before it.
-            onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
-            value={text}
-            readOnly={offline}
-            onChange={(e) => change(e.target.value)}
-          />
-          <p className="save-state" role="status">{saving ? 'Saving…' : unsaved ? 'Not saved. Check your connection.' : offline ? OFFLINE_EDIT : 'Saved'}</p>
+          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={(tab) => (ownKeys ? select(tab) : selectAndType(tab))} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove}>
+            <textarea
+              key={selected.id}
+              ref={text}
+              className="scratch"
+              aria-label="Scratch pad"
+              placeholder="Anything to remember…"
+              autoFocus={!switched}
+              inputMode={ownKeys ? 'none' : undefined}
+              onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+              value={selected.body}
+              readOnly={offline}
+              onChange={(e) => editTab(selected, { body: e.target.value })}
+            />
+          </PadTabs>
+          <div className="pad-foot">
+            <div className="pad-removed" aria-live="polite">
+              {removed && !offline && <>Deleted {removed.name}. <button ref={undo} type="button" className="text-button" onClick={() => undoRemove(removed)}>Undo</button></>}
+            </div>
+            <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved. Check your connection.' : offline ? OFFLINE_EDIT : 'Saved'}</p>
+          </div>
         </Modal>
       )}
-      {variant === 'side' && unsaved && unsaved !== told && !open && (
-        <Toast onClose={() => setTold(unsaved)} action={{ label: 'Open', onClick: openPad }}>
+      {variant === 'side' && failure && failure !== told && !open && (
+        <Toast onClose={() => setTold(failure)} action={{ label: 'Open', onClick: openPad }}>
           <span>Your note couldn’t be saved. Open it to try again.</span>
         </Toast>
       )}

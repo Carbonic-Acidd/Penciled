@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { TAB_COLORS } from '../features/scratch-pad/pad-tabs';
 
 const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 const num = (re: RegExp) => Number(css.match(re)?.[1]);
@@ -32,5 +33,32 @@ describe('hidden pencil strokes leave no dot on iOS', () => {
     // The squiggle path is about 80 units long; 100 leaves room.
     expectHidden(d, num(/@keyframes squiggle \{ 0% \{ stroke-dashoffset: (-?[\d.]+)/), 100);
     expectHidden(d, num(/@keyframes squiggle \{.*100% \{ stroke-dashoffset: (-?[\d.]+)/), 100);
+  });
+});
+
+type Rgb = [number, number, number];
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+const mix = (top: Rgb, under: Rgb, share: number) => top.map((c, i) => c * share + under[i] * (1 - share)) as Rgb;
+function luminance(color: Rgb) {
+  const [r, g, b] = color.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a: Rgb, b: Rgb) {
+  const [dim, bright] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (bright + 0.05) / (dim + 0.05);
+}
+
+describe('scratch pad tab names are readable on every tab color', () => {
+  const root = css.match(/:root \{([\s\S]*?)\n\}/)![1];
+  const dark = css.match(/:root\[data-theme='dark'\] \{([\s\S]*?)\n\}/)![1];
+  const token = (block: string, name: string) => rgb(block.match(new RegExp(`--${name}: (#[0-9a-f]{6})`))![1]);
+  const share = (rule: RegExp, name: string) => Number(css.match(rule)![1].match(new RegExp(`--${name}-mix: (\\d+)%`))![1]) / 100;
+  const themes = [
+    { theme: 'light', ink: token(root, 'charcoal'), block: root, pad: /\n\.pad \{([^}]*)\}/ },
+    { theme: 'dark', ink: token(dark, 'ink'), block: dark, pad: /\n:root\[data-theme='dark'\] \.pad \{([^}]*)\}/ },
+  ];
+  it.each(themes.flatMap((t) => TAB_COLORS.map((c) => ({ ...t, ...c }))))('$name in $theme', ({ ink, block, pad, hex }) => {
+    expect(contrast(ink, mix(rgb(hex), token(block, 'sheet-2'), share(pad, 'tuck')))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ink, mix(rgb(hex), token(block, 'sheet'), share(pad, 'page')))).toBeGreaterThanOrEqual(4.5);
   });
 });

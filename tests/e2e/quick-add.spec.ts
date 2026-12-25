@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { CS_ID, DEV_USER_ID, item, openAddSheet, phone, proofShot, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, item, openAddSheet, phone, proofShot, service, signIn, clearPadTabs, firstNote } from './helpers';
 
 const OTHER_USER_ID = '22222222-2222-2222-2222-222222222222';
 const TITLE = 'E2E quick';
@@ -10,7 +10,6 @@ test.use({ serviceWorkers: 'block' });
 
 const events = async (tag = '', userId = DEV_USER_ID) =>
   ((await service.from('events').select('title').eq('user_id', userId).ilike('title', `${TITLE}%${tag}%`)).data ?? []).map((e) => e.title);
-const note = async () => (await service.from('profiles').select('scratch_pad').eq('user_id', DEV_USER_ID).single()).data?.scratch_pad;
 const mainToast = (page: Page) => page.locator('.toast').filter({ hasNotText: 'Inbox' });
 
 function gate() {
@@ -44,20 +43,14 @@ async function signInAsOther(page: Page) {
 }
 
 async function cleanUp() {
+  await clearPadTabs();
   for (const id of [DEV_USER_ID, OTHER_USER_ID]) await service.from('events').delete().eq('user_id', id).ilike('title', `${TITLE}%`);
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).like('external_key', `${REVIEW_KEY}%`);
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
 }
-let noteBefore: string | null | undefined;
-test.beforeEach(async () => {
-  await cleanUp();
-  noteBefore = await note();
-});
-test.afterEach(async () => {
-  await cleanUp();
-  await service.from('profiles').update({ scratch_pad: noteBefore ?? '' }).eq('user_id', DEV_USER_ID);
-});
+test.beforeEach(cleanUp);
+test.afterEach(cleanUp);
 
 test('a quick add still on its way at sign-out never reaches the next user', async ({ page, context }) => {
   await signIn(page);
@@ -233,19 +226,19 @@ test('scratch pad: a save that fails after it closed says so and keeps the text'
   await signIn(page);
   const pad = page.getByRole('textbox', { name: 'Scratch pad' });
   const dialog = page.getByRole('dialog');
-  await page.route('**/rest/v1/profiles*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fallback()));
+  await page.route('**/rest/v1/scratch_tabs*', (r) => (r.request().method() !== 'GET' ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fallback()));
   await openPad(page);
   await pad.fill(`${NOTE} phone number`);
   await pad.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(mainToast(page)).toContainText('Your note couldn’t be saved');
-  await page.unroute('**/rest/v1/profiles*');
+  await page.unroute('**/rest/v1/scratch_tabs*');
   await openPad(page);
   await expect(pad).toHaveValue(`${NOTE} phone number`);
   await expect(dialog.getByRole('status')).toContainText('Not saved');
   await pad.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect.poll(note).toBe(`${NOTE} phone number`);
+  await expect.poll(firstNote).toBe(`${NOTE} phone number`);
   await expect(mainToast(page)).toHaveCount(0);
 });
 
@@ -258,7 +251,7 @@ test('scratch pad: going Back right after typing keeps the text', async ({ page 
   await page.getByRole('textbox', { name: 'Scratch pad' }).fill(`${NOTE} back`);
   await page.evaluate(() => history.back());
   await expect(page).toHaveURL(/\/classes/);
-  await expect.poll(note).toBe(`${NOTE} back`);
+  await expect.poll(firstNote).toBe(`${NOTE} back`);
 });
 
 test('a Due soon item opens again after it was closed, and stays closed after a reload', async ({ page }) => {

@@ -2,8 +2,9 @@ import { useEffect } from 'react';
 
 /**
  * Keeps keyboard and screen-reader users in place. When the focused element disappears (a finished row, a replaced
- * button, a new page), focus goes to the page's heading instead of falling to <body>. A focused button that turns
- * disabled while it works gets focus back when it's enabled again. The tab is named after the page.
+ * button, a new page), focus goes to the open dialog, or else the page's heading, instead of falling to <body>. A
+ * focused button that turns disabled while it works gets focus back when it's enabled again. The tab is named after
+ * the page.
  */
 export function usePageFocus() {
   useEffect(() => {
@@ -37,11 +38,12 @@ export function usePageFocus() {
       }
       if (active !== document.body || !last || last.isConnected) return;
       last = null;
-      const target = h1 ?? main();
+      const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1);
+      const target = dialog ?? h1 ?? main();
       if (!target) return;
       if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
       target.focus({ preventScroll: true });
-      wantH1 = !h1;
+      wantH1 = !h1 && !dialog;
     };
     const observer = new MutationObserver(onChange);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled'] });

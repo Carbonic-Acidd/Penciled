@@ -2,7 +2,7 @@ import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { resetToken } from '../../server/tokens';
 import { makePdf } from '../fixtures/make-pdf';
-import { CS_ID, DEV_USER_ID, item, MATH_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot } from './helpers';
+import { CS_ID, DEV_USER_ID, item, MATH_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot, clearPadTabs, firstNote } from './helpers';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
 const TITLE = 'E2E study session';
@@ -414,14 +414,13 @@ test('laptop: Escape closes a popup', async ({ page }) => {
 
 test('scratch pad: closed while newer text waits to save, the newest text is the one kept', async ({ page }) => {
   test.skip(phone(page), 'one width is enough');
-  const note = async () => (await service.from('profiles').select('scratch_pad').eq('user_id', DEV_USER_ID).single()).data?.scratch_pad;
-  const before = (await note()) ?? '';
-  const saving = (text: string) => (q: Request) => q.method() === 'PATCH' && !!q.postData()?.includes(JSON.stringify(text));
+  await clearPadTabs();
+  const saving = (text: string) => (q: Request) => q.method() !== 'GET' && !!q.postData()?.includes(JSON.stringify(text));
   let releaseFirst = () => {};
   let releaseNewest = () => {};
   const first = new Promise<void>((r) => (releaseFirst = r));
   const newest = new Promise<void>((r) => (releaseNewest = r));
-  await page.route('**/rest/v1/profiles*', async (r) => {
+  await page.route('**/rest/v1/scratch_tabs*', async (r) => {
     if (saving('E2E buy')(r.request())) await first;
     if (saving('E2E buy milk')(r.request())) await newest;
     await r.fallback();
@@ -442,9 +441,9 @@ test('scratch pad: closed while newer text waits to save, the newest text is the
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toHaveCount(0);
     releaseNewest();
-    await expect.poll(note).toBe('E2E buy milk');
+    await expect.poll(firstNote).toBe('E2E buy milk');
   } finally {
-    await service.from('profiles').update({ scratch_pad: before }).eq('user_id', DEV_USER_ID);
+    await clearPadTabs();
   }
 });
 

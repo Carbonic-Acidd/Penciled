@@ -24,6 +24,14 @@ export async function openAddSheet(page: Page) {
   await expect(page.getByLabel('Quick add')).toBeFocused();
 }
 
+export async function clearPadTabs() {
+  await service.from('scratch_tabs').delete().eq('user_id', DEV_USER_ID);
+}
+
+export async function firstNote(): Promise<string | undefined> {
+  return (await service.from('scratch_tabs').select('body').eq('user_id', DEV_USER_ID).order('created_at').limit(1).maybeSingle()).data?.body;
+}
+
 export async function pullSheet(page: Page, { by, slow = false }: { by?: number; slow?: boolean } = {}) {
   await page.locator('.modal').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const head = (await page.locator('.modal-head').boundingBox())!;
