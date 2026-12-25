@@ -76,3 +76,47 @@ test('a quick add still on its way at sign-out never reaches the next user', asy
   await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
   expect(await events('', OTHER_USER_ID)).toEqual([]);
 });
+
+test('the next user never sees the last one’s Inbox count, notice or announcements', async ({ page }) => {
+  const { error } = await service.from('review_items').insert(
+    [1, 2, 3].map((n) => ({
+      user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: CS_ID, external_key: `${REVIEW_KEY}${n}`, fingerprint: `${REVIEW_KEY}${n}`,
+      payload: { title: `${TITLE} review ${n}`, kind: 'assignment', class_id: CS_ID, due_at: new Date().toISOString() },
+    })),
+  );
+  expect(error).toBeNull();
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      if (!document.querySelector('.app')) return;
+      for (const el of document.querySelectorAll('.badge, .toasts, [aria-live]')) if (el.textContent) seen.push(el.textContent);
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  const live = page.locator('body > .sr-only[aria-live]');
+  await signIn(page);
+  await expect(page.locator('.toast')).toContainText('waiting in your Inbox');
+  await expect(live).toContainText('waiting in your Inbox');
+  const devs = gate();
+  const others = gate();
+  let held = devs;
+  await page.route('**/rest/v1/review_items*', async (r) => {
+    const { passed } = held;
+    held = others;
+    await passed;
+    await r.continue();
+  });
+  const asked = page.waitForRequest('**/rest/v1/review_items*');
+  await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  await asked;
+  await signOut(page);
+  await expect(live).toHaveText('');
+  await page.evaluate(() => ((window as unknown as { seen: string[] }).seen.length = 0));
+  await signInAsOther(page);
+  await page.waitForTimeout(500);
+  devs.open();
+  await page.waitForTimeout(500);
+  others.open();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((t) => /Inbox|^\d+$/.test(t)))).toEqual([]);
+});

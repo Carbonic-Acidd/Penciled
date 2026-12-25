@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
+import { announce } from '../components/toast';
 import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
@@ -100,12 +101,14 @@ function OfflineTag({ className }: { className: string }) {
 
 export function App() {
   const session = useSession();
-  const saved = useSavedData(session?.user.id);
+  const userId = session?.user.id;
+  const saved = useSavedData(userId);
+  useEffect(() => announce(''), [userId]);
   const path = usePath();
   useSyncOnOpen(!!session);
   useLiveRefresh(!!session);
   usePageFocus();
-  const { count: pending, news, clearNews } = usePendingReviewCount(!!session);
+  const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
   useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);
