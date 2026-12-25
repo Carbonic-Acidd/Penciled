@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
   online: true,
   fail: (_request: { id: string }): boolean => false,
   hold: null as Promise<void> | null,
+  beforeUpsert: () => {},
 }));
 
 vi.mock('../../lib/cache', () => ({
@@ -48,6 +49,7 @@ vi.mock('../../lib/supabase', () => {
         upsert: (row: Row, { ignoreDuplicates }: { ignoreDuplicates: boolean }) => ({
           select: () => answer(row, () => {
             if (!ignoreDuplicates) throw new Error('would overwrite a row this device has not seen');
+            db.beforeUpsert();
             if (db.rows.some((r) => same(r, row))) return [];
             db.rows = [...db.rows, row];
             return [row];
@@ -78,7 +80,7 @@ let release = () => {};
 const holdNext = () => void (db.hold = new Promise<void>((r) => (release = r)));
 
 beforeEach(async () => {
-  Object.assign(db, { online: true, fail: () => false, hold: null, rows: [], oldNotes: {} });
+  Object.assign(db, { online: true, fail: () => false, hold: null, rows: [], oldNotes: {}, beforeUpsert: () => {} });
   for (const user of ['user-a', 'user-b']) {
     db.cache.set(`scratch-tabs:${user}`, []);
     await flushTabs(user);
@@ -264,4 +266,43 @@ it('deleting the old note’s tab clears the old copy, so it never comes back', 
   removeTab(tab('user-a'));
   await flushTabs('user-a');
   expect(db.oldNotes).toEqual({ 'user-a': '' });
+});
+
+it('undo keeps text that was still waiting to save when the tab was deleted', async () => {
+  holdNext();
+  editTab(tab('home'), { body: 'Buy' });
+  void flushTabs('user-a');
+  await tick();
+  editTab(tab('home'), { body: 'Buy milk' });
+  removeTab(view().tabs[0]);
+  editTab(tab('home', { body: 'Buy milk' }), {});
+  release();
+  await flushTabs('user-a');
+  expect(view()).toMatchObject({ status: 'saved', tabs: [{ body: 'Buy milk' }, {}] });
+  expect(db.rows).toContainEqual(tab('home', { body: 'Buy milk' }));
+});
+
+it('undo keeps text whose save and delete both failed', async () => {
+  db.fail = () => true;
+  editTab(tab('home'), { body: 'Buy milk' });
+  await flushTabs('user-a');
+  removeTab(view().tabs[0]);
+  await flushTabs('user-a');
+  expect(view()).toMatchObject({ status: 'failed', tabs: [{ id: 'work' }] });
+  db.fail = () => false;
+  editTab(tab('home', { body: 'Buy milk' }), {});
+  await flushTabs('user-a');
+  expect(db.rows).toContainEqual(tab('home', { body: 'Buy milk' }));
+});
+
+it('an edit that lost a race with another device’s first save stays unsaved until it really lands', async () => {
+  both('user-a');
+  const [first] = view('user-a', 'Old note').tabs;
+  db.beforeUpsert = () => onServer(tab('user-a', { body: 'Newer text' }));
+  editTab(first, { color: '#fcd056' });
+  await flushTabs('user-a');
+  expect(view().status).toBe('failed');
+  await flushTabs('user-a');
+  expect(view().status).toBe('saved');
+  expect(db.rows).toMatchObject([{ body: 'Newer text', color: '#fcd056' }]);
 });

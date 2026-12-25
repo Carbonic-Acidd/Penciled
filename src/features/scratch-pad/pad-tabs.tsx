@@ -95,14 +95,14 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
               </button>
             ))}
           </div>
-          <button type="button" className="divider-edit" ref={pencil} aria-label="Edit tab" aria-expanded={editing} disabled={readOnly} onClick={toggleEditing}>
+          <button type="button" className="divider-edit" ref={pencil} aria-label="Edit tab" aria-expanded={editing && !readOnly} disabled={readOnly} onClick={toggleEditing}>
             <span><Icon name="edit" size={15} /></span>
           </button>
         </div>
         <button type="button" className="icon-button divider-add" aria-label="New tab" disabled={readOnly} onClick={onAdd}><Icon name="plus" size={18} /></button>
       </div>
       <div className="pad-page" role="tabpanel" aria-label={selected.name}>
-        {editing && <TabEditor key={`edit-${selected.id}`} tab={selected} nameField={nameField} canRemove={tabs.length > 1} onEdit={onEdit} onRemove={remove} onDone={finishEditing} />}
+        {editing && !readOnly && <TabEditor key={`edit-${selected.id}`} tab={selected} nameField={nameField} canRemove={tabs.length > 1} onEdit={onEdit} onRemove={remove} onDone={finishEditing} />}
         {children}
       </div>
     </div>
@@ -125,8 +125,9 @@ function TabEditor({ tab, nameField, canRemove, onEdit, onRemove, onDone }: TabE
         e.preventDefault();
         onDone();
       }} onChange={(e) => {
-        setName(e.target.value);
-        if (e.target.value.trim()) onEdit(tab, { name: e.target.value.trim() });
+        const typed = [...e.target.value].slice(0, NAME_MAX).join('');
+        setName(typed);
+        if (typed.trim()) onEdit(tab, { name: typed.trim() });
       }} />
       {canRemove && <button type="button" className="icon-button pad-delete" aria-label="Delete tab" title="Delete tab" onClick={() => onRemove(tab)}><Icon name="eraser" /></button>}
       <div className="pad-colors" role="group" aria-label="Tab color">

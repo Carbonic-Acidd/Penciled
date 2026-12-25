@@ -92,7 +92,10 @@ export function PhoneKeyboard() {
     const onClick = (e: MouseEvent) => {
       const el = document.activeElement;
       if (!typable(el) || el === pressed || fieldFor(e.target) || (e.target as Element).closest?.('.phone-keys')) return;
-      setTimeout(() => document.activeElement === el && el.blur());
+      setTimeout(() => {
+        if (document.activeElement === el) el.blur();
+        else if (!el.isConnected && !typable(document.activeElement)) setTarget(null);
+      });
     };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('focusin', onFocusIn, true);

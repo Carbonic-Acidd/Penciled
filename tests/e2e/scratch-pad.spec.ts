@@ -90,6 +90,11 @@ test('scratch pad tabs: on a phone, tapping the name brings up the keys and ever
   await proofShot(page, 'pad-rename-keys');
   await keys.locator('[data-ch="s"]').tap();
   await expect(tab(page, 'Groceriess')).toBeVisible();
+
+  await name.fill('x'.repeat(39));
+  for (let i = 0; i < 4; i++) await keys.locator('[data-ch="s"]').tap();
+  await expect(name).toHaveValue(`${'x'.repeat(39)}s`);
+  await expect.poll(async () => (await rows())[0].name).toBe(`${'x'.repeat(39)}s`);
 });
 
 test('scratch pad tabs: delete with undo; the last tab can’t be deleted; an empty name keeps the old one', async ({ page }) => {

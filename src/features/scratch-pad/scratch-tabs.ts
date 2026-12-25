@@ -8,7 +8,7 @@ import { updateProfile } from '../../lib/use-profile';
 export type ScratchTab = Omit<Tables<'scratch_tabs'>, 'updated_at'>;
 export type TabEdit = Partial<Pick<ScratchTab, 'name' | 'color' | 'body'>>;
 type Owner = Pick<Tables<'profiles'>, 'user_id' | 'scratch_pad' | 'created_at'>;
-type Pending = { tab: ScratchTab; failed: boolean } & ({ kind: 'save'; changes: TabEdit } | { kind: 'remove' });
+type Pending = { kind: 'save' | 'remove'; tab: ScratchTab; changes: TabEdit; failed: boolean };
 
 export const NAME_MAX = 40;
 const SAVE_AFTER_MS = 600;
@@ -31,8 +31,7 @@ function setPending(id: string, next: Pending | null) {
 }
 
 export function editTab(tab: ScratchTab, changes: TabEdit) {
-  const was = pending.get(tab.id);
-  setPending(tab.id, { kind: 'save', tab, changes: { ...(was?.kind === 'save' && was.changes), ...changes }, failed: false });
+  setPending(tab.id, { kind: 'save', tab, changes: { ...pending.get(tab.id)?.changes, ...changes }, failed: false });
   clearTimeout(timer);
   timer = setTimeout(() => void flushTabs(tab.user_id), SAVE_AFTER_MS);
 }
@@ -49,7 +48,7 @@ export function addTab(tabs: ScratchTab[]): ScratchTab {
 }
 
 export function removeTab(tab: ScratchTab) {
-  setPending(tab.id, { kind: 'remove', tab, failed: false });
+  setPending(tab.id, { kind: 'remove', tab, changes: pending.get(tab.id)?.changes ?? {}, failed: false });
   void flushTabs(tab.user_id);
 }
 
