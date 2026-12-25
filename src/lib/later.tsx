@@ -52,7 +52,7 @@ export function Later<M>({ of, children }: { of: LaterModule<M>; children: (m: M
   return (
     <div className="empty" role="alert">
       <strong>This page couldn’t load.</strong>
-      <span>{isOnline() ? 'Check your connection and try again.' : 'You’re offline, and it isn’t saved on this device yet.'}</span>
+      <span>{isOnline() ? 'Check your connection and try again.' : 'You’re offline, and it isn’t saved on this device yet.'}</span>{' '}
       <button type="button" className="text-button" onClick={() => location.reload()}>Reload</button>
     </div>
   );
