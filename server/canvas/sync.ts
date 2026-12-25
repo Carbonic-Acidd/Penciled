@@ -30,14 +30,14 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
   }
 
   const [{ data: mapping, error: mappingError }, { data: classes, error: classesError }] = await Promise.all([
-    service.from('canvas_courses').select('id, canvas_course_id, class_id').eq('user_id', userId),
+    service.from('canvas_courses').select('id, canvas_course_id, class_id, is_skipped').eq('user_id', userId),
     service.from('classes').select('id, name').eq('user_id', userId),
   ]);
   if (mappingError || classesError) throw mappingError ?? classesError;
 
   // Match each new course once, by course code ("CS 3500" / "CS3500.12345" ↔ class "CS 3500 …"); the user can change it in Settings.
   for (const row of mapping ?? []) {
-    if (row.class_id) continue;
+    if (row.class_id || row.is_skipped) continue;
     const code = courses.find((c) => c.id === row.canvas_course_id)?.code.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0];
     const match = code && classes?.find((c) => squash(c.name).startsWith(squash(code)));
     if (match) {
@@ -78,7 +78,7 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
     connected: true,
     newItems: queued.filter((r) => r.kind === 'coursework_new').length,
     changedItems: queued.filter((r) => r.kind === 'coursework_change').length,
-    unmatchedCourses: (mapping ?? []).filter((m) => !m.class_id).length,
+    unmatchedCourses: (mapping ?? []).filter((m) => !m.class_id && !m.is_skipped).length,
   };
 }
 

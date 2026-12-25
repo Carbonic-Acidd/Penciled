@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "canvas_courses": {
                   Row: {
-                    "canvas_course_id": number,"class_id": string | null,"created_at": string,"id": string,"name": string,"updated_at": string,"user_id": string
+                    "canvas_course_id": number,"class_id": string | null,"created_at": string,"id": string,"is_skipped": boolean,"name": string,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canvas_course_id": number,"class_id"?: string | null,"created_at"?: string,"id"?: string,"name": string,"updated_at"?: string,"user_id"?: string
+                    "canvas_course_id": number,"class_id"?: string | null,"created_at"?: string,"id"?: string,"is_skipped"?: boolean,"name": string,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "canvas_course_id"?: number,"class_id"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"updated_at"?: string,"user_id"?: string
+                    "canvas_course_id"?: number,"class_id"?: string | null,"created_at"?: string,"id"?: string,"is_skipped"?: boolean,"name"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {

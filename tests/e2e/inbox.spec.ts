@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { DEV_USER_ID, item, MATH_ID, phone, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, item, MATH_ID, phone, service, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const TITLES = ['E2E Inbox One', 'E2E Inbox Two', 'E2E Inbox Copy'];
@@ -158,5 +158,42 @@ test('class page: a syllabus that can’t be read leaves the old one in place, e
     expect((await bucket.list(folder)).data!.map((f) => f.name)).not.toContain('good.pdf');
   } finally {
     await cleanup();
+  }
+});
+
+test('Canvas settings: a course set to Don’t import stays that way after the next sync', async ({ page }) => {
+  await clearInbox();
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null);
+  await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
+  await service.from('canvas_courses').insert({ user_id: DEV_USER_ID, canvas_course_id: 990102, name: 'ENGW1111FirstYearWriting' });
+  try {
+    await signIn(page);
+    await page.goto('/settings');
+    const canvas = page.locator('#canvas');
+    await canvas.getByRole('button', { name: 'Sync now' }).click();
+    await expect(canvas.locator('.sync-note')).toContainText('Synced');
+    await canvas.locator('.course-matches summary').click();
+    const course = canvas.getByLabel(/^Class for CS ?3500/);
+    await expect(course).toHaveValue(CS_ID);
+    await course.selectOption('Don’t import');
+    await expect(canvas.locator('.sync-note')).toContainText('won’t be imported');
+
+    const undecided = canvas.getByLabel('Class for ENGW1111FirstYearWriting');
+    await expect(undecided.locator('option:checked')).toHaveText('Not matched yet');
+    await undecided.selectOption('Don’t import');
+    await expect(undecided.locator('option:checked')).toHaveText('Don’t import');
+
+    await canvas.getByRole('button', { name: 'Sync now' }).click();
+    await expect(canvas.locator('.sync-note')).toContainText('Synced');
+    await expect(canvas.locator('.sync-note')).toContainText('1 course needs a class');
+    await expect(course.locator('option:checked')).toHaveText('Don’t import');
+    const { data } = await service.from('canvas_courses').select('canvas_course_id, class_id').eq('user_id', DEV_USER_ID).in('canvas_course_id', [9101, 990102]).order('canvas_course_id');
+    expect(data).toEqual([{ canvas_course_id: 9101, class_id: null }, { canvas_course_id: 990102, class_id: null }]);
+
+    await course.selectOption({ value: CS_ID });
+    await expect(canvas.locator('.sync-note')).toContainText('Synced');
+    await expect(course).toHaveValue(CS_ID);
+  } finally {
+    await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
   }
 });

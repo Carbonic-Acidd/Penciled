@@ -3,6 +3,7 @@ import { encrypt } from '../crypto.js';
 import { HttpError } from '../http.js';
 import type { Db } from '../supabase.js';
 import { fixtureFeed } from './client-fixture.js';
+import { parseCanvasFeed } from './feed.js';
 import { syncCanvas } from './sync.js';
 
 const send = vi.fn();
@@ -56,6 +57,21 @@ describe('syncCanvas', () => {
     const { db, writes } = fakeDb(byTable({ ...base, 'review_items.select': { data: null, error } }));
     await expect(syncCanvas(db, 'u1', fixtureFeed())).rejects.toBe(error);
     expect(writes()).toEqual(['canvas_courses.upsert']);
+  });
+
+  it('leaves a course the user chose not to import alone, and still matches the undecided ones', async () => {
+    const mapping = [{ id: 'cc1', canvas_course_id: 9101, class_id: null, is_skipped: true }, { id: 'cc2', canvas_course_id: 9102, class_id: null, is_skipped: false }];
+    const names = Object.fromEntries(parseCanvasFeed(fixtureFeed(), 'America/New_York').courses.map((c) => [c.id, c.code]));
+    const { db, calls } = fakeDb(byTable({
+      ...base,
+      'canvas_courses.select': { data: mapping, error: null },
+      'review_items.insert': { data: [], error: null },
+      'classes.select': { data: [{ id: 'class-1', name: names[9101] }, { id: 'class-2', name: names[9102] }], error: null },
+    }));
+    expect(await syncCanvas(db, 'u1', fixtureFeed())).toMatchObject({ unmatchedCourses: 0 });
+    const matched = calls.filter((c) => c.table === 'canvas_courses' && c.op === 'update');
+    expect(matched).toHaveLength(1);
+    expect(has(matched[0], 'eq', 'id', 'cc2')).toBe(true);
   });
 
   it('does not stamp the sync when removing superseded items fails', async () => {
