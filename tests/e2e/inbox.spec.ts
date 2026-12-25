@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { CS_ID, DEV_USER_ID, item, MATH_ID, phone, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, item, MATH_ID, phone, proofShot, service, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const TITLES = ['E2E Inbox One', 'E2E Inbox Two', 'E2E Inbox Copy'];
@@ -42,6 +42,7 @@ test('Inbox editor: a typed date is kept as typed, and a cleared time stops the 
   await expect(time).toHaveValue('');
   await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
   await expect(message(page)).toContainText('Choose a date and time.');
+  await proofShot(page, 'inbox-no-time');
   expect(await added()).toEqual([]);
   await expect(date).toHaveValue('2035-01-09');
   await expect(time).toHaveValue('');
@@ -184,6 +185,7 @@ test('Canvas settings: a course set to Don’t import stays that way after the n
 
     const undecided = canvas.getByLabel('Class for ENGW1111FirstYearWriting');
     await expect(undecided.locator('option:checked')).toHaveText('Not matched yet');
+    await proofShot(page, 'canvas-course-choice');
     await undecided.selectOption('Don’t import');
     await expect(undecided.locator('option:checked')).toHaveText('Don’t import');
 

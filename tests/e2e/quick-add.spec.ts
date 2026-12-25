@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { CS_ID, DEV_USER_ID, item, openAddSheet, phone, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, item, openAddSheet, phone, proofShot, service, signIn } from './helpers';
 
 const OTHER_USER_ID = '22222222-2222-2222-2222-222222222222';
 const TITLE = 'E2E quick';
@@ -141,6 +141,7 @@ test('a quick add that fails while the next one is typed loses neither sentence'
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('alert')).toContainText(`Couldn’t add “${TITLE} first tomorrow 3pm”: Something went wrong.`);
   await expect(field).toHaveValue(`${TITLE} second tomorrow 5pm`);
+  await proofShot(page, 'quick-add-both-kept');
 
   await dialog.getByRole('button', { name: 'Bring it back' }).click();
   await expect(field).toHaveValue(`${TITLE} first tomorrow 3pm`);

@@ -1,6 +1,6 @@
 import { expect, test, type Dialog, type Page } from '@playwright/test';
 import { addDays, todayIn } from '../../shared/time';
-import { CS_ID, DEV_USER_ID, openAddSheet, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, openAddSheet, proofShot, service, signIn } from './helpers';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
 const WORK = 'E2E form item';
@@ -235,6 +235,7 @@ test('event form: a cleared or half-typed date or time never blanks the app', as
     for (const [field, value] of [[page.getByLabel('Starts', { exact: true }), '2027-02-01'], [start, '14:00'], [end, '15:30']] as const) {
       await field.fill('');
       await expect(heading).toBeVisible();
+      if (field === start) await proofShot(page, 'event-time-cleared');
       await field.fill(value);
       await expect(heading).toBeVisible();
     }
@@ -352,6 +353,7 @@ test('forms: saving an item that was deleted elsewhere says so and keeps the for
       await title.fill(`${TAG} gone, edited`);
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByRole('alert')).toContainText('has been deleted');
+      if (table === 'events') await proofShot(page, 'event-deleted-elsewhere');
       await expect(page).toHaveURL(new RegExp(id));
       await expect(title).toHaveValue(`${TAG} gone, edited`);
     });
