@@ -35,6 +35,7 @@
   --accent: var(--pencil);
   --accent-soft: #fdeaa8;
   --marker: color-mix(in srgb, var(--accent) 55%, var(--paper));
+  --marker-done: color-mix(in srgb, var(--accent) 20%, var(--paper));
   --marker-strip: color-mix(in srgb, var(--accent) 75%, var(--paper));
   --marker-blend: darken;
   --on-accent: var(--charcoal);
@@ -99,6 +100,7 @@
   --graphite: #8a8a86;
   --accent-soft: #4a4230;
   --marker: color-mix(in srgb, var(--accent) 24%, var(--paper));
+  --marker-done: color-mix(in srgb, var(--accent) 12%, var(--paper));
   --marker-strip: color-mix(in srgb, var(--accent) 50%, var(--paper));
   --marker-blend: lighten;
   --on-accent: #2b2b2a;
@@ -889,16 +891,20 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-item.swiping > :not(.edge) { background: var(--paper); }
 .agenda-time { flex: none; width: 64px; color: var(--ink); font-size: var(--text-sm); font-weight: 700; padding-top: 2px; }
 .agenda-item.is-now { isolation: isolate; }
+.is-now.done { --marker: var(--marker-done); }
 .agenda-item.is-now::before, .now-gap::before {
   content: ''; position: absolute; z-index: -1; inset: 5px 0 5px 8px; background: var(--marker);
   clip-path: polygon(0.6% 14%, 3% 4%, 34% 9%, 70% 0, 99.4% 7%, 100% 30%, 99% 94%, 62% 90%, 28% 100%, 1% 93%, 0 62%);
   transform-origin: left center; animation: draw-line var(--dur-slow) var(--ease-draw) both;
 }
-.agenda-item.is-now.swiping::before { content: none; }
-.agenda-item.is-now :is(.agenda-open, .meta) { color: var(--ink); }
+.agenda-item.is-now.swiping::before { opacity: 0; }
+.agenda-item.is-now:not(.swiping) .agenda-open { background: none; }
+@media (hover: hover) { .agenda-item.is-now:not(.done):hover::before { background: color-mix(in srgb, var(--accent) 12%, var(--marker)); } }
+.agenda-item.is-now:not(.done) :is(.agenda-open, .meta) { color: var(--ink); }
 .now-gap { position: relative; isolation: isolate; height: 22px; margin: 0; border-top: 1px solid var(--rule); }
 .now-gap::before { top: 6px; bottom: 6px; background: var(--marker-strip); }
 .agenda-item:has(+ .now-gap) { border-bottom: none; }
+.now-gap:last-child { border-bottom: 1px solid var(--rule); }
 .agenda-empty { display: none; }
 /* Day view has no visible day heading to say it, so the empty line shows. */
 .day-view .agenda-empty { display: block; margin: 18px 2px 24px; color: var(--ink-soft); }
@@ -1052,14 +1058,14 @@ button.agenda-date { min-height: 32px; align-items: center; }
   z-index: 3; left: 2px; right: 2px; pointer-events: none; cursor: grabbing;
   outline: 2px dashed var(--c); outline-offset: -1px; box-shadow: var(--shadow);
 }
-.hg-block.is-now { isolation: isolate; background: var(--sheet); color: var(--ink); }
+.hg-block.is-now { isolation: isolate; background: var(--sheet); }
 .hg-block.is-now::before {
   content: ''; position: absolute; z-index: -1; inset: 0 0 0 6px; background: var(--marker);
   clip-path: polygon(2px 7px, 8px 2px, 38% 4px, 72% 1px, calc(100% - 2px) 4px, 100% 12px, calc(100% - 2px) calc(100% - 3px), 64% calc(100% - 5px), 30% calc(100% - 1px), 4px calc(100% - 4px), 0 60%);
   transform-origin: left center; animation: draw-line var(--dur-slow) var(--ease-draw) both;
 }
-.hg-block.is-now :is(.hg-time, .hg-meta) { color: var(--ink); }
-@media (hover: hover) { .hg-block.is-now:hover::before { background: color-mix(in srgb, var(--accent) 12%, var(--marker)); } }
+.hg-block.is-now:not(.done) :is(.hg-time, .hg-meta) { color: var(--ink); }
+@media (hover: hover) { .hg-block.is-now:not(.done):hover::before { background: color-mix(in srgb, var(--accent) 12%, var(--marker)); } }
 .hg-now {
   position: absolute; z-index: 2; left: 2px; right: 2px; height: 10px; margin-top: -5px; background: var(--marker-strip); mix-blend-mode: var(--marker-blend); pointer-events: none;
   clip-path: polygon(0.6% 14%, 3% 4%, 34% 9%, 70% 0, 99.4% 7%, 100% 30%, 99% 94%, 62% 90%, 28% 100%, 1% 93%, 0 62%);

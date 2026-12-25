@@ -142,3 +142,13 @@ test('now: the laptop highlights what is on in week and day, a strip marks the g
   await expect(page.locator('.is-now, .now-gap, .hg-now')).toHaveCount(0);
   await proofShot(page, 'now-month');
 });
+
+test('now: something finished early stays highlighted but still fades', async ({ page }) => {
+  await service.from('events').update({ is_completed: true, completed_at: at('08:10').toISOString() }).eq('user_id', DEV_USER_ID).in('title', ['Morning seminar', 'Early advising']).throwOnError();
+  await signInAt(page, '08:20');
+  await open(page, 'day');
+  const ink = (title: string) => item(page, title).evaluate((el) => [el.querySelector('.title, .hg-title')!, el.querySelector('.meta, .hg-time')!].map((part) => getComputedStyle(part).color));
+  await expect(item(page, 'Morning seminar')).toHaveClass(/is-now/);
+  expect(await ink('Morning seminar')).toEqual(await ink('Early advising'));
+  await proofShot(page, 'now-day-done');
+});
