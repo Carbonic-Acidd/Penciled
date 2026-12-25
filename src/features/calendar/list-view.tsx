@@ -1,8 +1,9 @@
-import { useRef, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useReducer, useRef, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import { addDays, utcToZoned } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, type CalendarItem } from './build-items';
+import { nextUp } from './next-up';
 
 const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };
 const SWIPE_DONE = 80;
@@ -43,6 +44,42 @@ function SwipeRow({ className, style, itemId, onSwipe, children }: { className: 
       {children}
     </div>
   );
+}
+
+function useMinuteTick(on: boolean) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!on) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      timer = setTimeout(() => {
+        tick();
+        wait();
+      }, 60_000 - (Date.now() % 60_000));
+    };
+    const onShow = () => document.visibilityState === 'visible' && tick();
+    wait();
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [on]);
+}
+
+function DayRows({ items, isToday, children: rows }: { items: CalendarItem[]; isToday: boolean; children: ReactNode[] }) {
+  useMinuteTick(isToday);
+  const next = isToday ? nextUp(items, new Date()) : null;
+  if (!next) return rows;
+  return [
+    ...rows.slice(0, next.index),
+    <p key="now" className="agenda-now">
+      <span className="sr-only">Now. Next up </span>
+      {next.name && <span className="name">{next.name} </span>}
+      <span className="wait">{next.wait}</span>
+    </p>,
+    ...rows.slice(next.index),
+  ];
 }
 
 /**
@@ -86,7 +123,7 @@ export function Agenda(props: {
                 <span className={`agenda-date${date === today ? ' is-today' : ''}`}>{heading}</span>
               )}
             </h2>
-            {items.map((i) => (
+            <DayRows items={items} isToday={date === today}>{items.map((i) => (
               <SwipeRow key={i.key} className={`agenda-item${i.isCompleted ? ' done' : ''}${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} onSwipe={() => onToggle(i, !i.isCompleted)}>
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
@@ -102,7 +139,7 @@ export function Agenda(props: {
                   </span>
                 </button>
               </SwipeRow>
-            ))}
+            ))}</DayRows>
             {!items.length && <p className="agenda-empty">Nothing planned</p>}
           </section>
         );
