@@ -120,3 +120,21 @@ test('the next user never sees the last one’s Inbox count, notice or announcem
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((t) => /Inbox|^\d+$/.test(t)))).toEqual([]);
 });
+
+test('a slow quick add never pulls you off the page you moved to', async ({ page }) => {
+  let asked = 0;
+  page.on('dialog', (d) => (asked++, d.accept()));
+  await signIn(page);
+  const { open, passed } = gate();
+  await onQuickAdd(page, async (r) => (await passed, r.continue()));
+  await quickAdd(page, `${TITLE} slow in 3 months 3pm`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openAddSheet(page);
+  await page.getByRole('link', { name: 'Event', exact: true }).click();
+  await page.getByLabel('Title').fill('Half typed');
+  open();
+  await expect(mainToast(page)).toContainText(`Added ${TITLE}`);
+  await expect(page).toHaveURL(/\/events\/new/);
+  await expect(page.getByLabel('Title')).toHaveValue('Half typed');
+  expect(asked).toBe(0);
+});

@@ -204,7 +204,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       notifyDataChanged();
       const changed = r.items ?? [r];
       const added = changed.find((i) => i.action === 'add');
-      if (onCalendar) {
+      if (onCalendar && location.pathname === '/') {
         // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.
         const view = new URLSearchParams(location.search).get('view') ?? 'month';
         const day = (added ?? changed[0]).date;
