@@ -77,6 +77,21 @@ test('Inbox: Approve all that fails says so and leaves the likely duplicates wai
   }
 });
 
+test('Inbox: an item already decided in another tab is reported and stays out of Undo', async ({ page }) => {
+  await openInbox(page, TITLES.slice(0, 2));
+  await page.route('**/api/review', async (r) => {
+    if (r.request().postDataJSON().action === 'approve') await service.from('review_items').update({ status: 'rejected' }).eq('external_key', keyOf(TITLES[0]));
+    await r.fallback();
+  });
+  await page.getByRole('button', { name: /Approve all/ }).click();
+  await expect(message(page)).toHaveText('1 already handled somewhere else.');
+  await expect(page.locator('.toast')).toContainText(TITLES[1]);
+  await expect(card(page, TITLES[0])).toHaveCount(0);
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(card(page, TITLES[1])).toBeVisible();
+  expect(await statuses()).toEqual({ [keyOf(TITLES[0])]: 'rejected', [keyOf(TITLES[1])]: 'pending' });
+});
+
 test('a weekly overnight event marked done shows as done on the day after it starts', async ({ page }) => {
   const TITLE = 'E2E Night Duty';
   const done = page.locator('.hg-block.done, .agenda-item.done');

@@ -38,4 +38,4 @@ export function doneOnApprove(p: { is_completed?: unknown; due_at?: unknown }, n
   return typeof p.is_completed === 'boolean' ? p.is_completed : Date.parse(String(p.due_at)) < now.getTime();
 }
 
-export type ReviewResult = { approved: number; rejected: number; undone: number; failed: { id: string; error: string }[] };
+export type ReviewResult = { approved: number; rejected: number; undone: number; failed: { id: string; error: string }[]; skipped?: string[] };

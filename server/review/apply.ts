@@ -112,19 +112,25 @@ export async function decideReviews(
 ): Promise<ReviewResult> {
   const result: ReviewResult = { approved: 0, rejected: 0, undone: 0, failed: [] };
   const statuses = action === 'undo' ? ['approved', 'rejected'] : ['pending'];
-  const { data: items, error } = await db.from('review_items').select('*').eq('user_id', userId).in('status', statuses).in('id', ids);
+  const { data: found, error } = await db.from('review_items').select('*').eq('user_id', userId).in('id', ids);
   if (error) throw error;
+  const skip = (id: string) => (result.skipped ??= []).push(id);
+  const items = found.filter((i) => statuses.includes(i.status));
+  found.filter((i) => !statuses.includes(i.status)).forEach((i) => skip(i.id));
   const decided_at = new Date().toISOString();
 
   if (action === 'undo') {
-    for (const item of items ?? []) {
+    for (const item of items) {
       try {
         const { undo, ...payload } = item.payload as Payload;
         if (item.status === 'approved' && !undo) throw new Error('This item was approved before undo existed');
         const { data: claimed, error: e } = await db.from('review_items').update({ status: 'pending', decided_at: null, payload })
           .eq('id', item.id).eq('user_id', userId).eq('status', item.status).select('id');
         if (e) throw e;
-        if (!claimed.length) continue;
+        if (!claimed.length) {
+          skip(item.id);
+          continue;
+        }
         if (item.status === 'approved') {
           await unapplyItem(db, userId, item, undo as Record<string, never>).catch(async (err: unknown) => {
             const { error: revertError } = await db.from('review_items').update({ status: item.status, decided_at: item.decided_at, payload: item.payload })
@@ -142,24 +148,28 @@ export async function decideReviews(
   }
 
   if (action === 'reject') {
-    const found = (items ?? []).map((i) => i.id);
-    if (found.length) {
+    const pending = items.map((i) => i.id);
+    if (pending.length) {
       const { data: rejected, error: e } = await db.from('review_items').update({ status: 'rejected', decided_at })
-        .eq('user_id', userId).in('id', found).eq('status', 'pending').select('id');
+        .eq('user_id', userId).in('id', pending).eq('status', 'pending').select('id');
       if (e) throw e;
       result.rejected = rejected.length;
+      pending.filter((id) => !rejected.some((r) => r.id === id)).forEach(skip);
     }
     return result;
   }
 
-  for (const item of items ?? []) {
+  for (const item of items) {
     try {
       const edit = edits[item.id] ? reviewEditSchemas[item.kind as ReviewKind].parse(edits[item.id]) : {};
       const payload = { ...(item.payload as Payload), ...(edit as Payload) };
       const { data: claimed, error: claimError } = await db.from('review_items').update({ status: 'approved', decided_at })
         .eq('id', item.id).eq('user_id', userId).eq('status', 'pending').select('id');
       if (claimError) throw claimError;
-      if (!claimed.length) continue;
+      if (!claimed.length) {
+        skip(item.id);
+        continue;
+      }
       let undo: Payload | undefined;
       try {
         undo = await applyItem(db, userId, item, payload, (edit as Payload).due_at);

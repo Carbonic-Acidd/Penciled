@@ -24,8 +24,8 @@ type P = Record<string, unknown>;
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
 // One user action's decisions, so the toast can undo all of them; `title` and `color` belong to a single decided item.
-type Step = { approved: number; rejected: number; ids: string[]; refused: string[]; title?: string; color?: string };
-const NO_STEP: Step = { approved: 0, rejected: 0, ids: [], refused: [] };
+type Step = { approved: number; rejected: number; ids: string[]; refused: string[]; skipped: number; title?: string; color?: string };
+const NO_STEP: Step = { approved: 0, rejected: 0, ids: [], refused: [], skipped: 0 };
 const KIND_TITLE: Record<string, string> = { office_hours: 'Office hours', teacher_contact: 'Teacher contact' };
 const kindLabel = (k: unknown) => COURSEWORK_LABELS[String(k)] ?? String(k);
 const itemName = (i: Item) => String((i.payload as P).title ?? `${KIND_TITLE[i.kind]}${i.classes ? `, ${i.classes.name}` : ''}`);
@@ -272,10 +272,14 @@ export function ReviewPage() {
     try {
       const r = await api<ReviewResult>('/api/review', { action, ids, edits: withEdits ? editsFor(ids) : undefined });
       const failed = new Set(r.failed.map((f) => f.id));
-      const step: Step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))], refused: [...prev.refused, ...failed] };
+      const step: Step = {
+        approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, refused: [...prev.refused, ...failed],
+        ids: [...prev.ids, ...ids.filter((id) => !failed.has(id) && !r.skipped?.includes(id))],
+        skipped: prev.skipped + ids.length - r.approved - r.rejected - r.failed.length,
+      };
       const one = step.ids.length === 1 && items?.find((i) => i.id === step.ids[0]);
       if (one) Object.assign(step, { title: itemName(withEdits ? { ...one, payload: { ...(one.payload as P), ...editing[one.id] } as Item['payload'] } : one), color: one.classes?.color });
-      if (r.failed.length) setMessage(`${r.failed.length} failed: ${r.failed[0].error}`);
+      setMessage([r.failed.length && `${r.failed.length} failed: ${r.failed[0].error}`, step.skipped && `${step.skipped} already handled somewhere else.`].filter(Boolean).join(' '));
       if (step.approved + step.rejected) setToast(step);
       setEditing((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id) || failed.has(id))));
       notifyDataChanged();

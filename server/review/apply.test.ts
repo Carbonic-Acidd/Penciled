@@ -59,6 +59,15 @@ describe('decideReviews: approve', () => {
   });
 });
 
+describe('decideReviews: items already decided elsewhere', () => {
+  it('names the ones it left alone, decided before or during the call', async () => {
+    const { db, calls } = fakeDb((call) => (is(call, 'update') ? { data: [] } : { data: [item('r1', 'rejected'), item('r2')] }));
+    expect(await decideReviews(db, 'u1', 'approve', ['r1', 'r2'])).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [], skipped: ['r1', 'r2'] });
+    expect(calls.some((c) => c.table === 'coursework')).toBe(false);
+    expect(await decideReviews(db, 'u1', 'reject', ['r1', 'r2'])).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [], skipped: ['r1', 'r2'] });
+  });
+});
+
 describe('decideReviews: reject and undo', () => {
   it('rejects only items still pending, and counts only those', async () => {
     const { db, calls } = fakeDb((call) => (is(call, 'update') ? { data: [{ id: 'r2' }] } : { data: [item('r1'), item('r2')] }));
