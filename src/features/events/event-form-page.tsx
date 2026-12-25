@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
+import { trackEdits } from '../../lib/edited-fields';
 import { keepLength } from '../../lib/format';
 import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -30,6 +31,20 @@ type State = {
 type Optional = 'location' | 'notes' | 'link';
 const OPTIONAL: [Optional, string][] = [['location', 'Location'], ['notes', 'Notes'], ['link', 'Link']];
 
+const weekdaysOf = (s: State) => (s.weekdays.length || !s.startDate ? s.weekdays : [weekdayOf(s.startDate)]);
+const rowOf = (s: State, startsAt: Date, endsAt: Date) => ({
+  title: s.title.trim(),
+  starts_at: startsAt.toISOString(),
+  duration_minutes: Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000),
+  repeat: s.repeat,
+  weekdays: s.repeat === 'weekly' ? weekdaysOf(s) : [],
+  repeat_until: s.repeat === 'weekly' && s.repeatUntil ? s.repeatUntil : null,
+  color: s.color,
+  location: s.location.trim() || null,
+  notes: s.notes.trim() || null,
+  link: withScheme(s.link.trim()) || null,
+});
+
 export function EventFormPage({ id }: { id?: string }) {
   return <EventForm key={useSearchParams().toString()} id={id} />;
 }
@@ -47,6 +62,7 @@ function EventForm({ id }: { id?: string }) {
   const finish = useFinish();
   const [newId] = useState(() => crypto.randomUUID());
   const date = params.get('date');
+  const editsOf = useRef<ReturnType<typeof trackEdits<ReturnType<typeof rowOf>>>>(null);
 
   useEffect(() => {
     if (!tz) return;
@@ -61,11 +77,13 @@ function EventForm({ id }: { id?: string }) {
       if (error || !data) return setError(error?.message ?? 'Not found');
       const start = utcToZoned(new Date(data.starts_at), tz);
       const end = utcToZoned(new Date(new Date(data.starts_at).getTime() + data.duration_minutes * 60_000), tz);
-      setState({
+      const loaded: State = {
         title: data.title, startDate: start.date, startTime: start.time, endDate: end.date, endTime: end.time, multiDay: end.date !== start.date,
         repeat: data.repeat as State['repeat'], weekdays: data.weekdays, repeatUntil: data.repeat_until ?? '',
         color: data.color, location: data.location ?? '', notes: data.notes ?? '', link: data.link ?? '',
-      });
+      };
+      editsOf.current = trackEdits(rowOf(loaded, zonedToUtc(start.date, start.time, tz), zonedToUtc(end.date, end.time, tz)));
+      setState(loaded);
     });
     return () => void (live = false);
   }, [id, tz, date, setError]);
@@ -78,7 +96,7 @@ function EventForm({ id }: { id?: string }) {
   const startsAt = state.startDate && state.startTime ? zonedToUtc(state.startDate, state.startTime, tz) : null;
   const endsAt = endDate && state.endTime ? zonedToUtc(endDate, state.endTime, tz) : null;
   const badEnd = !!error && !!startsAt && !!endsAt && endsAt <= startsAt;
-  const weekdays = state.weekdays.length || !state.startDate ? state.weekdays : [weekdayOf(state.startDate)];
+  const weekdays = weekdaysOf(state);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -86,21 +104,10 @@ function EventForm({ id }: { id?: string }) {
     if (!state.title.trim()) return fail('Give the event a title.');
     if (!startsAt || !endsAt) return fail('Choose a date and time.');
     if (endsAt <= startsAt) return fail('The end must be after the start.');
-    const row = {
-      title: state.title.trim(),
-      starts_at: startsAt.toISOString(),
-      duration_minutes: Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000),
-      repeat: state.repeat,
-      weekdays: state.repeat === 'weekly' ? weekdays : [],
-      repeat_until: state.repeat === 'weekly' && state.repeatUntil ? state.repeatUntil : null,
-      color: state.color,
-      location: state.location.trim() || null,
-      notes: state.notes.trim() || null,
-      link: withScheme(state.link.trim()) || null,
-    };
+    const row = rowOf(state, startsAt, endsAt);
     setBusy(true);
     const { data: saved, error } = id
-      ? await supabase.from('events').update({ ...row, is_edited: true }).eq('id', id).select('id').maybeSingle()
+      ? await supabase.from('events').update({ ...editsOf.current?.(row, state.repeat === 'weekly' && !state.weekdays.length ? ['starts_at', 'weekdays'] : []), is_edited: true }).eq('id', id).select('id').maybeSingle()
       : await supabase.from('events').upsert({ ...row, id: newId }).select('id').maybeSingle();
     setBusy(false);
     if (error) {

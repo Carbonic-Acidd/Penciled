@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { progressSaved } from '../../components/progress-control';
 import { COURSEWORK_KINDS, COURSEWORK_LABELS, isTest, type CourseworkKind as Kind } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
@@ -8,6 +8,7 @@ import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
+import { trackEdits } from '../../lib/edited-fields';
 import { formatDate, formatTime } from '../../lib/format';
 import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -18,6 +19,18 @@ type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date
 const CLASS_FIELDS = 'id, name, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)';
 const asClass = (c: ClassRow) => ({ ...c, patterns: c.class_patterns });
 const minutesOf = (o: Occurrence) => (o.endsAt.getTime() - o.startsAt.getTime()) / 60_000;
+
+const lengthOf = (s: State) => (s.kind === 'exam' && s.duration ? Number(s.duration) : null);
+const rowOf = (s: State, dueAt: string) => ({
+  class_id: s.classId,
+  kind: s.kind,
+  title: s.title.trim(),
+  due_at: dueAt,
+  duration_minutes: lengthOf(s),
+  details: s.details.trim() || null,
+  progress: s.kind === 'project' && s.progress !== '' ? Math.max(0, Math.min(100, Number(s.progress))) : null,
+});
+const PLACE = ['classId', 'kind', 'date', 'time', 'duration'] as const;
 
 export function CourseworkFormPage({ id }: { id?: string }) {
   return <CourseworkForm key={useSearchParams().toString()} id={id} />;
@@ -34,6 +47,7 @@ function CourseworkForm({ id }: { id?: string }) {
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
   const finish = useFinish();
+  const loaded = useRef<{ state: State; edits: ReturnType<typeof trackEdits<ReturnType<typeof rowOf>>> }>(null);
   const [newId] = useState(() => crypto.randomUUID());
   const [showDetails, setShowDetails] = useState(false);
   const { error, setError, errorRef, fail } = useFormError();
@@ -79,10 +93,12 @@ function CourseworkForm({ id }: { id?: string }) {
         if (own) setClasses([...cls, own]);
       }
       const due = utcToZoned(new Date(data.due_at), tz);
-      setState({
+      const saved: State = {
         classId: data.class_id, kind: data.kind as Kind, title: data.title, date: due.date, time: due.time,
         duration: data.duration_minutes?.toString() ?? '', details: data.details ?? '', progress: data.progress?.toString() ?? '',
-      });
+      };
+      loaded.current = { state: saved, edits: trackEdits(rowOf(saved, zonedToUtc(due.date, due.time, tz).toISOString())) };
+      setState(saved);
     })();
     return () => void (live = false);
   }, [id, tz, presetClass, presetDate, presetTime, presetKind, setError]);
@@ -103,7 +119,7 @@ function CourseworkForm({ id }: { id?: string }) {
   const exam = state.kind === 'exam';
   // Null while the date or time is cleared or half typed.
   const dueAt = state.date && state.time ? zonedToUtc(state.date, state.time, tz).toISOString() : null;
-  const length = exam && state.duration ? Number(state.duration) : null;
+  const length = lengthOf(state);
   const choices = cls && isTest(state.kind) && state.date ? meetingChoices(asClass(cls), state.date, new Date(), tz) : [];
   function pickMeeting(o: Occurrence) {
     setTimeTouched(true);
@@ -120,19 +136,13 @@ function CourseworkForm({ id }: { id?: string }) {
     const owner = classes.find((c) => c.id === state.classId);
     if (!dueAt) return fail('Choose a date and time.');
     // An untouched time is only the day's first meeting (or 11:59pm): it stays with the first meeting.
-    const slot = owner && snapToMeeting({ kind: state.kind, due_at: dueAt, duration_minutes: length }, asClass(owner), tz, timeTouched);
-    const row = {
-      class_id: state.classId,
-      kind: state.kind,
-      title: state.title.trim(),
-      due_at: slot ? slot.due_at : dueAt,
-      duration_minutes: slot ? slot.duration_minutes : length,
-      details: state.details.trim() || null,
-      progress: state.kind === 'project' && state.progress !== '' ? Math.max(0, Math.min(100, Number(state.progress))) : null,
-    };
+    const from = loaded.current?.state;
+    const placed = !from || PLACE.some((field) => state[field] !== from[field]);
+    const slot = placed && owner && snapToMeeting({ kind: state.kind, due_at: dueAt, duration_minutes: length }, asClass(owner), tz, timeTouched);
+    const row = { ...rowOf(state, dueAt), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
     setBusy(true);
     const { data: saved, error } = id
-      ? await supabase.from('coursework').update({ ...row, is_edited: true }).eq('id', id).select('id').maybeSingle()
+      ? await supabase.from('coursework').update({ ...loaded.current?.edits(row, slot ? ['due_at', 'duration_minutes'] : []), is_edited: true }).eq('id', id).select('id').maybeSingle()
       : await supabase.from('coursework').upsert({ ...row, id: newId }).select('id').maybeSingle();
     setBusy(false);
     if (error) {
