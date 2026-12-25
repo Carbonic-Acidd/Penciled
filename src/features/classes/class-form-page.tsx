@@ -5,14 +5,14 @@ import type { Tables } from '../../../shared/database.types';
 import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
 import { fitDates } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
-import { FormBar, useFormError } from '../../components/form-bar';
+import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { ReadingPage } from '../../components/reading-page';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
-import { allowLeave, Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useSavedColors } from '../../lib/use-saved-colors';
 import { reducedMotion } from '../../lib/use-media-query';
@@ -65,6 +65,10 @@ export function newClassFromSyllabus(file: File, semesterId: string) {
 }
 
 export function ClassFormPage({ id }: { id?: string }) {
+  return <ClassForm key={useSearchParams().toString()} id={id} />;
+}
+
+function ClassForm({ id }: { id?: string }) {
   const params = useSearchParams();
   const presetSemester = params.get('semester');
   const { colors, save: saveColor } = useSavedColors();
@@ -79,6 +83,7 @@ export function ClassFormPage({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
+  const finish = useFinish();
   // A new class's syllabus, read into the form and waiting in the drafts folder until Save.
   const [draftPath, setDraftPath] = useState('');
   const [fill, setFill] = useState({ busy: false, text: '' });
@@ -363,9 +368,7 @@ export function ClassFormPage({ id }: { id?: string }) {
     }
     if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, keptPicks(choice)) : '');
     setBusy(false);
-    notifyDataChanged();
-    allowLeave();
-    navigate(`/classes/${classId}`);
+    finish(`/classes/${classId}`);
   }
 
   async function remove() {
@@ -374,9 +377,7 @@ export function ClassFormPage({ id }: { id?: string }) {
     if (error) return fail('Couldn’t delete the class. Check your connection and try again.');
     const paths = data.flatMap((c) => c.syllabus_path ?? []);
     if (paths.length) await supabase.storage.from('syllabi').remove(paths);
-    notifyDataChanged();
-    allowLeave();
-    navigate('/classes');
+    finish('/classes');
   }
 
   const errorText = <p ref={errorRef} id="class-form-error" className="error" role="alert" tabIndex={-1}>{error}</p>;

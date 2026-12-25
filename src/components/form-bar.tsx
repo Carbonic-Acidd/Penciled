@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { allowLeave, canLeave, goBack } from '../lib/router';
+import { notifyDataChanged } from '../lib/data-events';
+import { allowLeave, canLeave, goBack, navigate } from '../lib/router';
 
 export function useFormError() {
   const [error, setError] = useState('');
@@ -11,6 +12,20 @@ export function useFormError() {
     errorRef.current?.scrollIntoView({ block: 'center' });
   }
   return { error, setError, errorRef, fail };
+}
+
+export function useFinish() {
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
+  return (to: string) => {
+    notifyDataChanged();
+    if (!open.current) return;
+    allowLeave();
+    navigate(to);
+  };
 }
 
 export function FormBar({ title, busy, leaveFreely }: { title: string; busy: boolean; leaveFreely?: boolean }) {

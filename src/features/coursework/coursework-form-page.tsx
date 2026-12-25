@@ -5,12 +5,11 @@ import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
 import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
-import { FormBar, useFormError } from '../../components/form-bar';
+import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
-import { allowLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
@@ -21,6 +20,10 @@ const asClass = (c: ClassRow) => ({ ...c, patterns: c.class_patterns });
 const minutesOf = (o: Occurrence) => (o.endsAt.getTime() - o.startsAt.getTime()) / 60_000;
 
 export function CourseworkFormPage({ id }: { id?: string }) {
+  return <CourseworkForm key={useSearchParams().toString()} id={id} />;
+}
+
+function CourseworkForm({ id }: { id?: string }) {
   const tz = useProfile()?.timezone;
   const params = useSearchParams();
   const [classes, setClasses] = useState<ClassRow[]>([]);
@@ -30,6 +33,7 @@ export function CourseworkFormPage({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
+  const finish = useFinish();
   const [showDetails, setShowDetails] = useState(false);
   const { error, setError, errorRef, fail } = useFormError();
   const presetClass = params.get('class');
@@ -133,18 +137,14 @@ export function CourseworkFormPage({ id }: { id?: string }) {
       console.error(error);
       return fail('Couldn’t save it. Check your connection and try again.');
     }
-    notifyDataChanged();
-    allowLeave();
-    navigate(`/?date=${state.date}`);
+    finish(`/?date=${state.date}`);
   }
 
   async function remove() {
     if (!id || !confirm('Delete this item?')) return;
     const { error } = await supabase.from('coursework').delete().eq('id', id);
     if (error) return fail('Couldn’t delete it. Check your connection and try again.');
-    notifyDataChanged();
-    allowLeave();
-    navigate('/');
+    finish('/');
   }
 
   return (

@@ -1,13 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
-import { FormBar, useFormError } from '../../components/form-bar';
+import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
-import { notifyDataChanged } from '../../lib/data-events';
 import { keepLength } from '../../lib/format';
-import { allowLeave, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -32,6 +31,10 @@ type Optional = 'location' | 'notes' | 'link';
 const OPTIONAL: [Optional, string][] = [['location', 'Location'], ['notes', 'Notes'], ['link', 'Link']];
 
 export function EventFormPage({ id }: { id?: string }) {
+  return <EventForm key={useSearchParams().toString()} id={id} />;
+}
+
+function EventForm({ id }: { id?: string }) {
   const tz = useProfile()?.timezone;
   const params = useSearchParams();
   const { colors, save: saveColor } = useSavedColors();
@@ -41,6 +44,7 @@ export function EventFormPage({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
+  const finish = useFinish();
   const date = params.get('date');
 
   useEffect(() => {
@@ -101,18 +105,14 @@ export function EventFormPage({ id }: { id?: string }) {
       console.error(error);
       return fail('Couldn’t save the event. Check your connection and try again.');
     }
-    notifyDataChanged();
-    allowLeave();
-    navigate(`/?date=${state.startDate}`);
+    finish(`/?date=${state.startDate}`);
   }
 
   async function remove() {
     if (!id || !confirm(state?.repeat === 'weekly' ? 'Delete this event? It repeats weekly, so every week is removed. This can’t be undone.' : 'Delete this event? This can’t be undone.')) return;
     const { error } = await supabase.from('events').delete().eq('id', id);
     if (error) return fail('Couldn’t delete the event. Check your connection and try again.');
-    notifyDataChanged();
-    allowLeave();
-    navigate('/');
+    finish('/');
   }
 
   return (

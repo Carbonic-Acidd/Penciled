@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Dialog, type Page } from '@playwright/test';
 import { addDays, todayIn } from '../../shared/time';
-import { DEV_USER_ID, openAddSheet, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, openAddSheet, service, signIn } from './helpers';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
 const WORK = 'E2E form item';
@@ -12,6 +12,17 @@ const cleanWork = () => service.from('coursework').delete().eq('user_id', DEV_US
 const cleanTagged = async () => {
   for (const [table, column] of Object.entries(NAMED)) await service.from(table).delete().eq('user_id', DEV_USER_ID).like(column, `${TAG}%`);
 };
+const tagged = async (table: keyof typeof NAMED, name: string) => (await service.from(table).select('id').eq('user_id', DEV_USER_ID).like(NAMED[table], `${TAG} ${name}%`)).data!.length;
+
+async function hold(page: Page, table: string, method: string) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/rest/v1/${table}*`, async (r) => {
+    if (r.request().method() === method) await held;
+    await r.fallback();
+  });
+  return release;
+}
 
 test.beforeEach(async () => {
   // No auto Canvas sync on open.
@@ -217,6 +228,67 @@ test('event form: a cleared or half-typed date or time never blanks the app', as
     const { data } = await service.from('events').select('starts_at, duration_minutes, weekdays').eq('user_id', DEV_USER_ID).eq('title', TITLE).single();
     expect(data).toEqual({ starts_at: '2027-02-01T19:00:00+00:00', duration_minutes: 90, weekdays: [1] });
     expect(errors).toEqual([]);
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('forms: a save or delete that lands after you left never touches the next form', async ({ page }) => {
+  const NEXT = `${TAG} next form`;
+  await cleanTagged();
+  const { data: old } = await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TAG} old`, starts_at: new Date().toISOString(), duration_minutes: 60 }).select('id').single();
+  const toEventForm = (query: string) => page.evaluate((to) => {
+    history.pushState({ fromApp: true }, '', to);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, `/events/new${query}`);
+  const save = () => page.getByRole('button', { name: 'Save', exact: true }).click();
+  const cases: [name: string, path: string, table: string, method: string, send: () => Promise<void>, stored: () => Promise<number>][] = [
+    ['event', '/events/new', 'events', 'POST', async () => {
+      await page.getByLabel('Title', { exact: true }).fill(`${TAG} late event`);
+      await save();
+    }, () => tagged('events', 'late event')],
+    ['coursework', `/coursework/new?class=${CS_ID}`, 'coursework', 'POST', async () => {
+      await page.getByLabel('Title', { exact: true }).fill(`${TAG} late work`);
+      await save();
+    }, () => tagged('coursework', 'late work')],
+    ['class', '/classes/new', 'classes', 'POST', async () => {
+      await page.getByLabel('Name', { exact: true }).fill(`${TAG} late class`);
+      await page.getByRole('button', { name: 'Monday' }).click();
+      await save();
+    }, async () => (await service.from('class_patterns').select('id, classes!inner(name)').eq('classes.name', `${TAG} late class`)).data!.length],
+    ['event delete', `/events/${old!.id}`, 'events', 'DELETE', () => page.getByRole('button', { name: 'Delete event' }).click(), async () => 1 - (await tagged('events', 'old'))],
+  ];
+  try {
+    await signIn(page);
+    for (const [name, path, table, method, send, stored] of cases) await test.step(name, async () => {
+      const accept = (d: Dialog) => void d.accept();
+      page.on('dialog', accept);
+      const release = await hold(page, table, method);
+      await page.goto(path);
+      await send();
+      await toEventForm('?date=2027-02-02');
+      const title = page.getByLabel('Title', { exact: true });
+      await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2027-02-02');
+      await expect(title).toHaveValue('');
+      await title.fill(NEXT);
+      page.off('dialog', accept);
+      const asked: string[] = [];
+      page.once('dialog', (d) => (asked.push(d.message()), void d.dismiss()));
+      release();
+      await expect.poll(stored).toBe(1);
+      await page.waitForTimeout(500);
+      await expect(page).toHaveURL(/\/events\/new\?date=2027-02-02/);
+      await expect(title).toHaveValue(NEXT);
+      expect(asked).toEqual([]);
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => asked).toEqual(['Leave without saving? Your changes will be lost.']);
+      await expect(title).toHaveValue(NEXT);
+      await page.unrouteAll();
+      if (name !== 'event') return;
+      await save();
+      await expect.poll(() => tagged('events', 'next form')).toBe(1);
+      expect(await tagged('events', 'late event')).toBe(1);
+    });
   } finally {
     await cleanTagged();
   }
