@@ -46,7 +46,7 @@ export function EventFormPage({ id }: { id?: string }) {
   useEffect(() => {
     if (!tz) return;
     if (!id) {
-      const d = date ?? todayIn(tz);
+      const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIn(tz);
       setState({ title: '', startDate: d, startTime: '12:00', endDate: d, endTime: '13:00', multiDay: false, repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
       return;
     }
@@ -70,21 +70,22 @@ export function EventFormPage({ id }: { id?: string }) {
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
 
   const endDate = state.multiDay ? state.endDate : state.startDate;
-  const startsAt = zonedToUtc(state.startDate, state.startTime, tz);
-  const duration = Math.round((zonedToUtc(endDate, state.endTime, tz).getTime() - startsAt.getTime()) / 60_000);
-  const badEnd = !!error && duration <= 0;
+  const startsAt = state.startDate && state.startTime ? zonedToUtc(state.startDate, state.startTime, tz) : null;
+  const endsAt = endDate && state.endTime ? zonedToUtc(endDate, state.endTime, tz) : null;
+  const badEnd = !!error && !!startsAt && !!endsAt && endsAt <= startsAt;
+  const weekdays = state.weekdays.length || !state.startDate ? state.weekdays : [weekdayOf(state.startDate)];
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state || !tz) return;
-    if (duration <= 0) return fail('The end must be after the start.');
-    const weekdays = state.repeat === 'weekly' ? (state.weekdays.length ? state.weekdays : [weekdayOf(state.startDate)]) : [];
+    if (!startsAt || !endsAt) return fail('Choose a date and time.');
+    if (endsAt <= startsAt) return fail('The end must be after the start.');
     const row = {
       title: state.title.trim(),
       starts_at: startsAt.toISOString(),
-      duration_minutes: duration,
+      duration_minutes: Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000),
       repeat: state.repeat,
-      weekdays,
+      weekdays: state.repeat === 'weekly' ? weekdays : [],
       repeat_until: state.repeat === 'weekly' && state.repeatUntil ? state.repeatUntil : null,
       color: state.color,
       location: state.location.trim() || null,
@@ -139,7 +140,7 @@ export function EventFormPage({ id }: { id?: string }) {
         <>
           <div className="label">
             On
-            <WeekdayPicker value={state.weekdays.length ? state.weekdays : [weekdayOf(state.startDate)]} onChange={(weekdays) => set({ weekdays })} />
+            <WeekdayPicker value={weekdays} onChange={(weekdays) => set({ weekdays })} />
           </div>
           <label>Until (optional)<input type="date" value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
         </>

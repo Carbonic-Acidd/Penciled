@@ -4,8 +4,14 @@ import { DEV_USER_ID, openAddSheet, service, signIn } from './helpers';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
 const WORK = 'E2E form item';
+const TAG = 'E2E form bug';
+const NAMED = { events: 'title', coursework: 'title', classes: 'name', semesters: 'name', saved_colors: 'name' } as const;
 
 const cleanWork = () => service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${WORK}%`);
+
+const cleanTagged = async () => {
+  for (const [table, column] of Object.entries(NAMED)) await service.from(table).delete().eq('user_id', DEV_USER_ID).like(column, `${TAG}%`);
+};
 
 test.beforeEach(async () => {
   // No auto Canvas sync on open.
@@ -182,5 +188,36 @@ test('color wheel: a double tap on "Save and use" saves the color once', async (
     expect(data).toHaveLength(1);
   } finally {
     await clean();
+  }
+});
+
+test('event form: a cleared or half-typed date or time never blanks the app', async ({ page }) => {
+  const TITLE = `${TAG} half typed`;
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await cleanTagged();
+  try {
+    await signIn(page);
+    await page.goto('/events/new?date=garbage');
+    const heading = page.getByRole('heading', { level: 1, name: 'New event' });
+    const start = page.getByLabel('Start', { exact: true });
+    const end = page.getByLabel('End', { exact: true });
+    await expect(page.getByLabel('Date', { exact: true })).toHaveValue(todayIn('America/New_York'));
+    await page.getByLabel('Title', { exact: true }).fill(TITLE);
+    await page.getByRole('button', { name: 'Weekly', exact: true }).click();
+    for (const [field, value] of [[page.getByLabel('Starts', { exact: true }), '2027-02-01'], [start, '14:00'], [end, '15:30']] as const) {
+      await field.fill('');
+      await expect(heading).toBeVisible();
+      await field.fill(value);
+      await expect(heading).toBeVisible();
+    }
+    await expect(page.getByRole('button', { name: 'Monday' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).toHaveURL(/date=2027-02-01/);
+    const { data } = await service.from('events').select('starts_at, duration_minutes, weekdays').eq('user_id', DEV_USER_ID).eq('title', TITLE).single();
+    expect(data).toEqual({ starts_at: '2027-02-01T19:00:00+00:00', duration_minutes: 90, weekdays: [1] });
+    expect(errors).toEqual([]);
+  } finally {
+    await cleanTagged();
   }
 });

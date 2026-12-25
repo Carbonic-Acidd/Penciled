@@ -39,7 +39,7 @@ export const hhmm = (min: number) => `${pad(Math.floor(min / 60))}:${pad(min % 6
 export function keepLength(oldStart: string, oldEnd: string, newStart: string): string {
   const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
   const length = mins(oldEnd) - mins(oldStart);
-  if (!newStart || length <= 0) return oldEnd;
+  if (!oldStart || !newStart || length <= 0) return oldEnd;
   const end = Math.min(mins(newStart) + length, 23 * 60 + 59);
   return hhmm(end);
 }
