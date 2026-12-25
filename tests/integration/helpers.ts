@@ -32,7 +32,7 @@ if (!supabaseUp) {
   console.warn('Local Supabase not reachable: integration tests skipped. Run `npm run db:start`.');
 }
 
-const PASSWORD123_HASH = '$2a$04$neo9lNk040yy9FGCbLC/2.Hl92cJugvbUuFfC35ZoDX7KMS8pcydC';
+const PASSWORD123_HASH = '$2a$06$eazwkDFIBEF5FgPRzoCi6.9EErreWVIA0DT1.Srj9ERxx5RT4VSpK';
 const copyEmail = (email: string) => `${copyPrefix}-${email}`;
 
 async function copySeededUser({ email, seedId, id }: (typeof seededUsers)[number]) {
