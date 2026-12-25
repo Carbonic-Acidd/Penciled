@@ -123,7 +123,7 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
     });
   }
 
-  return items.filter((i) => !hidden.includes(i.type)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  return items.filter((i) => !hidden.includes(i.type)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
 }
 
 /** Local dates an item covers within [from, to]; multi-day events appear on each day. */

@@ -1,49 +1,11 @@
-import { useRef, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
+import type { CSSProperties } from 'react';
 import { addDays, utcToZoned } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, type CalendarItem } from './build-items';
+import { SwipeRow } from './swipe-row';
 
 const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };
-const SWIPE_DONE = 80;
-
-/**
- * A row you can swipe right to toggle done (phone). A horizontal swipe here doesn't reach the page's
- * swipe-to-change-period handler; vertical scrolling is left alone.
- */
-function SwipeRow({ className, style, itemId, onSwipe, children }: { className: string; style: CSSProperties; itemId: string; onSwipe: () => void; children: ReactNode }) {
-  const row = useRef<HTMLDivElement>(null);
-  const start = useRef<{ x: number; y: number; mode: 'unknown' | 'swipe' | 'scroll' } | null>(null);
-  const dx = useRef(0);
-  const set = (px: number) => {
-    dx.current = px;
-    row.current?.style.setProperty('--dx', `${px}px`);
-    row.current?.classList.toggle('swiping', px > 0);
-    row.current?.classList.toggle('armed', px >= SWIPE_DONE);
-  };
-  const onTouchStart = (e: TouchEvent) => (start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'unknown' });
-  const onTouchMove = (e: TouchEvent) => {
-    const s = start.current;
-    if (!s) return;
-    const x = e.touches[0].clientX - s.x;
-    const y = e.touches[0].clientY - s.y;
-    if (s.mode === 'unknown' && Math.max(Math.abs(x), Math.abs(y)) > 10) s.mode = Math.abs(x) > Math.abs(y) && x > 0 ? 'swipe' : 'scroll';
-    if (s.mode === 'swipe') set(Math.min(Math.max(x, 0), 140));
-  };
-  const onTouchEnd = (e: TouchEvent) => {
-    if (start.current?.mode === 'swipe') {
-      e.stopPropagation();
-      if (dx.current >= SWIPE_DONE) onSwipe();
-    }
-    start.current = null;
-    set(0);
-  };
-  return (
-    <div ref={row} className={className} style={style} data-item-id={itemId} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
-      {children}
-    </div>
-  );
-}
 
 /**
  * Agenda: each day's items in time order. Used under the phone month grid, for week (stacked on phones,
@@ -87,7 +49,7 @@ export function Agenda(props: {
               )}
             </h2>
             {items.map((i) => (
-              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted ? ' done' : ''}${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} onSwipe={() => onToggle(i, !i.isCompleted)}>
+              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} done={i.isCompleted} onSwipe={(done) => onToggle(i, done)}>
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
                   {/* The part of an overnight item after midnight starts at 12am; a span of days is all day. */}
