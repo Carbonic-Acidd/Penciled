@@ -91,6 +91,10 @@ test('Inbox: an item already decided in another tab is reported and stays out of
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(card(page, TITLES[1])).toBeVisible();
   expect(await statuses()).toEqual({ [keyOf(TITLES[0])]: 'rejected', [keyOf(TITLES[1])]: 'pending' });
+
+  await service.from('review_items').update({ status: 'pending' }).eq('external_key', keyOf(TITLES[0]));
+  await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  await expect(card(page, TITLES[0])).toBeVisible();
 });
 
 test('a weekly overnight event marked done shows as done on the day after it starts', async ({ page }) => {

@@ -214,6 +214,7 @@ export function ReviewPage() {
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   // Ids coming back by Undo: those don't get the wash.
   const returning = useRef(new Set<string>());
+  const decidedElsewhere = useRef(new Set<string>());
   if (!shown && items) setShown(items);
   useEffect(() => {
     if (!shown || !items || items === shown) return;
@@ -225,6 +226,8 @@ export function ReviewPage() {
         setShown(items);
         if (arrived.length) setFresh(new Set(arrived));
       }));
+      decidedElsewhere.current.forEach((id) => setItemHidden(id, false));
+      decidedElsewhere.current.clear();
     });
     return () => clearTimeout(t);
   }, [items, shown]);
@@ -272,6 +275,7 @@ export function ReviewPage() {
     try {
       const r = await api<ReviewResult>('/api/review', { action, ids, edits: withEdits ? editsFor(ids) : undefined });
       const failed = new Set(r.failed.map((f) => f.id));
+      r.skipped?.forEach((id) => decidedElsewhere.current.add(id));
       const step: Step = {
         approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, refused: [...prev.refused, ...failed],
         ids: [...prev.ids, ...ids.filter((id) => !failed.has(id) && !r.skipped?.includes(id))],
