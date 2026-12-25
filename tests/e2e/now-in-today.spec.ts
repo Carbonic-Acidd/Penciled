@@ -21,10 +21,6 @@ async function openList(page: Page, view: 'day' | 'week' | 'month', date = today
   await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
 }
 
-async function setTheme(page: Page, theme: 'light' | 'dark') {
-  await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-}
-
 test.beforeEach(async () => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
   await clean();
@@ -51,9 +47,6 @@ test('now line: marks now in today’s day view on a phone, with no countdown', 
   const [drawn, row] = await Promise.all([line(page).boundingBox(), page.locator('.agenda-item').first().boundingBox()]);
   expect(drawn!.x + drawn!.width).toBeCloseTo(row!.x + row!.width, 0);
   await proofShot(page, 'now-day');
-  await setTheme(page, 'dark');
-  await proofShot(page, 'now-day-dark');
-  await setTheme(page, 'light');
 
   await page.clock.fastForward(25 * 60_000);
   await expect.poll(() => rowBeside(page, 'above')).toContain('Advising');
@@ -64,6 +57,8 @@ test('now line: marks now in today’s day view on a phone, with no countdown', 
   await expect.poll(() => rowBeside(page, 'below')).toBe('');
   await expect(line(page)).toHaveCount(1);
   await proofShot(page, 'now-day-end');
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await proofShot(page, 'now-day-dark');
 });
 
 test('now line: stays out of other days, other views and wider screens', async ({ page }) => {
