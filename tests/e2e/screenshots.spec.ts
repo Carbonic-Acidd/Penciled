@@ -167,14 +167,8 @@ test('screenshots of the main screens', async ({ page }, info) => {
     }
   });
 
-  // No signal: the built app (the preview server; the dev server's service worker saves nothing) was opened once,
-  // then it's opened again offline.
   await test.step('month offline', async () => {
-    const app = `http://localhost:${(Number(process.env.E2E_PORT) || 5174) + 1}`;
-    await page.goto(`${app}/?view=month`);
-    await page.getByLabel('Email').fill('dev@penciled.local');
-    await page.getByLabel('Password').fill('password123');
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.goto('/?view=month');
     await expect(page.locator('.month')).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload(); // now the service worker serves the page

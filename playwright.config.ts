@@ -1,31 +1,31 @@
 import { defineConfig } from '@playwright/test';
 import { loadEnv } from 'vite';
 
-// The tests talk to local Supabase directly to reset the dev user's Canvas data.
+// The tests talk to local Supabase directly to reset the test users' data.
 Object.assign(process.env, { ...loadEnv('development', process.cwd(), ''), ...process.env });
 
-// Its own dev server on 5174 with Gemini switched off (real env vars beat .env), so quick add uses the
-// deterministic rule parser and tests never spend the Gemini quota. Tests share the dev user's data: one worker.
-// E2E_PORT gives each git worktree its own server (otherwise a second worktree would reuse the first one's).
+// The tests run on the built app: `vite preview` on the next port, with /api proxied to a dev server on 5174 that has
+// Gemini switched off (real env vars beat .env), so quick add uses the deterministic rule parser and tests never spend
+// the Gemini quota. Each worker signs in as its own copy of the seeded users (tests/e2e/helpers.ts).
+// E2E_PORT gives each git worktree its own servers (otherwise a second worktree would reuse the first one's).
 const PORT = Number(process.env.E2E_PORT) || 5174;
-// The offline test needs the built app and its service worker: `vite preview` on the next port, /api proxied to dev.
 const PREVIEW_PORT = PORT + 1;
 const CI = !!process.env.CI;
 const PROOF_DIR = process.env.PROOF_DIR;
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  globalSetup: './tests/e2e/warm-dev-server.ts',
+  globalSetup: './tests/e2e/global-setup.ts',
   timeout: 60_000,
-  workers: 1,
-  fullyParallel: false,
+  workers: CI ? 3 : 2,
+  fullyParallel: true,
   forbidOnly: CI,
   retries: CI ? 1 : 0,
   ...(PROOF_DIR ? { outputDir: `${PROOF_DIR}/run` } : {}),
   // CI keeps the HTML report (uploaded as an artifact); locally a plain list.
   reporter: CI ? [['list'], ['html', { open: 'never' }], ['github']] : [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: `http://localhost:${PREVIEW_PORT}`,
     // A screenshot of every failure lands in test-results/ and the HTML report. Proof shots: `npm run screenshots`.
     screenshot: 'only-on-failure',
     trace: 'off',
@@ -37,8 +37,8 @@ export default defineConfig({
     { name: 'mobile', use: { viewport: { width: 390, height: 844 }, hasTouch: true }, testIgnore: /offline\.spec\.ts$/ },
     // The smoke test drives the phone layout (the "+" button); the core flows cover the laptop layout.
     { name: 'desktop', use: { viewport: { width: 1280, height: 820 } }, testIgnore: /smoke\.spec\.ts$|offline\.spec\.ts$/ },
-    // Offline: the built app on the preview server, at phone width (the iPhone Home Screen case).
-    { name: 'offline', use: { viewport: { width: 390, height: 844 }, hasTouch: true, baseURL: `http://localhost:${PREVIEW_PORT}` }, testMatch: /offline\.spec\.ts$/ },
+    // Offline: at phone width only (the iPhone Home Screen case).
+    { name: 'offline', use: { viewport: { width: 390, height: 844 }, hasTouch: true }, testMatch: /offline\.spec\.ts$/ },
   ],
   webServer: [
     {

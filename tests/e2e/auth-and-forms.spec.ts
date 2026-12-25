@@ -1,6 +1,6 @@
 import { expect, test, type Dialog, type Page } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { CS_ID, DEV_USER_ID, openAddSheet, proofShot, service, signIn } from './helpers';
+import { CS_ID, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, proofShot, service, signIn } from './helpers';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
 const WORK = 'E2E form item';
@@ -60,7 +60,7 @@ test('login: a wrong password is refused, a new account signs up, sign out retur
   const email = `e2e-${info.project.name}-${Date.now()}@penciled.local`;
   try {
     await page.goto('/');
-    await page.getByLabel('Email').fill('dev@penciled.local');
+    await page.getByLabel('Email').fill(DEV_EMAIL);
     await page.getByLabel('Password').fill('wrong-password');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
@@ -185,7 +185,7 @@ test('forms: a load that finishes late never wipes what was typed', async ({ pag
     ];
     for (const [path, match, label] of forms) await test.step(path, async () => {
       const { late, seen } = await lateSecond(match);
-      await page.goto(path);
+      await page.goto(`${DEV_SERVER}${path}`);
       const field = page.getByLabel(label, { exact: true });
       await field.fill(`${TITLE} typed`);
       await expect.poll(seen, { message: 'the form loads twice under StrictMode' }).toBeGreaterThanOrEqual(2);
@@ -283,7 +283,7 @@ test('forms: a save or delete that lands after you left never touches the next f
       await page.getByLabel('Name', { exact: true }).fill(`${TAG} late class`);
       await page.getByRole('button', { name: 'Monday' }).click();
       await save();
-    }, async () => (await service.from('class_patterns').select('id, classes!inner(name)').eq('classes.name', `${TAG} late class`)).data!.length],
+    }, async () => (await service.from('class_patterns').select('id, classes!inner(name)').eq('user_id', DEV_USER_ID).eq('classes.name', `${TAG} late class`)).data!.length],
     ['event delete', `/events/${old!.id}`, 'events', 'DELETE', () => page.getByRole('button', { name: 'Delete event' }).click(), async () => 1 - (await tagged('events', 'old'))],
   ];
   try {
@@ -444,7 +444,7 @@ test('class form: a class that moves takes its quizzes, exams and done marks alo
   ]);
   const doneDays = [addDays(monday, -7), addDays(wednesday, -7)];
   await service.from('occurrence_completions').insert(doneDays.map((occurrence_date) => ({ user_id: DEV_USER_ID, class_id: id, occurrence_date, occurrence_time: '10:00' })));
-  const due = async (title: string) => (await service.from('coursework').select('due_at, duration_minutes').eq('title', `${TAG} ${title}`).single()).data!;
+  const due = async (title: string) => (await service.from('coursework').select('due_at, duration_minutes').eq('user_id', DEV_USER_ID).eq('title', `${TAG} ${title}`).single()).data!;
   const marks = async () => (await service.from('occurrence_completions').select('occurrence_date, occurrence_time').eq('class_id', id).order('occurrence_date')).data!.map((r) => `${r.occurrence_date} ${r.occurrence_time.slice(0, 5)}`);
   try {
     await signIn(page);
@@ -484,7 +484,7 @@ test('class form: Save again after exams failed to move finishes the move once',
   const day = addDays(today, 1);
   const quiz = (title: string, time: string) => ({ user_id: DEV_USER_ID, class_id: id, kind: 'quiz', title: `${TAG} ${title}`, due_at: zonedToUtc(day, time, NY).toISOString() });
   await service.from('coursework').insert([quiz('nine', '09:00'), quiz('ten', '10:00')]);
-  const due = async (title: string) => (await service.from('coursework').select('due_at').eq('title', `${TAG} ${title}`).single()).data!.due_at;
+  const due = async (title: string) => (await service.from('coursework').select('due_at').eq('user_id', DEV_USER_ID).eq('title', `${TAG} ${title}`).single()).data!.due_at;
   try {
     await signIn(page);
     await page.goto(`/classes/${id}/edit`);
@@ -554,7 +554,7 @@ test('class form: Save again after a lost answer goes by the class as it was bef
     await save(page);
     await expect(page.getByRole('heading', { level: 1, name: `${TAG} first try` })).toBeVisible();
     expect(await meetingsOf(id)).toEqual(['1 13:00-14:00', '2 10:00-11:00']);
-    sameTime((await service.from('coursework').select('due_at').eq('title', `${TAG} late quiz`).single()).data!.due_at, zonedToUtc(last, '13:00', NY));
+    sameTime((await service.from('coursework').select('due_at').eq('user_id', DEV_USER_ID).eq('title', `${TAG} late quiz`).single()).data!.due_at, zonedToUtc(last, '13:00', NY));
   } finally {
     await cleanTagged();
   }

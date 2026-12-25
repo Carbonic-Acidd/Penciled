@@ -2,7 +2,7 @@ import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { resetToken } from '../../server/tokens';
 import { makePdf } from '../fixtures/make-pdf';
-import { CS_ID, DEV_USER_ID, item, MATH_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot, clearPadTabs, firstNote } from './helpers';
+import { CS_ID, DEV_EMAIL, DEV_USER_ID, item, MATH_ID, SEMESTER_ID, service, signIn, signInWithForm, phone, openAddSheet, pullSheet, proofShot, clearPadTabs, firstNote } from './helpers';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
 const TITLE = 'E2E study session';
@@ -14,7 +14,7 @@ test.beforeEach(async () => {
 });
 
 test('sign in and move around the calendar', async ({ page }) => {
-  await signIn(page);
+  await signInWithForm(page);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   await page.getByRole('button', { name: 'Week', exact: true }).click();
@@ -529,7 +529,7 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     }
     await expect(page.locator('.settings-bar').getByRole('button')).toHaveCount(0);
     const account = page.locator('.setting-card', { has: page.getByRole('heading', { name: 'Account', exact: true }) });
-    const email = account.getByText('dev@penciled.local');
+    const email = account.getByText(DEV_EMAIL);
     const signOut = account.getByRole('button', { name: 'Sign out' });
     await expect(email).toBeVisible();
     await expect(signOut).toBeVisible();
@@ -871,7 +871,7 @@ test('classes page: the semester header is one compact row, and its menu opens o
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await panel.getByRole('link', { name: /Edit semester/ }).click();
-  await expect(page).toHaveURL(/\/semesters\/a0000000-0000-0000-0000-000000000001$/);
+  await expect(page).toHaveURL(`/semesters/${SEMESTER_ID}`);
 });
 
 test('class form: a failed save of the meeting times saves once on retry, and a moved meeting stays done', async ({ page }) => {
@@ -1267,7 +1267,7 @@ test('a class that meets twice a day: a quiz in the 3pm meeting takes only that 
   const day = addDays(todayIn(NY), 1);
   await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert([
@@ -1311,7 +1311,7 @@ test('a class that meets twice a day: Mark done (the main button) marks only the
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
   await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert([
@@ -1400,7 +1400,7 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
   };
   await clean();
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(today, -30), end_date: addDays(today, 60) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(today, -30), end_date: addDays(today, 60) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: cls.id, weekdays: [1, 3, 4], start_time: '09:00', end_time: '10:00' });

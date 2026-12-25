@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { CS_ID, DEV_USER_ID, item, openAddSheet, phone, proofShot, service, signIn, clearPadTabs, firstNote } from './helpers';
+import { CS_ID, DEV_USER_ID, item, openAddSheet, OTHER_EMAIL, OTHER_USER_ID, phone, proofShot, service, signIn, clearPadTabs, firstNote } from './helpers';
 
-const OTHER_USER_ID = '22222222-2222-2222-2222-222222222222';
 const TITLE = 'E2E quick';
 const NOTE = 'E2E pad';
 const REVIEW_KEY = 'canvas:e2e-quick-add-';
@@ -36,7 +35,7 @@ async function signOut(page: Page) {
 }
 
 async function signInAsOther(page: Page) {
-  await page.getByLabel('Email').fill('other@penciled.local');
+  await page.getByLabel('Email').fill(OTHER_EMAIL);
   await page.getByLabel('Password').fill('password123');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('.app')).toBeVisible();
@@ -434,11 +433,13 @@ test('a Due soon item opens again after it was closed, and stays closed after a 
   await row.click();
   await expect(dialog).toContainText(`${TITLE} due`);
   const entries = await page.evaluate(() => history.length);
+  await expect(dialog).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => history.length)).toBe(entries);
   await row.click();
   await expect(dialog).toContainText(`${TITLE} due`);
+  await expect(dialog).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.reload();
