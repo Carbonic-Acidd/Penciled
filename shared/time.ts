@@ -65,6 +65,13 @@ export function zonedToUtc(date: string, time: string, tz: string): Date {
   return !fits(first) && fits(second) ? second : first;
 }
 
+export function formatWallTime(time: string): string {
+  const [h, m] = time.split(':').map(Number);
+  const suffix = h >= 12 ? 'pm' : 'am';
+  const hour = h % 12 || 12;
+  return m ? `${hour}:${pad(m)}${suffix}` : `${hour}${suffix}`;
+}
+
 export function weekdayOf(date: string): number {
   return new Date(`${date}T00:00:00Z`).getUTCDay();
 }

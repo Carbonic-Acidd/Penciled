@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { HttpError } from './http.js';
 import { createServiceClient, createUserClient, type Db } from './supabase.js';
 import { userIdForToken, type TokenPurpose } from './tokens.js';
@@ -29,4 +30,11 @@ export async function authenticate(request: Request, tokenPurpose?: TokenPurpose
     if (userId) return { userId, db: service, viaToken: true };
   }
   throw new HttpError(401, 'Invalid token');
+}
+
+export function requireCronSecret(request: Request): void {
+  const secret = process.env.CRON_SECRET ?? '';
+  const given = Buffer.from(request.headers.get('authorization') ?? '');
+  const expected = Buffer.from(`Bearer ${secret}`);
+  if (!secret || given.length !== expected.length || !timingSafeEqual(given, expected)) throw new HttpError(401, 'Unauthorized');
 }

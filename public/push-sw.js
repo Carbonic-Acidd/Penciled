@@ -4,6 +4,7 @@ self.addEventListener('push', (event) => {
   const data = event.data ? event.data.json() : {};
   const options = { data: { url: data.url || '/' } };
   if (data.body) options.body = data.body;
+  if (data.tag) options.tag = data.tag;
   event.waitUntil(self.registration.showNotification(data.title || 'Penciled', options));
 });
 self.addEventListener('notificationclick', (event) => {

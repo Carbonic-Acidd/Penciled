@@ -1,5 +1,7 @@
 import { pad } from '../../shared/time';
 
+export { formatWallTime } from '../../shared/time';
+
 // Display formatting in the user's timezone. Times read '11:45am' / '2pm' everywhere, like formatWallTime.
 
 const compact = (t: string) => t.replace(':00', '').replace(/\s?([AP]M)/, (_, x: string) => x.toLowerCase());
@@ -24,14 +26,6 @@ export function formatDuration(minutes: number): string {
 }
 
 export const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-/** 'HH:MM[:SS]' wall time → '2:30pm'. */
-export function formatWallTime(time: string): string {
-  const [h, m] = time.split(':').map(Number);
-  const suffix = h >= 12 ? 'pm' : 'am';
-  const hour = h % 12 || 12;
-  return m ? `${hour}:${pad(m)}${suffix}` : `${hour}${suffix}`;
-}
 
 export const hhmm = (min: number) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
 

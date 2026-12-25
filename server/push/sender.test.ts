@@ -42,6 +42,15 @@ describe('webPushSender', () => {
     expect(send).toHaveBeenCalledWith({ endpoint: subs[0].endpoint, keys: { p256dh: 'pa', auth: 'xa' } }, JSON.stringify(message), expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
+  it('passes a tag to the device, and tells the push service how long to keep trying', async () => {
+    const { db } = fakeDb();
+    await webPushSender(db).send('u1', { ...message, tag: 'due-2027-01-13', ttlSeconds: 20_400 });
+    expect(send).toHaveBeenCalledWith(expect.anything(), JSON.stringify({ ...message, tag: 'due-2027-01-13' }), expect.objectContaining({ TTL: 20_400 }));
+    send.mockClear();
+    await webPushSender(db).send('u1', message);
+    expect(send.mock.calls[0][2]).not.toHaveProperty('TTL');
+  });
+
   it('removes a device that unsubscribed and swallows other errors', async () => {
     const { db, deleted } = fakeDb();
     vi.spyOn(console, 'error').mockImplementation(() => {});

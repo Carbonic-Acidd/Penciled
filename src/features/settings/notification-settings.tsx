@@ -61,7 +61,7 @@ export function NotificationSettings() {
           Notifications
           <span className="pref-sub">
             {supported
-              ? 'When a quick add goes through or something new lands in your Inbox, on this device.'
+              ? 'Quick adds, new Inbox items and an evening reminder of what’s due tomorrow, on this device.'
               : ios && !standalone
                 ? 'On iPhone, first add Penciled to your Home Screen (Share, then Add to Home Screen) and open it from there.'
                 : 'This browser doesn’t support notifications.'}

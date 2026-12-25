@@ -4,7 +4,7 @@ import { createServiceClient, type Db } from '../supabase.js';
 
 const PUSH_ENDPOINT = /^https:\/\/(fcm\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)*(push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com))\//;
 
-export type PushMessage = { title: string; body: string; url: string };
+export type PushMessage = { title: string; body: string; url: string; tag?: string; ttlSeconds?: number };
 
 export interface PushSender {
   send(userId: string, message: PushMessage): Promise<void>;
@@ -24,7 +24,8 @@ const logSender: PushSender = {
  */
 export function webPushSender(db: Db): PushSender {
   return {
-    async send(userId, message) {
+    async send(userId, { ttlSeconds, ...message }) {
+      const options = { timeout: 10_000, ...(ttlSeconds === undefined ? {} : { TTL: ttlSeconds }) };
       try {
         const { data: subs, error } = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', userId);
         if (error) throw error;
@@ -33,7 +34,7 @@ export function webPushSender(db: Db): PushSender {
             const drop = () => db.from('push_subscriptions').delete().eq('id', s.id).eq('user_id', userId);
             if (!PUSH_ENDPOINT.test(s.endpoint)) return void (await drop());
             try {
-              await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(message), { timeout: 10_000 });
+              await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(message), options);
             } catch (e) {
               const status = (e as { statusCode?: number }).statusCode;
               if (status === 404 || status === 410) await drop();
