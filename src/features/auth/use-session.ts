@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { Session } from '@supabase/auth-js';
-import { auth } from '../../lib/auth';
+import type { Session } from '@supabase/supabase-js';
+import { client } from '../../lib/client';
 import { isOnline } from '../../lib/online';
-import { SESSION_KEY } from '../../lib/supabase-env';
+import { SESSION_KEY } from '../../lib/session-key';
 
 /**
  * The session saved on this device, as supabase-js stored it. Offline with an expired access token, getSession()
@@ -29,11 +29,14 @@ export function useSession(loadApp: () => Promise<unknown>): Session | null | un
   useEffect(() => {
     let live = true;
     let stop = () => {};
-    const listen = () => {
-      if (live) stop = auth.onAuthStateChange((event, s) => setSession(orSaved(s, event === 'SIGNED_OUT')));
+    const listen = async () => {
+      if (localStorage.getItem(SESSION_KEY) !== null) await loadApp().catch(() => {});
+      const { supabase } = await client.load();
+      if (!live) return;
+      const { data } = supabase.auth.onAuthStateChange((event, s) => setSession(orSaved(s, event === 'SIGNED_OUT')));
+      stop = () => data.subscription.unsubscribe();
     };
-    if (savedSession()) loadApp().then(listen, listen);
-    else listen();
+    listen().catch(() => setSession((s) => s ?? null));
     return () => {
       live = false;
       stop();

@@ -11,7 +11,7 @@ import { Find } from '../features/search/find';
 import { startCache } from '../lib/cache';
 import { useOnline } from '../lib/online';
 import { startOutbox, useOutbox } from '../lib/outbox';
-import { afterFirstScreen, later, Later } from '../lib/later';
+import { afterDelay, later, Later } from '../lib/later';
 import { Link, usePath } from '../lib/router';
 import '../lib/sign-out';
 import { useProfileTheme } from '../lib/use-profile';
@@ -20,7 +20,8 @@ import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { InboxNotice } from './inbox-notice';
 
-const pages = later(() => import('./pages'));
+export const pages = later(() => import('./pages'));
+const PAGES_AFTER_MS = 2000;
 
 const tabs: { to: string; label: string; icon: IconName; match: RegExp }[] = [
   { to: '/', label: 'Calendar', icon: 'calendar', match: /^\/$/ },
@@ -73,13 +74,13 @@ export function App({ userId }: { userId: string }) {
     return () => announce('');
   }, [userId]);
   const path = usePath();
-  useSyncOnOpen();
-  useLiveRefresh();
+  useSyncOnOpen(true);
+  useLiveRefresh(true);
   const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
   useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);
-  useEffect(() => afterFirstScreen(() => void pages.load().then((m) => m.preloadCanvasSettings()).catch(() => {})), []);
+  useEffect(() => afterDelay(pages.now() ? 0 : PAGES_AFTER_MS, () => void pages.load().then((m) => m.preloadCanvasSettings()).catch(() => {})), []);
   // The sidebar is hidden on phones; not mounting its add sheet keeps a second N shortcut and toast out of the way.
   const wide = useMediaQuery(WIDE);
   // Changing tab: the pencil underline erases off the old tab while it draws under the new one.

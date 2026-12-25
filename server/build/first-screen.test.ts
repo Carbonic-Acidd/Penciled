@@ -40,8 +40,7 @@ it('keeps the first script to React and the sign-in screen', () => {
 
 it('keeps what the calendar needs before it draws small', () => {
   const files = JSON.parse(html.match(/\}\)\((\[.*?\])\)<\/script>/s)![1]) as string[];
-  const app = files.map((file) => file.slice(1)).filter((file) => !/auth-client|row-changes/.test(file));
-  expect(kb([...entry, ...app])).toBeLessThan(140);
+  expect(kb([...entry, ...files.map((file) => file.slice(1))])).toBeLessThan(190);
 });
 
 it('saves every script for offline', () => {

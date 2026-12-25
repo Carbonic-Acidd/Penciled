@@ -8,7 +8,6 @@ import { Squiggle } from '../../components/squiggle';
 import { goneError, useCached } from '../../lib/cache';
 import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
-import { storage } from '../../lib/storage';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { splitName } from './class-info';
@@ -85,7 +84,7 @@ export function ClassPage({ id }: { id: string }) {
   useEffect(() => {
     if (!syllabusPath) return setSyllabusUrl(null);
     let live = true;
-    void storage.from('syllabi').createSignedUrl(syllabusPath, 3600).then((signed) => live && setSyllabusUrl(signed.data?.signedUrl ?? null));
+    void supabase.storage.from('syllabi').createSignedUrl(syllabusPath, 3600).then((signed) => live && setSyllabusUrl(signed.data?.signedUrl ?? null));
     return () => void (live = false);
   }, [syllabusPath]);
 

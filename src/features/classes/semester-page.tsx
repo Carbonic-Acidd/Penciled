@@ -6,7 +6,6 @@ import { goneError, useCached } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { trackEdits } from '../../lib/edited-fields';
 import { Link, navigate } from '../../lib/router';
-import { storage } from '../../lib/storage';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassGrid, SEMESTER_DATES_ERROR, SEMESTER_NAME_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
@@ -66,7 +65,7 @@ export function SemesterPage({ id }: { id: string }) {
     if (error) return (console.error(error), setError('Couldn’t delete the semester. Check your connection and try again.'));
     const paths = (files ?? []).flatMap((f) => f.syllabus_path ?? []);
     // After the rows are gone, so a failed storage call can only leave an orphan file, never a class without its PDF.
-    if (paths.length) await storage.from('syllabi').remove(paths);
+    if (paths.length) await supabase.storage.from('syllabi').remove(paths);
     notifyDataChanged();
     navigate('/classes');
   }

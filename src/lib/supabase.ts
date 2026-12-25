@@ -1,8 +1,12 @@
-import { PostgrestClient } from '@supabase/postgrest-js';
+import { createClient } from '@supabase/supabase-js';
 import type { Database } from '../../shared/database.types';
-import { auth, authedFetch } from './auth';
-import { SUPABASE_URL } from './supabase-env';
+import { trackedFetch } from './online';
+import { SESSION_KEY } from './session-key';
 
-const rest = new PostgrestClient<Database>(new URL('rest/v1', SUPABASE_URL).href, { schema: 'public', fetch: authedFetch });
+const url = import.meta.env.VITE_SUPABASE_URL;
 
-export const supabase = Object.assign(rest, { auth });
+export const supabase = createClient<Database>(url, import.meta.env.VITE_SUPABASE_ANON_KEY, {
+  auth: { storageKey: SESSION_KEY },
+  // Every request tells online.ts whether the server could be reached.
+  global: { fetch: trackedFetch },
+});

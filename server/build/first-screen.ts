@@ -2,22 +2,37 @@ import path from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { runnerImport, type Plugin, type ResolvedConfig, type Rollup } from 'vite';
+import { ASK, BUSY, OTHER, SUBMIT } from '../../src/features/auth/login-words.js';
 
 const LOGIN_PAGE = 'src/features/auth/login-page.tsx';
-const SIGNED_IN = ['src/app/app.tsx', 'src/lib/auth-client.ts', 'src/lib/row-changes.ts'];
+const SIGNED_IN = ['src/lib/supabase.ts', 'src/app/app.tsx'];
+
+const BEFORE_SCRIPT = `
+  #root[data-mode] .roll, #root[data-sent] .btn .roll { display: none; }
+  #root[data-mode] .btn::after { content: '${SUBMIT.up}'; }
+  #root[data-mode] .switch::before { content: '${ASK.up} '; }
+  #root[data-mode] .switch button::after { content: '${OTHER.up}'; }
+  #root[data-sent] .btn::after { content: '${BUSY.in}'; }
+  #root[data-sent][data-mode] .btn::after { content: '${BUSY.up}'; }`;
 
 function showFirstScreen(signedInFiles: string[]) {
   const root = document.getElementById('root')!;
-  if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) {
+  const preload = () => {
     for (const href of signedInFiles) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
-    return;
-  }
+  };
+  if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) return preload();
   if (/[#&]access_token=/.test(location.hash)) return;
   root.append((document.getElementById('login') as HTMLTemplateElement).content);
   root.onsubmit = (e) => {
     e.preventDefault();
-    root.dataset.submitted = '';
+    root.dataset.sent = '';
   };
+  root.onclick = (e) => {
+    if (root.dataset.sent !== undefined || !(e.target as Element).closest('.switch button')) return;
+    if (root.dataset.mode) delete root.dataset.mode;
+    else root.dataset.mode = 'up';
+  };
+  requestAnimationFrame(() => setTimeout(preload));
 }
 
 export function withBuiltAssets(html: string, bundle: Rollup.OutputBundle): string {
@@ -36,8 +51,8 @@ export function signedInFiles(root: string, bundle: Rollup.OutputBundle): string
     chunk.imports.forEach((name) => add(bundle[name]));
   };
   for (const source of SIGNED_IN) {
-    const chunk = Object.values(bundle).find((f) => f.type === 'chunk' && f.facadeModuleId === path.join(root, source));
-    if (!chunk) throw new Error(`${source} isn’t a chunk of its own any more, so it loads before the first screen.`);
+    const chunk = Object.values(bundle).find((f) => f.type === 'chunk' && !f.isEntry && f.moduleIds.includes(path.join(root, source)));
+    if (!chunk) throw new Error(`${source} is in the first script now, so it loads before the first screen.`);
     add(chunk);
   }
   return [...files];
@@ -57,7 +72,7 @@ export function firstScreen(): Plugin {
         const { module } = await runnerImport<typeof import('../../src/features/auth/login-page.tsx')>(path.join(root, LOGIN_PAGE), { root, configFile: false, define });
         const login = withBuiltAssets(renderToString(createElement(module.LoginPage)), bundle!);
         const script = `(${showFirstScreen})(${JSON.stringify(signedInFiles(root, bundle!))})`;
-        return html.replace('<div id="root"></div>', () => `<div id="root"></div>\n    <template id="login">${login}</template>\n    <script>${script}</script>`);
+        return html.replace('</head>', () => `<style>${BEFORE_SCRIPT}</style></head>`).replace('<div id="root"></div>', () => `<div id="root"></div>\n    <template id="login">${login}</template>\n    <script>${script}</script>`);
       },
     },
   };

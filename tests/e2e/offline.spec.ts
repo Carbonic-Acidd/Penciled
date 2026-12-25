@@ -81,34 +81,93 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
 test.describe('without the service worker, so the route sees the request', () => {
   test.use({ serviceWorkers: 'block' });
 
-  test('sign in: the form is there before any script, and what was typed and sent goes through', async ({ page }) => {
+  const holdScripts = async (page: Page, files = '**/assets/*.js') => {
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/assets/*.js', async (route) => {
+    await page.route(files, async (route) => {
       await held;
       await route.continue();
     });
+    return release;
+  };
+
+  test('sign in: the form is there before any script, and what was typed and sent goes through', async ({ page }) => {
+    const release = await holdScripts(page);
     await page.goto('/', { waitUntil: 'commit' });
     await page.getByLabel('Email').fill('dev@penciled.local');
     await page.getByLabel('Password').fill('password123');
     await page.getByLabel('Password').press('Enter');
-    await expect(page.locator('#root')).toHaveAttribute('data-submitted', '');
+    await expect(page.getByRole('button', { name: 'Signing in…' })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
     release();
     await expect(page.locator('.month')).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
   });
 
-  test('a page whose script is gone after a new version reloads the app once, then says so', async ({ page }) => {
+  test('sign in: "Create an account" tapped before any script switches the form, and sends a new account', async ({ page }) => {
+    const sent: string[] = [];
+    await page.route('**/auth/v1/**', (route) => {
+      if (route.request().method() === 'POST') sent.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 422, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, json: { code: 422, error_code: 'user_already_exists', msg: 'User already registered' } });
+    });
+    const release = await holdScripts(page);
+    await page.goto('/', { waitUntil: 'commit' });
+    await page.getByRole('button', { name: 'Create an account' }).click();
+    await page.getByLabel('Email').fill('dev@penciled.local');
+    await page.getByLabel('Password').fill('password123');
+    await page.getByRole('button', { name: 'Create account', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Creating account…' })).toBeVisible();
+    release();
+    await expect(page.getByRole('alert')).toContainText('User already registered');
+    await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Email')).toHaveValue('dev@penciled.local');
+    expect(sent).toEqual(['/auth/v1/signup']);
+  });
+
+  test('sign in: the calendar and the other pages load while the form is showing', async ({ page }) => {
+    const scripts: string[] = [];
+    page.on('response', (r) => scripts.push(new URL(r.url()).pathname));
+    await page.goto('/');
+    await expect.poll(() => scripts.join()).toMatch(/\/app-.*\/pages-/);
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  });
+
+  for (const [name, damage] of [
+    ['revoked', (stored: string) => JSON.stringify({ ...JSON.parse(stored), expires_at: 1, refresh_token: 'gone' })],
+    ['damaged', () => '{}'],
+  ] as const) test(`a ${name} session goes back to sign in and clears the saved copy, however late the calendar's script is`, async ({ page }) => {
+    await signIn(page);
+    await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);
+    const [key, stored] = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.endsWith('-auth-token'))!);
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [key, damage(stored)]);
+    const release = await holdScripts(page, '**/assets/app-*.js');
+    await page.reload({ waitUntil: 'commit' });
+    await page.waitForResponse(/supabase-.*\.js/);
+    await page.waitForTimeout(500);
+    release();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect.poll(() => saved(page)).toEqual([]);
+  });
+
+  test('a page whose script is gone after a new version says so, and what was typed in quick add stays', async ({ page }) => {
     await page.route('**/assets/pages-*.js', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
     await signIn(page);
-    const reloaded = page.waitForEvent('load');
     await page.getByRole('link', { name: 'Classes' }).first().click();
-    await reloaded;
     await expect(page.getByRole('alert')).toContainText('This page couldn’t load.');
-    await expect(page).toHaveURL(/\/classes$/);
+    await page.getByRole('link', { name: 'Calendar' }).first().click();
+    let loads = 0;
+    page.on('load', () => loads++);
+    await page.locator('.fab').click();
+    await page.getByLabel('Quick add').fill('Dentist Friday at 3');
+    await page.goBack();
+    await expect(page.getByRole('alert')).toContainText('This page couldn’t load.');
+    await page.getByRole('link', { name: 'Calendar' }).first().click();
+    await page.locator('.fab').click();
+    await expect(page.getByLabel('Quick add')).toHaveValue('Dentist Friday at 3');
+    expect(loads).toBe(0);
+
     await page.unrouteAll();
-    await page.getByRole('button', { name: 'Reload' }).click();
+    await page.goto('/classes');
     await expect(page.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible();
   });
 

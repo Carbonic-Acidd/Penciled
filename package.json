@@ -23,10 +23,6 @@
     "icons": "node -e \"process.env.PLAYWRIGHT_BROWSERS_PATH='0';require('child_process').execSync('node scripts/make-icons.mjs',{stdio:'inherit'})\""
   },
   "dependencies": {
-    "@supabase/auth-js": "^2.120.1",
-    "@supabase/postgrest-js": "^2.120.1",
-    "@supabase/realtime-js": "^2.120.1",
-    "@supabase/storage-js": "^2.120.1",
     "@supabase/supabase-js": "^2.120.1",
     "chrono-node": "^2.10.3",
     "react": "^19.3.1",
