@@ -4,7 +4,7 @@ import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
 import type { CalendarItem } from './build-items';
 import { ItemChip } from './item-chip';
 import { markShape, packMarks, type MarkShape } from './month-marks';
-import { nowOnBars, useNow } from './now';
+import { nowAt, nowOnBars, useNow } from './now';
 
 const MAX_PER_DAY = 4;
 const STEP: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
@@ -69,7 +69,9 @@ export function MonthView(props: {
         const cls = `month-cell${date.slice(0, 7) !== month ? ' other-month' : ''}${date === today ? ' today' : ''}${date === selected ? ' selected' : ''}`;
         if (compact) {
           const { rows, bars, more } = packMarks(items);
-          const at = date === today ? nowOnBars(bars, now, tz) : null;
+          const running = (date === today && nowAt(byDate.get(date) ?? [], now, tz)?.running) || [];
+          const examRow = rows.findIndex((row) => row.some((i) => running.includes(i.key)));
+          const at = date === today && examRow === -1 ? nowOnBars(bars, now, tz) : null;
           const label = `${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ', today' : ''}${countLabel(items)}`;
           return (
             <button key={date} type="button" className={cls} aria-label={label} aria-pressed={date === selected} aria-current={date === today ? 'date' : undefined} data-date={date} tabIndex={date === stop ? 0 : -1} onKeyDown={(e) => move(e, date)} onClick={() => onDay(date)}>
@@ -78,6 +80,7 @@ export function MonthView(props: {
                 {/* Rows are positions, so a mark that moves to another row slides there instead of fading. */}
                 {rows.map((row, n) => (
                   <span key={n} className="mark-row">
+                    {n === examRow && <NowArrow edge="on" />}
                     {row.map((i) => <span key={i.key} className={`${markShape(i)}${i.isCompleted ? ' done' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
                   </span>
                 ))}

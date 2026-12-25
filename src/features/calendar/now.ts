@@ -9,8 +9,8 @@ export function nowAt(sortedToday: Timed[], now: Date, tz: string): NowAt | null
   if (!timed.length) return null;
   const running = timed.filter((i) => i.endsAt && i.startsAt <= now && now < i.endsAt).map((i) => i.key);
   if (running.length) return { running, gap: null };
-  const next = timed.find((i) => i.startsAt > now);
-  return { running: [], gap: next ? sortedToday.indexOf(next) : sortedToday.length };
+  const next = sortedToday.findIndex((i) => i.startsAt > now);
+  return { running: [], gap: next === -1 ? sortedToday.length : next };
 }
 
 export function nowOnBars(bars: Timed[], now: Date, tz: string): { key: string; edge: 'on' | 'above' | 'below' } | null {

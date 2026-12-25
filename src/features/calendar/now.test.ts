@@ -41,6 +41,13 @@ describe('nowAt', () => {
     expect(nowAt([allDay, study], at('09:00'), tz)).toEqual({ running: [], gap: 1 });
   });
 
+  it('stays above a trip that starts later today', () => {
+    const trip = item('trip', at('14:00'), at('14:00', '2026-03-12'));
+    expect(nowAt([study, trip], at('13:00'), tz)).toEqual({ running: [], gap: 1 });
+    expect(nowAt([study, trip], at('14:30'), tz)).toEqual({ running: [], gap: 2 });
+    expect(nowOnBars([study, trip], at('13:00'), tz)).toEqual({ key: 'trip', edge: 'above' });
+  });
+
   it('is nowhere on a day with nothing timed', () => {
     expect(nowAt([], at('09:00'), tz)).toBeNull();
     expect(nowAt([allDay], at('09:00'), tz)).toBeNull();

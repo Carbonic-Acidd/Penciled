@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, item, phone, proofShot, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, item, phone, proofShot, service, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const today = todayIn(NY);
@@ -11,7 +11,11 @@ const at = (time: string, date = today) => zonedToUtc(date, time, NY);
 const event = (title: string, time: string, minutes: number, date = today) => ({
   user_id: DEV_USER_ID, title, starts_at: at(time, date).toISOString(), duration_minutes: minutes, repeat: 'once',
 });
-const clean = () => service.from('events').delete().eq('user_id', DEV_USER_ID).in('title', TITLES).throwOnError();
+const EXAM = 'Dawn exam';
+const clean = () => Promise.all([
+  service.from('events').delete().eq('user_id', DEV_USER_ID).in('title', TITLES).throwOnError(),
+  service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', EXAM).throwOnError(),
+]);
 
 const highlighted = (page: Page) => page.locator('.agenda-item.is-now');
 const gap = (page: Page) => page.locator('.now-gap');
@@ -21,6 +25,15 @@ async function open(page: Page, view: 'day' | 'week' | 'month', date = today) {
   await page.goto(`/?view=${view}&date=${date}`);
   await expect(page.locator('.agenda-item, .hg-block, .chip', { hasText: 'Morning seminar' }).first()).toBeVisible();
   await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+}
+async function signInAt(page: Page, time: string) {
+  await signIn(page);
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!;
+    const session = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...session, expires_at: session.expires_at + 86_400 }));
+  });
+  await page.clock.setFixedTime(at(time));
 }
 async function setClock(page: Page, time: string) {
   await page.clock.setFixedTime(at(time));
@@ -41,8 +54,7 @@ test.afterEach(clean);
 
 test('now: a phone highlights what is on, and the gap between things', async ({ page }) => {
   test.skip(!phone(page), 'the laptop has its own test');
-  await page.clock.setFixedTime(at('08:20'));
-  await signIn(page);
+  await signInAt(page, '08:20');
 
   await open(page, 'day');
   await expect(highlighted(page)).toHaveCount(1);
@@ -59,6 +71,7 @@ test('now: a phone highlights what is on, and the gap between things', async ({ 
   await proofShot(page, 'now-day-gap');
 
   await setClock(page, '06:00');
+  await expect(gap(page)).toHaveText('Now, 6am');
   expect(await beside(page, 'nextElementSibling')).toContain('Early advising');
   await setClock(page, '08:20');
   await expect(highlighted(page)).toContainText('Morning seminar');
@@ -77,8 +90,7 @@ test('now: a phone highlights what is on, and the gap between things', async ({ 
 
 test('now: a phone month points at now in today’s cell and in the list below', async ({ page }) => {
   test.skip(!phone(page), 'the laptop month shows nothing');
-  await page.clock.setFixedTime(at('08:20'));
-  await signIn(page);
+  await signInAt(page, '08:20');
   await open(page, 'month');
   const arrow = page.locator('.now-arrow');
   await expect(arrow).toHaveCount(1);
@@ -90,12 +102,18 @@ test('now: a phone month points at now in today’s cell and in the list below',
 
   await setClock(page, '09:10');
   await expect(page.locator('.month-cell.today .bar').nth(2).locator('.now-arrow')).toHaveCount(1);
+
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'exam', title: EXAM, due_at: at('06:00').toISOString(), duration_minutes: 45 }).throwOnError();
+  await page.clock.setFixedTime(at('06:20'));
+  await open(page, 'month');
+  await expect(highlighted(page)).toContainText(EXAM);
+  await expect(page.locator('.month-cell.today .mark-row .now-arrow')).toHaveCount(1);
+  await expect(arrow).toHaveCount(1);
 });
 
 test('now: the laptop marks week and day beside the hours, never through the words, and leaves month alone', async ({ page }) => {
   test.skip(phone(page), 'the phone has its own tests');
-  await page.clock.setFixedTime(at('08:20'));
-  await signIn(page);
+  await signInAt(page, '08:20');
   for (const view of ['week', 'day'] as const) {
     await open(page, view);
     await expect(page.locator('.hg-now')).toHaveCount(1);
@@ -103,7 +121,7 @@ test('now: the laptop marks week and day beside the hours, never through the wor
     await expect(page.locator('.hg-gutter').getByText('8am', { exact: true })).toBeVisible();
     const seminar = page.locator('.hg-block.is-now');
     await expect(seminar).toHaveCount(1);
-    await expect(seminar).toContainText('Morning seminar');
+    await expect(seminar).toHaveAccessibleName(/^Morning seminar, now,/);
     const onTop = await seminar.evaluate((block) => {
       const line = document.querySelector('.hg-now')!;
       return !!(line.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(line).zIndex === 'auto';
