@@ -17,7 +17,7 @@ export default defineConfig({
   testDir: 'tests/e2e',
   globalSetup: './tests/e2e/global-setup.ts',
   timeout: 60_000,
-  workers: CI ? 3 : 2,
+  workers: 2,
   fullyParallel: true,
   forbidOnly: CI,
   retries: CI ? 1 : 0,
