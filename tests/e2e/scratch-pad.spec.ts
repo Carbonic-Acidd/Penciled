@@ -147,3 +147,29 @@ test('scratch pad tabs: many long names stay inside the sheet, and the arrow key
   expect(overflow).toBeLessThanOrEqual(0);
   await proofShot(page, 'pad-many-tabs-keys');
 });
+
+test('scratch pad tabs: text typed as the connection drops saves by itself when it’s back', async ({ page, context }) => {
+  test.skip(phone(page), 'one width is enough');
+  await signIn(page);
+  await openPad(page);
+  await note(page).fill('Typed on the train');
+  await context.setOffline(true);
+  await expect(pad(page).getByRole('status')).toContainText('Not saved');
+  await context.setOffline(false);
+  await expect(pad(page).getByRole('status')).toHaveText('Saved');
+  expect((await rows())[0].body).toBe('Typed on the train');
+});
+
+test('scratch pad tabs: leaving the app right after typing saves at once', async ({ page }) => {
+  test.skip(!phone(page), 'one width is enough');
+  await signIn(page);
+  await openPad(page);
+  const sent = page.waitForRequest((r) => r.url().includes('/scratch_tabs') && r.method() !== 'GET', { timeout: 400 });
+  await note(page).fill('Typed on the way out');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await sent;
+  await expect.poll(async () => (await rows())[0]?.body).toBe('Typed on the way out');
+});

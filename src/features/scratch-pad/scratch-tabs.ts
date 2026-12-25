@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { read, revalidate, setCached, useCached } from '../../lib/cache';
-import { isOnline } from '../../lib/online';
+import { isOnline, onBackOnline } from '../../lib/online';
 import { supabase } from '../../lib/supabase';
 import { updateProfile } from '../../lib/use-profile';
 
@@ -55,6 +55,15 @@ export function removeTab(tab: ScratchTab) {
 export function flushTabs(userId: string): Promise<void> {
   last = last.catch(() => {}).then(() => sendPending(userId));
   return last;
+}
+
+function flushEveryone() {
+  for (const userId of new Set([...pending.values()].map((p) => p.tab.user_id))) void flushTabs(userId);
+}
+
+onBackOnline(flushEveryone);
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushEveryone());
 }
 
 async function sendPending(userId: string) {

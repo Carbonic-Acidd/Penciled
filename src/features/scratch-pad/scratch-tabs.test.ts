@@ -20,7 +20,7 @@ vi.mock('../../lib/cache', () => ({
   revalidate: async (key: string) => void db.cache.set(key, db.rows.filter((r) => key.endsWith(r.user_id))),
   useCached: () => ({}),
 }));
-vi.mock('../../lib/online', () => ({ isOnline: () => db.online }));
+vi.mock('../../lib/online', () => ({ isOnline: () => db.online, onBackOnline: () => {} }));
 vi.mock('../../lib/use-profile', () => ({
   updateProfile: async ({ scratch_pad }: { scratch_pad: string }, userId: string) => void (db.oldNotes[userId] = scratch_pad),
 }));
