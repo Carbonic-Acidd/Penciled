@@ -95,11 +95,11 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
               </button>
             ))}
           </div>
-          <button type="button" className="divider-edit" ref={pencil} aria-label="Edit tab" aria-expanded={editing && !readOnly} disabled={readOnly} onClick={toggleEditing}>
+          <button type="button" className="divider-edit" ref={pencil} aria-label="Edit tab" aria-expanded={editing && !readOnly} aria-disabled={readOnly} onClick={readOnly ? undefined : toggleEditing}>
             <span><Icon name="edit" size={15} /></span>
           </button>
         </div>
-        <button type="button" className="icon-button divider-add" aria-label="New tab" disabled={readOnly} onClick={onAdd}><Icon name="plus" size={18} /></button>
+        <button type="button" className="icon-button divider-add" aria-label="New tab" aria-disabled={readOnly} onClick={readOnly ? undefined : onAdd}><Icon name="plus" size={18} /></button>
       </div>
       <div className="pad-page" role="tabpanel" aria-label={selected.name}>
         {editing && !readOnly && <TabEditor key={`edit-${selected.id}`} tab={selected} nameField={nameField} canRemove={tabs.length > 1} onEdit={onEdit} onRemove={remove} onDone={finishEditing} />}

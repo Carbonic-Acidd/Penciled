@@ -173,3 +173,53 @@ test('scratch pad tabs: leaving the app right after typing saves at once', async
   await sent;
   await expect.poll(async () => (await rows())[0]?.body).toBe('Typed on the way out');
 });
+
+test('scratch pad tabs: going offline keeps focus in the pad, so Escape still closes it', async ({ page, context }) => {
+  test.skip(phone(page), 'keyboard use is on a laptop');
+  await signIn(page);
+  await openPad(page);
+  await pad(page).getByRole('button', { name: 'New tab' }).click();
+  for (const inside of [
+    pad(page).getByRole('button', { name: 'New tab' }),
+    pad(page).getByRole('button', { name: 'Edit tab' }),
+    pad(page).getByRole('textbox', { name: 'Tab name' }),
+  ]) {
+    if (!(await inside.isVisible())) await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+    await inside.focus();
+    await context.setOffline(true);
+    await expect(pad(page).getByRole('button', { name: 'New tab' })).toBeDisabled();
+    await expect(pad(page).getByRole('textbox', { name: 'Tab name' })).toBeHidden();
+    expect(await pad(page).evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await context.setOffline(false);
+    await expect(pad(page).getByRole('button', { name: 'New tab' })).toBeEnabled();
+  }
+  await page.keyboard.press('Escape');
+  await expect(pad(page)).toBeHidden();
+});
+
+test.describe('with reduced motion', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+  test('scratch pad tabs: the pencil stays at the end of a long tab, and the tab stays in view', async ({ page }) => {
+    await signIn(page);
+    await openPad(page);
+    for (const name of ['Organic chemistry lab report', 'Apartment hunting in Mission Hill', 'Movie night ideas for the club']) {
+      await pad(page).getByRole('button', { name: 'New tab' }).click();
+      await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+      await pad(page).getByRole('textbox', { name: 'Tab name' }).fill(name);
+      await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+    }
+    await pad(page).getByRole('tab', { selected: true }).focus();
+    for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowRight', 'End', 'ArrowLeft']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(100);
+      const gaps = await pad(page).evaluate((el) => {
+        const tab = el.querySelector('[role="tab"][aria-selected="true"]')!.getBoundingClientRect();
+        const pencil = el.querySelector('[aria-label="Edit tab"]')!.getBoundingClientRect();
+        const strip = el.querySelector('[role="tablist"]')!.parentElement!.getBoundingClientRect();
+        return { pencil: Math.abs(Math.round(tab.right - pencil.right)), left: Math.round(tab.left - strip.left) };
+      });
+      expect(gaps.pencil, key).toBe(0);
+      expect(gaps.left, key).toBeGreaterThanOrEqual(0);
+    }
+  });
+});
