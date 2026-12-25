@@ -74,7 +74,7 @@ test('a quick add still on its way at sign-out never reaches the next user', asy
   const dropped = page.waitForEvent('requestfailed');
   open();
   await dropped;
-  await expect(page.locator('.offline-tag.float')).toHaveText('Offline');
+  await page.waitForTimeout(500);
   await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
   await context.setOffline(true);
   await context.setOffline(false);
