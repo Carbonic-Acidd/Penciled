@@ -15,6 +15,7 @@ import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { moveItem, setCompleted } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
+import { markDone, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
@@ -88,7 +89,13 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
 
   // An erased quick add leaves at once, before its delete is back from the server.
   const gone = useHiddenItems();
-  const items = useMemo(() => (data ? buildItems(data, from, to, tz, hidden).filter((i) => !gone.has(i.itemId)) : []), [data, from, to, tz, hidden, gone]);
+  const marks = useDoneMarks();
+  const items = useMemo(
+    () => (data ? buildItems(data, from, to, tz, hidden) : [])
+      .filter((i) => !gone.has(i.itemId))
+      .map((i) => ({ ...i, isCompleted: marks.get(i.key) ?? i.isCompleted })),
+    [data, from, to, tz, hidden, gone, marks],
+  );
   const byDate = useMemo(() => groupByDate(items, from, to, tz), [items, from, to, tz]);
   const selected = useMemo(
     () => (data && selectedKey ? buildItems(data, from, to, tz).find((i) => i.key === selectedKey && !gone.has(i.itemId)) : undefined),
@@ -149,18 +156,29 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     window.setTimeout(() => setSpinning(false), 700);
   }
 
+  const markFailed = (item: CalendarItem, done: boolean) => setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
+  const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
   async function complete(item: CalendarItem, done: boolean) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
       await setCompleted(item, done);
     } catch {
-      return setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
+      return markFailed(item, done);
     }
     // The pencil strikes it through when it redraws as done.
     if (done) markRecent('struck', item.key);
     // Every list (this calendar, Due soon, class pages) reloads, so a done item leaves Due soon and comes back when undone.
     notifyDataChanged();
-    setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
+    sayMarked(item, done);
+  }
+  async function swipeDone(item: CalendarItem, done: boolean) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+    try {
+      await markDone(item.key, done, () => setCompleted(item, done));
+      sayMarked(item, done);
+    } catch {
+      markFailed(item, done);
+    }
   }
   async function move(item: CalendarItem, start: Date) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
@@ -255,7 +273,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
             <MonthView compact from={from} to={to} month={anchor.slice(0, 7)} today={today} selected={anchor} byDate={byDate} tz={tz} onOpen={open} onDay={(d) => go('month', d, true)} />
             {start}
             <DueSoon variant="home" />
-            <Agenda className="agenda" days={agendaDays} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={complete} onDay={(d) => go('day', d)} />
+            <Agenda className="agenda" days={agendaDays} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={swipeDone} onDay={(d) => go('day', d)} />
           </>
         )
       ) : hourGrid ? (
@@ -277,7 +295,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
-          onToggle={complete}
+          onToggle={swipeDone}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
           relative={view !== 'week' || !wide}
           headings={view !== 'day'}

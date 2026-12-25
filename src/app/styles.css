@@ -875,12 +875,33 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-item.done .agenda-open { color: var(--ink-soft); }
 .agenda-item.done .meta { color: var(--ink-faint); }
 .agenda-item.done .edge, .item-head.done .edge { background: var(--graphite); }
-/* Swipe right to mark done: the row slides off a pencil-yellow strip that turns solid once it will count; on
-   release the title's strike-through draws in, the same as Mark done. */
-.agenda-item.swiping { overflow: hidden; background: var(--accent-soft); }
-.agenda-item.swiping.armed { background: var(--accent); }
-.agenda-item.swiping > * { transform: translateX(var(--dx, 0)); }
-.agenda-item.swiping > :not(.edge) { background: var(--paper); }
+.agenda-item.swiping { z-index: 1; }
+.agenda-item .edge { transition: background-color var(--dur-fast) var(--ease); }
+.agenda-item .agenda-open, .agenda-item .meta { transition: color var(--dur-fast) var(--ease); }
+.agenda-item.swiping:not(.lifting) .ink {
+  --drawn-side: var(--graphite); --bare-side: transparent;
+  background: linear-gradient(90deg, var(--drawn-side) var(--drawn), var(--bare-side) 0) no-repeat 0 58% / 100% 2px;
+}
+.agenda-item.swiping.undoing:not(.lifting) .ink { --drawn-side: transparent; --bare-side: var(--graphite); }
+.swipe-tool { position: absolute; left: 0; top: 0; transform: translate(var(--tip)); pointer-events: none; }
+.swipe-pencil, .swipe-eraser { position: absolute; animation: tool-down var(--dur-fast) var(--ease) both; }
+.swipe-pencil { left: -12px; top: -42px; clip-path: polygon(0 0, 100% 0, 100% 62%, 46% 62%, 36% 82%, 30% 98%, 20% 98%, 14% 78%, 0 62%); }
+.swipe-eraser { left: -3.4px; top: -16.3px; width: 34px; }
+.swipe-eraser svg { display: block; overflow: visible; }
+.lifting .swipe-pencil, .lifting .swipe-eraser { animation: tool-lift 160ms ease-out forwards; }
+@keyframes tool-down { from { transform: translate(5px, -9px); opacity: 0; } }
+@keyframes tool-lift { to { transform: translate(9px, -14px); opacity: 0; } }
+.swipe-word {
+  position: absolute; left: 14px; top: 34px; padding: 1px 7px;
+  border: 1.5px dashed var(--ink-faint); border-radius: 7px; background: var(--paper); color: var(--ink-soft);
+  font-size: var(--text-xs); font-weight: 700; line-height: 1.3; white-space: nowrap; pointer-events: none;
+  transform: rotate(-2deg); animation: fade var(--dur-fast) var(--ease) both;
+}
+.swiping.armed .swipe-word, .swiping.lifting .swipe-word { border: 1.5px solid var(--outline); background: var(--accent); color: var(--on-accent); font-weight: 800; }
+.swiping.armed .swipe-word { animation: word-pop 200ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+.swiping.lifting .swipe-word { animation: word-off 160ms ease-in forwards; }
+@keyframes word-pop { from { transform: rotate(-2deg) scale(0.86); } }
+@keyframes word-off { to { opacity: 0; } }
 .agenda-time { flex: none; width: 64px; color: var(--ink); font-size: var(--text-sm); font-weight: 700; padding-top: 2px; }
 .agenda-empty { display: none; }
 /* Day view has no visible day heading to say it, so the empty line shows. */

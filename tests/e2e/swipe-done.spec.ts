@@ -1,0 +1,156 @@
+import { expect, test, type Page } from '@playwright/test';
+import { addDays, todayIn, zonedToUtc } from '../../shared/time';
+import { CS_ID, DEV_USER_ID, item, phone, proofShot, service, signIn } from './helpers';
+
+const NY = 'America/New_York';
+const SHORT = 'E2E swipe reading';
+const LONG = 'E2E swipe write-up: read chapters four to six and write the two-page response';
+const clean = () => service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', 'E2E swipe%');
+const isDone = async (title: string) => (await service.from('coursework').select('is_completed').eq('user_id', DEV_USER_ID).eq('title', title).single()).data!.is_completed;
+
+test.beforeEach(async ({ page }) => {
+  test.skip(!phone(page), 'Swiping is for the phone lists.');
+  await clean();
+  const due_at = zonedToUtc(addDays(todayIn(NY), 1), '23:59', NY).toISOString();
+  await service.from('coursework').insert([SHORT, LONG].map((title) => ({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment' as const, title, due_at, source: 'manual' as const })));
+  await signIn(page);
+  await page.goto(`/?view=day&date=${addDays(todayIn(NY), 1)}`);
+  await expect(item(page, SHORT)).toBeVisible();
+});
+test.afterEach(async () => {
+  await clean();
+  await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+});
+
+async function finger(page: Page, title: string) {
+  await item(page, title).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const list = page.locator('[data-settle]').last();
+  await list.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
+  const box = (await item(page, title).boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const y = box.y + 24;
+  let at = 0.15;
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', share?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: share === undefined ? [] : [{ x: box.x + box.width * share, y }] });
+  await send('touchStart', at);
+  return {
+    async to(share: number) {
+      const from = at;
+      for (let i = 1; i <= 12; i++) {
+        await send('touchMove', from + ((share - from) * i) / 12);
+        await page.waitForTimeout(16);
+      }
+      at = share;
+    },
+    lift: () => send('touchEnd'),
+    interrupt: () => send('touchCancel'),
+  };
+}
+
+test('swipe to done: holding far enough shows it done, backing off takes that back, and nothing saves until you let go', async ({ page }) => {
+  const row = item(page, SHORT);
+  const touch = await finger(page, SHORT);
+  await touch.to(0.3);
+  await expect(row).not.toHaveClass(/armed/);
+  await proofShot(page, 'swipe-1-started');
+  await touch.to(0.7);
+  await expect(row).toHaveClass(/armed/);
+  await proofShot(page, 'swipe-2-far-enough');
+  await touch.to(0.25);
+  await expect(row).not.toHaveClass(/armed/);
+  await touch.lift();
+  await expect(row).not.toHaveClass(/swiping/);
+  await expect(row).not.toHaveClass(/done/);
+  expect(await isDone(SHORT)).toBe(false);
+});
+
+test('swipe to done: it is done as soon as you let go, before the server answers, and a second swipe undoes it', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route('**/rest/v1/coursework?id=*', async (r) => {
+    if (r.request().method() === 'PATCH') await held;
+    await r.continue();
+  });
+  for (const title of [SHORT, LONG]) {
+    const touch = await finger(page, title);
+    await touch.to(0.7);
+    if (title === LONG) await proofShot(page, 'swipe-3-long-title');
+    await touch.lift();
+    await expect(item(page, title)).toHaveClass(/done/, { timeout: 1000 });
+    await expect(item(page, title)).not.toHaveClass(/striking/);
+  }
+  expect(await isDone(SHORT)).toBe(false);
+  answer();
+  await expect.poll(() => isDone(SHORT)).toBe(true);
+  await expect.poll(() => isDone(LONG)).toBe(true);
+  await page.waitForTimeout(600);
+  await proofShot(page, 'swipe-4-done');
+  await expect(item(page, SHORT)).toHaveClass(/done/);
+  const rows = page.locator('.agenda-item', { hasText: 'E2E swipe' });
+  await expect(rows.first()).toContainText(SHORT);
+
+  const back = await finger(page, SHORT);
+  await back.to(0.4);
+  await proofShot(page, 'swipe-5-undoing');
+  await back.to(0.7);
+  await back.lift();
+  await expect(item(page, SHORT)).not.toHaveClass(/done/);
+  await expect.poll(() => isDone(SHORT)).toBe(false);
+  await expect(item(page, SHORT)).not.toHaveClass(/swiping|done/);
+});
+
+test('swipe to done: a swipe the system interrupts, or one that can’t be saved, leaves the item not done', async ({ page }) => {
+  const interrupted = await finger(page, SHORT);
+  await interrupted.to(0.7);
+  await interrupted.interrupt();
+  await expect(item(page, SHORT)).not.toHaveClass(/swiping|done/);
+  expect(await isDone(SHORT)).toBe(false);
+
+  await page.route('**/rest/v1/coursework?id=*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, json: { message: 'no' } }) : r.continue()));
+  const failed = await finger(page, SHORT);
+  await failed.to(0.7);
+  await failed.lift();
+  await expect(page.locator('.toast', { hasText: `Couldn’t mark ${SHORT} done` })).toBeVisible();
+  await expect(item(page, SHORT)).not.toHaveClass(/swiping|done/);
+});
+
+test('swipe to done works with reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const touch = await finger(page, SHORT);
+  await touch.to(0.7);
+  await expect(item(page, SHORT)).toHaveClass(/armed/);
+  await touch.lift();
+  await expect(item(page, SHORT)).toHaveClass(/done/);
+  await expect.poll(() => isDone(SHORT)).toBe(true);
+});
+
+test('swipe to done in the month view: Due soon lets go of it at the same moment, in the dark theme too', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route('**/rest/v1/coursework?id=*', async (r) => {
+    if (r.request().method() === 'PATCH') await held;
+    await r.continue();
+  });
+  await service.from('profiles').update({ theme: 'dark' }).eq('user_id', DEV_USER_ID);
+  await page.goto(`/?view=month&date=${addDays(todayIn(NY), 1)}`);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const due = page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: SHORT });
+  await expect(due).toBeVisible();
+  const touch = await finger(page, SHORT);
+  await touch.to(0.35);
+  await proofShot(page, 'swipe-dark-1-started');
+  await touch.to(0.7);
+  await proofShot(page, 'swipe-dark-2-far-enough');
+  await touch.lift();
+  await expect(due).toHaveCount(0, { timeout: 1000 });
+  await expect(item(page, SHORT)).toHaveClass(/done/);
+  answer();
+  await expect.poll(() => isDone(SHORT)).toBe(true);
+
+  const back = await finger(page, SHORT);
+  await back.to(0.35);
+  await proofShot(page, 'swipe-dark-3-undoing');
+  await back.to(0.7);
+  await back.lift();
+  await expect(due).toBeVisible();
+});
