@@ -183,3 +183,19 @@ test('the saved copy belongs to one user: sign-out clears it from the device', a
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   expect(await saved(page)).toEqual([]);
 });
+
+test('the Home Screen icons are served, but not saved on the device', async ({ page, request }) => {
+  await page.goto('/');
+  const manifest = await (await request.get((await page.locator('link[rel=manifest]').getAttribute('href'))!)).json();
+  const icons: string[] = [(await page.locator('link[rel=apple-touch-icon]').getAttribute('href'))!, ...manifest.icons.map((i: { src: string }) => i.src)];
+  expect(icons).toHaveLength(4);
+  for (const icon of icons) expect((await request.get(icon)).headers()['content-type']).toBe('image/png');
+
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const kept = await page.evaluate(async () => {
+    const requests = await Promise.all((await caches.keys()).map(async (name) => (await caches.open(name)).keys()));
+    return requests.flat().map((r) => new URL(r.url).pathname);
+  });
+  expect(kept).toEqual(expect.arrayContaining(['/index.html', '/favicon.ico']));
+  expect(kept.filter((path) => icons.includes(path))).toEqual([]);
+});
