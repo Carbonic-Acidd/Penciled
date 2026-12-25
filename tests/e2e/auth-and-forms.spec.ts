@@ -451,3 +451,36 @@ test('forms: a title or name of only spaces is refused', async ({ page }) => {
     await cleanTagged();
   }
 });
+
+test('color wheel: Enter in its fields uses the color and stays on the form', async ({ page }) => {
+  await cleanTagged();
+  try {
+    await signIn(page);
+    await page.goto('/events/new');
+    await page.getByLabel('Title', { exact: true }).fill(`${TAG} color`);
+    const picker = page.getByRole('group', { name: 'Color' });
+    const hex = page.getByLabel('Hex');
+    await picker.getByRole('button', { name: 'Choose a color' }).click();
+    await hex.fill('#22aa');
+    await hex.press('Enter');
+    await expect(hex).toBeVisible();
+    await hex.fill('#22aa55');
+    await hex.press('Enter');
+    await expect(hex).toHaveCount(0);
+    await expect(picker.getByRole('button', { name: 'Custom' })).toHaveAttribute('aria-pressed', 'true');
+
+    await picker.getByRole('button', { name: 'Custom' }).click();
+    await page.getByLabel('Brightness').press('Enter');
+    await expect(hex).toHaveCount(0);
+
+    await picker.getByRole('button', { name: 'Custom' }).click();
+    await page.getByLabel('Name to save this color as').fill(`${TAG} green`);
+    await page.getByLabel('Name to save this color as').press('Enter');
+    await expect(picker.getByRole('button', { name: `${TAG} green` })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/\/events\/new$/);
+    expect(await tagged('events', 'color')).toBe(0);
+    expect(await tagged('saved_colors', 'green')).toBe(1);
+  } finally {
+    await cleanTagged();
+  }
+});

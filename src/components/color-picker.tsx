@@ -84,8 +84,14 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
     set({ ...hsv, ...moves[e.key] });
   }
 
+  function onEnter(e: KeyboardEvent, act: () => void) {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    act();
+  }
+
   async function save() {
-    if (saving.current || !onSave) return;
+    if (saving.current || !onSave || !name.trim()) return;
     saving.current = true;
     setBusy(true);
     setError('');
@@ -126,7 +132,7 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
           <span className="chip color-preview-chip">How it looks on the calendar</span>
           <label className="color-hex">
             Hex
-            <input value={hexText} spellCheck={false} maxLength={7} onChange={(e) => {
+            <input value={hexText} spellCheck={false} maxLength={7} onKeyDown={(e) => onEnter(e, () => { if (cleanHex(hexText)) onUse(hex); })} onChange={(e) => {
               setHexText(e.target.value);
               const clean = cleanHex(e.target.value);
               if (clean) setHsv(hexToHsv(clean));
@@ -137,7 +143,7 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
       <label className="color-brightness">
         Brightness
         <input type="range" min={0} max={100} value={Math.round(hsv.v * 100)} style={{ '--full': hsvToHex({ ...hsv, v: 1 }) } as CSSProperties}
-          onChange={(e) => set({ ...hsv, v: Number(e.target.value) / 100 })} />
+          onKeyDown={(e) => onEnter(e, () => onUse(hex))} onChange={(e) => set({ ...hsv, v: Number(e.target.value) / 100 })} />
       </label>
       <div className="color-wheel-actions">
         <button type="button" className="btn primary small" onClick={() => onUse(hex)}>Use this color</button>
@@ -145,7 +151,7 @@ function ColorWheel({ initial, onUse, onCancel, onSave }: {
       </div>
       {onSave && (
         <div className="save-color">
-          <input aria-label="Name to save this color as" placeholder="Name it to save, e.g. Clubs" value={name} onChange={(e) => (setName(e.target.value), setError(''))} />
+          <input aria-label="Name to save this color as" placeholder="Name it to save, e.g. Clubs" value={name} onKeyDown={(e) => onEnter(e, () => void save())} onChange={(e) => (setName(e.target.value), setError(''))} />
           <button type="button" className="btn small" disabled={!name.trim() || busy} onClick={() => void save()}>Save and use</button>
         </div>
       )}
