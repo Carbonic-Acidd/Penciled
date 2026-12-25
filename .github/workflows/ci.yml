@@ -38,7 +38,7 @@ jobs:
         run: npm run test:e2e
 
       - name: Upload Playwright report
-        if: ${{ failure() }}
+        if: ${{ !cancelled() && (failure() || hashFiles('test-results/**/error-context.md') != '') }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
@@ -47,14 +47,14 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload screenshots and failure shots
-        if: ${{ failure() || (success() && github.event_name == 'pull_request') }}
+        if: ${{ !cancelled() && (failure() || github.event_name == 'pull_request' || hashFiles('test-results/**/error-context.md') != '') }}
         uses: actions/upload-artifact@v7
         with:
           name: screenshots
           path: |
             screenshots/
             test-results/
-          retention-days: ${{ job.status == 'failure' && 14 || 3 }}
+          retention-days: ${{ (job.status == 'failure' || hashFiles('test-results/**/error-context.md') != '') && 14 || 3 }}
           if-no-files-found: ignore
 
   save-setup:
@@ -79,6 +79,11 @@ jobs:
           path: ~/supabase-snapshot
           key: ${{ steps.keys.outputs.database }}
           lookup-only: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
 
       - name: Install dependencies and browser
         if: ${{ steps.modules.outputs.cache-hit != 'true' || steps.database.outputs.cache-hit != 'true' }}

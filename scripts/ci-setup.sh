@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 snapshot="$HOME/supabase-snapshot"
 restoring="${RUNNER_TEMP:?}/supabase-restore"
 docker_root=/var/lib/docker
-unused=$(grep -oP 'supabase start -x \K\S+' scripts/check.sh)
+unused=$(sed -n 's/.*supabase start -x \([^ ]*\).*/\1/p' scripts/check.sh)
+services=(auth db kong realtime rest storage)
 
 hash() { xargs sha256sum | sha256sum | cut -c1-16; }
 
@@ -27,12 +28,25 @@ unpack() {
 }
 
 all_healthy() {
-  local states
-  states=$(docker ps -a --format '{{.Status}}')
-  grep -q '(healthy)' <<<"$states" &&
-    ! grep -vq '^Up' <<<"$states" &&
-    ! grep -qE 'starting|unhealthy' <<<"$states" &&
-    curl -sf -o /dev/null http://127.0.0.1:54321/auth/v1/health
+  local states service
+  states=$(docker ps -a --format '{{.Names}} {{.Status}}')
+  for service in "${services[@]}"; do
+    grep -q "^supabase_${service}_penciled Up " <<<"$states" || return 1
+  done
+  ! grep -qE 'starting|unhealthy|Restarting|Exited' <<<"$states" &&
+    curl -sf -o /dev/null http://127.0.0.1:54321/auth/v1/health &&
+    curl -sf -o /dev/null http://127.0.0.1:54321/rest-admin/v1/ready
+}
+
+only_known_seed() {
+  node -e '
+    const { parseConfigFileTextToJson } = require("typescript");
+    const file = "supabase/config.jsonc";
+    const seed = parseConfigFileTextToJson(file, fs.readFileSync(file, "utf8")).config?.db?.seed;
+    if (seed?.enabled !== true || JSON.stringify(seed.sql_paths) !== JSON.stringify(["./seed.sql"])) {
+      console.error(`CI seeds its database from supabase/seed.sql only, but ${file} has ${JSON.stringify(seed)}. Change scripts/ci-setup.sh to match.`);
+      process.exit(1);
+    }'
 }
 
 use_snapshot() {
@@ -54,15 +68,15 @@ start_fresh() {
   npx supabase start -x "$unused"
 }
 
-case "$1" in
+case "${1:-}" in
   keys)
     image="${ImageOS:-linux}"
     docker=$(docker version -f '{{.Server.Version}}')
-    cli=$(jq -r '.packages["node_modules/supabase"].version' package-lock.json)
-    schema=$(find supabase scripts/{ci-setup,check}.sh -type f ! -path supabase/seed.sql | sort | hash)
-    modules=$(printf '%s\n' package.json package-lock.json .github/actions/setup/action.yml scripts/{ci-setup.sh,playwright.mjs} | hash)
+    cli=$(node -p 'require("./package-lock.json").packages["node_modules/supabase"].version')
+    schema=$(find supabase scripts/{ci-setup,check}.sh -type f ! -path supabase/seed.sql ! -path 'supabase/.*' | sort | hash)
+    modules=$(printf '%s\n' .node-version package.json package-lock.json .github/actions/setup/action.yml scripts/{ci-setup.sh,playwright.mjs} | hash)
     echo "database=supabase-$image-$docker-$cli-$schema" >> "$GITHUB_OUTPUT"
-    echo "modules=modules-$image-$modules" >> "$GITHUB_OUTPUT"
+    echo "modules=modules-$image-node$(cat .node-version)-$modules" >> "$GITHUB_OUTPUT"
     ;;
   modules)
     npm ci
@@ -77,6 +91,7 @@ case "$1" in
     echo $! > "$restoring.pid"
     ;;
   ready)
+    only_known_seed
     tail -s 0.1 --pid="$(cat "$restoring.pid")" -f /dev/null
     cat "$restoring.log"
     use_snapshot || start_fresh
@@ -86,6 +101,7 @@ case "$1" in
     fi
     ;;
   snapshot)
+    only_known_seed
     : > supabase/seed.sql
     start_docker_in_memory
     start_fresh
