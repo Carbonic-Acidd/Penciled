@@ -850,6 +850,7 @@ body:has(.modal-backdrop) .toasts { visibility: hidden; }
 /* Agenda (phone month below grid, week and day) */
 /* Ruled paper: rows sit on the page between hairlines, the class color as the edge. */
 .agenda { margin-top: 28px; }
+.agenda, .due-home { overflow-anchor: none; }
 /* Lists that close up smoothly after an erase (src/lib/settle.ts): their children's margins stay inside them, so
    their height is the space they take. */
 [data-settle] { display: flow-root; }
@@ -876,6 +877,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-item.done .meta { color: var(--ink-faint); }
 .agenda-item.done .edge, .item-head.done .edge { background: var(--graphite); }
 .agenda-item.swiping { z-index: 1; }
+.page:has(.agenda-item.swiping) { overflow-x: clip; overflow-clip-margin: 16px; }
 .agenda-item .edge { transition: background-color var(--dur-fast) var(--ease); }
 .agenda-item .agenda-open, .agenda-item .meta { transition: color var(--dur-fast) var(--ease); }
 .agenda-item.swiping:not(.lifting) .ink {

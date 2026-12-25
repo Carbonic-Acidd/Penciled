@@ -181,6 +181,7 @@ export function revalidate(key: string): Promise<void> {
       }
     } finally {
       if (e.inflight?.gen === gen) e.inflight = undefined;
+      tellCaughtUp();
     }
   })();
   e.inflight = { gen, promise };
@@ -196,15 +197,16 @@ export function invalidateAll(): void {
   for (const key of fetchers.keys()) void revalidate(key);
 }
 
-export async function caughtUp(): Promise<void> {
-  await Promise.all([...fetchers.keys()].map(async (key) => {
-    let gen;
-    do {
-      gen = entries.get(key)?.gen;
-      await entries.get(key)?.inflight?.promise;
-    } while (entries.get(key)?.gen !== gen);
-  }));
+const waiting = new Set<() => void>();
+function tellCaughtUp() {
+  if ([...fetchers.keys()].some((key) => entry(key).stale)) return;
+  for (const resolve of waiting) resolve();
+  waiting.clear();
 }
+export const caughtUp = () => new Promise<void>((resolve) => {
+  waiting.add(resolve);
+  tellCaughtUp();
+});
 
 /** Puts a key on screen: draws from the cache and fetches if stale. Returns the matching "off screen". */
 export function watch(key: string, fetch: () => Promise<unknown>, { keep }: { keep?: number } = {}): () => void {

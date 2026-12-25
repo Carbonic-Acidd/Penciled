@@ -15,7 +15,7 @@ import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { moveItem, setCompleted } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
-import { markDone, useDoneMarks } from './done-marks';
+import { markDone, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
@@ -90,17 +90,15 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   // An erased quick add leaves at once, before its delete is back from the server.
   const gone = useHiddenItems();
   const marks = useDoneMarks();
-  const items = useMemo(
-    () => (data ? buildItems(data, from, to, tz, hidden) : [])
+  const everything = useMemo(
+    () => (data ? buildItems(data, from, to, tz) : [])
       .filter((i) => !gone.has(i.itemId))
-      .map((i) => ({ ...i, isCompleted: marks.get(i.key) ?? i.isCompleted })),
-    [data, from, to, tz, hidden, gone, marks],
+      .map((i) => ({ ...i, isCompleted: marks.get(i.key)?.done ?? i.isCompleted })),
+    [data, from, to, tz, gone, marks],
   );
+  const items = useMemo(() => everything.filter((i) => !hidden.includes(i.type)), [everything, hidden]);
   const byDate = useMemo(() => groupByDate(items, from, to, tz), [items, from, to, tz]);
-  const selected = useMemo(
-    () => (data && selectedKey ? buildItems(data, from, to, tz).find((i) => i.key === selectedKey && !gone.has(i.itemId)) : undefined),
-    [data, from, to, tz, selectedKey, gone],
-  );
+  const selected = everything.find((i) => i.key === selectedKey);
 
   const go = (v: View, d: string, replace = false) => navigate(`/?view=${v}&date=${d}`, replace);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -161,7 +159,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   async function complete(item: CalendarItem, done: boolean) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
-      await setCompleted(item, done);
+      await saveInOrder(item.key, () => setCompleted(item, done));
     } catch {
       return markFailed(item, done);
     }

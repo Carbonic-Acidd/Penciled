@@ -11,7 +11,7 @@ const STRIKE_HEIGHT = 0.58;
 
 type Line = { x: number; y: number; width: number };
 type Swipe = { undoing: boolean; armed: boolean; lifting: boolean };
-type Touch = { x: number; y: number; mode: 'unknown' | 'swipe' | 'scroll'; lines: Line[]; share: number };
+type Touch = { x: number; y: number; mode: 'unknown' | 'swipe' | 'scroll'; undoing: boolean; lines: Line[]; share: number };
 
 export function tipAt(lines: Line[], share: number): { x: number; y: number } {
   let left = share * lines.reduce((sum, l) => sum + l.width, 0);
@@ -33,18 +33,27 @@ export function SwipeRow({ className, style, itemId, done, onSwipe, children }: 
   style: CSSProperties;
   itemId: string;
   done: boolean;
-  onSwipe: () => void;
+  onSwipe: (done: boolean) => void;
   children: ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const touch = useRef<Touch | null>(null);
   const frame = useRef(0);
+  const lift = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latestDone = useRef(done);
   const [swipe, setSwipe] = useState<Swipe | null>(null);
   useLayoutEffect(() => {
     latestDone.current = done;
   }, [done]);
-  useLayoutEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const settleNow = () => {
+    cancelAnimationFrame(frame.current);
+    clearTimeout(lift.current);
+    setSwipe(null);
+  };
+  useLayoutEffect(() => () => {
+    cancelAnimationFrame(frame.current);
+    clearTimeout(lift.current);
+  }, []);
 
   const draw = (t: Touch, share: number) => {
     t.share = share;
@@ -66,8 +75,9 @@ export function SwipeRow({ className, style, itemId, done, onSwipe, children }: 
   };
 
   const onTouchStart = (e: TouchEvent) => {
-    if (e.touches.length > 1 || swipe) return;
-    touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'unknown', lines: [], share: 0 };
+    if (e.touches.length > 1) return;
+    settleNow();
+    touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'unknown', undoing: done, lines: [], share: 0 };
   };
   const onTouchMove = (e: TouchEvent) => {
     const t = touch.current;
@@ -77,6 +87,7 @@ export function SwipeRow({ className, style, itemId, done, onSwipe, children }: 
     if (t.mode === 'unknown' && Math.max(Math.abs(x), Math.abs(y)) > SLOP) {
       t.mode = Math.abs(x) > Math.abs(y) && x > 0 ? 'swipe' : 'scroll';
       if (t.mode === 'swipe') {
+        t.undoing = done;
         t.lines = titleLines(row.current!);
         setSwipe({ undoing: done, armed: false, lifting: false });
       }
@@ -92,11 +103,10 @@ export function SwipeRow({ className, style, itemId, done, onSwipe, children }: 
     if (t?.mode !== 'swipe') return;
     e.stopPropagation();
     if (!letGo || t.share < 1) return retreat(t);
-    const before = latestDone.current;
-    onSwipe();
-    if (latestDone.current === before) return retreat(t);
+    if (latestDone.current === t.undoing) onSwipe(!t.undoing);
+    if (latestDone.current === t.undoing) return retreat(t);
     setSwipe((s) => s && { ...s, armed: false, lifting: true });
-    setTimeout(() => setSwipe(null), LIFT_MS);
+    lift.current = setTimeout(() => setSwipe(null), LIFT_MS);
   };
 
   const looksDone = swipe?.armed ? !swipe.undoing : done;

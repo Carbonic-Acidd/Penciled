@@ -4,35 +4,42 @@ import { caughtUp } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { settle } from '../../lib/settle';
 
-let marks: ReadonlyMap<string, boolean> = new Map();
+type Mark = { done: boolean };
+
+let marks: ReadonlyMap<string, Mark> = new Map();
 const listeners = new Set<() => void>();
 const lastSave = new Map<string, Promise<void>>();
 
 export const doneMarks = () => marks;
 
-export function useDoneMarks(): ReadonlyMap<string, boolean> {
+export function useDoneMarks(): ReadonlyMap<string, Mark> {
   return useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), doneMarks);
 }
 
-function setMark(key: string, done: boolean | null): void {
+function setMark(key: string, mark: Mark | null): void {
   const next = new Map(marks);
-  if (done === null) next.delete(key);
-  else next.set(key, done);
+  if (mark) next.set(key, mark);
+  else next.delete(key);
   marks = next;
-  flushSync(() => listeners.forEach((l) => l()));
+  settle(() => flushSync(() => listeners.forEach((l) => l())), document.querySelector<HTMLElement>('.agenda'));
+}
+
+export function saveInOrder(key: string, save: () => Promise<void>): Promise<void> {
+  const saving = (lastSave.get(key) ?? Promise.resolve()).catch(() => {}).then(save);
+  lastSave.set(key, saving);
+  const forget = () => void (lastSave.get(key) === saving && lastSave.delete(key));
+  saving.then(forget, forget);
+  return saving;
 }
 
 export async function markDone(key: string, done: boolean, save: () => Promise<void>): Promise<void> {
-  const saving = (lastSave.get(key) ?? Promise.resolve()).catch(() => {}).then(save);
-  lastSave.set(key, saving);
+  const mark = { done };
   const unmark = () => {
-    if (lastSave.get(key) !== saving) return;
-    lastSave.delete(key);
-    settle(() => setMark(key, null));
+    if (marks.get(key) === mark) setMark(key, null);
   };
-  settle(() => setMark(key, done));
+  setMark(key, mark);
   try {
-    await saving;
+    await saveInOrder(key, save);
   } catch (e) {
     unmark();
     throw e;

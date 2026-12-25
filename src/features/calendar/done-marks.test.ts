@@ -16,6 +16,7 @@ let fetches: ReturnType<typeof deferred>[];
 
 beforeEach(async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  vi.stubGlobal('document', { querySelector: () => null });
   vi.stubGlobal('window', Object.assign(new EventTarget(), { matchMedia }));
   window.addEventListener('penciled:data-changed', invalidateAll);
   setCacheStorage({ all: async () => [], put: async () => {}, remove: async () => {}, clear: async () => {} });
@@ -44,7 +45,7 @@ describe('markDone', () => {
   it('shows at once and stays until the refetched data has it, even when another change restarts that refetch', async () => {
     const save = deferred();
     const marking = markDone('coursework:1', true, () => save.promise);
-    expect(doneMarks().get('coursework:1')).toBe(true);
+    expect(doneMarks().get('coursework:1')?.done).toBe(true);
 
     onServer.push('coursework:1');
     save.resolve();
@@ -54,10 +55,21 @@ describe('markDone', () => {
     fetches.shift()!.resolve();
     await tick();
     expect(read('calendar:tz:a:b').data).toBeUndefined();
-    expect(doneMarks().get('coursework:1')).toBe(true);
+    expect(doneMarks().get('coursework:1')?.done).toBe(true);
 
     await settleFetches();
     expect(read('calendar:tz:a:b').data).toEqual(['coursework:1']);
+    expect(doneMarks().has('coursework:1')).toBe(false);
+  });
+
+  it('stays when the save worked but the refetch after it failed, until one succeeds', async () => {
+    await settleFetches();
+    await markDone('coursework:1', true, async () => void onServer.push('coursework:1'));
+    fetches.shift()!.reject(new Error('503'));
+    await tick();
+    expect(doneMarks().get('coursework:1')?.done).toBe(true);
+    invalidateAll();
+    await settleFetches();
     expect(doneMarks().has('coursework:1')).toBe(false);
   });
 
@@ -74,14 +86,14 @@ describe('markDone', () => {
     const saved: boolean[] = [];
     const done = markDone('class:1', true, () => first.promise.then(() => void saved.push(true)));
     const undone = markDone('class:1', false, async () => void saved.push(false));
-    expect(doneMarks().get('class:1')).toBe(false);
+    expect(doneMarks().get('class:1')?.done).toBe(false);
     await tick();
     expect(saved).toEqual([]);
     first.resolve();
     await Promise.all([done, undone]);
     expect(saved).toEqual([true, false]);
     await tick();
-    expect(doneMarks().get('class:1')).toBe(false);
+    expect(doneMarks().get('class:1')?.done).toBe(false);
     await settleFetches();
     await settleFetches();
     expect(doneMarks().has('class:1')).toBe(false);

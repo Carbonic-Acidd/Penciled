@@ -49,7 +49,7 @@ export function Agenda(props: {
               )}
             </h2>
             {items.map((i) => (
-              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} done={i.isCompleted} onSwipe={() => onToggle(i, !i.isCompleted)}>
+              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} done={i.isCompleted} onSwipe={(done) => onToggle(i, done)}>
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
                   {/* The part of an overnight item after midnight starts at 12am; a span of days is all day. */}

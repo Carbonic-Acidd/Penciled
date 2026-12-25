@@ -1,4 +1,4 @@
-import { useCallback, type CSSProperties } from 'react';
+import { useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { useCached } from '../../lib/cache';
@@ -42,7 +42,16 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const marks = useDoneMarks();
   const from = tz && zonedToUtc(addDays(today!, -OVERDUE_DAYS), '00:00', tz).toISOString();
   const until = tz && zonedToUtc(addDays(today!, AHEAD_DAYS + 1), '00:00', tz).toISOString();
-  const items = loaded && loaded.filter((i) => !gone.has(i.id) && !marks.get(`coursework:${i.id}`) && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
+  const items = loaded && loaded.filter((i) => !gone.has(i.id) && !marks.get(`coursework:${i.id}`)?.done && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
+
+  const section = useRef<HTMLElement>(null);
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    if (!section.current) return;
+    const grew = section.current.offsetHeight - height.current;
+    if (grew > 0 && height.current && [...marks.values()].some((m) => !m.done)) window.scrollBy({ top: grew, behavior: 'instant' });
+    height.current = section.current.offsetHeight;
+  });
 
   if (!tz || !today || !items) return null;
   const now = new Date();
@@ -54,7 +63,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const overdue = items.filter((i) => new Date(i.due_at) < now).length;
 
   return (
-    <section className={`due due-${variant}`} aria-label="Due soon" data-settle>
+    <section ref={section} className={`due due-${variant}`} aria-label="Due soon" data-settle>
       <h2 className="due-title">
         Due soon
         {overdue > 0 && <span className="due-overdue">{overdue} overdue</span>}
