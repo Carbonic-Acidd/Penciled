@@ -1,0 +1,50 @@
+name: Bench
+on:
+  push:
+    branches: [chore/checks-faster-runs]
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        spinners: [0, 4, 12, 30]
+    env:
+      REQUIRE_SUPABASE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: bash scripts/check.sh
+      - run: |
+          git worktree add --detach ../base origin/main
+          cp .env ../base/.env
+          cd ../base && npm ci
+      - name: load
+        run: |
+          cat > /tmp/sum.cjs <<'J'
+          const r = JSON.parse(require('fs').readFileSync('/tmp/r.json'));
+          const all = r.testResults.flatMap((f) => f.assertionResults.map((a) => ({ n: a.title, d: a.duration || 0, s: a.status, f: f.name.split('/').pop() })));
+          const integ = all.filter((a) => r.testResults.some((f) => f.name.includes('/integration/') && f.name.endsWith(a.f))).sort((a, b) => b.d - a.d);
+          const pdf = all.find((a) => a.n.includes('PDFs up to 10 MB'));
+          console.log(`BENCH ${process.argv[2]} ms=${process.argv[3]} tests=${all.length} failed=${all.filter((a) => a.s === 'failed').length} over2s=${integ.filter((a) => a.d > 2000).length} pdf=${Math.round(pdf.d)} slowest=${integ.slice(0, 3).map((a) => Math.round(a.d)).join('/')}`);
+          for (const a of all.filter((a) => a.s === 'failed')) console.log('FAILED', process.argv[2], a.f, a.n, Math.round(a.d));
+          J
+          for i in $(seq ${{ matrix.spinners }}); do node -e 'for(;;);' & done
+          sleep 20; uptime
+          t() { local l=$1; shift; local s=$(date +%s%N); "$@" --reporter=json --outputFile=/tmp/r.json > /tmp/out.log 2>&1; node /tmp/sum.cjs "$l" $(( ($(date +%s%N)-s)/1000000 )); }
+          for i in 1 2 3 4; do
+            cd ../base; t main npx vitest run
+            cd "$GITHUB_WORKSPACE"
+            for w in 1 2 3 4; do t mine-w$w npx vitest run --maxWorkers=$w; done
+          done
+          uptime
+          kill $(jobs -p) || true
