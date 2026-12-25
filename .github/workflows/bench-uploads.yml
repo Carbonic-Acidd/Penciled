@@ -1,0 +1,41 @@
+name: Bench uploads
+on:
+  push:
+    branches: [chore/ci-faster-setup]
+permissions:
+  contents: read
+jobs:
+  uploads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { case: [clean, flaky-page, flaky-no-page] } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: |
+          cat > tests/e2e/probe.spec.ts <<'T'
+          import { expect, test } from '@playwright/test';
+          test('probe page', async ({ page }, info) => { await page.goto('/'); expect(info.retry).toBe(process.env.CASE === 'flaky-page' ? 1 : 0); });
+          test('probe plain', async ({}, info) => { expect(info.retry).toBe(process.env.CASE === 'flaky-no-page' ? 1 : 0); });
+          T
+          npm run test:e2e -- --project=mobile -g probe
+        env: { CASE: "${{ matrix.case }}" }
+      - name: Upload Playwright report
+        if: ${{ !cancelled() && (failure() || hashFiles('test-results/**/error-context.md') != '') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.case }}
+          path: playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload screenshots and failure shots
+        if: ${{ !cancelled() && (failure() || github.event_name == 'pull_request' || hashFiles('test-results/**/error-context.md') != '') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-${{ matrix.case }}
+          path: |
+            screenshots/
+            test-results/
+          retention-days: ${{ (job.status == 'failure' || hashFiles('test-results/**/error-context.md') != '') && 14 || 3 }}
+          if-no-files-found: ignore
