@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addDays, dateRange, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { buildIcs, escapeText, foldLine, type IcsInput } from './build-ics.js';
 
 const NY = 'America/New_York';
@@ -29,7 +30,7 @@ describe('buildIcs: classes', () => {
     expect(ev).toContain('LOCATION:Richards 300');
     expect(ev).toContain('DTSTART;TZID=America/New_York:20260112T140000');
     expect(ev).toContain('DURATION:PT65M');
-    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260425T040000Z'); // end of Apr 24 in EDT
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260425T035959Z');
     expect(ev).not.toContain('EXDATE');
   });
 
@@ -65,7 +66,7 @@ describe('buildIcs: events and coursework', () => {
   it('weekly events keep their local time across the November DST change', () => {
     const [e] = events(buildIcs({ ...base, classes: [], events: [ev], completions: [{ class_id: null, event_id: 'e1', occurrence_date: '2026-11-05' }] }));
     expect(e).toContain('DTSTART;TZID=America/New_York:20261029T190000'); // 7pm EDT
-    expect(e).toContain('RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261120T050000Z'); // end of Nov 19 in EST
+    expect(e).toContain('RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261120T045959Z');
     expect(e).toContain('EXDATE;TZID=America/New_York:20261105T190000'); // still 7pm, now EST
     expect(e).toContain('SUMMARY:Club\\; meeting\\, weekly');
     expect(e).toContain('DESCRIPTION:Line 1\\nLine 2');
@@ -152,14 +153,14 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
     const ev = one({ classes: [cls('2027-01-11', '2027-04-23', [1, 5], '14:00:00', '15:05:00')], completions: [done('2027-03-12', '14:00:00'), done('2027-03-15', '14:00:00')] });
     expect(ev).toContain('DTSTART;TZID=America/New_York:20270111T140000');
     expect(ev).toContain('DURATION:PT65M');
-    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,FR;UNTIL=20270424T040000Z');
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,FR;UNTIL=20270424T035959Z');
     expect(ev).toContain('EXDATE;TZID=America/New_York:20270312T140000,20270315T140000');
   });
 
   it('a 2pm class is 2pm wall time with a TZID on both sides of 2027-11-07', () => {
     const ev = one({ classes: [cls('2027-09-08', '2027-12-10', [1, 5], '14:00:00', '15:05:00')], completions: [done('2027-11-05', '14:00:00'), done('2027-11-08', '14:00:00')] });
     expect(ev).toContain('DTSTART;TZID=America/New_York:20270910T140000');
-    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,FR;UNTIL=20271211T050000Z');
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,FR;UNTIL=20271211T045959Z');
     expect(ev).toContain('EXDATE;TZID=America/New_York:20271105T140000,20271108T140000');
   });
 
@@ -172,8 +173,23 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
     const midnight = { id: 'e1', title: 'Midnight', starts_at: '2027-03-07T05:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [0], repeat_until: '2027-03-28', location: null, notes: null, link: null, is_completed: false };
     const ev = one({ classes: [], events: [midnight], completions: [{ class_id: null, event_id: 'e1', occurrence_date: '2027-03-14' }, { class_id: null, event_id: 'e1', occurrence_date: '2027-03-21' }] });
     expect(ev).toContain('DTSTART;TZID=America/New_York:20270307T000000');
-    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=SU;UNTIL=20270329T040000Z');
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=SU;UNTIL=20270329T035959Z');
     expect(ev).toContain('EXDATE;TZID=America/New_York:20270314T000000,20270321T000000');
+  });
+
+  it('a weekly event and a class that start at midnight stop on their end date', () => {
+    const meetings = (ev: string) => {
+      const [, start] = ev.match(/DTSTART;TZID=America\/New_York:(\d{8})T000000/)!;
+      const [, days, until] = ev.match(/BYDAY=([A-Z,]+);UNTIL=(\w+)/)!;
+      const iso = until.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z');
+      const first = start.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
+      return dateRange(first, addDays(first, 60)).filter((d) =>
+        days.split(',').includes(['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][weekdayOf(d)]) && zonedToUtc(d, '00:00', NY).getTime() <= Date.parse(iso));
+    };
+    const event = { id: 'e1', title: 'Break', starts_at: '2027-03-08T05:00:00Z', duration_minutes: 1440, repeat: 'weekly', weekdays: [1, 2, 3, 4, 5], repeat_until: '2027-03-17', location: null, notes: null, link: null, is_completed: false };
+    const days = ['2027-03-08', '2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12', '2027-03-15', '2027-03-16', '2027-03-17'];
+    expect(meetings(one({ classes: [], events: [event] }))).toEqual(days);
+    expect(meetings(one({ classes: [cls('2027-03-08', '2027-03-17', [1, 2, 3, 4, 5], '00:00:00', '01:00:00')] }))).toEqual(days);
   });
 
   it('a one-off event at local midnight is its UTC instant', () => {
