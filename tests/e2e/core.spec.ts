@@ -77,6 +77,22 @@ test('turning the calendar: the new period comes in from the way you went, and s
   expect(await turns()).toHaveLength(6);
 });
 
+test('laptop: the calendar fills the window without scrolling, and scrolls only when it can’t fit', async ({ page }) => {
+  test.skip(phone(page), 'the phone calendar is a list that scrolls');
+  const scrolls = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  await signIn(page);
+  for (const [view, date, grid] of [['month', '2030-03-01', '.month'], ['month', '2030-02-01', '.month'], ['week', '2030-03-04', '.hg'], ['day', '2030-03-04', '.hg']]) {
+    await page.goto(`/?view=${view}&date=${date}`);
+    await expect(page.locator(`.page:not(.sketching):not(.inking) > ${grid}`)).toBeVisible();
+    expect(await scrolls(), `${view} ${date}`).toBe(0);
+    const bottom = await page.locator(grid).evaluate((el) => innerHeight - el.getBoundingClientRect().bottom);
+    expect(bottom, `${view} ${date} reaches the bottom`).toBeLessThan(48);
+  }
+  await proofShot(page, 'day-fits');
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await expect.poll(scrolls).toBeGreaterThan(0);
+});
+
 test('a tab seen before draws at once from the cache, with no loading squiggle', async ({ page }) => {
   await signIn(page);
   await page.getByRole('link', { name: 'Classes' }).first().click();
