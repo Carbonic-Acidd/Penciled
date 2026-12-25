@@ -3,9 +3,6 @@ import type { Session } from '@supabase/supabase-js';
 import { isOnline } from '../../lib/online';
 import { SESSION_KEY, supabase } from '../../lib/supabase';
 
-/** How long to wait on a slow sign-in check (a token refresh on a bad connection) before opening from the saved session. */
-const PATIENCE_MS = 3000;
-
 /**
  * The session saved on this device, as supabase-js stored it. Offline with an expired access token, getSession()
  * retries the refresh for about 30s and then answers null although the session is still saved; the app opens from
@@ -25,16 +22,11 @@ const orSaved = (s: Session | null, signedOut = false) => s ?? (!signedOut && !i
 
 /** undefined while loading, null when signed out. */
 export function useSession(): Session | null | undefined {
-  const [session, setSession] = useState<Session | null | undefined>(() => (isOnline() ? undefined : savedSession() ?? undefined));
+  const [session, setSession] = useState<Session | null | undefined>(() => savedSession() ?? undefined);
   useEffect(() => {
-    let answered = false;
-    const slow = setTimeout(() => !answered && setSession((s) => (s === undefined ? savedSession() ?? undefined : s)), PATIENCE_MS);
-    supabase.auth.getSession().then(({ data }) => {
-      answered = true;
-      setSession(orSaved(data.session));
-    });
+    supabase.auth.getSession().then(({ data }) => setSession(orSaved(data.session)));
     const { data } = supabase.auth.onAuthStateChange((event, s) => setSession(orSaved(s, event === 'SIGNED_OUT')));
-    return () => (clearTimeout(slow), data.subscription.unsubscribe());
+    return () => data.subscription.unsubscribe();
   }, []);
   return session;
 }

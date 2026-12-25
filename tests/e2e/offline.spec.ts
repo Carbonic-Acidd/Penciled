@@ -76,6 +76,42 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
 test.describe('without the service worker, so the route sees the request', () => {
   test.use({ serviceWorkers: 'block' });
 
+  const expire = (page: Page, change: object = {}) => page.evaluate((c) => {
+    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!;
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), expires_at: 1, ...c }));
+  }, change);
+  const RENEWAL = '**/auth/v1/token?grant_type=refresh_token';
+
+  test('the saved calendar opens while an expired session is still being renewed', async ({ page }) => {
+    await signIn(page);
+    await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);
+    await expire(page);
+    let renew = () => {};
+    const held = new Promise<void>((resolve) => (renew = resolve));
+    await page.route(RENEWAL, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const asked = page.waitForRequest(RENEWAL);
+    await page.reload({ waitUntil: 'commit' });
+    await asked;
+    await expect(page.locator('.month .bar').first()).toBeVisible({ timeout: 2000 });
+
+    const renewed = page.waitForResponse(RENEWAL);
+    renew();
+    expect((await renewed).status()).toBe(200);
+    await expect(page.locator('.month .bar').first()).toBeVisible();
+  });
+
+  test('a session ended somewhere else goes back to sign in and clears the saved copy', async ({ page }) => {
+    await signIn(page);
+    await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);
+    await expire(page, { refresh_token: 'gone' });
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect.poll(() => saved(page)).toEqual([]);
+  });
+
   test('a quick add whose answer was lost on the way goes in once when it is sent again', async ({ page, context }) => {
     await signIn(page);
     await page.route('**/api/quick-add', async (route) => {
