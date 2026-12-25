@@ -22,15 +22,25 @@ export function SyllabusUpload({ classId, current, onUploaded }: { classId: stri
     setMessage('Uploading…');
     try {
       const { data } = await supabase.auth.getUser();
-      const path = `${data.user!.id}/${classId}/${file.name.replace(/[^\w.-]+/g, '_')}`;
-      const up = await supabase.storage.from('syllabi').upload(path, file, { upsert: true, contentType: 'application/pdf' });
+      const folder = `${data.user!.id}/${classId}`;
+      const name = file.name.replace(/[^\w.-]+/g, '_');
+      const path = current === `${folder}/${name}` ? `${folder}/${Date.now()}/${name}` : `${folder}/${name}`;
+      const files = supabase.storage.from('syllabi');
+      const attach = async () => {
+        const saved = await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
+        if (saved.error) throw saved.error;
+        if (current) await files.remove([current]);
+        onUploaded();
+      };
+      const up = await files.upload(path, file, { upsert: true, contentType: 'application/pdf' });
       if (up.error) throw up.error;
-      const saved = await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
-      if (saved.error) throw saved.error;
-      if (current && current !== path) await supabase.storage.from('syllabi').remove([current]);
-      onUploaded();
+      if (!current) await attach();
       setMessage('Reading the syllabus…');
-      const r = await api<SyllabusResult>('/api/syllabus', { classId, path });
+      const r = await api<SyllabusResult>('/api/syllabus', { classId, path }).catch(async (err: unknown) => {
+        if (current) await files.remove([path]);
+        throw err;
+      });
+      if (current) await attach();
       const parts = [`${r.exams} exam${r.exams === 1 ? '' : 's'}`, `${r.coursework} other due date${r.coursework === 1 ? '' : 's'}`, `${r.officeHours} office-hours time${r.officeHours === 1 ? '' : 's'}`, r.contact ? 'teacher contact' : null].filter(Boolean);
       setMessage(`Found ${parts.join(', ')}.${r.duplicates ? ` ${r.duplicates} look like Canvas duplicates.` : ''}${r.skipped ? ` ${r.skipped} were already in review.` : ''}`);
       notifyDataChanged();

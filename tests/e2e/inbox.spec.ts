@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, item, MATH_ID, service, signIn } from './helpers';
+import { makePdf } from '../fixtures/make-pdf';
+import { DEV_USER_ID, item, MATH_ID, phone, service, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const TITLES = ['E2E Inbox One', 'E2E Inbox Two', 'E2E Inbox Copy'];
@@ -110,6 +111,51 @@ test('a weekly overnight event marked done shows as done on the day after it sta
     await page.getByRole('dialog').getByRole('button', { name: 'Mark not done' }).click();
     await expect(item(page, TITLE).and(done)).toHaveCount(0);
     await expect.poll(async () => (await service.from('occurrence_completions').select('id').eq('event_id', ev!.id)).data).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('class page: a syllabus that can’t be read leaves the old one in place, even under the same name', async ({ page }) => {
+  const NAME = 'ZZZZ 9995 E2E Bad Syllabus';
+  const bucket = service.storage.from('syllabi');
+  const cleanup = async () => {
+    const { data } = await service.from('classes').select('syllabus_path').eq('user_id', DEV_USER_ID).eq('name', NAME);
+    const paths = data!.flatMap((c) => c.syllabus_path ?? []);
+    if (paths.length) await bucket.remove(paths);
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  };
+  await cleanup();
+  const { data: sem } = await service.from('semesters').select('id, start_date, end_date').eq('user_id', DEV_USER_ID).limit(1).single();
+  const { data: cls } = await service.from('classes').insert({ user_id: DEV_USER_ID, semester_id: sem!.id, name: NAME, start_date: sem!.start_date, end_date: sem!.end_date }).select('id').single();
+  const folder = `${DEV_USER_ID}/${cls!.id}`;
+  const good = Buffer.from(makePdf([NAME]));
+  const pathNow = async () => (await service.from('classes').select('syllabus_path').eq('id', cls!.id).single()).data!.syllabus_path as string;
+  const contents = async () => Buffer.from(await (await bucket.download(await pathNow())).data!.arrayBuffer()).toString();
+  try {
+    await bucket.upload(`${folder}/good.pdf`, good, { contentType: 'application/pdf' });
+    await service.from('classes').update({ syllabus_path: `${folder}/good.pdf` }).eq('id', cls!.id);
+    await signIn(page);
+    await page.goto(`/classes/${cls!.id}`);
+    if (phone(page)) await page.getByRole('button', { name: /Details/ }).click();
+    const upload = page.locator('.syllabus-upload input[type=file]');
+    const status = page.locator('.syllabus-upload [role=status]');
+    for (const name of ['good.pdf', 'broken.pdf']) {
+      await upload.setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
+      await expect(status).toHaveText('Could not read that PDF');
+      expect(await pathNow()).toBe(`${folder}/good.pdf`);
+      expect(await contents()).toBe(good.toString());
+      expect((await bucket.list(folder)).data!.map((f) => f.name)).toEqual(['good.pdf']);
+      await page.reload();
+      if (phone(page)) await page.getByRole('button', { name: /Details/ }).click();
+    }
+
+    const next = Buffer.from(makePdf([NAME, 'Second edition']));
+    await upload.setInputFiles({ name: 'good.pdf', mimeType: 'application/pdf', buffer: next });
+    await expect(status).toContainText('Found');
+    await expect(page.getByRole('link', { name: 'good.pdf' })).toBeVisible();
+    expect(await contents()).toBe(next.toString());
+    expect((await bucket.list(folder)).data!.map((f) => f.name)).not.toContain('good.pdf');
   } finally {
     await cleanup();
   }
