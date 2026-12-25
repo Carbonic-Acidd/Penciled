@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { CS_ID, DEV_USER_ID, MATH_ID, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, MATH_ID, openColorWheel, service, signIn } from './helpers';
 
 // Picture proof for PRs: one shot of each main screen at phone and laptop width.
 // Writes to $SCREENSHOT_DIR (default screenshots/) as <project>-<screen>.png. Run alone with `npm run screenshots`;
@@ -49,7 +49,7 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
   }],
   // The event form's color wheel, with a name typed to save it as.
   ['color-wheel', '/events/new', async (p) => {
-    await p.getByRole('button', { name: 'Choose a color' }).click();
+    await openColorWheel(p);
     await p.getByLabel('Name to save this color as').fill('Study');
   }],
   // The toast after a quick add whose color came from the saved "Parties" color (adds an event; removed at the end).
@@ -167,14 +167,8 @@ test('screenshots of the main screens', async ({ page }, info) => {
     }
   });
 
-  // No signal: the built app (the preview server; the dev server's service worker saves nothing) was opened once,
-  // then it's opened again offline.
   await test.step('month offline', async () => {
-    const app = `http://localhost:${(Number(process.env.E2E_PORT) || 5174) + 1}`;
-    await page.goto(`${app}/?view=month`);
-    await page.getByLabel('Email').fill('dev@penciled.local');
-    await page.getByLabel('Password').fill('password123');
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.goto('/?view=month');
     await expect(page.locator('.month')).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload(); // now the service worker serves the page

@@ -2,7 +2,7 @@ import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { resetToken } from '../../server/tokens';
 import { makePdf } from '../fixtures/make-pdf';
-import { CS_ID, DEV_USER_ID, item, MATH_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot, clearPadTabs, firstNote } from './helpers';
+import { CS_ID, DEV_EMAIL, DEV_USER_ID, item, MATH_ID, SEMESTER_ID, service, signIn, signInWithForm, phone, openAddSheet, pullSheet, proofShot, clearPadTabs, firstNote } from './helpers';
 
 // Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
 const TITLE = 'E2E study session';
@@ -14,7 +14,7 @@ test.beforeEach(async () => {
 });
 
 test('sign in and move around the calendar', async ({ page }) => {
-  await signIn(page);
+  await signInWithForm(page);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   await page.getByRole('button', { name: 'Week', exact: true }).click();
@@ -529,7 +529,7 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     }
     await expect(page.locator('.settings-bar').getByRole('button')).toHaveCount(0);
     const account = page.locator('.setting-card', { has: page.getByRole('heading', { name: 'Account', exact: true }) });
-    const email = account.getByText('dev@penciled.local');
+    const email = account.getByText(DEV_EMAIL);
     const signOut = account.getByRole('button', { name: 'Sign out' });
     await expect(email).toBeVisible();
     await expect(signOut).toBeVisible();
@@ -871,7 +871,7 @@ test('classes page: the semester header is one compact row, and its menu opens o
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await panel.getByRole('link', { name: /Edit semester/ }).click();
-  await expect(page).toHaveURL(/\/semesters\/a0000000-0000-0000-0000-000000000001$/);
+  await expect(page).toHaveURL(`/semesters/${SEMESTER_ID}`);
 });
 
 test('class form: a failed save of the meeting times saves once on retry, and a moved meeting stays done', async ({ page }) => {
@@ -1096,7 +1096,7 @@ async function topEdgeColor(page: Page) {
   });
 }
 
-type Frame = { strip: number[]; page: number[]; popup: boolean; nudge: boolean; pending: boolean };
+type Frame = { at: number; strip: number[]; page: number[]; popup: boolean; nudge: boolean; pending: boolean };
 
 /** Notes, every frame from now on, the strip's color and the page's color under the dim (the backdrop over --paper). */
 async function watchFrames(page: Page) {
@@ -1109,7 +1109,7 @@ async function watchFrames(page: Page) {
     const strip = document.querySelector('.status-tint')!;
     const nudge = document.querySelector<HTMLElement>('.status-nudge')!;
     w.frames = [];
-    const tick = () => {
+    const tick = (at: number) => {
       const paper = rgba(getComputedStyle(document.body).backgroundColor);
       const backdrop = document.querySelector('.modal-backdrop');
       let under = paper.slice(0, 3);
@@ -1119,7 +1119,7 @@ async function watchFrames(page: Page) {
         const k = dim[3] * Number(style.opacity);
         under = under.map((c, i) => c * (1 - k) + dim[i] * k);
       }
-      w.frames.push({ strip: rgba(getComputedStyle(strip).backgroundColor).slice(0, 3), page: under, popup: !!backdrop, nudge: nudge.hidden === true, pending: strip.getAnimations().some((a) => a.pending) });
+      w.frames.push({ at, strip: rgba(getComputedStyle(strip).backgroundColor).slice(0, 3), page: under, popup: !!backdrop, nudge: nudge.hidden === true, pending: strip.getAnimations().some((a) => a.pending) });
       w.frameLoop = requestAnimationFrame(tick);
     };
     cancelAnimationFrame(w.frameLoop);
@@ -1148,6 +1148,20 @@ function expectFollowed(seen: Frame[], n: number) {
   for (const { i } of fading.slice(1)) expect(seen[i].nudge, `nudge toggled at frame ${i}`).not.toBe(seen[i - 1].nudge);
 }
 
+async function openAndWatch(page: Page) {
+  await watchFrames(page);
+  await openAddSheet(page);
+  await page.waitForTimeout(400);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+  });
+  return frames(page);
+}
+const droppedFrames = (seen: Frame[]) => {
+  const opened = seen.find((f) => f.popup)!.at;
+  return seen.filter((f) => f.popup && f.at < opened + 160).length < 7;
+};
+
 test('the status bar is the page color, and dims and undims with a popup, frame by frame', async ({ page }) => {
   await signIn(page);
   const paper = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -1170,9 +1184,13 @@ test('the status bar is the page color, and dims and undims with a popup, frame 
   expect(new Set((await frames(page)).map((f) => f.nudge)).size).toBe(1);
 
   // Opening: the strip fades to the dimmed page color with the backdrop's fade.
-  await openAddSheet(page);
-  await page.waitForTimeout(400);
-  let seen = await frames(page);
+  let seen = await openAndWatch(page);
+  while (droppedFrames(seen)) {
+    await page.locator('.modal .close').click();
+    await expect(page.locator('.modal')).toHaveCount(0);
+    await page.waitForTimeout(400);
+    seen = await openAndWatch(page);
+  }
   expectInStep(seen);
   expectFollowed(seen, 4);
   expect(await topEdgeColor(page)).not.toBe(paper);
@@ -1209,12 +1227,15 @@ test('the status bar is the page color, and dims and undims with a popup, frame 
     await openAddSheet(page);
     await page.waitForTimeout(400);
     await watchFrames(page);
-    await page.locator('.modal .close').click();
-    await page.waitForTimeout(150);
-    await page.evaluate(() => {
+    const turned = page.evaluate(async () => {
+      const dim = document.querySelector('.modal-backdrop')!;
+      const fade = () => dim.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'background-color');
+      while (!dim.matches('.leaving') || Number(fade()?.currentTime ?? 0) < 100) await new Promise(requestAnimationFrame);
       // As fab-morph's morphOpen does when a close is interrupted.
-      document.querySelector('.modal-backdrop')!.classList.remove('leaving');
+      dim.classList.remove('leaving');
     });
+    await page.locator('.modal .close').click();
+    await turned;
     await page.waitForTimeout(300);
     seen = await frames(page);
     // Turning around shortens the strip's lead with its reversed fade: a few levels off for a frame or two.
@@ -1267,7 +1288,7 @@ test('a class that meets twice a day: a quiz in the 3pm meeting takes only that 
   const day = addDays(todayIn(NY), 1);
   await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert([
@@ -1311,7 +1332,7 @@ test('a class that meets twice a day: Mark done (the main button) marks only the
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
   await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert([
@@ -1400,7 +1421,7 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
   };
   await clean();
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(today, -30), end_date: addDays(today, 60) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(today, -30), end_date: addDays(today, 60) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: cls.id, weekdays: [1, 3, 4], start_time: '09:00', end_time: '10:00' });

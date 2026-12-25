@@ -54,7 +54,7 @@ test('phone keyboard: a link with every kind of character can be typed and saved
   await typeOnKeys(page, rest);
   await expect(link).toHaveValue(url);
   await page.getByRole('button', { name: 'Save' }).tap();
-  await expect.poll(async () => (await service.from('events').select('link').eq('title', `${TITLE} link`).maybeSingle()).data?.link).toBe(url);
+  await expect.poll(async () => (await service.from('events').select('link').eq('user_id', DEV_USER_ID).eq('title', `${TITLE} link`).maybeSingle()).data?.link).toBe(url);
 });
 
 test('phone keyboard: any field can switch to the phone’s own keyboard for accents and emoji', async ({ page }) => {
@@ -89,7 +89,7 @@ test('phone keyboard: any field can switch to the phone’s own keyboard for acc
     await expect(keys(page)).toBeVisible();
   });
   await page.getByRole('button', { name: 'Save' }).tap();
-  await expect.poll(async () => (await service.from('events').select('title').like('title', `${TITLE}%`).maybeSingle()).data?.title).toBe(`${TITLE} José 🎉 lunch`);
+  await expect.poll(async () => (await service.from('events').select('title').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`).maybeSingle()).data?.title).toBe(`${TITLE} José 🎉 lunch`);
 });
 
 test('phone keyboard: a link field gets the phone’s link keyboard', async ({ page }) => {
@@ -141,7 +141,7 @@ test('phone keyboard: quick add takes accents and emoji, and its notebook keys a
   await raiseSystemKeyboard(page, 336);
   await proofShot(page, 'quick-add-system-keyboard');
   await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).tap();
-  await expect.poll(async () => (await service.from('events').select('title').like('title', `${TITLE}%`).maybeSingle()).data?.title).toBe(`${TITLE} José 🎉`);
+  await expect.poll(async () => (await service.from('events').select('title').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`).maybeSingle()).data?.title).toBe(`${TITLE} José 🎉`);
   await openAddSheet(page);
   await expect(keys(page)).toBeVisible();
   await expect(field).toHaveAttribute('inputmode', 'none');

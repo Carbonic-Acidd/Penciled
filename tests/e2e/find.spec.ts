@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, MATH_ID, phone, proofShot, service, signIn } from './helpers';
+import { copyId, DEV_USER_ID, MATH_ID, phone, proofShot, service, signIn } from './helpers';
 
 const TZ = 'America/New_York';
-const AHEAD = 'fd000000-0000-4000-8000-000000000001';
-const DONE = 'fd000000-0000-4000-8000-000000000002';
+const AHEAD = copyId('fd000000-0000-4000-8000-000000000001');
+const DONE = copyId('fd000000-0000-4000-8000-000000000002');
 const BULK = 'E2E find old lunch';
 const dueOn = () => addDays(todayIn(TZ), 45);
 
