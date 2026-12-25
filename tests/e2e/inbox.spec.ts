@@ -1,5 +1,55 @@
-import { expect, test } from '@playwright/test';
-import { DEV_USER_ID, item, service, signIn } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { zonedToUtc } from '../../shared/time';
+import { DEV_USER_ID, item, MATH_ID, service, signIn } from './helpers';
+
+const NY = 'America/New_York';
+const TITLES = ['E2E Inbox One', 'E2E Inbox Two', 'E2E Inbox Copy'];
+const keyOf = (title: string) => `syllabus:${title}`;
+const card = (page: Page, title: string) => page.locator('.review-item', { hasText: title });
+const editing = (page: Page) => page.locator('.review-item', { has: page.locator('.review-editor') });
+const message = (page: Page) => page.locator('.inbox-message').first();
+
+async function clearInbox() {
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID);
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', 'E2E Inbox%');
+}
+async function openInbox(page: Page, titles: string[], duplicates: string[] = []) {
+  await clearInbox();
+  const { error } = await service.from('review_items').insert(titles.map((title) => ({
+    user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: MATH_ID, external_key: keyOf(title), fingerprint: keyOf(title), is_likely_duplicate: duplicates.includes(title),
+    payload: { title, kind: 'assignment', class_id: MATH_ID, due_at: zonedToUtc('2035-02-10', '23:59', NY).toISOString() },
+  })));
+  if (error) throw error;
+  await signIn(page);
+  await page.goto('/review');
+  await expect(page.locator('.review-item')).toHaveCount(titles.length);
+}
+const statuses = async () => Object.fromEntries((await service.from('review_items').select('external_key, status').eq('user_id', DEV_USER_ID)).data!.map((r) => [r.external_key, r.status]));
+const added = async () => (await service.from('coursework').select('title, due_at').eq('user_id', DEV_USER_ID).like('title', 'E2E Inbox%')).data!;
+
+test.afterAll(clearInbox);
+
+test('Inbox editor: a typed date is kept as typed, and a cleared time stops the approval', async ({ page }) => {
+  await openInbox(page, [TITLES[0]]);
+  await card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();
+  const [date, time] = [editing(page).getByLabel('Date'), editing(page).getByLabel('Time')];
+  await date.focus();
+  for (const key of '01092035') await page.keyboard.press(key);
+  await expect(date).toHaveValue('2035-01-09');
+
+  await time.fill('');
+  await expect(time).toHaveValue('');
+  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+  await expect(message(page)).toContainText('Choose a date and time.');
+  expect(await added()).toEqual([]);
+  await expect(date).toHaveValue('2035-01-09');
+  await expect(time).toHaveValue('');
+
+  await time.fill('17:15');
+  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+  await expect(page.locator('.toast')).toContainText('Approved');
+  expect((await added()).map((c) => Date.parse(c.due_at))).toEqual([zonedToUtc('2035-01-09', '17:15', NY).getTime()]);
+});
 
 test('a weekly overnight event marked done shows as done on the day after it starts', async ({ page }) => {
   const TITLE = 'E2E Night Duty';

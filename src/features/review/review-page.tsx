@@ -49,7 +49,10 @@ function Summary({ item, original, tz, classes, done, onDone }: { item: Item; or
   const due = (v: unknown) => formatDateTime(new Date(String(v)), tz);
   let kind = '';
   let when: ReactNode;
-  if (isCoursework(item)) {
+  if (isCoursework(item) && !p.due_at) {
+    kind = kindLabel(p.kind);
+    when = <strong>No date and time yet</strong>;
+  } else if (isCoursework(item)) {
     // Show where approving will put it: an exam or quiz on a class day takes the class's slot (server/review/apply.ts).
     const cls = classes.find((c) => c.id === (p.class_id ?? item.class_id));
     const keepTime = timeChanged(original.due_at, p.due_at, tz) || importKeepsTime(item.source, p, tz);
@@ -91,8 +94,8 @@ function Summary({ item, original, tz, classes, done, onDone }: { item: Item; or
 function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string; classes: { id: string; name: string }[]; value: P; onChange: (v: P) => void }) {
   const set = (patch: P) => onChange({ ...value, ...patch });
   if (isCoursework(item)) {
-    const local = utcToZoned(new Date(String(value.due_at)), tz);
-    const setDue = (date: string, time: string) => set({ due_at: zonedToUtc(date, time, tz).toISOString() });
+    const due = (value.due as { date: string; time: string } | undefined) ?? utcToZoned(new Date(String(value.due_at)), tz);
+    const setDue = (date: string, time: string) => set({ due: { date, time }, due_at: date && time ? zonedToUtc(date, time, tz).toISOString() : '' });
     return (
       <div className="review-editor">
         <label>Title<input value={String(value.title)} onChange={(e) => set({ title: e.target.value })} /></label>
@@ -111,8 +114,8 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
           )}
         </div>
         <div className="two">
-          <label>Date<input type="date" value={local.date} onChange={(e) => setDue(e.target.value, local.time)} /></label>
-          <label>Time<input type="time" value={local.time} onChange={(e) => setDue(local.date, e.target.value)} /></label>
+          <label>Date<input type="date" value={due.date} onChange={(e) => setDue(e.target.value, due.time)} /></label>
+          <label>Time<input type="time" value={due.time} onChange={(e) => setDue(due.date, e.target.value)} /></label>
         </div>
       </div>
     );

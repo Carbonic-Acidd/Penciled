@@ -173,7 +173,7 @@ export async function decideReviews(
       }
       result.approved++;
     } catch (err) {
-      result.failed.push({ id: item.id, error: err instanceof z.ZodError ? z.prettifyError(err) : (err as Error).message });
+      result.failed.push({ id: item.id, error: err instanceof z.ZodError ? err.issues[0].message : (err as Error).message });
     }
   }
   return result;
