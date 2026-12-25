@@ -31,3 +31,17 @@ Same machine. The suites ran side by side on three separate local Supabase stack
 | `index-*.css` | 100.03 kB (gzip 20.75) | 99.97 kB (gzip 20.74) |
 
 No regression. The five skips are phone-only or laptop-only tests on the other size. No flake this run.
+
+## After the swarm fixes (branch e4265da)
+
+The swarm found 25 bugs, all fixed test-first in 29 commits; see [swarm.md](swarm.md). Full rerun, again split across three stacks:
+
+| Check | Result |
+|---|---|
+| typecheck, lint, build, `new-comments.mjs` | pass |
+| unit + integration | 76 files, 1355 passed (64 / 1182 unit, 12 / 173 integration) |
+| e2e | 137 passed, 7 skipped, 0 failed (phone 49, laptop 51, offline 3, quick-add and Inbox specs 34) |
+| `index-*.js` | 759.96 kB (gzip 222.70), 8.20 kB more than main |
+| `index-*.css` | 99.97 kB (gzip 20.74) |
+
+The original reproduction scripts were run again on the fixed app, and the bugs are gone.
