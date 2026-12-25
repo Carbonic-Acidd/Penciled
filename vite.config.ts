@@ -8,7 +8,9 @@ const testFiles = ['**/*.test.ts'];
 const notTests = ['node_modules/**', 'tests/e2e/**', 'dist/**', '.claude/**', '.worktrees/**'];
 
 function testProjects() {
-  const mockFree = globSync(testFiles, { exclude: [...notTests, 'tests/integration/**'] }).filter((file) => !/\bvi\b/.test(readFileSync(file, 'utf8')));
+  const mockFree = globSync(testFiles, { exclude: [...notTests, 'tests/integration/**'] })
+    .filter((file) => !/\bvi\b/.test(readFileSync(file, 'utf8')))
+    .map((file) => file.replaceAll('\\', '/'));
   return [
     { extends: true as const, test: { name: 'mock-free', include: mockFree, isolate: false } },
     { extends: true as const, test: { name: 'isolated', include: testFiles, exclude: [...notTests, ...mockFree] } },
