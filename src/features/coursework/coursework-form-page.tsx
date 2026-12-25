@@ -113,6 +113,7 @@ function CourseworkForm({ id }: { id?: string }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state || !tz) return;
+    if (!state.title.trim()) return fail('Give it a title.');
     if (!state.classId) return fail(classes.length ? 'Choose a class.' : 'Add a class first: coursework belongs to a class.');
     // An exam or quiz in a class meeting takes its place: store the meeting's start (and an exam its length), as the
     // calendar draws it. A time outside class (an evening midterm, a final) stays as typed.

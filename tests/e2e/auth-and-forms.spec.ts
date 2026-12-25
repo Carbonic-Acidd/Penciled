@@ -414,3 +414,40 @@ test('classes: a double click on "Add semester" adds one', async ({ page }) => {
     await cleanTagged();
   }
 });
+
+test('forms: a title or name of only spaces is refused', async ({ page }) => {
+  await cleanTagged();
+  const { data: sem } = await service.from('semesters').insert({ user_id: DEV_USER_ID, name: `${TAG} spaces`, start_date: '2028-01-03', end_date: '2028-04-28' }).select('id').single();
+  const forms: [path: string, label: string, button: string][] = [
+    ['/events/new', 'Title', 'Save'],
+    [`/coursework/new?class=${CS_ID}`, 'Title', 'Save'],
+    ['/classes/new', 'Name', 'Save'],
+    [`/semesters/${sem!.id}`, 'Name', 'Save'],
+    ['/classes', 'Name', 'Add semester'],
+  ];
+  const writes: string[] = [];
+  await page.route('**/rest/v1/**', (r) => {
+    if (!['POST', 'PATCH'].includes(r.request().method())) return r.fallback();
+    writes.push(r.request().url());
+    return r.abort();
+  });
+  try {
+    await signIn(page);
+    for (const [path, label, button] of forms) await test.step(path, async () => {
+      if (path === '/classes') {
+        await openSemesterForm(page);
+        await page.getByLabel('Starts').fill('2028-01-03');
+        await page.getByLabel('Ends').fill('2028-04-28');
+      } else await page.goto(path);
+      const field = page.getByRole('textbox', { name: label, exact: true });
+      await field.fill('   ');
+      if (path === '/classes/new') await page.getByRole('button', { name: 'Monday' }).click();
+      writes.length = 0;
+      await page.getByRole('button', { name: button, exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText(/^Give /);
+      expect(writes).toEqual([]);
+    });
+  } finally {
+    await cleanTagged();
+  }
+});

@@ -320,6 +320,7 @@ function ClassForm({ id }: { id?: string }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state) return;
+    if (!state.name.trim()) return fail('Give the class a name.');
     if (choice && pickMessage(choice.sections, choice.picks)) return fail(pickMessage(choice.sections, choice.picks), AT_PICKER);
     const bad = state.patterns.findIndex((p) => !isBlank(p) && (!p.weekdays.length || p.end_time <= p.start_time));
     if (bad >= 0) return fail(state.patterns[bad].weekdays.length ? 'The end time has to be after the start time.' : 'Pick at least one day.', bad);

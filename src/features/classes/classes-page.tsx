@@ -33,6 +33,7 @@ const semesterDateHalves = (s: Pick<Tables<'semesters'>, 'start_date' | 'end_dat
 /** "Sep 2 – Dec 18, 2026"; "Dec 1, 2026 – Apr 30, 2027" when the years differ. */
 export const semesterDates = (s: Pick<Tables<'semesters'>, 'start_date' | 'end_date'>) => semesterDateHalves(s).join(' – ');
 
+export const SEMESTER_NAME_ERROR = 'Give the semester a name.';
 export const SEMESTER_DATES_ERROR = 'The end date has to be on or after the start date.';
 /** Never show raw database text; say what to do next. */
 export const SEMESTER_SAVE_ERROR = 'Couldn’t save the semester. Check your connection and try again.';
@@ -146,6 +147,7 @@ export function ClassesPage() {
 
   async function addSemester(e: FormEvent) {
     e.preventDefault();
+    if (!form.name.trim()) return setError(SEMESTER_NAME_ERROR);
     if (form.end < form.start) return setError(SEMESTER_DATES_ERROR);
     setBusy(true);
     const { error } = await supabase.from('semesters').insert({ name: form.name.trim(), start_date: form.start, end_date: form.end });

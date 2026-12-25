@@ -83,6 +83,7 @@ function EventForm({ id }: { id?: string }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!state || !tz) return;
+    if (!state.title.trim()) return fail('Give the event a title.');
     if (!startsAt || !endsAt) return fail('Choose a date and time.');
     if (endsAt <= startsAt) return fail('The end must be after the start.');
     const row = {
