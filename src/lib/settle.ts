@@ -40,6 +40,16 @@ function snap(el: HTMLElement, root: HTMLElement): Snap {
   };
 }
 
+function keepStill(change: () => void, still?: HTMLElement | null): number {
+  const top = still?.getBoundingClientRect().top;
+  change();
+  if (!still || top === undefined) return 0;
+  const moved = still.getBoundingClientRect().top - top;
+  if (!moved || window.scrollY + moved < 0) return 0;
+  window.scrollBy({ top: moved, behavior: 'instant' });
+  return moved;
+}
+
 /**
  * Applies `change` (which must update the DOM before it returns, e.g. with flushSync) and animates everything it moved
  * as one motion on one spring, the way iOS animates a table's batch update: rows below slide up into the gap, lists
@@ -47,8 +57,8 @@ function snap(el: HTMLElement, root: HTMLElement): Snap {
  * it was. Each thing starts from wherever it is on screen, so a change in the middle of another one just carries on.
  * With reduced motion it only applies the change.
  */
-export function settle(change: () => void): void {
-  if (reducedMotion()) return change();
+export function settle(change: () => void, still?: HTMLElement | null): void {
+  if (reducedMotion()) return void keepStill(change, still);
   const { easing, ms } = spring(0.45);
 
   // First: where everything is now, mid-animation included.
@@ -76,11 +86,16 @@ export function settle(change: () => void): void {
   }
 
   for (const el of [...roots, ...before.keys()]) stop(el);
-  change();
+  const slid: Element[] = [];
+  const moved = keepStill(change, still);
+  for (let above = moved && still?.previousElementSibling; above; above = above.previousElementSibling) {
+    slid.push(above);
+    track(above, above.animate({ transform: [`translateY(${moved}px)`, 'none'] }, { duration: ms, easing }));
+  }
 
   // Last: where everything is now, and the motion between the two.
   for (const root of roots) {
-    if (!root.isConnected || !root.matches('[data-settle]')) continue;
+    if (!root.isConnected || !root.matches('[data-settle]') || slid.includes(root)) continue;
     const from = heights.get(root)!;
     const to = root.getBoundingClientRect().height;
     if (Math.abs(from - to) > 0.5) track(root, root.animate({ height: [`${from}px`, `${to}px`], overflow: ['hidden', 'hidden'] }, { duration: ms, easing }));
@@ -111,7 +126,7 @@ export function settle(change: () => void): void {
     const dx = was.x - now.x;
     const dy = was.y - now.y;
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) track(el, el.animate({ transform: [`translate(${dx}px, ${dy}px)`, 'none'] }, { duration: ms, easing }));
-    if (el.matches(SIZED) && Math.abs(was.h - now.h) > 0.5) track(el, el.animate({ height: [`${was.h}px`, `${now.h}px`] }, { duration: ms, easing }));
+    if (el.matches(SIZED) && !slid.includes(was.root) && Math.abs(was.h - now.h) > 0.5) track(el, el.animate({ height: [`${was.h}px`, `${now.h}px`] }, { duration: ms, easing }));
   }
   // New: fades in as the space opens for it (cross-fading with anything that left the same spot).
   const appear = { duration: 240, delay: 60, easing: 'ease-out', fill: 'backwards' } as const;

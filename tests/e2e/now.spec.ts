@@ -152,3 +152,24 @@ test('now: something finished early stays highlighted but still fades', async ({
   expect(await ink('Morning seminar')).toEqual(await ink('Early advising'));
   await proofShot(page, 'now-day-done');
 });
+
+test('now: the highlight slides with its row on the way to done', async ({ page }) => {
+  test.skip(!phone(page), 'sliding is for the phone lists');
+  await signInAt(page, '08:20');
+  await open(page, 'day');
+  const box = (await highlighted(page).boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const y = box.y + box.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 60, y }] });
+  for (const x of [75, 90, 105, 120]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + x, y }] });
+  await expect(highlighted(page)).toHaveClass(/swiping/);
+  const slid = await highlighted(page).evaluate((el) => ({
+    mark: parseFloat(getComputedStyle(el, '::before').translate),
+    words: new DOMMatrix(getComputedStyle(el.querySelector('.agenda-open')!).transform).e,
+  }));
+  expect(slid.mark).toBeGreaterThan(40);
+  expect(slid.mark).toBeCloseTo(slid.words, 0);
+  await proofShot(page, 'now-day-slide');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await expect(page.locator('.swiping')).toHaveCount(0);
+});

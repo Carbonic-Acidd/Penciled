@@ -44,6 +44,13 @@ describe('buildItems', () => {
     expect(cls.map((i) => [i.time, i.isCompleted])).toEqual([['10:30', true], ['15:00', false]]);
   });
 
+  it('keeps work due at the same minute in the same order, whichever order the database returns it in', () => {
+    const work = ['Quiz prep', 'Essay', 'Essay'].map((title, n) => ({ ...data.coursework[0], id: `w${n}`, title }));
+    const order = (coursework: typeof work) => buildItems({ ...data, coursework }, '2026-03-09', '2026-03-09', NY).filter((i) => i.coursework).map((i) => i.itemId);
+    expect(order(work)).toEqual(['w1', 'w2', 'w0']);
+    expect(order(work.toReversed())).toEqual(['w1', 'w2', 'w0']);
+  });
+
   it('shows a multi-day event on each day it covers', () => {
     const byDate = groupByDate(items, '2026-03-08', '2026-03-14', NY);
     expect(byDate.get('2026-03-08')?.map((i) => i.title)).toEqual(['Trip']);
