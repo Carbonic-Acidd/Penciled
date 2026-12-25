@@ -1,7 +1,9 @@
+import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { createServiceClient } from '../../server/supabase';
-import { DEV_USER_ID, signIn, supabaseUp } from './helpers';
+import { supabaseUp } from './helpers';
 
+const SEEDED_DEV_ID = '11111111-1111-1111-1111-111111111111';
 const CLASS_IDS = [1, 2, 3].map((k) => `c0000000-0000-0000-0000-00000000000${k}`);
 const copyId = (id: string, n: number) => `${id.slice(0, 14)}000${n}${id.slice(18)}`;
 
@@ -24,7 +26,10 @@ describe.skipIf(!supabaseUp)('seed: one copy of the dev user per browser-test wo
   });
 
   it('a copy signs in and sees only its own rows', async () => {
-    const { data } = await (await signIn('dev3@penciled.local')).from('classes').select('user_id');
-    expect(new Set(data!.map((c) => c.user_id))).toEqual(new Set([copyId(DEV_USER_ID, 3)]));
+    const copy = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+    const { error } = await copy.auth.signInWithPassword({ email: 'dev3@penciled.local', password: 'password123' });
+    expect(error).toBeNull();
+    const { data } = await copy.from('classes').select('user_id');
+    expect(new Set(data!.map((c) => c.user_id))).toEqual(new Set([copyId(SEEDED_DEV_ID, 3)]));
   });
 });
