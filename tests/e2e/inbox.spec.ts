@@ -62,6 +62,21 @@ test('Inbox editor: a blank title is asked for in plain words, and the toast nam
   await expect(page.locator('.toast')).toContainText('Approved: E2E Inbox Renamed');
 });
 
+test('Inbox: Approve all that fails says so and leaves the likely duplicates waiting', async ({ page }) => {
+  await openInbox(page, TITLES, [TITLES[2]]);
+  const one = (await service.from('review_items').select('id').eq('external_key', keyOf(TITLES[0])).single()).data!.id;
+  for (const answer of [{ status: 500, json: { error: 'boom' } }, { json: { approved: 0, rejected: 0, undone: 0, failed: [{ id: one, error: 'boom' }] } }]) {
+    await page.route('**/api/review', (r) => (r.request().postDataJSON().action === 'approve' ? r.fulfill(answer) : r.fallback()));
+    await page.getByRole('button', { name: /Approve all/ }).click();
+    await expect(message(page)).toContainText('boom');
+    await expect(card(page, TITLES[0])).toBeVisible();
+    await expect(card(page, TITLES[2])).toBeVisible();
+    expect(await statuses()).toMatchObject({ [keyOf(TITLES[0])]: 'pending', [keyOf(TITLES[2])]: 'pending' });
+    await page.unroute('**/api/review');
+    await page.reload();
+  }
+});
+
 test('a weekly overnight event marked done shows as done on the day after it starts', async ({ page }) => {
   const TITLE = 'E2E Night Duty';
   const done = page.locator('.hg-block.done, .agenda-item.done');

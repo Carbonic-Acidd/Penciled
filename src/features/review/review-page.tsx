@@ -24,8 +24,8 @@ type P = Record<string, unknown>;
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
 // One user action's decisions, so the toast can undo all of them; `title` and `color` belong to a single decided item.
-type Step = { approved: number; rejected: number; ids: string[]; title?: string; color?: string };
-const NO_STEP: Step = { approved: 0, rejected: 0, ids: [] };
+type Step = { approved: number; rejected: number; ids: string[]; refused: string[]; title?: string; color?: string };
+const NO_STEP: Step = { approved: 0, rejected: 0, ids: [], refused: [] };
 const KIND_TITLE: Record<string, string> = { office_hours: 'Office hours', teacher_contact: 'Teacher contact' };
 const kindLabel = (k: unknown) => COURSEWORK_LABELS[String(k)] ?? String(k);
 const itemName = (i: Item) => String((i.payload as P).title ?? `${KIND_TITLE[i.kind]}${i.classes ? `, ${i.classes.name}` : ''}`);
@@ -272,7 +272,7 @@ export function ReviewPage() {
     try {
       const r = await api<ReviewResult>('/api/review', { action, ids, edits: withEdits ? editsFor(ids) : undefined });
       const failed = new Set(r.failed.map((f) => f.id));
-      const step: Step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))] };
+      const step: Step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))], refused: [...prev.refused, ...failed] };
       const one = step.ids.length === 1 && items?.find((i) => i.id === step.ids[0]);
       if (one) Object.assign(step, { title: itemName(withEdits ? { ...one, payload: { ...(one.payload as P), ...editing[one.id] } as Item['payload'] } : one), color: one.classes?.color });
       if (r.failed.length) setMessage(`${r.failed.length} failed: ${r.failed[0].error}`);
@@ -282,7 +282,7 @@ export function ReviewPage() {
       return step;
     } catch (e) {
       setMessage((e as Error).message);
-      return prev;
+      return { ...prev, refused: [...prev.refused, ...ids] };
     } finally {
       setBusy(false);
     }
@@ -342,7 +342,7 @@ export function ReviewPage() {
     try {
       const restore = await leaving$();
       const step = await decide(action, [item.id], action === 'approve');
-      if (!step.ids.includes(item.id)) restore();
+      if (step.refused.length) restore();
     } finally {
       setBusy(false);
       leaving.current.delete(item.id);
@@ -367,9 +367,10 @@ export function ReviewPage() {
     });
     try {
       const restore = await leave(ids, Promise.all(motions));
-      const step = approve ? await decide('reject', dupes, false, await decide('approve', rest, true)) : await decide('reject', ids);
-      // Only the ones the server refused come back.
-      restore(ids.filter((id) => !step.ids.includes(id)));
+      const first = approve ? await decide('approve', rest, true) : await decide('reject', ids);
+      const kept = first.refused.length ? dupes : [];
+      const step = approve && !kept.length ? await decide('reject', dupes, false, first) : first;
+      restore([...step.refused, ...kept]);
     } finally {
       setBusy(false);
     }
