@@ -13,6 +13,7 @@ type Ids = Partial<Record<Table, string>>;
 const tables = [
   'semesters', 'classes', 'class_patterns', 'coursework', 'events', 'occurrence_completions',
   'saved_colors', 'canvas_courses', 'review_items', 'push_subscriptions', 'quick_add_requests',
+  'quick_add_batches',
 ] as const satisfies Table[];
 type Owned = (typeof tables)[number];
 
@@ -28,6 +29,7 @@ const rowsFor = (p: Ids): Record<Owned, Record<string, unknown>> => ({
   review_items: { source: 'canvas', kind: 'coursework_new', payload: { title: 'x' } },
   push_subscriptions: { endpoint: 'https://fcm.googleapis.com/fcm/send/rls', p256dh: 'k', auth: 'a' },
   quick_add_requests: { id: randomUUID(), result: { summary: 'RLS' } },
+  quick_add_batches: { result: { summary: 'RLS batch' } },
 });
 
 const links: [Owned, string, Owned, Record<string, unknown>][] = [

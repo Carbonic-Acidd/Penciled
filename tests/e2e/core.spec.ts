@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
+import { resetToken } from '../../server/tokens';
 import { makePdf } from '../fixtures/make-pdf';
 import { CS_ID, DEV_USER_ID, item, MATH_ID, service, signIn, phone, openAddSheet, pullSheet, proofShot } from './helpers';
 
@@ -1431,5 +1432,50 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
     await proofShot(page, 'several-refused');
   } finally {
     await clean();
+  }
+});
+
+const quickAddEvents = async () => (await service.from('events').select('id').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`)).data;
+const cleanQuickAdds = async () => {
+  await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  await service.from('quick_add_batches').delete().eq('user_id', DEV_USER_ID);
+};
+
+test('a quick add from the Shortcut is undone from its notification', async ({ page }) => {
+  const key = await resetToken(service, DEV_USER_ID, 'quick_add');
+  try {
+    await signIn(page);
+    const send = async () => {
+      const res = await page.request.post('/api/quick-add', { headers: { Authorization: `Bearer ${key}` }, data: { text: `${TITLE} tomorrow 3pm` } });
+      expect(res.status()).toBe(200);
+      return res.json();
+    };
+    const added = await send();
+    expect(await quickAddEvents()).toHaveLength(1);
+
+    const link = `/?view=day&date=${added.date}&undo=${added.undoId}`;
+    await page.goto(link);
+    const toast = page.locator('.toast');
+    await expect(toast).toContainText(`Added ${TITLE}`);
+    await expect(page).toHaveURL(new RegExp(`\\?view=day&date=${added.date}$`));
+    const undo = toast.getByRole('button', { name: 'Undo' });
+    await undo.focus();
+    await proofShot(page, 'push-undo-toast');
+    await undo.click();
+    await expect.poll(quickAddEvents).toEqual([]);
+    await expect.poll(async () => (await service.from('quick_add_batches').select('undone_at').eq('id', added.undoId).single()).data?.undone_at).toBeTruthy();
+
+    await page.goto(link);
+    await expect(toast).toContainText('That quick add can’t be undone anymore.');
+    await expect(toast.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+    await proofShot(page, 'push-undo-gone');
+
+    const older = await send();
+    await service.from('quick_add_batches').update({ created_at: new Date(Date.now() - 2 * 86_400_000).toISOString() }).eq('id', older.undoId);
+    await page.goto(`/?view=day&date=${older.date}&undo=${older.undoId}`);
+    await expect(toast).toContainText('That quick add can’t be undone anymore.');
+    expect(await quickAddEvents()).toHaveLength(1);
+  } finally {
+    await cleanQuickAdds();
   }
 });

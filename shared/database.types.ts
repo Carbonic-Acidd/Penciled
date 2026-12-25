@@ -171,6 +171,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"quick_add_batches": {
+                  Row: {
+                    "created_at": string,"id": string,"result": Json | null,"undone_at": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"result"?: Json | null,"undone_at"?: string | null,"user_id"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"result"?: Json | null,"undone_at"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"quick_add_requests": {
                   Row: {
                     "created_at": string,"id": string,"result": Json | null,"user_id": string

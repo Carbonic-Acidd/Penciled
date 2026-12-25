@@ -3,6 +3,7 @@ import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
+import { saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
 import { readPlan } from './parse-gemini.js';
@@ -158,7 +159,12 @@ export async function quickAdd(
     if (requestId) await db.from('quick_add_requests').delete().eq('user_id', userId).eq('id', requestId);
     throw e;
   }
-  if (requestId) await record(db, userId, requestId, result);
-  if (push) await getPushSender().send(userId, { title: result.summary, body: result.details.join('\n'), url: result.url });
-  return result;
+  const saved = await saveBatch(db, userId, result);
+  if (requestId) await record(db, userId, requestId, saved);
+  if (push) await getPushSender().send(userId, { title: saved.summary, body: saved.details.join('\n'), url: pushUrl(saved) });
+  return saved;
+}
+
+export function pushUrl(result: QuickAddResult): string {
+  return result.undoId ? `/?view=day&date=${result.date}&undo=${result.undoId}` : result.url;
 }
