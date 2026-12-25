@@ -11,6 +11,7 @@ import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
+import { newEventTimes, savedEventPath } from './new-event';
 import { withScheme } from './with-scheme';
 
 type State = {
@@ -60,6 +61,7 @@ function EventForm({ id }: { id?: string }) {
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
   const finish = useFinish();
+  const [start, end, view] = ['start', 'end', 'view'].map((name) => params.get(name));
   const [newId] = useState(() => crypto.randomUUID());
   const date = params.get('date');
   const editsOf = useRef<ReturnType<typeof trackEdits<ReturnType<typeof rowOf>>>>(null);
@@ -67,8 +69,7 @@ function EventForm({ id }: { id?: string }) {
   useEffect(() => {
     if (!tz) return;
     if (!id) {
-      const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIn(tz);
-      setState({ title: '', startDate: d, startTime: '12:00', endDate: d, endTime: '13:00', multiDay: false, repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
+      setState({ title: '', ...newEventTimes({ date, start, end, today: todayIn(tz) }), repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
       return;
     }
     let live = true;
@@ -86,7 +87,7 @@ function EventForm({ id }: { id?: string }) {
       setState(loaded);
     });
     return () => void (live = false);
-  }, [id, tz, date, setError]);
+  }, [id, tz, date, start, end, setError]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
@@ -115,7 +116,7 @@ function EventForm({ id }: { id?: string }) {
       return fail('Couldn’t save the event. Check your connection and try again.');
     }
     if (!saved) return fail('This event has been deleted, so your changes can’t be saved.');
-    finish(`/?date=${state.startDate}`);
+    finish(savedEventPath(view, state.startDate));
   }
 
   async function remove() {

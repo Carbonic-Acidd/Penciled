@@ -174,6 +174,10 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     const day = formatDate(utcToZoned(start, tz).date, { weekday: 'short' });
     setToast({ text: `Moved to ${day} ${formatTime(start, tz)}`, undo: () => moveItem(item, item.coursework ? new Date(item.coursework.due_at) : item.startsAt, !!(item.event ?? item.coursework)?.is_edited) }); // an exam in a class slot is drawn at the slot, not its stored time
   }
+  function pencilIn(date: string, start: string, end: string) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+    navigate(`/events/new?date=${date}&start=${start}&end=${end}&view=${view}`);
+  }
   async function undoToast() {
     if (!toast?.undo) return;
     setToast(null);
@@ -262,6 +266,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           tz={tz}
           onOpen={open}
           onMove={move}
+          onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
         />
       ) : (
