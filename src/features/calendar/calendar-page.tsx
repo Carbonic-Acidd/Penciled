@@ -106,6 +106,13 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const showTypes = (hidden_types: string[]) => void updateProfile({ hidden_types }).catch((e: Error) => setToast({ text: isOnline() ? `Couldn’t save that. ${e.message}` : OFFLINE_EDIT }));
   const toggle = (type: string) => showTypes(hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type]);
   const open = (i: CalendarItem) => setSelectedKey(i.key);
+  const closeItem = () => {
+    setSelectedKey(null);
+    const query = new URLSearchParams(location.search);
+    if (!query.has('open')) return;
+    query.delete('open');
+    navigate(`/?${query}`, true);
+  };
   const closeToast = useCallback(() => setToast(null), []);
 
   // Phone week list: bring today into view once per week shown, not on every reload.
@@ -269,7 +276,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
         />
       )}
       {selected && (
-        <ItemPopup item={selected} tz={tz} onClose={() => setSelectedKey(null)} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(() => setSelectedKey(null))} onUndoFailed={(text) => setToast({ text })} />
+        <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
       )}
       <p className="sr-only" role="status">{said}</p>
       {toast && (

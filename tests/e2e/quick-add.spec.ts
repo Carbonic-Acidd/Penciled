@@ -259,3 +259,25 @@ test('scratch pad: going Back right after typing keeps the text', async ({ page 
   await expect(page).toHaveURL(/\/classes/);
   await expect.poll(note).toBe(`${NOTE} back`);
 });
+
+test('a Due soon item opens again after it was closed, and stays closed after a reload', async ({ page }) => {
+  const { error } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: `${TITLE} due`, due_at: new Date(Date.now() + 86_400_000).toISOString() });
+  expect(error).toBeNull();
+  await signIn(page);
+  const row = page.locator('.due-open').filter({ hasText: `${TITLE} due`, visible: true });
+  const dialog = page.getByRole('dialog');
+  await row.click();
+  await expect(dialog).toContainText(`${TITLE} due`);
+  const entries = await page.evaluate(() => history.length);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  await row.click();
+  await expect(dialog).toContainText(`${TITLE} due`);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(item(page, `${TITLE} due`).or(row).first()).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(dialog).toHaveCount(0);
+});
