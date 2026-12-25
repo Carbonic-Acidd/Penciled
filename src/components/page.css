@@ -1,0 +1,35 @@
+.page { max-width: 640px; }
+.page.wide { max-width: none; }
+.page-head { display: flex; align-items: center; gap: 8px; min-height: 48px; margin: 4px 0 14px; }
+.page-title { font-size: 1.875rem; font-weight: 800; letter-spacing: -0.025em; }
+.page-sub { margin: -8px 0 16px; color: var(--ink-soft); }
+.back-link { display: inline-flex; align-items: center; gap: 2px; margin: 0 0 4px -6px; color: var(--ink-soft); text-decoration: none; font-weight: 600; font-size: 0.9375rem; min-height: 36px; }
+.section { margin: 26px 0; }
+.section-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; min-height: 36px; }
+.section-title { font-size: 1.0625rem; font-weight: 800; letter-spacing: -0.01em; }
+.section-title.soft { color: var(--ink-soft); font-size: 0.9375rem; font-weight: 600; }
+.card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 16px; }
+.card + .card { margin-top: 10px; }
+.empty { padding: 28px 16px; text-align: center; color: var(--ink-soft); }
+.empty strong { display: block; color: var(--ink); font-size: 1.0625rem; margin-bottom: 4px; }
+
+/* Grouped list: rows in one rounded surface */
+.list { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; overflow: hidden; }
+.list > li + li { border-top: 1px solid var(--rule); }
+.row {
+  display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px;
+  color: inherit; text-decoration: none; width: 100%; background: none; border: none; text-align: left;
+}
+@media (hover: hover) { a.row:hover, button.row:hover { background: var(--sheet-2); } }
+.row-edge { width: 4px; align-self: stretch; border-radius: 2px; background: var(--c, var(--ink-faint)); flex: none; }
+.row-main { flex: 1; min-width: 0; }
+.row-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-sub { display: block; color: var(--ink-soft); font-size: 0.875rem; }
+.row-end { color: var(--ink-faint); flex: none; font-size: 0.875rem; }
+.list .empty-row { padding: 16px; color: var(--ink-soft); }
+
+/* Key-value fields (only filled ones render) */
+.field { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 9px 0; border-top: 1px solid var(--rule); }
+.field:first-child { border-top: none; }
+.field-label { color: var(--ink-soft); font-size: 0.875rem; padding-top: 1px; }
+.field-value { min-width: 0; overflow-wrap: anywhere; }

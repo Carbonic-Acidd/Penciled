@@ -1,0 +1,78 @@
+/* Notebook keyboard: a ruled page with the pink margin line; wobbly pencil-outlined keys; a pressed key gets the highlighter.
+   Each button fills its whole cell (no gaps, so every touch lands on a key) and draws the visible key on ::before, inset
+   by the old gap; sketch-keyboard.tsx's KEY_TOP and EDGE match these insets. The first ruled line carries the suggestions,
+   and the rules sit right under each row of keys. Nothing animates into the pressed look; it only eases out on release. */
+.sketch-keys {
+  --key-drop: 1px 2px 0 rgb(94 93 88 / 0.35);
+  --ease-key: 140ms ease-out;
+  position: relative; display: flex; flex-direction: column;
+  padding: 3px 5px calc(9px + env(safe-area-inset-bottom));
+  background-color: var(--paper);
+  background-image: linear-gradient(90deg, transparent 21px, var(--eraser) 21px 22.5px, transparent 22.5px), repeating-linear-gradient(transparent 0 52px, color-mix(in srgb, var(--ink) 12%, transparent) 52px 53px);
+  background-position: 0 0, 0 43px;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+:root[data-theme='dark'] .sketch-keys { --key-drop: 1px 2px 0 rgb(0 0 0 / 0.45); }
+.key-bar { display: flex; height: 44px; padding: 0 4px; touch-action: none; }
+.key-bar .slot {
+  position: relative; flex: 1 1 0; min-width: 0; padding: 18px 6px 0; border: none; border-radius: 0; background: none;
+  color: var(--ink); font-size: 1.0625rem; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.key-bar .slot span { padding: 1px 5px; border-radius: 4px 6px 3px 7px; transition: background-color var(--ease-key); }
+.key-bar .slot + .slot::before { content: ''; position: absolute; left: 0; top: 17px; height: 22px; width: 1.5px; border-radius: 1px; background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.key-bar .slot:empty + .slot::before, .key-bar .slot + .slot:empty::before { display: none; }
+.key-bar .slot.pressed span { background: var(--accent); color: var(--on-accent); transition: none; }
+.key-row { display: flex; }
+.sketch-keys .key {
+  position: relative; isolation: isolate; flex: 1 1 0; min-width: 0; height: 53px; padding: 0 0 1px;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  border: none; border-radius: 0; background: none; color: var(--ink);
+  font: inherit; font-size: 1.1875rem; line-height: 1;
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+  transition: transform var(--ease-key), color var(--ease-key);
+}
+.sketch-keys .key::before {
+  content: ''; position: absolute; z-index: -1; inset: 4px 2.5px 5px;
+  border: 1.6px solid var(--ink-soft); border-radius: 11px 7px 12px 8px / 8px 12px 7px 11px;
+  background: color-mix(in srgb, var(--sheet) 88%, transparent); box-shadow: var(--key-drop);
+  transition: background-color var(--ease-key), box-shadow var(--ease-key);
+}
+/* The middle row is inset; its end keys take the inset into their cells. */
+.sketch-keys .key.edge-l { flex: 1 1 17px; padding-left: 17px; }
+.sketch-keys .key.edge-l::before { left: 19.5px; }
+.sketch-keys .key.edge-r { flex: 1 1 17px; padding-right: 17px; }
+.sketch-keys .key.edge-r::before { right: 19.5px; }
+.sketch-keys .key .icon, .sketch-keys .key svg { flex: none; }
+.sketch-keys .key svg:not(.icon) { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sketch-keys .special { flex: 1.45 1 0; font-size: var(--text-sm); font-weight: 700; }
+.sketch-keys .special::before { background: color-mix(in srgb, var(--sheet-2) 95%, transparent); }
+.sketch-keys .wide { flex: 1.3 1 0; }
+.sketch-keys .space { flex: 4.6 1 0; font-size: var(--text-sm); color: var(--ink-soft); }
+.sketch-keys .add { flex: 2.3 1 0; color: var(--on-accent); font-size: var(--text-sm); font-weight: 800; }
+.sketch-keys .add::before { border: var(--line) solid var(--outline); background: var(--accent); box-shadow: 0 2px 0 var(--outline); }
+.sketch-keys .add[aria-disabled='true'] { color: var(--ink-faint); }
+.sketch-keys .action { flex: 2.3 1 0; }
+.sketch-keys .add[aria-disabled='true']::before { background: color-mix(in srgb, var(--sheet-2) 95%, transparent); border-color: var(--ink-soft); box-shadow: var(--key-drop); }
+.sketch-keys[data-caps] .key.letter { text-transform: uppercase; }
+.sketch-keys .key.on, .sketch-keys[data-caps] .key.shift, .sketch-keys .key.pressed { color: var(--on-accent); }
+.sketch-keys .key.on::before, .sketch-keys[data-caps] .key.shift::before, .sketch-keys .key.pressed::before { background: var(--accent); }
+.sketch-keys .key.pressed { transform: translateY(2px); transition: none; }
+.sketch-keys .key.pressed::before { box-shadow: none; transition: none; }
+/* Caps lock: a bar under the arrow. */
+.sketch-keys[data-lock] .key.shift .icon { transform: translateY(-3px); }
+.sketch-keys[data-lock] .key.shift::after { content: ''; position: absolute; left: 50%; bottom: 13px; width: 14px; height: 2.5px; margin-left: -7px; border-radius: 2px; background: currentColor; }
+/* Dragging on the space bar moves the caret: the labels go blank, as on the iPhone. */
+.sketch-keys[data-caret] .key { color: transparent; }
+.sketch-keys[data-caret] .key.pressed { color: transparent; }
+/* The letter under a finger, drawn big above it (placed by sketch-keyboard.tsx). */
+.key-preview {
+  position: absolute; left: 0; top: 0; z-index: 3; width: 50px; height: 58px; padding-bottom: 4px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1.6px solid var(--ink-soft); border-radius: 13px 9px 14px 10px / 10px 14px 9px 13px;
+  background: var(--paper); box-shadow: 1px 3px 0 rgb(94 93 88 / 0.3);
+  color: var(--ink); font-size: 1.875rem; line-height: 1;
+  pointer-events: none; visibility: hidden; will-change: transform;
+}
+.key-preview.show { visibility: visible; }

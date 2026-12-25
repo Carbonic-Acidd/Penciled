@@ -1,0 +1,37 @@
+.cal-head { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 4px 0 6px; }
+@media (max-width: 759px) { .cal-tools { order: 1; } .cal-nav { order: 2; } }
+.cal-h1 { margin-right: auto; min-width: 0; font-size: var(--text-2xl); line-height: 1.1; letter-spacing: -0.03em; }
+.cal-h1 .year { font-weight: 400; color: var(--ink-faint); }
+.cal-tools { display: flex; align-items: center; gap: 2px; margin-right: -8px; }
+.cal-tools .menu-dot { position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 1.5px var(--outline), 0 0 0 2px var(--paper); }
+.cal-nav { display: flex; align-items: center; gap: 4px; width: 100%; margin: 8px 0 12px; }
+.cal-nav .icon-button:last-child { margin-right: -8px; }
+/* 44px tall to tap; the visible pill is drawn inside the transparent border. */
+.today-pill {
+  min-height: 44px; padding: 0 14px; margin-right: 2px;
+  border: 5px solid transparent; border-radius: 22px; background: var(--sheet) padding-box;
+  box-shadow: inset 0 0 0 1.5px var(--rule); color: var(--ink); font-weight: 700; font-size: var(--text-sm);
+  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.today-pill:active { transform: scale(0.94); }
+@media (hover: hover) { .today-pill:hover { box-shadow: inset 0 0 0 1.5px var(--graphite); } }
+/* Phones: the row tightens instead of overflowing when Today appears (fits 360px). Buttons stay 44px tall. */
+@media (max-width: 759px) {
+  .cal-h1 { font-size: min(var(--text-2xl), 6.9vw); }
+  .cal-h1 .year { font-size: 0.62em; }
+  .cal-tools { gap: 0; }
+  .cal-tools .icon-button { width: clamp(38px, 11vw, 44px); }
+  .cal-nav { gap: 2px; }
+  .cal-nav .seg button { min-height: 44px; padding: 0 clamp(8px, 3vw, 14px); }
+  .cal-nav .icon-button { width: clamp(38px, 11vw, 44px); }
+  .today-pill { padding: 0 clamp(6px, 2.4vw, 14px); }
+}
+@media (min-width: 760px) {
+  .cal-head { flex-wrap: nowrap; gap: 12px; margin-bottom: 16px; }
+  .cal-h1 { font-size: 2.25rem; }
+  .cal-nav { width: auto; margin: 0; }
+  .cal-nav .spacer { display: none; }
+  .cal-nav .seg { margin-right: 8px; }
+  .cal-tools { margin-right: -6px; }
+  .scratch-trigger { display: none !important; }
+}

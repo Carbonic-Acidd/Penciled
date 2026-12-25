@@ -1,0 +1,39 @@
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 16px;
+  border: 1.5px solid var(--rule); border-radius: var(--r-control);
+  background: var(--sheet); color: var(--ink);
+  font-weight: 600; font-size: var(--text-md); text-decoration: none; white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+@media (hover: hover) { .btn:hover:not(:disabled) { border-color: var(--graphite); } }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+/* Primary: a yellow pencil with the logo's charcoal outline; the drop presses flat on tap. */
+.btn.primary {
+  background: var(--accent); color: var(--on-accent);
+  border: var(--line) solid var(--outline); box-shadow: var(--drop);
+  font-weight: 800;
+}
+@media (hover: hover) { .btn.primary:hover:not(:disabled) { border-color: var(--outline); background: color-mix(in srgb, var(--accent) 88%, white); } }
+.btn.primary:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 0 0 var(--outline); }
+/* Disabled: plain paper, no pencil, so it never reads as the thing to press. */
+.btn.primary:disabled { background: var(--sheet-2); color: var(--ink-faint); border-color: var(--rule); box-shadow: none; opacity: 1; }
+.btn.block { width: 100%; }
+.btn.small { min-height: 40px; padding: 0 12px; font-size: 0.875rem; border-radius: 8px; }
+.text-button {
+  border: none; background: none; padding: 6px 2px; min-height: 36px;
+  color: var(--action); font-weight: 600; font-size: var(--text-md); text-decoration: none;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+@media (hover: hover) { .text-button:hover:not(:disabled) { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px; } }
+.text-button.danger, .btn.danger { color: var(--danger); }
+@media (hover: hover) { .btn.danger:hover:not(:disabled) { background: var(--eraser-soft); border-color: var(--eraser); } }
+.icon-button {
+  display: inline-grid; place-items: center;
+  width: 44px; height: 44px; flex: none;
+  border: none; border-radius: 12px; background: none; color: var(--ink);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+@media (hover: hover) { .icon-button:hover { background: var(--sheet-2); } }
+.icon-button[aria-expanded='true'] { background: var(--sheet-2); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }

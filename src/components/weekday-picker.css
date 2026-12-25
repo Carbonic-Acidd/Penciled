@@ -1,0 +1,21 @@
+/* Errors: the field or days at fault get a red edge; the message sits next to them and gets focus. */
+.form [aria-invalid='true'], .pattern.no-days .weekdays button { border-color: var(--danger); }
+.form .error { margin: 0 0 14px; font-weight: 600; font-size: var(--text-md); scroll-margin: 88px; }
+.danger-zone { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.danger-zone .text-button { gap: 8px; min-height: 44px; padding: 6px 10px 6px 6px; margin-left: -6px; border-radius: var(--r-control); }
+@media (hover: hover) { .danger-zone .text-button:hover:not(:disabled) { background: var(--eraser-soft); text-decoration: none; } }
+
+/* Weekday + color pickers */
+/* Weekdays: selected days are pencil-yellow with the charcoal outline and bold letters, so the state never rests on color alone. */
+.weekdays { display: flex; gap: 3px; justify-content: space-between; max-width: 340px; margin: 6px 0 14px; }
+.weekdays button {
+  flex: 1 1 0; max-width: 44px; aspect-ratio: 1; min-height: 40px; padding: 0; border-radius: 50%;
+  border: 1.5px solid var(--rule); background: var(--sheet); font-weight: 600; font-size: var(--text-md); color: var(--ink-soft);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.group .weekdays button { background: var(--paper); }
+@media (hover: hover) { .weekdays button:hover { border-color: var(--graphite); color: var(--ink); } }
+.weekdays button:active { transform: scale(0.94); }
+.weekdays button[aria-pressed='true'], .group .weekdays button[aria-pressed='true'] {
+  background: var(--accent); color: var(--on-accent); border: var(--line) solid var(--outline); font-weight: 800;
+}

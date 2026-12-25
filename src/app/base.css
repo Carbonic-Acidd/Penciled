@@ -1,0 +1,36 @@
+* { box-sizing: border-box; }
+/* The scrollbar's room stays reserved while a sheet locks scrolling (modal.tsx), so the page never shifts sideways
+   when the sheet opens or closes (browsers with classic, always-shown scrollbars). */
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
+/* A focused row scrolls clear of the phone tab bar and the + button. */
+@media (max-width: 759px) { html { scroll-padding-bottom: calc(var(--tabbar-h) + 80px + env(safe-area-inset-bottom)); } }
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--text-base);
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  font-variant-numeric: tabular-nums;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { opacity: 0.45; cursor: default; }
+a { color: var(--ink); text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+@media (hover: hover) { a:hover { text-decoration-color: var(--action); } }
+h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
+:focus-visible { outline: 2.5px solid var(--focus); outline-offset: 2px; }
+::placeholder { color: var(--ink-faint); opacity: 1; }
+::selection { background: var(--accent-soft); color: var(--ink); }
+.icon { flex: none; display: block; }
+.muted { color: var(--ink-soft); }
+.small { font-size: var(--text-sm); }
+.error { color: var(--danger); }
+.spacer { flex: 1; }
+/* Done fades through colour, not opacity, so the text keeps AA contrast; strike-through and the drawn check carry the rest. */
+.done { color: var(--ink-soft); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body > .sr-only { position: fixed; }
+.display { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.02em; }

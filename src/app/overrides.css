@@ -1,0 +1,7 @@
+/* Reload calendar: one turn of the arrows while it reloads. */
+.icon-button.spinning svg { animation: spin 700ms var(--ease); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .icon-button.spinning svg { animation: none; } }
+.status-pill.on .status-dot { border-color: var(--ok); background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+.color-brightness input[type='range'] { min-height: 0; padding: 0; border: 0; box-shadow: none; }
+@media (max-width: 520px) { .color-wheel { margin: 0 auto; } }

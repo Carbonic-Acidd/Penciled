@@ -25,6 +25,15 @@ describe('newComments', () => {
     expect(newComments('+++ /dev/null\n+// deleted')).toEqual([]);
   });
 
+  it('allows a comment moved word for word to another file, once per line it left', () => {
+    const removed = '--- a/src/app/styles.css\n+++ b/src/app/styles.css\n-/* why */';
+    expect(newComments(`${removed}\n${diff('src/a.css', '+/* why */')}`)).toEqual([]);
+    expect(newComments(`${diff('src/a.css', '+/* why */')}\n${removed}`)).toEqual([]);
+    expect(newComments(`${removed}\n${diff('src/a.css', '+/* why */', '+/* why */')}`)).toEqual(['src/a.css: /* why */']);
+    expect(newComments(`${removed}\n${diff('src/a.css', '+/* why not */')}`)).toEqual(['src/a.css: /* why not */']);
+    expect(newComments(`--- a/notes.md\n+++ /dev/null\n-/* why */\n${diff('src/a.css', '+/* why */')}`)).toEqual(['src/a.css: /* why */']);
+  });
+
   it('reports each file by its own path', () => {
     expect(newComments(`${diff('src/a.ts', '+ok')}\n${diff('api/b.ts', '+// here')}`)).toEqual(['api/b.ts: // here']);
   });

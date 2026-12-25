@@ -9,11 +9,23 @@ const COMMENT = /(^|[\s{(;,])(\/\/|\/\*)/;
 const DIRECTIVE = /eslint-disable|@ts-expect-error/;
 
 export function newComments(diff) {
+  const lines = diff.split('\n');
+  const moved = new Map();
+  let fromCode = false;
+  for (const line of lines) {
+    if (line.startsWith('--- ')) fromCode = line.startsWith('--- a/') && CODE_FILE.test(line);
+    else if (fromCode && line.startsWith('-') && COMMENT.test(line.slice(1))) moved.set(line.slice(1), (moved.get(line.slice(1)) ?? 0) + 1);
+  }
+  const isMove = (text) => {
+    const left = moved.get(text) ?? 0;
+    if (left) moved.set(text, left - 1);
+    return left > 0;
+  };
   const found = [];
   let file = null;
-  for (const line of diff.split('\n')) {
+  for (const line of lines) {
     if (line.startsWith('+++ ')) file = line.startsWith('+++ b/') && CODE_FILE.test(line) ? line.slice(6) : null;
-    else if (file && line.startsWith('+') && COMMENT.test(line.slice(1)) && !DIRECTIVE.test(line)) found.push(`${file}: ${line.slice(1).trim()}`);
+    else if (file && line.startsWith('+') && COMMENT.test(line.slice(1)) && !DIRECTIVE.test(line) && !isMove(line.slice(1))) found.push(`${file}: ${line.slice(1).trim()}`);
   }
   return found;
 }

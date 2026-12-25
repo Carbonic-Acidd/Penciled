@@ -1,0 +1,11 @@
+.course-matches { margin: 0; padding-top: 4px; border-top: 1px solid var(--rule); }
+.course-matches > .setting-text { padding-left: 19px; }
+.course-match { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); font-weight: 600; font-size: var(--text-md); }
+/* Canvas course names are long and often one word ("CS3500.12345.202730"): they wrap anywhere instead of running under the select. */
+.course-name { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 559px) { .course-match { grid-template-columns: minmax(0, 1fr); } }
+.course-match select { min-height: 44px; padding-top: 6px; padding-bottom: 6px; font-size: var(--text-md); }
+.course-matches .course-match:last-child { padding-bottom: 0; }
+
+.two > * { min-width: 0; }
+.card .form { max-width: none; }

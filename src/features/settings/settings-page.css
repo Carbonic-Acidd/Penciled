@@ -1,0 +1,36 @@
+.setting-text { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-md); max-width: 62ch; }
+/* Settings: a title-only bar, then two columns of compact cards on a laptop, one on a phone. The signed-in email and
+   Sign out sit in the last card (Account); a long email wraps instead of crowding the bar. */
+.signed-in { overflow-wrap: anywhere; min-width: 0; }
+.settings-grid { display: grid; gap: 14px; align-items: start; }
+@media (min-width: 900px) { .settings-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; } }
+.settings-col { display: grid; gap: 14px; min-width: 0; }
+@media (min-width: 900px) { .settings-col { gap: 18px; } }
+.settings .card + .card { margin-top: 0; }
+.setting-card { padding: 14px 18px 16px; }
+.setting-card > :last-child { margin-bottom: 0; }
+.setting-card .setting-text { font-size: var(--text-sm); margin-bottom: 10px; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 40px; margin: 0 0 4px; }
+.card-title { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.01em; }
+/* Rows: what it is (and a line on why) on the left, its control on the right; a rule between rows. */
+.pref-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; color: var(--ink); font-weight: 600; font-size: var(--text-md); }
+.card-head ~ .pref-row, .card-head ~ .pref-item { border-top: 1px solid var(--rule); }
+.pref-label { flex: 1 1 0; min-width: 7em; display: flex; flex-direction: column; gap: 2px; }
+.pref-title { font-size: inherit; font-weight: inherit; letter-spacing: 0; }
+.pref-sub { color: var(--ink-soft); font-size: var(--text-sm); font-weight: 400; line-height: 1.4; }
+.pref-row > .btn { flex: none; }
+.pref-row .seg { flex: 0 1 280px; display: flex; }
+.pref-row .seg button { flex: 1; min-height: 38px; }
+.pref-row select { flex: 0 1 280px; min-width: 0; min-height: 44px; padding-top: 6px; padding-bottom: 6px; font-size: var(--text-sm); }
+.pref-item > .setting-text, .token-issued { padding-bottom: 4px; }
+.pref-item:last-child { padding-bottom: 0; }
+/* Phone: a row with a long explanation puts its button underneath. */
+@media (max-width: 559px) {
+  .pref-item .pref-row { flex-wrap: wrap; }
+  .pref-item .pref-label { flex-basis: 100%; }
+}
+.saved-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 4px; padding: 0; list-style: none; }
+.saved-color { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: var(--text-sm); font-weight: 600; }
+.saved-color .color-dot { width: 26px; height: 26px; }
+.saved-color-remove { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; }
+.saved-color-remove:hover { background: var(--sheet-2); color: var(--danger); }
