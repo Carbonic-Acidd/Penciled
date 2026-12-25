@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { CS_ID, DEV_USER_ID, item, MATH_ID, phone, proofShot, service, signIn } from './helpers';
+import { atRest, CS_ID, DEV_USER_ID, item, MATH_ID, phone, proofShot, service, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const TITLES = ['E2E Inbox One', 'E2E Inbox Two', 'E2E Inbox Copy'];
@@ -9,6 +9,13 @@ const keyOf = (title: string) => `syllabus:${title}`;
 const card = (page: Page, title: string) => page.locator('.review-item[data-item-id]', { hasText: title });
 const editing = (page: Page) => page.locator('.review-item', { has: page.locator('.review-editor') });
 const message = (page: Page) => page.locator('.inbox-message').first();
+
+async function approveAs(page: Page, title: string) {
+  await editing(page).getByLabel('Title').fill(title);
+  if (phone(page)) await expect(page.locator('.phone-keys')).toBeVisible();
+  await atRest(page);
+  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+}
 
 async function clearInbox() {
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID);
@@ -56,11 +63,9 @@ test('Inbox editor: a typed date is kept as typed, and a cleared time stops the 
 test('Inbox editor: a blank title is asked for in plain words, and the toast names the new one', async ({ page }) => {
   await openInbox(page, [TITLES[0]]);
   await card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();
-  await editing(page).getByLabel('Title').fill('   ');
-  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+  await approveAs(page, '   ');
   await expect(message(page)).toHaveText('1 failed: Give it a title.');
-  await editing(page).getByLabel('Title').fill('E2E Inbox Renamed');
-  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+  await approveAs(page, 'E2E Inbox Renamed');
   await expect(page.locator('.toast')).toContainText('Approved: E2E Inbox Renamed');
 });
 

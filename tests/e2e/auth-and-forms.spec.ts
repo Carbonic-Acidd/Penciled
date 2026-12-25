@@ -1,6 +1,6 @@
 import { expect, test, type Dialog, type Page } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { CS_ID, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, proofShot, service, signIn } from './helpers';
+import { CS_ID, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, openColorWheel, proofShot, service, signIn } from './helpers';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
 const WORK = 'E2E form item';
@@ -215,7 +215,7 @@ test('color wheel: a double tap on "Save and use" saves the color once', async (
   try {
     await signIn(page);
     await page.goto('/events/new');
-    await page.getByRole('button', { name: 'Choose a color' }).click();
+    await openColorWheel(page);
     await page.getByLabel('Name to save this color as').fill(NAME);
     await page.getByRole('button', { name: 'Save and use' }).dblclick();
     const swatch = page.getByRole('group', { name: 'Color' }).getByRole('button', { name: NAME });
@@ -786,7 +786,7 @@ test('color wheel: Enter in its fields uses the color and stays on the form', as
     await page.getByLabel('Title', { exact: true }).fill(`${TAG} color`);
     const picker = page.getByRole('group', { name: 'Color' });
     const hex = page.getByLabel('Hex');
-    await picker.getByRole('button', { name: 'Choose a color' }).click();
+    await openColorWheel(page);
     await hex.fill('#22aa');
     await hex.press('Enter');
     await expect(hex).toBeVisible();

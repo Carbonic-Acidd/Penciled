@@ -56,6 +56,11 @@ export async function openAddSheet(page: Page) {
   await expect(page.getByLabel('Quick add')).toBeFocused();
 }
 
+export async function openColorWheel(page: Page) {
+  await expect(page.getByRole('button', { name: 'Parties' })).toBeVisible();
+  await page.getByRole('button', { name: 'Choose a color' }).click();
+}
+
 export async function clearPadTabs() {
   await service.from('scratch_tabs').delete().eq('user_id', DEV_USER_ID);
 }
@@ -80,11 +85,13 @@ export async function pullSheet(page: Page, { by, slow = false }: { by?: number;
   await cdp.detach();
 }
 
+export const atRest = (page: Page) => page.evaluate(async () => {
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
+});
+
 export async function proofShot(page: Page, name: string) {
   const dir = process.env.PROOF_DIR;
   if (!dir) return;
-  await page.evaluate(() =>
-    Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))),
-  );
+  await atRest(page);
   await page.screenshot({ path: `${dir}/${name}-${phone(page) ? 'phone' : 'laptop'}.png` });
 }
