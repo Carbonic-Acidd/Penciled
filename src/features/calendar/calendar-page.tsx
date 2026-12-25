@@ -90,7 +90,10 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const gone = useHiddenItems();
   const items = useMemo(() => (data ? buildItems(data, from, to, tz, hidden).filter((i) => !gone.has(i.itemId)) : []), [data, from, to, tz, hidden, gone]);
   const byDate = useMemo(() => groupByDate(items, from, to, tz), [items, from, to, tz]);
-  const selected = items.find((i) => i.key === selectedKey) ?? null;
+  const selected = useMemo(
+    () => (data && selectedKey ? buildItems(data, from, to, tz).find((i) => i.key === selectedKey && !gone.has(i.itemId)) : undefined),
+    [data, from, to, tz, selectedKey, gone],
+  );
 
   const go = (v: View, d: string, replace = false) => navigate(`/?view=${v}&date=${d}`, replace);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
