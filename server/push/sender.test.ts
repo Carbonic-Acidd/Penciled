@@ -61,11 +61,12 @@ describe('webPushSender', () => {
       { id: 'g', endpoint: 'not a url', p256dh: 'pg', auth: 'xg' },
       { id: 'h', endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/h', p256dh: 'ph', auth: 'xh' },
       { id: 'i', endpoint: 'https://wns2-par02p.notify.windows.com/w/?token=i', p256dh: 'pi', auth: 'xi' },
+      { id: 'j', endpoint: 'https://jmt17.google.com/fcm/send/j', p256dh: 'pj', auth: 'xj' },
     ];
     try {
       const { db, deleted } = fakeDb();
       await webPushSender(db).send('u1', message);
-      expect(send.mock.calls.map(([sub]) => sub.endpoint)).toEqual([saved[0].endpoint, saved[1].endpoint, subs[7].endpoint, subs[8].endpoint]);
+      expect(send.mock.calls.map(([sub]) => sub.endpoint)).toEqual([saved[0].endpoint, saved[1].endpoint, subs[7].endpoint, subs[8].endpoint, subs[9].endpoint]);
       expect(deleted).toEqual(['c', 'd', 'e', 'f', 'g']);
     } finally {
       subs = saved;

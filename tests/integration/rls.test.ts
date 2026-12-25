@@ -193,6 +193,9 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
       const { error } = await a.from('push_subscriptions').insert({ endpoint, p256dh: 'k', auth: 'a' });
       expect(error?.code, endpoint).toBe('23514');
     }
+    const beta = await a.from('push_subscriptions').insert({ endpoint: 'https://jmt17.google.com/fcm/send/x', p256dh: 'k', auth: 'a' }).select('id').single();
+    expect(beta.error).toBeNull();
+    await a.from('push_subscriptions').delete().eq('id', beta.data!.id);
   });
 
   it('storage: syllabi takes only PDFs up to 10 MB', async () => {

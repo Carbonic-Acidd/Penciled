@@ -2,7 +2,7 @@ import { createECDH } from 'node:crypto';
 import { sendNotification, setVapidDetails } from 'web-push';
 import { createServiceClient, type Db } from '../supabase.js';
 
-const PUSH_ENDPOINT = /^https:\/\/(fcm\.googleapis\.com|([a-z0-9-]+\.)*(push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com))\//;
+const PUSH_ENDPOINT = /^https:\/\/(fcm\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)*(push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com))\//;
 
 export type PushMessage = { title: string; body: string; url: string };
 
