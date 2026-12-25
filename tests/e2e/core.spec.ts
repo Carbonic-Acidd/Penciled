@@ -80,15 +80,14 @@ test('laptop: the calendar fills the window without scrolling, and scrolls only 
   test.skip(phone(page), 'the phone calendar is a list that scrolls');
   const scrolls = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
   await signIn(page);
-  for (const [view, date, grid] of [['month', '2027-01-01', '.month'], ['month', '2027-02-01', '.month'], ['week', '2027-01-04', '.hg'], ['day', '2027-01-04', '.hg']]) {
+  for (const [view, date, grid] of [['month', '2030-03-01', '.month'], ['month', '2030-02-01', '.month'], ['week', '2030-03-04', '.hg'], ['day', '2030-03-04', '.hg']]) {
     await page.goto(`/?view=${view}&date=${date}`);
-    await expect(page.locator(grid)).toBeVisible();
-    await expect.poll(scrolls, { message: `${view} ${date}` }).toBe(0);
+    await expect(page.locator(`.page:not(.sketching):not(.inking) > ${grid}`)).toBeVisible();
+    expect(await scrolls(), `${view} ${date}`).toBe(0);
     const bottom = await page.locator(grid).evaluate((el) => innerHeight - el.getBoundingClientRect().bottom);
     expect(bottom, `${view} ${date} reaches the bottom`).toBeLessThan(48);
   }
-  await page.goto('/?view=month&date=2027-01-01');
-  await proofShot(page, 'month-fits');
+  await proofShot(page, 'day-fits');
   await page.setViewportSize({ width: 1280, height: 480 });
   await expect.poll(scrolls).toBeGreaterThan(0);
 });
