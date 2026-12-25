@@ -59,11 +59,27 @@ const watchRow = (page: Page, title: string) => item(page, title).evaluate(async
   return most;
 });
 
+const slid = (page: Page, title: string) => item(page, title).evaluate((row) => Math.round(row.querySelector('.agenda-open')!.getBoundingClientRect().left - row.getBoundingClientRect().left - row.querySelector('.edge')!.getBoundingClientRect().width));
+
+const watchSlideHome = (page: Page, title: string) => item(page, title).evaluate(async (row) => {
+  const open = row.querySelector('.agenda-open')!;
+  const start = open.getBoundingClientRect().left;
+  const homeward: boolean[] = [];
+  const until = performance.now() + 1200;
+  while (performance.now() < until) {
+    await new Promise(requestAnimationFrame);
+    if (open.getBoundingClientRect().left < start - 1) homeward.push(row.classList.contains('done'));
+  }
+  return homeward;
+});
+
 test('swipe to done: holding far enough shows it done, backing off takes that back, and nothing saves until you let go', async ({ page }) => {
   const row = item(page, SHORT);
   const touch = await finger(page, SHORT);
   await touch.to(0.3);
   await expect(row).not.toHaveClass(/armed/);
+  expect(await slid(page, SHORT)).toBeGreaterThan(40);
+  await expect(row.locator('.swipe-space')).toHaveText('Done');
   await proofShot(page, 'swipe-1-started');
   await touch.to(0.7);
   await expect(row).toHaveClass(/armed/);
@@ -73,6 +89,7 @@ test('swipe to done: holding far enough shows it done, backing off takes that ba
   await touch.lift();
   await expect(row).not.toHaveClass(/swiping/);
   await expect(row).not.toHaveClass(/done/);
+  expect(await slid(page, SHORT)).toBe(0);
   expect(await isDone(SHORT)).toBe(false);
 });
 
@@ -87,8 +104,12 @@ test('swipe to done: it is done as soon as you let go, before the server answers
     const touch = await finger(page, title);
     await touch.to(0.7);
     if (title === LONG) await proofShot(page, 'swipe-3-long-title');
+    const homeward = watchSlideHome(page, title);
     await touch.lift();
     await expect(item(page, title)).toHaveClass(/done/, { timeout: 1000 });
+    expect((await homeward).length).toBeGreaterThan(3);
+    expect(await homeward).not.toContain(false);
+    expect(await slid(page, title)).toBe(0);
     await expect(item(page, title)).not.toHaveClass(/striking/);
   }
   expect(await isDone(SHORT)).toBe(false);

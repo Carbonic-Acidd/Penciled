@@ -16,7 +16,7 @@ export function erase(el: Element | null | undefined): Promise<void> {
 }
 
 // A pink rubber eraser (charcoal outline, cream sleeve, worn darker edge); its contact point is TIP in this box.
-export const ERASER_SVG = '<svg viewBox="0 0 50 30" aria-hidden="true"><g transform="rotate(-22 5 24)"><rect x="3" y="10" width="44" height="16" rx="4" fill="#F09A92" stroke="#343434" stroke-width="2"/><rect x="27" y="10" width="20" height="16" rx="4" fill="#fcf8ec" stroke="#343434" stroke-width="2"/><path d="M27 10v16" stroke="#343434" stroke-width="2"/><path d="M6 13h17" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linecap="round"/><path d="M4 22.5c1 2 3 2.5 6 2.5h12" stroke="#c96f67" stroke-width="2" stroke-linecap="round" fill="none"/></g></svg>';
+const ERASER_SVG = '<svg viewBox="0 0 50 30" aria-hidden="true"><g transform="rotate(-22 5 24)"><rect x="3" y="10" width="44" height="16" rx="4" fill="#F09A92" stroke="#343434" stroke-width="2"/><rect x="27" y="10" width="20" height="16" rx="4" fill="#fcf8ec" stroke="#343434" stroke-width="2"/><path d="M27 10v16" stroke="#343434" stroke-width="2"/><path d="M6 13h17" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linecap="round"/><path d="M4 22.5c1 2 3 2.5 6 2.5h12" stroke="#c96f67" stroke-width="2" stroke-linecap="round" fill="none"/></g></svg>';
 const TIP = { x: 5, y: 24 };
 const SET_DOWN_MS = 110;
 const LIFT_MS = 260;
