@@ -15,10 +15,6 @@
   <a href="docs/development.md">Run it locally</a>
 </p>
 
-<p align="center">
-  <img src="docs/images/month.png" alt="Penciled month view with classes, coursework and events" width="820">
-</p>
-
 ## What it is
 
 Penciled is a calendar for college students, on phone and laptop. Classes, coursework (assignments, quizzes, exams, projects) and the rest of your life sit together in month, week and day views. It installs to the iPhone Home Screen and still opens offline.
@@ -33,10 +29,6 @@ Penciled fills it in for you:
 - **Syllabus reading.** Upload a syllabus PDF and Penciled pulls out class times, office hours, exams and due dates.
 - **Quick add.** Type or say *"lunch with Sam at Tatte Friday 3pm"* or *"diff eq midterm next Thursday"* and it lands on the right day, in the right class. Works from the iPhone Action button too.
 - **You stay in charge.** Imports wait in an Inbox for a one-tap approve, so the calendar only holds what you said yes to.
-
-<p align="center">
-  <img src="docs/images/inbox.png" alt="Inbox with a syllabus assignment and a Canvas quiz waiting for approval" width="300">
-</p>
 
 ## How it works
 
