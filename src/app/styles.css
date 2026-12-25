@@ -144,6 +144,7 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; text-wrap: balance; }
 /* Done fades through colour, not opacity, so the text keeps AA contrast; strike-through and the drawn check carry the rest. */
 .done { color: var(--ink-soft); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body > .sr-only { position: fixed; }
 .display { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.02em; }
 
 .btn {
@@ -302,7 +303,7 @@ html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not
   background: var(--accent); color: var(--on-accent); font-weight: 800; text-decoration: none;
 }
 .skip-link:focus { top: max(12px, env(safe-area-inset-top)); }
-.app.has-fab .main { padding-bottom: calc(var(--tabbar-h) + 100px + env(safe-area-inset-bottom)); }
+@media (max-width: 759px) { .app.has-fab .main { padding-bottom: calc(var(--tabbar-h) + 100px + env(safe-area-inset-bottom)); } }
 
 .tabbar {
   position: fixed; inset: auto 0 0 0; z-index: 15;
@@ -343,6 +344,7 @@ html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not
   .app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
   .tabbar, .fab { display: none; }
   .main { padding: 24px max(32px, env(safe-area-inset-right)) 40px 32px; width: 100%; }
+  .page:has(> .month, > .hg) { display: flex; flex-direction: column; min-height: calc(100dvh - 64px); }
   .sidebar {
     display: flex; flex-direction: column; gap: 4px;
     position: sticky; top: 0; height: 100dvh;
@@ -781,6 +783,10 @@ body:has(.modal-backdrop) .toasts { visibility: hidden; }
 .month-cell:nth-child(7n) { border-right: none; }
 .month-cell.other-month { background: var(--sheet-2); }
 .month-cell.other-month .day-num { color: var(--ink-faint); }
+@media (min-width: 760px) {
+  .page > .month { flex: 1 0 auto; grid-template-rows: max-content; }
+  .page > .month .month-cell { min-height: 88px; }
+}
 .day-num {
   display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 4px; margin-bottom: 2px;
   border: none; border-radius: 14px; background: none; font-weight: 700; font-size: 0.875rem; color: var(--ink);
@@ -945,7 +951,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 /* Hour grid (laptop week/day, >= 1000px) */
 .hg {
   --gutter: 52px; /* --hour is set by HourGrid */
-  max-height: calc(100dvh - 124px); min-height: 420px; overflow-y: auto; overscroll-behavior: contain;
+  flex: 1 1 0; min-height: 420px; overflow-y: auto; overscroll-behavior: contain;
   background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-card);
 }
 .hg-head, .hg-body { display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); }
