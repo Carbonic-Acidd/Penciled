@@ -1,0 +1,86 @@
+import { expect, test } from '@playwright/test';
+import { openAddSheet, phone, proofShot, pullSheet, signIn, startClean } from './helpers';
+
+test.beforeEach(startClean);
+
+test('phone popups close by swiping their top down; the add sheet and the laptop keep the ×', async ({ page }) => {
+  await signIn(page);
+  const sheet = page.getByRole('dialog');
+  const close = sheet.getByRole('button', { name: 'Close' });
+  await page.getByRole('button', { name: 'Scratch pad' }).click();
+  await expect(sheet.getByRole('status')).toHaveText('Saved');
+  await proofShot(page, 'sheet-open');
+
+  if (!phone(page)) {
+    await expect(close).toBeVisible();
+    await pullSheet(page);
+    await expect(sheet).toBeVisible();
+    await close.click();
+    await expect(sheet).toHaveCount(0);
+    return;
+  }
+
+  expect((await close.boundingBox())!.width).toBeLessThanOrEqual(1);
+  await test.step('a short, slow pull springs back', async () => {
+    await pullSheet(page, { by: 60, slow: true });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveCSS('transform', 'none');
+  });
+  await test.step('a short flick closes it', async () => {
+    await pullSheet(page, { by: 60 });
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+  });
+  await test.step('a long, slow pull closes it', async () => {
+    await page.getByRole('button', { name: 'Scratch pad' }).click();
+    await expect(sheet.getByRole('status')).toHaveText('Saved');
+    await pullSheet(page, { slow: true });
+    await expect(sheet).toHaveCount(0);
+    await proofShot(page, 'sheet-closed');
+  });
+  await test.step('a keyboard still reaches the ×, shown while focused', async () => {
+    await page.getByRole('button', { name: 'Scratch pad' }).click();
+    await expect(sheet.getByRole('status')).toHaveText('Saved');
+    await page.keyboard.press('Tab');
+    await expect(close).toBeFocused();
+    expect((await close.boundingBox())!.width).toBeGreaterThan(30);
+    await page.keyboard.press('Enter');
+    await expect(sheet).toHaveCount(0);
+  });
+  await test.step('the add sheet keeps its × and does not swipe', async () => {
+    await openAddSheet(page);
+    await expect(close).toBeVisible();
+    await pullSheet(page);
+    await expect(sheet).toBeVisible();
+    await close.click();
+    await expect(sheet).toHaveCount(0);
+  });
+});
+
+test('laptop: Escape closes a popup', async ({ page }) => {
+  test.skip(phone(page), 'keyboard only');
+  await signIn(page);
+  const sheet = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Scratch pad' }).click();
+  await expect(sheet.getByRole('status')).toHaveText('Saved');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+});
+
+test('phone: opening the add sheet never scrolls the page behind it', async ({ page }) => {
+  test.skip(!phone(page), 'phone only');
+  await signIn(page);
+  const y = await page.evaluate(() => {
+    document.body.style.minHeight = '3000px';
+    window.scrollTo({ top: 200, behavior: 'instant' });
+    return window.scrollY;
+  });
+  expect(y).toBe(200);
+  await openAddSheet(page);
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  await page.evaluate(() => window.scrollBy({ top: 300, behavior: 'instant' }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+  await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add' })).toBeHidden();
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+});
