@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
+import { nowAt, useNow } from './now';
 
 const HOUR = 64; // px per hour
 const DAY = 24 * 60;
@@ -108,11 +109,7 @@ export function HourGrid(props: {
   onDay?: (date: string) => void;
 }) {
   const { days, today, byDate, tz, onOpen, onMove, onPencil, onDay } = props;
-  const [, tick] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    const t = setInterval(tick, 60_000);
-    return () => clearInterval(t);
-  }, []);
+  const now = useNow();
   const [drag, setDrag] = useState<Drag | null>(null);
   const [pencil, setPencil] = useState<Pencil | null>(null);
   const suppressClick = useRef(false);
@@ -123,7 +120,8 @@ export function HourGrid(props: {
   const spans = [...new Map(days.flatMap((d) => byDate.get(d) ?? []).filter((i) => isAllDay(i.startsAt, i.endsAt, tz)).map((i) => [i.key, i])).values()];
   const bars = spanBars(spans, days, tz);
   const y = (min: number) => (min / 60) * HOUR;
-  const nowMin = minutesOf(new Date(), tz);
+  const nowMin = minutesOf(now, tz);
+  const running = nowAt(byDate.get(today) ?? [], now, tz)?.running ?? [];
 
   // Open at now on today's period; otherwise at 8am, or earlier if something starts earlier. An hour of context above.
   const firstStart = Math.min(8 * 60, ...timed.flatMap((list, c) => list.filter((i) => i.date === days[c]).map((i) => minutesOf(i.startsAt, tz))));
@@ -245,7 +243,8 @@ export function HourGrid(props: {
               {layout(timed[c], date, tz).map((p) => {
                 const { item } = p;
                 const drags = canDrag(item) && !p.before;
-                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}`;
+                const isNow = date === today && running.includes(item.key);
+                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
                 const style = {
                   '--c': item.color,
                   top: y(p.top),
@@ -257,7 +256,7 @@ export function HourGrid(props: {
                 const day = days.length > 1 ? (date === today ? 'Today' : formatDate(date, { weekday: 'short' })) : '';
                 // The after-midnight part of an overnight event names the day it started on.
                 const from = p.before ? `from ${formatDate(item.date, { weekday: 'short' })}` : '';
-                const label = [item.title, day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
+                const label = [item.title, isNow && 'now', day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
                   <button key={item.key} type="button" className={cls} data-item-id={item.itemId} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
@@ -278,7 +277,7 @@ export function HourGrid(props: {
                   <span className="hg-time">{rangeLabel(pencilled.start, pencilled.end)}</span>
                 </div>
               )}
-              {date === today && <div className="hg-now" style={{ top: y(nowMin) }} />}
+              {date === today && !running.length && <div className="hg-now" style={{ top: y(nowMin) }}><span className="sr-only">Now, {formatTime(now, tz)}</span></div>}
             </div>
           ))}
         </div>
