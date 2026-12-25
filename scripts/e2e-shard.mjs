@@ -18,7 +18,8 @@ export function testFiles(listing) {
 }
 
 export function costs(files, seconds) {
-  const unknown = mean(Object.values(seconds));
+  const known = Object.values(seconds).sort((a, b) => a - b);
+  const unknown = known[known.length >> 1];
   return files.map((file) => seconds[file] ?? unknown);
 }
 

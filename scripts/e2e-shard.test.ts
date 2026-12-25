@@ -33,8 +33,8 @@ describe('splitting the browser tests across CI jobs', () => {
     expect(Math.min(...sizes)).toBeLessThan(files.length / 4 - 4);
   });
 
-  it('counts a file it has no times for as average, and keeps all its tests', () => {
-    expect(costs(['mobile a.spec.ts', 'mobile new.spec.ts'], { 'mobile a.spec.ts': 1, 'desktop a.spec.ts': 5 })).toEqual([1, 3]);
+  it('counts a file it has no times for as the median one, and keeps all its tests', () => {
+    expect(costs(['mobile a.spec.ts', 'mobile new.spec.ts'], { 'mobile a.spec.ts': 1, 'desktop a.spec.ts': 2, 'mobile slow.spec.ts': 20 })).toEqual([1, 2]);
     expect(sum(shardSizes(costs(Array(37).fill('mobile new.spec.ts'), seconds), 5))).toBe(37);
     expect(shardSizes([1, 1], 4)).toHaveLength(4);
   });
