@@ -8,7 +8,7 @@ import { Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
-import { dequeue, enqueue, flushOutbox, useOutbox, type Queued } from '../../lib/outbox';
+import { compose, dequeue, enqueue, flushOutbox, isMine, useOutbox, type Queued } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
@@ -173,10 +173,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     return () => (off(), document.removeEventListener('visibilitychange', onVisible));
   }, [variant]);
 
-  async function wait(sentence: string, requestId?: string) {
+  async function wait(q: Queued) {
     setPending('');
     setResult(null);
-    setQueued(await enqueue(sentence, new Date(), requestId));
+    setQueued(await enqueue(q));
   }
 
   function unqueue() {
@@ -186,6 +186,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   async function add(sentence: string) {
     if (!sentence.trim()) return;
+    const q = compose(sentence.trim());
     const onCalendar = path === '/';
     setError('');
     setResult(null);
@@ -194,12 +195,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     shut();
     setText('');
     setMessage('');
-    if (!isOnline()) return wait(sentence.trim());
-    const requestId = crypto.randomUUID();
-    setPending(sentence.trim());
+    if (!isOnline()) return wait(q);
+    setPending(q.text);
     announce('Penciling it in…');
     try {
-      const r = await api<QuickAddResult>('/api/quick-add', { text: sentence, requestId });
+      const r = await api<QuickAddResult>('/api/quick-add', { text: q.text, requestId: q.id }, q.owner);
+      if (!isMine(q)) return;
       notifyDataChanged();
       const changed = r.items ?? [r];
       const added = changed.find((i) => i.action === 'add');
@@ -216,7 +217,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setResult(r);
     } catch (e) {
       // The connection dropped on the way: it waits like any offline add.
-      if (isNetworkError(e)) return wait(sentence.trim(), requestId);
+      if (isNetworkError(e) || !isMine(q)) return wait(q);
       setPending('');
       setText(sentence);
       setError((e as Error).message);

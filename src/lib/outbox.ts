@@ -10,6 +10,7 @@ let queue: readonly Queued[] = [];
 let flushing: Promise<void> | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 const RETRY_MS = 10_000;
+const typedBy = new Map<string, string>();
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const byTyped = (a: Queued, b: Queued) => a.typedAt.localeCompare(b.typedAt);
@@ -38,12 +39,21 @@ export function useOutbox(): readonly Queued[] {
 
 export const waiting = () => queue;
 
-/** Keeps a sentence to send later, with when it was typed (so "tomorrow" means the day after it was typed). */
-export async function enqueue(text: string, typedAt = new Date(), id: string = crypto.randomUUID()): Promise<Queued> {
+export function compose(text: string, typedAt = new Date(), id: string = crypto.randomUUID()): Queued {
   if (!owner) throw new Error('Not signed in');
-  const q: Queued = { id, owner, text, typedAt: typedAt.toISOString() };
-  queue = [...queue, q];
-  emit();
+  typedBy.set(id, owner);
+  return { id, owner, text, typedAt: typedAt.toISOString() };
+}
+
+export const isMine = (q: Queued) => q.owner === owner;
+
+export async function enqueue(add: string | Queued, typedAt?: Date): Promise<Queued> {
+  const q = typeof add === 'string' ? compose(add, typedAt) : add;
+  if (!typedBy.has(q.id)) return q;
+  if (isMine(q)) {
+    queue = [...queue, q];
+    emit();
+  }
   await idbPut('outbox', q);
   return q;
 }
@@ -57,6 +67,7 @@ export async function dequeue(id: string): Promise<void> {
 
 /** Drops every waiting add, on the device too: sign-out. */
 export async function clearOutbox(): Promise<void> {
+  for (const [id, by] of typedBy) if (by === owner) typedBy.delete(id);
   const mine = [...queue, ...(owner ? await stored(owner) : [])];
   stopOutbox();
   await Promise.all(mine.map((q) => idbDelete('outbox', q.id)));
@@ -98,14 +109,14 @@ export function flushOutbox<T>(send: (q: Queued) => Promise<T>, onSent: (q: Queu
         try {
           const result = await send(q);
           await dequeue(q.id);
-          onSent(q, result);
+          if (isMine(q)) onSent(q, result);
         } catch (e) {
           if (isRetryable(e)) {
             if (!isNetworkError(e)) retry = setTimeout(() => void flushOutbox(send, onSent, onFailed), RETRY_MS);
             return;
           }
           await dequeue(q.id);
-          onFailed(q, e instanceof Error ? e.message : String(e));
+          if (isMine(q)) onFailed(q, e instanceof Error ? e.message : String(e));
         }
       }
     };

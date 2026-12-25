@@ -1,0 +1,78 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { CS_ID, DEV_USER_ID, item, openAddSheet, phone, service, signIn } from './helpers';
+
+const OTHER_USER_ID = '22222222-2222-2222-2222-222222222222';
+const TITLE = 'E2E quick';
+const NOTE = 'E2E pad';
+const REVIEW_KEY = 'canvas:e2e-quick-add-';
+
+test.use({ serviceWorkers: 'block' });
+
+const events = async (tag = '', userId = DEV_USER_ID) =>
+  ((await service.from('events').select('title').eq('user_id', userId).ilike('title', `${TITLE}%${tag}%`)).data ?? []).map((e) => e.title);
+const note = async () => (await service.from('profiles').select('scratch_pad').eq('user_id', DEV_USER_ID).single()).data?.scratch_pad;
+const mainToast = (page: Page) => page.locator('.toast').filter({ hasNotText: 'Inbox' });
+
+function gate() {
+  let open = () => {};
+  const passed = new Promise<void>((r) => (open = r));
+  return { open: () => open(), passed };
+}
+
+async function quickAdd(page: Page, text: string) {
+  await openAddSheet(page);
+  await page.getByLabel('Quick add').fill(text);
+  await page.getByLabel('Quick add').press('Enter');
+}
+
+const onQuickAdd = (page: Page, answer: (route: Route) => Promise<unknown>) =>
+  page.route('**/api/quick-add', async (route) => void (await answer(route)), { times: 1 });
+
+const openPad = (page: Page) => page.getByRole('button', { name: 'Scratch pad' }).filter({ visible: true }).click();
+
+async function signOut(page: Page) {
+  await page.getByRole('link', { name: 'Settings' }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+}
+
+async function signInAsOther(page: Page) {
+  await page.getByLabel('Email').fill('other@penciled.local');
+  await page.getByLabel('Password').fill('password123');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('.app')).toBeVisible();
+}
+
+async function cleanUp() {
+  for (const id of [DEV_USER_ID, OTHER_USER_ID]) await service.from('events').delete().eq('user_id', id).ilike('title', `${TITLE}%`);
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).like('external_key', `${REVIEW_KEY}%`);
+  await service.from('profiles').update({ scratch_pad: '', last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
+}
+test.beforeEach(cleanUp);
+test.afterEach(cleanUp);
+
+test('a quick add still on its way at sign-out never reaches the next user', async ({ page, context }) => {
+  await signIn(page);
+  const { open, passed } = gate();
+  await onQuickAdd(page, async (r) => (await passed, r.abort('failed')));
+  const sent = page.waitForRequest('**/api/quick-add');
+  await quickAdd(page, `${TITLE} secret tomorrow 3pm`);
+  await sent;
+  await signOut(page);
+  await signInAsOther(page);
+  await page.getByRole('link', { name: 'Calendar' }).filter({ visible: true }).click();
+  await expect(page.locator('.month')).toBeVisible();
+
+  const dropped = page.waitForEvent('requestfailed');
+  open();
+  await dropped;
+  await expect(page.locator('.offline-tag.float')).toHaveText('Offline');
+  await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await expect(page.locator('.offline-tag')).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
+  expect(await events('', OTHER_USER_ID)).toEqual([]);
+});

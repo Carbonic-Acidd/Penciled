@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearOutbox, dequeue, enqueue, flushOutbox, isRetryable, ownedBy, startOutbox, stopOutbox, waiting, type Queued } from './outbox';
+import { clearOutbox, compose, dequeue, enqueue, flushOutbox, isRetryable, ownedBy, startOutbox, stopOutbox, waiting, type Queued } from './outbox';
 
 const device = vi.hoisted(() => new Map<string, Queued>());
 vi.mock('./idb', () => ({
@@ -125,6 +125,46 @@ describe('outbox', () => {
     await enqueue('B’s lunch');
     await clearOutbox();
     expect([...device.values()].map((q) => q.text)).toEqual(['A’s lunch']);
+  });
+
+  it('an add still on its way at sign-out never waits under the next user, and is dropped', async () => {
+    const q = compose('A’s lunch');
+    await clearOutbox();
+    await startOutbox('user-b');
+    const b = compose('B’s lunch');
+    await enqueue(q);
+    await enqueue(b);
+    expect(waiting()).toEqual([b]);
+    expect([...device.values()]).toEqual([b]);
+  });
+
+  it('an add still on its way when the session ends by itself waits for its own user, whoever signs in and out meanwhile', async () => {
+    const q = compose('A’s lunch');
+    stopOutbox();
+    await startOutbox('user-b');
+    await clearOutbox();
+    await startOutbox('user-b');
+    await enqueue(q);
+    expect(waiting()).toEqual([]);
+    await startOutbox('user-a');
+    expect(waiting()).toEqual([q]);
+  });
+
+  it('an answer that lands after its user left is told to no one', async () => {
+    const onSent = vi.fn();
+    const onFailed = vi.fn();
+    const leave = async () => {
+      stopOutbox();
+      await startOutbox('user-b');
+    };
+    await enqueue('A’s lunch');
+    await flushOutbox(leave, onSent, onFailed);
+    await startOutbox('user-a');
+    await enqueue('A’s dinner');
+    await flushOutbox(async () => (await leave(), Promise.reject(httpError(422, 'Couldn’t tell what to add.'))), onSent, onFailed);
+    expect(onSent).not.toHaveBeenCalled();
+    expect(onFailed).not.toHaveBeenCalled();
+    expect(device.size).toBe(0);
   });
 
   it('loads only the signed-in user’s adds from the device, oldest first', () => {
