@@ -18,15 +18,17 @@ test('quick-add toast: names fields copied from past events, but never the color
   try {
     await signIn(page);
     const toast = page.locator('.toast');
+    // Only the color was filled (from the saved "Parties" color): no note at all.
     await openAddSheet(page);
     await page.getByLabel('Quick add').fill(`${PARTY} tomorrow 9pm`);
     await page.getByLabel('Quick add').press('Enter');
     await expect(toast).toContainText(`Added ${PARTY}`);
-    await toast.getByRole('button', { name: 'Undo' }).focus();
+    await toast.getByRole('button', { name: 'Undo' }).focus(); // holds the toast's countdown
     await expect(toast).not.toContainText('Filled in');
     await toast.getByRole('button', { name: 'Undo' }).click();
     await expect(toast).toHaveCount(0);
 
+    // Time, length, place and color come from past club meetings: the note lists all but the color.
     await page.reload();
     await expect(page.locator('.month')).toBeVisible();
     await openAddSheet(page);

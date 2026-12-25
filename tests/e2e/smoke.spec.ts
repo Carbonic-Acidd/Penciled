@@ -9,6 +9,7 @@ async function forgetCanvas() {
 }
 
 test.beforeAll(async () => {
+  // Start from "Canvas never synced" for the dev user, without touching the rest of the seed.
   await forgetCanvas();
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID); // no auto-sync on open
 });

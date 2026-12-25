@@ -31,6 +31,7 @@ test('sign in and move around the calendar', async ({ page }) => {
 });
 
 test('turning the calendar: the new period comes in from the way you went, and stays still with reduced motion', async ({ page }) => {
+  // Every animate() call is logged with the element's class and its first keyframe.
   await page.addInitScript(() => {
     const log: { cls: string; from: Keyframe; a: Animation }[] = [];
     (window as unknown as { turns: typeof log }).turns = log;
@@ -41,19 +42,22 @@ test('turning the calendar: the new period comes in from the way you went, and s
       return a;
     };
   });
+  // Only the turn's own animations, on the grid or week list and the title (the phone agenda below turns too).
   const turns = () => page.evaluate(() => (window as unknown as { turns: { cls: string; from: Keyframe; a: Animation }[] }).turns
     .filter((t) => t.a.id === 'turn' && !/\bagenda\b/.test(t.cls)).map(({ cls, from }) => ({ cls, from })));
   await signIn(page);
   await expect(page.locator('.month .chip, .month .bar').first()).toBeVisible();
-  expect(await turns()).toEqual([]);
+  expect(await turns()).toEqual([]); // not on the first draw
 
   await page.getByRole('button', { name: 'Next' }).click();
   await expect.poll(async () => (await turns()).map((t) => t.from.transform)).toEqual(['translateX(28px)', 'translateX(14px)']);
+  // The grid sliding in never makes the screen wider, and the page stops clipping once it's in.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await expect(page.locator('.page.turning')).toHaveCount(0);
   expect((await turns())[0].cls).toMatch(/\bmonth\b/);
   await page.getByRole('button', { name: 'Previous' }).click();
   await expect.poll(async () => (await turns()).slice(2).map((t) => t.from.transform)).toEqual(['translateX(-28px)', 'translateX(-14px)']);
+  // Into week view it zooms in.
   await page.getByRole('button', { name: 'Week', exact: true }).click();
   await expect.poll(async () => (await turns()).slice(4).map((t) => t.from.transform)).toEqual(['scale(0.96)', 'translateY(6px)']);
 
@@ -86,6 +90,8 @@ test('a tab seen before draws at once from the cache, with no loading squiggle',
   await expect(page.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible();
   await expect(page.locator('.notebook').first()).toBeVisible();
 
+  // From here on, note any loading state: the squiggle (in the page at once, though CSS shows it after 300ms) or
+  // the calendar's sketched-in empty grid.
   await page.evaluate(() => {
     const w = window as unknown as { loadingSeen: string[] };
     w.loadingSeen = [];

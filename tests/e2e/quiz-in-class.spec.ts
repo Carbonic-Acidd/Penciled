@@ -7,9 +7,11 @@ test.beforeEach(startClean);
 test('a quiz in class takes the class’s place; deleting it brings the class back', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   await cleanWork();
+  // The next day MATH 2331 meets (Mon/Wed/Thu 10:30–11:35); the quiz says 10:40, a time inside class.
   let day = addDays(todayIn(NY), 1);
   while (![1, 3, 4].includes(weekdayOf(day))) day = addDays(day, 1);
   const { data: inserted } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: `${WORK} quiz`, due_at: zonedToUtc(day, '10:40', NY).toISOString(), source: 'manual' }).select('id').single();
+  // Phone month: the quiz is an exam-or-quiz diamond, not the class's bar.
   const phone = (page.viewportSize()?.width ?? 0) < 760;
   const cell = page.locator(`.month [data-date="${day}"]`);
   try {
@@ -51,15 +53,18 @@ test('manual exam or quiz: pick a class meeting, or start from the class on the 
   const stored = async (title: string) => (await service.from('coursework').select('due_at, duration_minutes').eq('user_id', DEV_USER_ID).eq('title', title).single()).data!;
   try {
     await signIn(page);
+    // On a class day, an exam's untouched time is the class's.
     await page.goto(`/coursework/new?class=${MATH_ID}&date=${day}`);
     await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Exam' }).click();
     await expect(page.getByLabel('Start time')).toHaveValue('10:30');
+    // Clearing the date (or typing half of it) leaves the form standing.
     await page.getByLabel('Exam date').fill('');
     await expect(page.getByRole('heading', { level: 1, name: 'New coursework' })).toBeVisible();
     await page.getByLabel('Exam date').fill(day);
     await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Assignment' }).click();
     await expect(page.getByLabel('Due time')).toHaveValue('23:59');
 
+    // The form: a quiz for MATH 2331, then the first of its coming meetings.
     await page.goto(`/coursework/new?class=${MATH_ID}`);
     await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Quiz' }).click();
     const meetings = page.getByRole('group', { name: 'In place of class' });
@@ -75,6 +80,7 @@ test('manual exam or quiz: pick a class meeting, or start from the class on the 
     await expect(item(page, 'MATH 2331')).toHaveCount(0);
     await cleanWork();
 
+    // The calendar: the class's sheet opens the form with that meeting picked; a time typed inside class still takes it.
     await page.reload();
     await item(page, 'MATH 2331').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Exam or quiz' }).click();

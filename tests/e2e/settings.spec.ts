@@ -12,6 +12,7 @@ test('Canvas card: Sync in the corner, the saved link opens to change it, course
     await page.goto('/settings');
     const card = page.locator('#canvas');
     const head = card.locator('.card-head');
+    // Not connected (sample data here): Sync now and when it last checked sit in the header; three steps; the field.
     await expect(card.getByText('Not connected', { exact: true })).toBeVisible();
     await expect(head.getByRole('button', { name: 'Sync now' })).toBeVisible();
     await expect(head).toContainText(/Checked /);
@@ -20,6 +21,7 @@ test('Canvas card: Sync in the corner, the saved link opens to change it, course
     await card.getByLabel('Calendar Feed link').fill('https://example.instructure.com/feeds/calendars/user_abc.ics');
     await expect(card.getByRole('button', { name: 'Connect' })).toBeEnabled();
 
+    // Connected (a real link needs Canvas, so the status call is faked).
     await page.route('**/api/canvas-feed', (r) => r.request().method() === 'GET'
       ? r.fulfill({ json: { connected: true, usingFixtures: false, hint: 'example.instructure.com/feeds/calendars/…c123.ics' } })
       : r.fallback());
@@ -29,6 +31,7 @@ test('Canvas card: Sync in the corner, the saved link opens to change it, course
     await expect(card.locator('.canvas-steps, .pref-row')).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Replace' })).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Disconnect Canvas' })).toHaveCount(0);
+    // The saved link is the box itself: tapping it opens the field, with Cancel and Disconnect Canvas under it.
     const saved = card.getByRole('button', { name: 'Change Calendar Feed link' });
     await expect(saved).toContainText('example.instructure.com/feeds/calendars/…c123.ics');
     await saved.click();
@@ -39,6 +42,7 @@ test('Canvas card: Sync in the corner, the saved link opens to change it, course
     await expect(saved).toBeFocused();
     await expect(card.getByRole('button', { name: 'Disconnect Canvas' })).toHaveCount(0);
 
+    // Courses: no explanation paragraph, and a long one-word course name never runs under its select.
     await card.locator('.course-matches summary').click();
     await expect(card.getByText(/Match each Canvas course/)).toHaveCount(0);
     const row = card.locator('.course-match').filter({ hasText: COURSE.name });
@@ -58,7 +62,7 @@ test('light and dark: light by default, the choice follows the account', async (
     await signIn(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await openAddSheet(page);
-    await expect(page.getByRole('dialog').getByRole('link', { name: 'Class' })).toHaveCount(0);
+    await expect(page.getByRole('dialog').getByRole('link', { name: 'Class' })).toHaveCount(0); // classes are added on Classes
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.getByRole('link', { name: 'Settings' }).first().click();
     await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Dark' }).click();

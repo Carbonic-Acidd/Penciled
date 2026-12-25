@@ -23,6 +23,7 @@ test('a class that meets twice a day: a quiz in the 3pm meeting takes only that 
     await expect(meetings).toHaveCount(2);
     await meetings.last().click();
     await page.getByRole('dialog').getByRole('button', { name: 'Exam or quiz' }).click();
+    // Both of that day's meetings are offered; the 3pm one is picked.
     const chips = page.getByRole('group', { name: 'In place of class' });
     await expect(chips.getByRole('button', { name: /, 9am$/ }).first()).toBeVisible();
     await expect(chips.getByRole('button', { pressed: true })).toHaveText(/, 3pm$/);
@@ -32,8 +33,10 @@ test('a class that meets twice a day: a quiz in the 3pm meeting takes only that 
     await expect(page).not.toHaveURL(/\/coursework\//);
 
     await page.goto(`/?view=day&date=${day}`);
+    // The quiz's block, ending at 4pm (on a laptop, Due soon lists it too, as "… quiz Tomorrow, 3pm").
     await expect(page.getByRole('button', { name: new RegExp(`${NAME} quiz.* 4pm$`) })).toBeVisible();
-    await expect(meetings).toHaveCount(1);
+    await expect(meetings).toHaveCount(1); // the 9am meeting
+    // "Canceled tomorrow" now marks only the 9am meeting: the 3pm one is the quiz.
     await openAddSheet(page);
     await page.getByLabel('Quick add').fill(`${NAME} class canceled tomorrow`);
     await page.getByLabel('Quick add').press('Enter');
@@ -64,6 +67,7 @@ test('a class that meets twice a day: Mark done (the main button) marks only the
     await expect(meetings).toHaveCount(2);
     await meetings.first().click();
     const sheet = page.getByRole('dialog');
+    // Mark done is the main button; Open class is one of the smaller ones.
     await expect(sheet.locator('.done-btn.primary')).toHaveText(/Mark done/);
     await expect(sheet.locator('.secondary').getByRole('button', { name: 'Open class' })).toBeVisible();
     await sheet.locator('.done-btn').click();
@@ -71,6 +75,7 @@ test('a class that meets twice a day: Mark done (the main button) marks only the
     await expect(done).toHaveCount(1);
     await expect(meetings).toHaveCount(2);
 
+    // Quick add "canceled tomorrow" marks the rest of the day; its Undo takes back only that, not the 9am.
     await openAddSheet(page);
     await page.getByLabel('Quick add').fill(`${NAME} class canceled tomorrow`);
     await page.getByLabel('Quick add').press('Enter');
@@ -80,6 +85,7 @@ test('a class that meets twice a day: Mark done (the main button) marks only the
     const { data: rows } = await service.from('occurrence_completions').select('occurrence_time').eq('class_id', cls.id);
     expect(rows).toEqual([{ occurrence_time: '09:00:00' }]);
 
+    // The 3pm meeting is still open.
     await meetings.last().click();
     await expect(sheet.locator('.done-btn')).toHaveText(/Mark done/);
     await sheet.getByRole('button', { name: 'Open class' }).click();

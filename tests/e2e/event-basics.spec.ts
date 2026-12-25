@@ -53,6 +53,7 @@ test('add, edit, complete and delete an item', async ({ page }) => {
     if (!(await popup.isVisible())) await page.getByRole('button', { name: new RegExp(`${TITLE} edited`) }).first().click();
     await popup.getByRole('button', { name: 'Edit' }).click();
     await page.getByRole('button', { name: /Delete event/ }).click();
+    // The form navigates back only after the delete went through.
     await expect(page).not.toHaveURL(/\/events\//);
     await expect(page.getByRole('button', { name: new RegExp(`${TITLE} edited`) })).toHaveCount(0);
     const { count } = await service.from('events').select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);

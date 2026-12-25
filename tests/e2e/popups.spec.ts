@@ -70,6 +70,7 @@ test('laptop: Escape closes a popup', async ({ page }) => {
 test('phone: opening the add sheet never scrolls the page behind it', async ({ page }) => {
   test.skip(!phone(page), 'phone only');
   await signIn(page);
+  // Room to scroll, whatever this month holds.
   const y = await page.evaluate(() => {
     document.body.style.minHeight = '3000px';
     window.scrollTo({ top: 200, behavior: 'instant' });
@@ -78,6 +79,7 @@ test('phone: opening the add sheet never scrolls the page behind it', async ({ p
   expect(y).toBe(200);
   await openAddSheet(page);
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  // As iOS does to reveal a focused field: put back.
   await page.evaluate(() => window.scrollBy({ top: 300, behavior: 'instant' }));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
   await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: 'Close' }).click();

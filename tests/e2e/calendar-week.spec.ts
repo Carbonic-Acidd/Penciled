@@ -15,10 +15,12 @@ test('week view: 11:59pm work stays on its day, overnight and multi-day events',
   await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'exam', title: WORK, due_at: zonedToUtc(today, '23:59', NY).toISOString(), duration_minutes: 120, source: 'manual' });
   try {
     await signIn(page);
+    // The day after today may fall in next week; day view on each side keeps this independent of the weekday.
     await page.goto(`/?view=day&date=${today}`);
     await expect(page.locator('.hg-block', { hasText: WORK })).toHaveCount(1);
     await expect(page.locator('.hg-block', { hasText: `${TITLE} overnight` })).toHaveCount(1);
     await expect(page.locator('.hg-span', { hasText: `${TITLE} trip` })).toHaveCount(1);
+    // The exam ends with its day: its block's bottom is the grid's bottom, not past it.
     const [block, body] = await Promise.all([page.locator('.hg-block', { hasText: WORK }).boundingBox(), page.locator('.hg-body').boundingBox()]);
     expect(block!.y + block!.height).toBeLessThanOrEqual(body!.y + body!.height + 1);
     await page.goto(`/?view=day&date=${addDays(today, 1)}`);

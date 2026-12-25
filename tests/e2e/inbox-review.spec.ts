@@ -6,6 +6,7 @@ test.beforeEach(startClean);
 
 test('review list: reject, undo, reject all', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
+  // A fresh Canvas state, so Sync now finds the 8 built-in sample items.
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID);
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null);
   await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
@@ -14,6 +15,7 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await page.getByRole('link', { name: 'Settings' }).first().click();
   await page.getByRole('button', { name: 'Sync now' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Synced' })).toContainText('8 new');
+  // New Inbox items get a notification that leaves on its own when its View button's countdown (6 seconds) runs out.
   const notice = page.locator('.toast').filter({ hasText: 'in your Inbox' });
   await expect(notice).toContainText('8 new items in your Inbox');
   await expect(notice.getByRole('button', { name: 'View' })).toBeVisible();
@@ -24,6 +26,7 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   const cards = page.locator('.review-item');
   await expect(cards).toHaveCount(8);
 
+  // No class headers: each card carries its class.
   await expect(page.locator('.section-title')).toHaveCount(0);
   await expect(cards.first().locator('.class-tag')).toBeVisible();
 
@@ -48,10 +51,11 @@ test('review list: reject, undo, reject all', async ({ page }) => {
 
   await cards.first().getByRole('button', { name: 'Reject', exact: true }).click();
   await expect(cards).toHaveCount(7);
-  await expect(page.locator('.toast .toast-action')).not.toHaveClass(/item-color/);
+  await expect(page.locator('.toast .toast-action')).not.toHaveClass(/item-color/); // a reject stays yellow
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(cards).toHaveCount(8);
 
+  // Approving one: its Undo takes the class's color.
   await cards.first().getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(cards).toHaveCount(7);
   await expect(page.locator('.toast').filter({ hasText: 'Approved' }).locator('.toast-action')).toHaveClass(/item-color/);
@@ -61,6 +65,7 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await page.getByRole('button', { name: 'Reject all' }).click();
   await expect(page.getByText('All caught up')).toBeVisible();
   await expect(page.getByText('New and changed')).toHaveCount(0);
+  // Rejected Canvas items stay rejected, so checking again finds nothing new.
   await page.getByRole('button', { name: /Check Canvas now/ }).click();
   await expect(page.getByRole('button', { name: 'Nothing new' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Check Canvas now/ })).toBeVisible({ timeout: 5000 });
@@ -98,6 +103,7 @@ test('a past-due syllabus item waits in the Inbox set to go in done; flipped off
 });
 
 test('Inbox shows a Canvas quiz on a class day at the class’s time', async ({ page }) => {
+  // CS 3500 meets Mondays 11:45am–1:25pm; Canvas says the quiz is due 11:59pm.
   let mon = addDays(todayIn('America/New_York'), 2);
   while (weekdayOf(mon) !== 1) mon = addDays(mon, 1);
   const key = 'canvas:e2e-class-day-quiz';

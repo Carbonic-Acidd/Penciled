@@ -66,6 +66,7 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
       await expect(pad).toHaveAttribute('inputmode', 'none');
       const before = await pad.inputValue();
       for (const k of ['space', 'z', 'q', 'add', 'j']) await keys.locator(`[data-k="${k}"], [data-ch="${k}"]`).tap();
+      // After a sentence end the keyboard capitalizes the next letter, like iOS.
       const zq = /[.!?]$/.test(before) ? 'Zq' : 'zq';
       await expect(pad).toHaveValue(new RegExp(`^${before.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${zq}\\nJ$`));
       await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved');
@@ -83,7 +84,9 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
       await page.locator('.fab').tap();
       const keys = page.locator('.sketch-keys');
       for (const k of ['t', 'h', 'r']) await keys.locator(`[data-ch="${k}"]`).tap();
+      // The fix is offered (so the word list has loaded) …
       await expect(keys.getByRole('group', { name: 'Suggestions' }).getByRole('button', { name: 'The', exact: true })).toBeVisible();
+      // … but Space leaves the word as typed, and so does punctuation.
       await keys.locator('[data-k="space"]').tap();
       for (const k of ['t', 'h', 'r']) await keys.locator(`[data-ch="${k}"]`).tap();
       await keys.locator('[data-k="mode"]').tap();
@@ -103,7 +106,7 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
       await page.keyboard.press('n');
       await expect(page.getByLabel('Quick add')).toBeFocused();
       await page.keyboard.press('Escape');
-      await page.mouse.click(8, 8);
+      await page.mouse.click(8, 8); // the backdrop
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
