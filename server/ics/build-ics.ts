@@ -54,6 +54,8 @@ function vevent(props: [string, string | null | undefined][]): string[] {
   return ['BEGIN:VEVENT', ...props.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => `${k}${k.includes(';') || k.endsWith(':') ? '' : ':'}${v}`), 'END:VEVENT'];
 }
 
+const lastSecond = (date: string, tz: string) => utcStamp(new Date(zonedToUtc(addDays(date, 1), '00:00', tz).getTime() - 1000));
+
 /** First date on or after `from` whose weekday is in `weekdays`. */
 function firstOccurrence(from: string, weekdays: number[]): string {
   let d = from;
@@ -82,7 +84,7 @@ export function buildIcs(input: IcsInput): string {
       const done = completedDates(cls.id, input.completions, p.start_time);
       const first = firstOccurrence(cls.start_date, p.weekdays);
       if (first > cls.end_date) continue;
-      const until = utcStamp(zonedToUtc(addDays(cls.end_date, 1), '00:00', tz)); // inclusive of the last day
+      const until = lastSecond(cls.end_date, tz);
       const skipped = [...done, ...taken.filter((m) => m.patternId === p.id).map((m) => m.date)];
       const exdates = [...new Set(skipped)].sort().filter((d) => d >= first && d <= cls.end_date && p.weekdays.includes(weekdayOf(d)));
       const minutes = (Date.parse(`1970-01-01T${p.end_time}Z`) - Date.parse(`1970-01-01T${p.start_time}Z`)) / 60_000;
@@ -113,7 +115,7 @@ export function buildIcs(input: IcsInput): string {
       const first = firstOccurrence(local.date, ev.weekdays);
       if (ev.repeat_until && first > ev.repeat_until) continue;
       const done = completedDates(ev.id, input.completions).filter((d) => d >= first && ev.weekdays.includes(weekdayOf(d)));
-      const until = ev.repeat_until ? `;UNTIL=${utcStamp(zonedToUtc(addDays(ev.repeat_until, 1), '00:00', tz))}` : '';
+      const until = ev.repeat_until ? `;UNTIL=${lastSecond(ev.repeat_until, tz)}` : '';
       lines.push(...vevent([
         ...common,
         [`DTSTART;TZID=${tz}:`, localStamp(first, local.time)],
@@ -130,11 +132,13 @@ export function buildIcs(input: IcsInput): string {
     const isExam = cw.kind === 'exam';
     const slot = slotOf.get(cw.id);
     const label = isExam || slot ? cw.title : `Due: ${cw.title}`;
+    const due = new Date(Math.floor(Date.parse(cw.due_at) / 60_000) * 60_000);
+    const dayEnd = zonedToUtc(addDays(utcToZoned(due, tz).date, 1), '00:00', tz).getTime();
     lines.push(...vevent([
       ['UID', `coursework-${cw.id}@penciled`], ['DTSTAMP', stamp],
       ['SUMMARY', escapeText(cw.className ? `${label} (${cw.className})` : label)],
-      ['DTSTART', utcStamp(slot?.startsAt ?? new Date(cw.due_at))],
-      ['DURATION', duration(slot ? (slot.endsAt.getTime() - slot.startsAt.getTime()) / 60_000 : isExam ? (cw.duration_minutes ?? 60) : MARKER_MINUTES)],
+      ['DTSTART', utcStamp(slot?.startsAt ?? due)],
+      ['DURATION', duration(slot ? (slot.endsAt.getTime() - slot.startsAt.getTime()) / 60_000 : Math.min(isExam ? (cw.duration_minutes ?? 60) : MARKER_MINUTES, (dayEnd - due.getTime()) / 60_000))],
       ['LOCATION', slot?.location ? escapeText(slot.location) : null],
       ['DESCRIPTION', [cw.details, cw.canvas_url].filter(Boolean).map((s) => escapeText(s!)).join('\\n') || null],
       ['URL', cw.canvas_url], ['CATEGORIES', cw.kind[0].toUpperCase() + cw.kind.slice(1)],

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from 'react';
-import { addDays, todayIn, utcToZoned } from '../../../shared/time';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
@@ -40,9 +40,19 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const tz = profile?.timezone ?? 'America/New_York';
   const params = useSearchParams();
   const wide = useMediaQuery(WIDE);
-  // Same width where the week agenda used to become 7 columns.
   const hourGrid = useMediaQuery('(min-width: 1000px)');
   const today = todayIn(tz);
+  const [, recheckToday] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const recheck = () => todayIn(tz) !== today && recheckToday();
+    const midnight = setTimeout(recheck, zonedToUtc(addDays(today, 1), '00:00', tz).getTime() - Date.now() + 1000);
+    const onShow = () => document.visibilityState === 'visible' && recheck();
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      clearTimeout(midnight);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [today, tz]);
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
@@ -96,6 +106,13 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const showTypes = (hidden_types: string[]) => void updateProfile({ hidden_types }).catch((e: Error) => setToast({ text: isOnline() ? `Couldn’t save that. ${e.message}` : OFFLINE_EDIT }));
   const toggle = (type: string) => showTypes(hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type]);
   const open = (i: CalendarItem) => setSelectedKey(i.key);
+  const closeItem = () => {
+    setSelectedKey(null);
+    const query = new URLSearchParams(location.search);
+    if (!query.has('open')) return;
+    query.delete('open');
+    navigate(`/?${query}`, true);
+  };
   const closeToast = useCallback(() => setToast(null), []);
 
   // Phone week list: bring today into view once per week shown, not on every reload.
@@ -259,7 +276,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
         />
       )}
       {selected && (
-        <ItemPopup item={selected} tz={tz} onClose={() => setSelectedKey(null)} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(() => setSelectedKey(null))} onUndoFailed={(text) => setToast({ text })} />
+        <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
       )}
       <p className="sr-only" role="status">{said}</p>
       {toast && (

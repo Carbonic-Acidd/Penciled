@@ -103,7 +103,7 @@ export function CanvasSettings() {
 
   // Matching a course imports its work right away, so it shows up in the Inbox without a separate Sync now.
   const match = (courseId: string, classId: string) => run(async () => {
-    const { error } = await supabase.from('canvas_courses').update({ class_id: classId || null }).eq('id', courseId);
+    const { error } = await supabase.from('canvas_courses').update({ class_id: classId || null, is_skipped: !classId }).eq('id', courseId);
     if (error) throw error;
     notifyDataChanged(); // the Inbox counts courses not matched yet
     return classId ? sync() : 'Saved. This course won’t be imported.';
@@ -202,7 +202,8 @@ export function CanvasSettings() {
           {courses.map((c) => (
             <div key={c.id} className="course-match">
               <span className="course-name" translate="no">{c.name}</span>
-              <select aria-label={`Class for ${c.name}`} value={c.class_id ?? ''} onChange={(e) => match(c.id, e.target.value)}>
+              <select aria-label={`Class for ${c.name}`} value={c.class_id ?? (c.is_skipped ? '' : 'undecided')} onChange={(e) => match(c.id, e.target.value)}>
+                {!c.class_id && !c.is_skipped && <option value="undecided" disabled>Not matched yet</option>}
                 <option value="">Don’t import</option>
                 {classes.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
               </select>

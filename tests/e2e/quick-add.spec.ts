@@ -1,0 +1,297 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { CS_ID, DEV_USER_ID, item, openAddSheet, phone, proofShot, service, signIn } from './helpers';
+
+const OTHER_USER_ID = '22222222-2222-2222-2222-222222222222';
+const TITLE = 'E2E quick';
+const NOTE = 'E2E pad';
+const REVIEW_KEY = 'canvas:e2e-quick-add-';
+
+test.use({ serviceWorkers: 'block' });
+
+const events = async (tag = '', userId = DEV_USER_ID) =>
+  ((await service.from('events').select('title').eq('user_id', userId).ilike('title', `${TITLE}%${tag}%`)).data ?? []).map((e) => e.title);
+const note = async () => (await service.from('profiles').select('scratch_pad').eq('user_id', DEV_USER_ID).single()).data?.scratch_pad;
+const mainToast = (page: Page) => page.locator('.toast').filter({ hasNotText: 'Inbox' });
+
+function gate() {
+  let open = () => {};
+  const passed = new Promise<void>((r) => (open = r));
+  return { open: () => open(), passed };
+}
+
+async function quickAdd(page: Page, text: string) {
+  await openAddSheet(page);
+  await page.getByLabel('Quick add').fill(text);
+  await page.getByLabel('Quick add').press('Enter');
+}
+
+const onQuickAdd = (page: Page, answer: (route: Route) => Promise<unknown>) =>
+  page.route('**/api/quick-add', async (route) => void (await answer(route)), { times: 1 });
+
+const openPad = (page: Page) => page.getByRole('button', { name: 'Scratch pad' }).filter({ visible: true }).click();
+
+async function signOut(page: Page) {
+  await page.getByRole('link', { name: 'Settings' }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+}
+
+async function signInAsOther(page: Page) {
+  await page.getByLabel('Email').fill('other@penciled.local');
+  await page.getByLabel('Password').fill('password123');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('.app')).toBeVisible();
+}
+
+async function cleanUp() {
+  for (const id of [DEV_USER_ID, OTHER_USER_ID]) await service.from('events').delete().eq('user_id', id).ilike('title', `${TITLE}%`);
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).like('external_key', `${REVIEW_KEY}%`);
+  await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
+}
+let noteBefore: string | null | undefined;
+test.beforeEach(async () => {
+  await cleanUp();
+  noteBefore = await note();
+});
+test.afterEach(async () => {
+  await cleanUp();
+  await service.from('profiles').update({ scratch_pad: noteBefore ?? '' }).eq('user_id', DEV_USER_ID);
+});
+
+test('a quick add still on its way at sign-out never reaches the next user', async ({ page, context }) => {
+  await signIn(page);
+  const { open, passed } = gate();
+  await onQuickAdd(page, async (r) => (await passed, r.abort('failed')));
+  const sent = page.waitForRequest('**/api/quick-add');
+  await quickAdd(page, `${TITLE} secret tomorrow 3pm`);
+  await sent;
+  await signOut(page);
+  await signInAsOther(page);
+  await page.getByRole('link', { name: 'Calendar' }).filter({ visible: true }).click();
+  await expect(page.locator('.month')).toBeVisible();
+
+  const dropped = page.waitForEvent('requestfailed');
+  open();
+  await dropped;
+  await page.waitForTimeout(500);
+  await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await expect(page.locator('.offline-tag')).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
+  expect(await events('', OTHER_USER_ID)).toEqual([]);
+});
+
+test('the next user never sees the last one’s Inbox count, notice or announcements', async ({ page }) => {
+  const { error } = await service.from('review_items').insert(
+    [1, 2, 3].map((n) => ({
+      user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: CS_ID, external_key: `${REVIEW_KEY}${n}`, fingerprint: `${REVIEW_KEY}${n}`,
+      payload: { title: `${TITLE} review ${n}`, kind: 'assignment', class_id: CS_ID, due_at: new Date().toISOString() },
+    })),
+  );
+  expect(error).toBeNull();
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      if (!document.querySelector('.app')) return;
+      for (const el of document.querySelectorAll('.badge, .toasts, [aria-live]')) if (el.textContent) seen.push(el.textContent);
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  const live = page.locator('body > .sr-only[aria-live]');
+  await signIn(page);
+  await expect(page.locator('.toast')).toContainText('waiting in your Inbox');
+  await expect(live).toContainText('waiting in your Inbox');
+  const devs = gate();
+  const others = gate();
+  let held = devs;
+  await page.route('**/rest/v1/review_items*', async (r) => {
+    const { passed } = held;
+    held = others;
+    await passed;
+    await r.continue();
+  });
+  const asked = page.waitForRequest('**/rest/v1/review_items*');
+  await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  await asked;
+  await signOut(page);
+  await expect(live).toHaveText('');
+  await page.evaluate(() => ((window as unknown as { seen: string[] }).seen.length = 0));
+  await signInAsOther(page);
+  await page.waitForTimeout(500);
+  devs.open();
+  await page.waitForTimeout(500);
+  others.open();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((t) => /Inbox|^\d+$/.test(t)))).toEqual([]);
+});
+
+test('a quick add that fails while the next one is typed loses neither sentence', async ({ page }) => {
+  await signIn(page);
+  const { open, passed } = gate();
+  await onQuickAdd(page, async (r) => (await passed, r.fulfill({ status: 500, json: { error: 'Something went wrong.' } })));
+  await quickAdd(page, `${TITLE} first tomorrow 3pm`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openAddSheet(page);
+  const field = page.getByLabel('Quick add');
+  await field.fill(`${TITLE} second tomorrow 5pm`);
+  open();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toContainText(`Couldn’t add “${TITLE} first tomorrow 3pm”: Something went wrong.`);
+  await expect(field).toHaveValue(`${TITLE} second tomorrow 5pm`);
+  await proofShot(page, 'quick-add-both-kept');
+
+  await dialog.getByRole('button', { name: 'Bring it back' }).click();
+  await expect(field).toHaveValue(`${TITLE} first tomorrow 3pm`);
+  await expect(dialog).toContainText(`Not added yet: “${TITLE} second tomorrow 5pm”`);
+  await field.press('Enter');
+  await expect(field).toHaveValue(`${TITLE} second tomorrow 5pm`);
+  await field.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await events()).sort()).toEqual([`${TITLE} first`, `${TITLE} second`]);
+});
+
+test('a slow quick add never pulls you off the page you moved to', async ({ page }) => {
+  let asked = 0;
+  page.on('dialog', (d) => (asked++, d.accept()));
+  await signIn(page);
+  const { open, passed } = gate();
+  await onQuickAdd(page, async (r) => (await passed, r.continue()));
+  await quickAdd(page, `${TITLE} slow in 3 months 3pm`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openAddSheet(page);
+  await page.getByRole('link', { name: 'Event', exact: true }).click();
+  await page.getByLabel('Title').fill('Half typed');
+  open();
+  await expect(mainToast(page)).toContainText(`Added ${TITLE}`);
+  await expect(page).toHaveURL(/\/events\/new/);
+  await expect(page.getByLabel('Title')).toHaveValue('Half typed');
+  expect(asked).toBe(0);
+});
+
+test('sending a quick add again after a timeout whose add went through adds it once', async ({ page }) => {
+  await signIn(page);
+  const ids: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/quick-add')) ids.push((r.postDataJSON() as { requestId: string }).requestId);
+  });
+  await onQuickAdd(page, async (r) => (await r.fetch(), r.fulfill({ status: 504, body: 'gateway timeout' })));
+  await quickAdd(page, `${TITLE} gate tomorrow 3pm`);
+  const field = page.getByLabel('Quick add');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('504');
+  await expect(field).toHaveValue(`${TITLE} gate tomorrow 3pm`);
+  await field.press('Enter');
+  await expect(mainToast(page)).toContainText(`Added ${TITLE}`);
+  expect(await events('gate')).toEqual([`${TITLE} gate`]);
+
+  await onQuickAdd(page, async (r) => r.fulfill({ status: 500, json: { error: 'Something went wrong.' } }));
+  await quickAdd(page, `${TITLE} gate tomorrow 3pm`);
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+  await field.fill(`${TITLE} gate tomorrow 4pm`);
+  await field.press('Enter');
+  await expect.poll(() => events('gate')).toHaveLength(2);
+  expect(ids[1]).toBe(ids[0]);
+  expect(new Set(ids).size).toBe(3);
+});
+
+test('Undo on a waiting quick add takes it back when only its answer was lost', async ({ page, context }) => {
+  await signIn(page);
+  await onQuickAdd(page, async (r) => (await r.fetch(), await context.setOffline(true), r.abort('failed')));
+  await quickAdd(page, `${TITLE} lost tomorrow 5pm`);
+  await expect(mainToast(page)).toContainText('Waiting to add');
+  expect(await events('lost')).toEqual([`${TITLE} lost`]);
+  await mainToast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.offline-tag.float')).toHaveText('Offline');
+  await context.setOffline(false);
+  await expect.poll(() => events('lost')).toEqual([]);
+});
+
+test('Undo on a waiting quick add takes it back while it is being sent', async ({ page, context }) => {
+  await signIn(page);
+  await context.setOffline(true);
+  await quickAdd(page, `${TITLE} midway tomorrow 6pm`);
+  await expect(mainToast(page)).toContainText('Waiting to add');
+  const { open, passed } = gate();
+  await onQuickAdd(page, async (r) => (await passed, r.continue()));
+  const sent = page.waitForRequest('**/api/quick-add');
+  await context.setOffline(false);
+  await sent;
+  await mainToast(page).getByRole('button', { name: 'Undo' }).click();
+  const answered = page.waitForResponse('**/api/quick-add');
+  open();
+  await answered;
+  await expect.poll(() => events('midway')).toEqual([]);
+  await page.waitForTimeout(1000);
+  await expect(mainToast(page)).toHaveCount(0);
+  await expect(item(page, `${TITLE} midway`)).toHaveCount(0);
+  expect(await events('midway')).toEqual([]);
+});
+
+test('scratch pad: a save that fails after it closed says so and keeps the text', async ({ page }) => {
+  await signIn(page);
+  const pad = page.getByRole('textbox', { name: 'Scratch pad' });
+  const dialog = page.getByRole('dialog');
+  await page.route('**/rest/v1/profiles*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fallback()));
+  await openPad(page);
+  await pad.fill(`${NOTE} phone number`);
+  await pad.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(mainToast(page)).toContainText('Your note couldn’t be saved');
+  await page.unroute('**/rest/v1/profiles*');
+  await openPad(page);
+  await expect(pad).toHaveValue(`${NOTE} phone number`);
+  await expect(dialog.getByRole('status')).toContainText('Not saved');
+  await pad.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(note).toBe(`${NOTE} phone number`);
+  await expect(mainToast(page)).toHaveCount(0);
+});
+
+test('scratch pad: going Back right after typing keeps the text', async ({ page }) => {
+  test.skip(!phone(page), 'the laptop’s pad stays on every page');
+  await signIn(page);
+  await page.getByRole('link', { name: 'Classes' }).filter({ visible: true }).click();
+  await page.getByRole('link', { name: 'Calendar' }).filter({ visible: true }).click();
+  await openPad(page);
+  await page.getByRole('textbox', { name: 'Scratch pad' }).fill(`${NOTE} back`);
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL(/\/classes/);
+  await expect.poll(note).toBe(`${NOTE} back`);
+});
+
+test('a Due soon item opens again after it was closed, and stays closed after a reload', async ({ page }) => {
+  const { error } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: `${TITLE} due`, due_at: new Date(Date.now() + 86_400_000).toISOString() });
+  expect(error).toBeNull();
+  await signIn(page);
+  const row = page.locator('.due-open').filter({ hasText: `${TITLE} due`, visible: true });
+  const dialog = page.getByRole('dialog');
+  await row.click();
+  await expect(dialog).toContainText(`${TITLE} due`);
+  const entries = await page.evaluate(() => history.length);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  await row.click();
+  await expect(dialog).toContainText(`${TITLE} due`);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(item(page, `${TITLE} due`).or(row).first()).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(dialog).toHaveCount(0);
+});
+
+test('N does nothing while a popup is open', async ({ page }) => {
+  test.skip(phone(page), 'laptop shortcut');
+  await signIn(page);
+  await page.locator('.due-open').filter({ visible: true }).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.keyboard.press('n');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByLabel('Quick add')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});

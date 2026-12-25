@@ -19,7 +19,7 @@ export function nextMeeting(
 ): { date: string; time: string; location: string | null } | null {
   const meetings = cls.class_patterns.filter((p) => p.kind === 'meeting');
   const from = cls.start_date > now.date ? cls.start_date : now.date;
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i <= 7; i++) {
     const date = addDays(from, i);
     if (date > cls.end_date) return null;
     const today = date === now.date;

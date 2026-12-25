@@ -145,3 +145,10 @@ export function groupByDate(items: CalendarItem[], from: string, to: string, tz:
   }
   return map;
 }
+
+export function isAllDay(start: Date, end: Date | null, tz: string): boolean {
+  if (!end) return false;
+  const s = utcToZoned(start, tz);
+  const e = utcToZoned(end, tz);
+  return `${addDays(s.date, 1)} ${s.time}` <= `${e.date} ${e.time}`;
+}

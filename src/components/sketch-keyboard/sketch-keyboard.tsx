@@ -71,14 +71,6 @@ type Props = {
 };
 
 /**
- * Phone: the app's own keyboard (the add sheet's, and every other text field's through src/app/phone-keyboard.tsx), a ruled notebook page with pencil-outlined keys (the field has inputMode="none",
- * so the system keyboard stays away). It types like the iPhone's: a key commits when its finger lifts, or as soon as the
- * next finger lands (so fast two-thumb typing never loses a letter); a finger can slide to the right key before lifting;
- * every point on the page belongs to its nearest key, and likely next letters get slightly bigger invisible targets.
- * Shift comes on by itself at the start of a sentence (tap it off), double tap locks it; Delete repeats while held and
- * speeds up to whole words; dragging along the space bar moves the caret. A bar above the keys suggests words (a
- * likely fix for a typo in the middle), but nothing changes a word unless it is tapped: Space never autocorrects.
- *
  * Typing never re-renders the keys: touches are native listeners, and case, Shift and the press highlight are written
  * straight to the DOM. Only the suggestion bar and the sheet's own text state update per key.
  */
@@ -188,7 +180,6 @@ function prevWord(value: string, from: number): string | undefined {
 type Kind = 'ch' | 'space' | 'shift' | 'del' | 'mode' | 'mic' | 'add' | 'slot';
 /** A key or suggestion slot with its box on screen (cached; the boxes tile the keyboard with no gaps). */
 type Key = { el: HTMLElement; kind: Kind; ch: string; letter: boolean; l: number; t: number; r: number; b: number; cx: number };
-/** One finger on the keyboard. */
 type Press = {
   id: number;
   key: Key;
@@ -442,7 +433,6 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     if (symbols && symbolTyped && !props.current.numbers) toLetters();
   }
 
-  /** Return: a new line. */
   function typeReturn() {
     const f = field();
     if (!f || listening()) return;

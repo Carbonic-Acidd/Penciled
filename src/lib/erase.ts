@@ -1,8 +1,7 @@
 import { bringIntoView, itemElements } from './land';
 import { setItemHidden } from './data-events';
 import { settle } from './settle';
-
-const REDUCED = '(prefers-reduced-motion: reduce)';
+import { reducedMotion } from './use-media-query';
 
 /**
  * Eraser swipe: wipes `el` out with a pink band (the .erasing class), resolving when it's gone so the caller can
@@ -10,7 +9,7 @@ const REDUCED = '(prefers-reduced-motion: reduce)';
  * If removing then fails, call el.classList.remove('erasing') to bring the row back.
  */
 export function erase(el: Element | null | undefined): Promise<void> {
-  if (!el || matchMedia(REDUCED).matches) return Promise.resolve();
+  if (!el || reducedMotion()) return Promise.resolve();
   el.classList.add('erasing');
   // A timeout, not animationend: a hidden tab or a missed event must never leave the row stuck.
   return new Promise((resolve) => setTimeout(resolve, 260));
@@ -75,20 +74,12 @@ const mask = (deg: number, residue: number) => `linear-gradient(${deg}deg, rgb(0
 const maskAt = (p: number) => `${(0.71 - p / 2) * 100}%`;
 const MASK_PROPS = ['-webkit-mask-image', 'mask-image', '-webkit-mask-size', 'mask-size'];
 
-/**
- * Undoing a quick add: an eraser sets down on the item and scrubs it out in a few quick passes, back and forth like a
- * hand would (the first pass takes most of it, the rest clean up the smear), shedding crumbs at each turn, then lifts
- * away. Other places the item shows (a month bar, the Due soon row) fade with it. When the scrub ends the item is taken
- * off the page at once and everything around it closes up in one spring (src/lib/settle.ts).
- * Resolves then, ready for the delete in the background; if the delete fails, call the returned restore(), which
- * brings the item back the same way.
- */
 export async function eraseItem(id: string): Promise<() => void> {
   const els = itemElements(id);
   // Taking it off the page (at once here, after the scrub below); bringing it back if the delete fails.
   const hide = () => settle(() => setItemHidden(id, true));
   const unhide = () => settle(() => setItemHidden(id, false));
-  if (!els.length || matchMedia(REDUCED).matches) {
+  if (!els.length || reducedMotion()) {
     hide();
     return unhide;
   }

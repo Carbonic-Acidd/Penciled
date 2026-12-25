@@ -2,6 +2,8 @@ import { expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 
 export const DEV_USER_ID = '11111111-1111-1111-1111-111111111111';
+export const CS_ID = 'c0000000-0000-0000-0000-000000000001';
+export const MATH_ID = 'c0000000-0000-0000-0000-000000000002';
 export const service = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 
 export async function signIn(page: Page) {
@@ -14,6 +16,8 @@ export async function signIn(page: Page) {
 
 export const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760;
 
+export const item = (page: Page, text: string) => page.locator('.hg-block, .agenda-item', { hasText: text });
+
 export async function openAddSheet(page: Page) {
   if (phone(page)) await page.locator('.fab').click();
   else await page.getByRole('button', { name: /Add anything/ }).click();
@@ -25,11 +29,15 @@ export async function pullSheet(page: Page, { by, slow = false }: { by?: number;
   const head = (await page.locator('.modal-head').boundingBox())!;
   const x = head.x + head.width * 0.3;
   const y = head.y + 8;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, by === undefined ? page.viewportSize()!.height - 10 : y + by, { steps: 6 });
-  if (slow) await page.waitForTimeout(200);
-  await page.mouse.up();
+  const to = by === undefined ? page.viewportSize()!.height - 10 : y + by;
+  const cdp = await page.context().newCDPSession(page);
+  let at = Date.now() / 1000;
+  const send = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', toY: number, buttons: number, wait = 0) =>
+    cdp.send('Input.dispatchMouseEvent', { type, x, y: toY, button: 'left', buttons, clickCount: 1, timestamp: (at += wait / 1000) });
+  await send('mousePressed', y, 1);
+  for (let i = 1; i <= 6; i++) await send('mouseMoved', y + ((to - y) * i) / 6, 1, 8);
+  await send('mouseReleased', to, 0, slow ? 200 : 8);
+  await cdp.detach();
 }
 
 export async function proofShot(page: Page, name: string) {

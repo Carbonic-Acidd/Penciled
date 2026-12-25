@@ -5,15 +5,11 @@ import { isOnline } from './online';
 
 /**
  * One shared copy of what each screen loaded, so going back to a screen draws at once and refreshes quietly behind it.
- *
  * - A screen asks for its data by key (`useCached('semesters', fetch)`). Cached data shows at once; it's fetched again
  *   only when it's stale: a change was announced since (notifyDataChanged, which Realtime and coming back into view
  *   also fire), or it's older than FRESH_MS.
- * - Screens re-render only when the fetched data really differs (compared as JSON).
- * - A data change refetches the keys on screen now and marks the rest stale for their next visit.
  * - Keys given `keep` are also saved on the device (IndexedDB) for the signed-in user, so they show offline. `keep` is
  *   how many keys of the same group (the part before the first ":") stay saved: `calendar:…` keeps the last 3 ranges.
- * - While offline a failed fetch keeps the saved copy and stays stale, so it's fetched again when it's next needed.
  */
 
 export type Saved = { key: string; owner: string; data: unknown; at: number; usedAt: number };

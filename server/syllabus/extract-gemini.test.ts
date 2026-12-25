@@ -37,6 +37,11 @@ describe('extractClassGemini', () => {
     });
   });
 
+  it('drops a start or end date that does not exist instead of the whole read', async () => {
+    mocked.mockResolvedValueOnce({ ...read, startDate: '2027-02-30', endDate: '2027-04-30', meetings: [meet([2], '16:35', '18:15')] });
+    expect(await extractClassGemini(pdf, '2027-01-11', '2027-04-30', [])).toMatchObject({ startDate: null, endDate: '2027-04-30', meetings: [meet([2], '16:35', '18:15')] });
+  });
+
   it('still returns null for output that is not a class read', async () => {
     mocked.mockResolvedValueOnce({ ...read, meetings: 'MWF' });
     expect(await extractClassGemini(pdf, '2027-01-11', '2027-04-30', [])).toBeNull();
@@ -52,5 +57,19 @@ describe('extractGemini', () => {
       exams: [{ title: 'Midterm 1', date: '2027-02-18', time: '18:00', durationMinutes: 90 }], coursework: [],
     });
     expect(await extractGemini(pdf, 'MATH 2341', '2027-01-11', '2027-04-30')).toMatchObject({ officeHours: [meet([1], '02:00', '03:30')], exams: [{ title: 'Midterm 1' }] });
+  });
+  it('drops an exam or due date that does not exist and keeps the rest', async () => {
+    mocked.mockResolvedValueOnce({
+      teacher: null, teacherEmail: null, teacherPhone: null, officeHours: [],
+      exams: [{ title: 'Midterm 1', date: '2027-02-30', time: '18:00', durationMinutes: 90 }, { title: 'Midterm 2', date: '2027-03-25', time: null, durationMinutes: null }],
+      coursework: [
+        { title: 'HW 1', kind: 'assignment', date: '2027-02-05', time: '24:30' },
+        { title: 'HW 2', kind: 'assignment', date: '2027-02-12', time: '23:59' },
+      ],
+    });
+    expect(await extractGemini(pdf, 'MATH 2341', '2027-01-11', '2027-04-30')).toMatchObject({
+      exams: [{ title: 'Midterm 2', date: '2027-03-25' }],
+      coursework: [{ title: 'HW 2', date: '2027-02-12', time: '23:59' }],
+    });
   });
 });

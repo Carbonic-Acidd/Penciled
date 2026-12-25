@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
+import { announce } from '../components/toast';
 import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
@@ -21,7 +22,7 @@ import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
 import { startCache } from '../lib/cache';
 import { useOnline } from '../lib/online';
-import { isWaiting, startOutbox, useOutbox } from '../lib/outbox';
+import { startOutbox, useOutbox } from '../lib/outbox';
 import { Link, matchPath, usePath } from '../lib/router';
 import '../lib/sign-out';
 import { useProfileTheme } from '../lib/use-profile';
@@ -89,7 +90,7 @@ function useSavedData(userId: string | undefined): boolean {
 /** A small, quiet tag while there's no connection: the screens show the saved copy and changes wait. */
 function OfflineTag({ className }: { className: string }) {
   const online = useOnline();
-  const waiting = useOutbox().filter(isWaiting).length;
+  const waiting = useOutbox().length;
   if (online) return null;
   return (
     <span className={`offline-tag ${className}`} role="status" title="Showing what’s saved on this device. Quick adds wait until you’re back online.">
@@ -100,12 +101,14 @@ function OfflineTag({ className }: { className: string }) {
 
 export function App() {
   const session = useSession();
-  const saved = useSavedData(session?.user.id);
+  const userId = session?.user.id;
+  const saved = useSavedData(userId);
+  useEffect(() => announce(''), [userId]);
   const path = usePath();
   useSyncOnOpen(!!session);
   useLiveRefresh(!!session);
   usePageFocus();
-  const { count: pending, news, clearNews } = usePendingReviewCount(!!session);
+  const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
   useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);

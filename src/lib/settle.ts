@@ -1,6 +1,6 @@
 import { spring } from './spring';
+import { reducedMotion } from './use-media-query';
 
-const REDUCED = '(prefers-reduced-motion: reduce)';
 // Lists whose height animates (data-settle: the agenda, Due soon, the Inbox), plus the hour grid and month grid.
 const ROOTS = '[data-settle], .hg-cols, .month';
 // What moves inside them. A tracked element inside another moves relative to it, so motions never add up twice.
@@ -48,7 +48,7 @@ function snap(el: HTMLElement, root: HTMLElement): Snap {
  * With reduced motion it only applies the change.
  */
 export function settle(change: () => void): void {
-  if (matchMedia(REDUCED).matches) return change();
+  if (reducedMotion()) return change();
   const { easing, ms } = spring(0.45);
 
   // First: where everything is now, mid-animation included.

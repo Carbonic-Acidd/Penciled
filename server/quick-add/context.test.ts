@@ -124,7 +124,7 @@ describe('renderSnapshot', () => {
 });
 
 describe('loadSnapshot', () => {
-  function fakeDb(rows: Record<string, unknown>) {
+  function fakeDb(rows: Record<string, unknown>, errors: Record<string, Error> = {}) {
     const calls: { table: string; eq: [string, unknown][] }[] = [];
     const db = {
       from(table: string) {
@@ -132,7 +132,7 @@ describe('loadSnapshot', () => {
         calls.push(call);
         const chain: object = new Proxy({}, {
           get(_, key: string) {
-            if (key === 'then') return (done: (r: object) => void) => done({ data: rows[table] ?? [], error: null });
+            if (key === 'then') return (done: (r: object) => void) => done({ data: rows[table] ?? [], error: errors[table] ?? null });
             return (column: string, value: unknown) => {
               if (key === 'eq') call.eq.push([column, value]);
               return chain;
@@ -162,5 +162,10 @@ describe('loadSnapshot', () => {
     expect(loaded.classes.map((c) => c.id)).toEqual(['now']);
     expect(loaded.coursework[0].ref).toBe('w1');
     expect(loaded.events[0].ref).toBe('e1');
+  });
+
+  it('throws when the profile read fails instead of filing times in New York', async () => {
+    const { db } = fakeDb({ profiles: null }, { profiles: new Error('profile read failed') });
+    await expect(loadSnapshot(db, 'user-1', new Date('2027-03-10T06:00:00Z'))).rejects.toThrow('profile read failed');
   });
 });

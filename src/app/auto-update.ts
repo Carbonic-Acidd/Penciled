@@ -12,13 +12,13 @@ function busy(): boolean {
 
 /**
  * A new deploy reloads the app by itself: at once if nothing is in progress, otherwise as soon as it's out of sight
- * or the user is done (a sheet closed, a form saved, the notifications gone). New versions are looked for when the app
- * comes back into view and every hour while it stays open.
+ * (unless a form has unsaved changes) or the user is done (a sheet closed, a form saved, the notifications gone). New
+ * versions are looked for when the app comes back into view and every hour while it stays open.
  */
 export function startAutoUpdate(): void {
   let waiting = false;
   const apply = () => {
-    if (waiting && (document.visibilityState === 'hidden' || !busy())) void update(true);
+    if (waiting && !hasUnsavedChanges() && (document.visibilityState === 'hidden' || !busy())) void update(true);
   };
   const update = registerSW({
     immediate: true,

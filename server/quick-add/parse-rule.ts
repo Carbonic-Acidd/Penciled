@@ -1,6 +1,6 @@
 import * as chrono from 'chrono-node';
 import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
-import { addDays, daysBetween, utcToZoned, weekdayOf } from '../../shared/time.js';
+import { addDays, daysBetween, pad, utcToZoned, weekdayOf } from '../../shared/time.js';
 import { editDistance, isTypo } from './fuzzy.js';
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
@@ -190,7 +190,6 @@ function wallClock(now: Date, tz: string): Date {
   return new Date(y, mo - 1, d, hh, mm);
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
 const isoOf = (c: chrono.ParsedComponents) => `${c.get('year')}-${pad(c.get('month')!)}-${pad(c.get('day')!)}`;
 
 /** chrono, plus a bare day of the month ("on the 7th", "the 21st"), which it doesn't read on its own. */

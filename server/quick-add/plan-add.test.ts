@@ -55,6 +55,14 @@ describe('planAdd', () => {
     expect(plan).toMatchObject({ date: '2027-01-12', repeat: { weekdays: [2], until: '2027-05-12' } });
   });
 
+  it('puts an untimed event typed after 11pm at midnight tomorrow', () => {
+    const late = { ...snap, today: '2026-12-23', now: zonedToUtc('2026-12-23', '23:20', tz) };
+    for (const date of [null, '2026-12-23']) {
+      const plan = planAdd('call mom', parse({ title: 'Call mom', date, durationMinutes: 30 }), parse({}), late, false);
+      expect(plan).toMatchObject({ date: '2026-12-24', time: '00:00', startsAt: zonedToUtc('2026-12-24', '00:00', tz).toISOString() });
+    }
+  });
+
   it('refuses a repeat that ends before its first day', () => {
     expect(() => add({ title: 'Gym', time: '07:00' }, 'gym', false, { weekdays: [5], until: '2027-01-13' })).toThrow('ends before');
   });
@@ -63,5 +71,17 @@ describe('planAdd', () => {
 describe('summarize', () => {
   it('drops the day for today', () => {
     expect(summarize({ title: 'Lunch', date: '2027-01-12' }, '2027-01-12', tz)).toBe('Lunch');
+  });
+});
+
+describe('planAdd refusals', () => {
+  it('tags a bare title read by the rules as unclear', () => {
+    let error: unknown;
+    try {
+      add({ title: 'Asdf' }, 'asdf', true);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toMatchObject({ status: 422, code: 'unclear' });
   });
 });

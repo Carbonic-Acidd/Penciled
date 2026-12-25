@@ -87,3 +87,82 @@ describe('eventOccurrences', () => {
     expect(eventOccurrences(weekly, '2027-06-01', '2027-06-30', NY)).toHaveLength(5);
   });
 });
+
+describe('New York around the 2027 daylight-saving changes', () => {
+  const row = (o: { date: string; time?: string; startsAt: Date; endsAt: Date }) => [o.date, o.time, iso(o.startsAt), iso(o.endsAt)];
+  const twoPm: RecurringClass = {
+    id: 'c27', start_date: '2027-01-11', end_date: '2027-12-10',
+    patterns: [{ kind: 'meeting', weekdays: [1, 5], start_time: '14:00:00', end_time: '15:05:00' }],
+  };
+  const sunday = (start_time: string, end_time: string): RecurringClass => ({
+    id: 'c28', start_date: '2027-01-03', end_date: '2027-12-26', patterns: [{ kind: 'meeting', weekdays: [0], start_time, end_time }],
+  });
+  const weekly = (starts_at: string): RecurringEvent => ({ id: 'e27', starts_at, duration_minutes: 60, repeat: 'weekly', weekdays: [0], repeat_until: null });
+
+  it('a 2pm class stays 2pm local across 2027-03-14, and its UTC instant moves an hour earlier', () => {
+    expect(classOccurrences(twoPm, '2027-03-08', '2027-03-19', NY).map(row)).toEqual([
+      ['2027-03-08', '14:00', '2027-03-08T19:00:00.000Z', '2027-03-08T20:05:00.000Z'],
+      ['2027-03-12', '14:00', '2027-03-12T19:00:00.000Z', '2027-03-12T20:05:00.000Z'],
+      ['2027-03-15', '14:00', '2027-03-15T18:00:00.000Z', '2027-03-15T19:05:00.000Z'],
+      ['2027-03-19', '14:00', '2027-03-19T18:00:00.000Z', '2027-03-19T19:05:00.000Z'],
+    ]);
+  });
+
+  it('a 2pm class stays 2pm local across 2027-11-07, and its UTC instant moves an hour later', () => {
+    expect(classOccurrences(twoPm, '2027-11-01', '2027-11-12', NY).map(row)).toEqual([
+      ['2027-11-01', '14:00', '2027-11-01T18:00:00.000Z', '2027-11-01T19:05:00.000Z'],
+      ['2027-11-05', '14:00', '2027-11-05T18:00:00.000Z', '2027-11-05T19:05:00.000Z'],
+      ['2027-11-08', '14:00', '2027-11-08T19:00:00.000Z', '2027-11-08T20:05:00.000Z'],
+      ['2027-11-12', '14:00', '2027-11-12T19:00:00.000Z', '2027-11-12T20:05:00.000Z'],
+    ]);
+  });
+
+  it('a meeting at 02:30 on 2027-03-14, a time that does not exist, starts at 03:30 EDT on that date', () => {
+    expect(classOccurrences(sunday('02:30:00', '04:00:00'), '2027-03-07', '2027-03-21', NY).map(row)).toEqual([
+      ['2027-03-07', '02:30', '2027-03-07T07:30:00.000Z', '2027-03-07T09:00:00.000Z'],
+      ['2027-03-14', '02:30', '2027-03-14T07:30:00.000Z', '2027-03-14T08:00:00.000Z'],
+      ['2027-03-21', '02:30', '2027-03-21T06:30:00.000Z', '2027-03-21T08:00:00.000Z'],
+    ]);
+  });
+
+  it('a meeting at 01:30 on 2027-11-07, a time that happens twice, starts at the first one', () => {
+    expect(classOccurrences(sunday('01:30:00', '02:30:00'), '2027-10-31', '2027-11-14', NY).map(row)).toEqual([
+      ['2027-10-31', '01:30', '2027-10-31T05:30:00.000Z', '2027-10-31T06:30:00.000Z'],
+      ['2027-11-07', '01:30', '2027-11-07T05:30:00.000Z', '2027-11-07T07:30:00.000Z'],
+      ['2027-11-14', '01:30', '2027-11-14T06:30:00.000Z', '2027-11-14T07:30:00.000Z'],
+    ]);
+  });
+
+  it('a weekly event at local midnight stays at midnight on its own date across both changes', () => {
+    const spring = eventOccurrences(weekly('2027-03-07T05:00:00Z'), '2027-03-07', '2027-03-21', NY);
+    expect(spring.map((o) => [o.date, iso(o.startsAt)])).toEqual([
+      ['2027-03-07', '2027-03-07T05:00:00.000Z'],
+      ['2027-03-14', '2027-03-14T05:00:00.000Z'],
+      ['2027-03-21', '2027-03-21T04:00:00.000Z'],
+    ]);
+    const fall = eventOccurrences(weekly('2027-10-31T04:00:00Z'), '2027-10-31', '2027-11-14', NY);
+    expect(fall.map((o) => [o.date, iso(o.startsAt)])).toEqual([
+      ['2027-10-31', '2027-10-31T04:00:00.000Z'],
+      ['2027-11-07', '2027-11-07T04:00:00.000Z'],
+      ['2027-11-14', '2027-11-14T05:00:00.000Z'],
+    ]);
+  });
+
+  it('a weekly event at 02:30 lands at 03:30 EDT on 2027-03-14', () => {
+    const occ = eventOccurrences(weekly('2027-03-07T07:30:00Z'), '2027-03-07', '2027-03-21', NY);
+    expect(occ.map((o) => [o.date, iso(o.startsAt)])).toEqual([
+      ['2027-03-07', '2027-03-07T07:30:00.000Z'],
+      ['2027-03-14', '2027-03-14T07:30:00.000Z'],
+      ['2027-03-21', '2027-03-21T06:30:00.000Z'],
+    ]);
+  });
+
+  it('a one-off event at local midnight is on that date, and one ending at midnight is not on the next', () => {
+    const midnight: RecurringEvent = { ...weekly('2027-01-15T05:00:00Z'), repeat: 'once', weekdays: [] };
+    expect(eventOccurrences(midnight, '2027-01-14', '2027-01-14', NY)).toEqual([]);
+    expect(eventOccurrences(midnight, '2027-01-15', '2027-01-15', NY).map((o) => o.date)).toEqual(['2027-01-15']);
+    const late: RecurringEvent = { ...midnight, starts_at: '2027-01-15T04:00:00Z' };
+    expect(eventOccurrences(late, '2027-01-14', '2027-01-14', NY).map((o) => o.date)).toEqual(['2027-01-14']);
+    expect(eventOccurrences(late, '2027-01-15', '2027-01-15', NY)).toEqual([]);
+  });
+});

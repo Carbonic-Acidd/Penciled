@@ -109,6 +109,35 @@ describe.skipIf(!supabaseUp)('POST /api/syllabus', () => {
     const done = Object.fromEntries(cw!.map((c) => [c.title, [c.is_completed, c.completed_at !== null]]));
     expect(done).toEqual({ [title(past)]: [true, true], [title(ahead)]: [false, false] });
   });
+
+  it('two approves of one item at once put it on the calendar once', async () => {
+    const { data: item, error } = await service.from('review_items').insert({
+      user_id: DEV_USER_ID, source: 'syllabus', class_id: CLASS_ID, kind: 'coursework_new', external_key: 'syllabus:race', fingerprint: 'syllabus:race',
+      payload: { title: 'Race essay', kind: 'assignment', class_id: CLASS_ID, due_at: '2027-04-01T03:59:00Z', duration_minutes: null },
+    }).select('id').single();
+    if (error) throw error;
+    const results = await Promise.all([1, 2].map(() => decideReviews(createUserClient(jwt), DEV_USER_ID, 'approve', [item.id])));
+    expect(results.reduce((n, r) => n + r.approved, 0)).toBe(1);
+    expect(results.flatMap((r) => r.failed)).toEqual([]);
+    const { data: cw } = await service.from('coursework').select('id').eq('user_id', DEV_USER_ID).eq('class_id', CLASS_ID).eq('title', 'Race essay');
+    expect(cw).toHaveLength(1);
+    const { data: row } = await service.from('review_items').select('status, payload').eq('id', item.id).single();
+    expect(row!.status).toBe('approved');
+    expect((row!.payload as { undo?: { coursework_id?: string } }).undo?.coursework_id).toBe(cw![0].id);
+  });
+
+  it('an approve that fails to write leaves the item pending and adds nothing', async () => {
+    const { data: item, error } = await service.from('review_items').insert({
+      user_id: DEV_USER_ID, source: 'syllabus', class_id: CLASS_ID, kind: 'coursework_new', external_key: 'syllabus:bad-kind', fingerprint: 'syllabus:bad-kind',
+      payload: { title: 'Bad kind', kind: 'lecture', class_id: CLASS_ID, due_at: '2027-04-02T03:59:00Z', duration_minutes: null },
+    }).select('id').single();
+    if (error) throw error;
+    const result = await decideReviews(createUserClient(jwt), DEV_USER_ID, 'approve', [item.id]);
+    expect(result.approved).toBe(0);
+    expect(result.failed.map((f) => f.id)).toEqual([item.id]);
+    const { data: row } = await service.from('review_items').select('status, decided_at').eq('id', item.id).single();
+    expect(row).toEqual({ status: 'pending', decided_at: null });
+  });
 });
 
 describe('syllabus duplicate tagging', () => {

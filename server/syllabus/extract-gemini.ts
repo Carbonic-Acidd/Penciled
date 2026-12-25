@@ -62,7 +62,15 @@ const lenientWeekly = z.array(z.unknown()).transform((items) => items.flatMap((i
   const parsed = weeklyEntry.safeParse(entry);
   return parsed.success ? [parsed.data] : [];
 }));
-const extractionReadSchema = syllabusExtractionSchema.extend({ officeHours: lenientWeekly });
+const lenientList = <T extends z.ZodType>(entry: T) => z.array(z.unknown()).transform((items) => items.flatMap((item) => {
+  const parsed = entry.safeParse(item);
+  return parsed.success ? [parsed.data as z.infer<T>] : [];
+}));
+const extractionReadSchema = syllabusExtractionSchema.extend({
+  officeHours: lenientWeekly,
+  exams: lenientList(syllabusExtractionSchema.shape.exams.element),
+  coursework: lenientList(syllabusExtractionSchema.shape.coursework.element),
+});
 
 /** Gemini reads the PDF itself. Returns null on any failure so the caller falls back to rules. */
 export async function extractGemini(pdf: Uint8Array, className: string, termStart: string, termEnd: string, section?: string): Promise<SyllabusExtraction | null> {
@@ -119,6 +127,8 @@ const classSchema = {
  * foldSections names or drops such sections, rather than losing the whole read.
  */
 const classReadSchema = classDraftSchema.omit({ datesFitted: true }).extend({
+  startDate: classDraftSchema.shape.startDate.catch(null),
+  endDate: classDraftSchema.shape.endDate.catch(null),
   meetings: lenientWeekly,
   officeHours: lenientWeekly,
   sections: z.array(classSectionSchema.extend({ label: z.string(), meetings: lenientWeekly })),

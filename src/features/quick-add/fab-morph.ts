@@ -1,20 +1,11 @@
-// Phone: the yellow + button and the add sheet's × are one button, and it pulls the sheet. Opening, the + lifts off its
-// spot and the sheet comes up after it, catching up within the first instant; from there the two travel as one piece,
-// the + turning into the ×, and settle into place together. Closing, the × carries the sheet back down, turning into a +;
-// near its spot it lets go, the sheet slides on off the screen and the + settles where it lives.
-//
-// Motion follows Apple's guidance for fluid interfaces: everything rides a critically damped spring (no bounce, like
-// SwiftUI's default .smooth spring), things that are attached move together, and either motion can be interrupted:
-// closing mid-open (or a failed add reopening mid-close) starts from wherever the button and sheet are on screen.
-//
-// The × lives inside the sheet, so each frame its transform is its place on screen minus where the sheet has carried it.
-//
 // The page's dim clears with the press of the × (.leaving on the backdrop: a CSS fade over --undim, LET_GO_MS + FALL_MS,
 // which the iPhone status bar runs in the same frame, styles.css), and comes back the same way if the sheet is wanted
 // again mid-close. Each switch nudges the status bar at once, so WebKit reads its strip in the frame the fade starts
 // (its transitionrun comes a frame later).
 
+import { springAt } from '../../lib/spring';
 import { nudgeStatusBar } from '../../lib/status-bar';
+import { reducedMotion } from '../../lib/use-media-query';
 
 // Perceptual durations in seconds, as in SwiftUI's .spring(duration:); a sheet presents in about half a second.
 const OPEN_S = 0.5;
@@ -38,8 +29,8 @@ const clamp = (t: number) => Math.min(1, Math.max(0, t));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 /** A critically damped spring from rest: 0 → 1, never overshooting. t in ms. */
 const spring = (duration: number) => {
-  const w = (2 * Math.PI) / duration;
-  return (ms: number) => 1 - (1 + (w * ms) / 1000) * Math.exp((-w * ms) / 1000);
+  const x = springAt(duration);
+  return (ms: number) => x(ms / 1000);
 };
 /** When a spring covering `distance` px is within half a pixel of its end. */
 function settleMs(duration: number, distance: number) {
@@ -57,7 +48,7 @@ function parts() {
   const close = sheet?.querySelector<HTMLElement>('.modal-head .close');
   const icon = close?.querySelector<SVGElement>('svg');
   const backdrop = sheet?.parentElement;
-  if (!sheet || !close || !icon || !backdrop || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+  if (!sheet || !close || !icon || !backdrop || reducedMotion()) return null;
   return { sheet, close, icon, backdrop };
 }
 type Parts = NonNullable<ReturnType<typeof parts>>;

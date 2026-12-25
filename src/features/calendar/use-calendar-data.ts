@@ -22,7 +22,7 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
       supabase.from('classes').select('*, class_patterns(*)').lte('start_date', to).gte('end_date', from),
       supabase.from('events').select('*').lt('starts_at', end).or(`repeat.eq.weekly,starts_at.gte.${lookback}`),
       supabase.from('coursework').select('*').gte('due_at', start).lt('due_at', end),
-      supabase.from('occurrence_completions').select('*').gte('occurrence_date', from).lte('occurrence_date', to),
+      supabase.from('occurrence_completions').select('*').gte('occurrence_date', addDays(from, -31)).lte('occurrence_date', to),
     ]);
     const failed = [classes, events, coursework, completions].find((r) => r.error);
     if (failed?.error) throw new Error(failed.error.message);

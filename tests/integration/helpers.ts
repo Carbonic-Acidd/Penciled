@@ -29,3 +29,7 @@ export async function accessToken(client: SupabaseClient<Database>): Promise<str
   const { data } = await client.auth.getSession();
   return data.session!.access_token;
 }
+
+export function anonClient(): SupabaseClient<Database> {
+  return createClient<Database>(url, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+}

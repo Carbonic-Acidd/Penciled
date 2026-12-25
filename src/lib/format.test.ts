@@ -17,6 +17,11 @@ describe('keepLength', () => {
     expect(keepLength('20:00', '22:00', '23:00')).toBe('23:59');
     expect(keepLength('14:00', '13:00', '09:00')).toBe('13:00');
   });
+  it('leaves the end alone while a time is cleared', () => {
+    expect(keepLength('', '13:00', '09:00')).toBe('13:00');
+    expect(keepLength('12:00', '', '09:00')).toBe('');
+    expect(keepLength('12:00', '13:00', '')).toBe('13:00');
+  });
 });
 });
 

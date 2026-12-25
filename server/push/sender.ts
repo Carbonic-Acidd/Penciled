@@ -2,6 +2,8 @@ import { createECDH } from 'node:crypto';
 import { sendNotification, setVapidDetails } from 'web-push';
 import { createServiceClient, type Db } from '../supabase.js';
 
+const PUSH_ENDPOINT = /^https:\/\/(fcm\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)*(push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com))\//;
+
 export type PushMessage = { title: string; body: string; url: string };
 
 export interface PushSender {
@@ -28,11 +30,13 @@ export function webPushSender(db: Db): PushSender {
         if (error) throw error;
         await Promise.all(
           (subs ?? []).map(async (s) => {
+            const drop = () => db.from('push_subscriptions').delete().eq('id', s.id).eq('user_id', userId);
+            if (!PUSH_ENDPOINT.test(s.endpoint)) return void (await drop());
             try {
-              await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(message));
+              await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(message), { timeout: 10_000 });
             } catch (e) {
               const status = (e as { statusCode?: number }).statusCode;
-              if (status === 404 || status === 410) await db.from('push_subscriptions').delete().eq('id', s.id).eq('user_id', userId);
+              if (status === 404 || status === 410) await drop();
               else console.error(`[push] send failed (${status ?? 'no status'})`, e);
             }
           }),

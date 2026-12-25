@@ -25,17 +25,14 @@ async function run(tasks: Parameters<typeof inParallel>[0]) {
   if (error) throw error;
 }
 
-export class PartialWriteError extends Error {}
-
 export async function execute(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapshot): Promise<{ items: QuickAddItem[]; undo: QuickAddUndo[] }> {
   const undo: QuickAddUndo[] = [];
   try {
     return await write(db, userId, plans, snap, undo);
   } catch (e) {
     const failed = await undoChanges(db, undo, userId);
-    if (!failed) throw e;
-    console.error('[quick-add] couldn’t take back a partial write', failed);
-    throw new PartialWriteError(e instanceof Error ? e.message : String(e));
+    if (failed) console.error('[quick-add] couldn’t take back a partial write', failed);
+    throw e;
   }
 }
 

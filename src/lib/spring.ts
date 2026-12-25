@@ -2,11 +2,14 @@
  * Apple's default UI spring as a CSS easing: no bounce (critically damped), described by its perceptual duration
  * like SwiftUI's `.spring(duration:)` / `.smooth`. With mass 1 and bounce 0, stiffness = (2π / duration)² and
  * damping = 4π / duration, so from rest x(t) = 1 − (1 + ωt)·e^(−ωt) with ω = 2π / duration.
- * The animation runs until it's within 0.1% of the end (the settling time, a bit longer than `duration`).
  */
-export function springCurve(duration: number): { points: number[]; ms: number } {
+export function springAt(duration: number): (t: number) => number {
   const w = (2 * Math.PI) / duration;
-  const x = (t: number) => 1 - (1 + w * t) * Math.exp(-w * t);
+  return (t) => 1 - (1 + w * t) * Math.exp(-w * t);
+}
+
+export function springCurve(duration: number): { points: number[]; ms: number } {
+  const x = springAt(duration);
   let settle = duration;
   while (1 - x(settle) > 0.001) settle += 0.005;
   const steps = 40;

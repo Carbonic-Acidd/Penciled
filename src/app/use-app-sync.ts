@@ -58,20 +58,23 @@ const REOPEN_AFTER_MS = 30 * 60_000;
  * Pending Inbox items, plus `news` for the Inbox notice: how many arrived since the last check (`isNew`), or, when
  * the app opens or comes back after REOPEN_AFTER_MS hidden, a reminder of how many are waiting.
  */
-export function usePendingReviewCount(signedIn: boolean) {
+export function usePendingReviewCount(userId: string | undefined) {
   const [count, setCount] = useState(0);
   const [news, setNews] = useState<{ count: number; isNew: boolean; id: number } | null>(null);
   const last = useRef<number | null>(null);
   const remind = useRef(true);
+  const user = useRef(userId);
+  useEffect(() => {
+    user.current = userId;
+    remind.current = true;
+    last.current = null;
+    setCount(0);
+    setNews(null);
+  }, [userId]);
   const load = useCallback(async () => {
-    if (!signedIn) {
-      // Signed out: the next sign-in (maybe another user) starts fresh with a reminder.
-      remind.current = true;
-      last.current = null;
-      return;
-    }
+    if (!userId) return;
     const { count: n, error } = await supabase.from('review_items').select('id', { count: 'exact', head: true }).eq('status', 'pending');
-    if (error) return;
+    if (error || user.current !== userId) return;
     const next = n ?? 0;
     if (remind.current) {
       remind.current = false;
@@ -79,7 +82,7 @@ export function usePendingReviewCount(signedIn: boolean) {
     } else if (last.current !== null && next > last.current) setNews({ count: next - last.current, isNew: true, id: Date.now() });
     last.current = next;
     setCount(next);
-  }, [signedIn]);
+  }, [userId]);
   useEffect(() => void load(), [load]);
   useDataChanged(load);
   useEffect(() => {

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { authenticate } from '../server/auth.js';
-import { checkFeedUrl, feedHint, fetchFeed } from '../server/canvas/client.js';
-import { decrypt, encrypt } from '../server/crypto.js';
-import { handle, json, readJson } from '../server/http.js';
+import { checkFeedUrl, feedHint, fetchFeed, savedFeedUrl } from '../server/canvas/client.js';
+import { encrypt } from '../server/crypto.js';
+import { handle, HttpError, json, readJson } from '../server/http.js';
 import { createServiceClient } from '../server/supabase.js';
 
 // GET: is Canvas connected? Never returns the feed link (it works like a password), only a masked hint of it.
@@ -13,9 +13,11 @@ export const GET = handle(async (request) => {
   const sealed = data?.canvas_feed_url_encrypted;
   let hint: string | null = null;
   try {
-    if (sealed) hint = feedHint(decrypt(sealed));
-  } catch { /* a link sealed with an older key: still connected, just no hint */ }
-  return json({ connected: !!sealed, hint, usingFixtures: !sealed && process.env.CANVAS_USE_FIXTURES === 'true' });
+    if (sealed) hint = feedHint(savedFeedUrl(sealed));
+  } catch (err) {
+    if (!(err instanceof HttpError)) throw err;
+  }
+  return json({ connected: !!hint, hint, usingFixtures: !sealed && process.env.CANVAS_USE_FIXTURES === 'true' });
 });
 
 // POST { url } saves the Calendar Feed link (after checking Canvas serves it); { url: null } disconnects.

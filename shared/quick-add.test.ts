@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTestSentence } from './quick-add';
+import { isTestSentence } from './quick-add.js';
 
 describe('isTestSentence', () => {
   it('takes the Shortcut check however dictation writes it', () => {
