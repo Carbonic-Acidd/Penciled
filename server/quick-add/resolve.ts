@@ -35,6 +35,7 @@ export function resolveAction(action: PlanAction, snap: Snapshot, input: string)
 }
 
 export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, snap: Snapshot, rulesOnly: boolean): QuickAddPlan[] {
+  if (rule.refusal) throw new HttpError(422, rule.refusal);
   let parsed = given;
   if (parsed.intent === 'unclear' && rule.intent === 'done' && matchClass(said, snap.classes)) parsed = rule;
   if (parsed.intent === 'unclear') throw unclear();
@@ -44,6 +45,7 @@ export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, 
     } catch (e) {
       const asAdd = e instanceof HttpError && e.code === 'not_found' ? doneFallback(said, snap.now, snap.tz) : null;
       if (!asAdd) throw e;
+      if (asAdd.refusal) throw new HttpError(422, asAdd.refusal);
       parsed = asAdd;
     }
   }

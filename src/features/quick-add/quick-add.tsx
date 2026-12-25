@@ -9,18 +9,20 @@ import { TOAST_MS, Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
-import { compose, enqueue, flushOutbox, isMine, takeBack, useOutbox, type Queued } from '../../lib/outbox';
+import { compose, dequeue, enqueue, flushOutbox, isMine, sendNow, takeBack, useHandedBack, useOutbox, type Queued } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
 import { WEEKDAY_NAMES, formatDate } from '../../lib/format';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
-import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
+import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
 import { VoiceLine } from './voice-line';
 
-type Failed = { id: string; text: string; error: string };
+type Failed = { id: string; text: string; error: string; typedAt?: string };
+const HANDED_BACK = 'penciled:add-handed-back';
+const whyNot = (q: Queued) => `Couldn’t add “${q.text}”${q.refused ? '' : ' yet'}: ${q.error}`;
 type SpeechResults = { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } };
 type SpeechCtor = new () => {
   lang: string;
@@ -112,6 +114,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
   const failed = useRef<Failed | null>(null);
   const [aside, setAside] = useState<Failed[]>([]);
+  const handedBack = useHandedBack();
+  const [noticeId, setNoticeId] = useState('');
+  const notice = handedBack.find((q) => q.id === noticeId);
+  const isOnScreen = useMediaQuery(WIDE) === (variant === 'sidebar');
   const hasError = useRef(false);
   useEffect(() => {
     hasError.current = !!error;
@@ -200,6 +206,13 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     return () => window.removeEventListener('keydown', onKey);
   }, [variant]);
 
+  useEffect(() => {
+    if (!isOnScreen) return;
+    const tell = (e: Event) => setNoticeId((e as CustomEvent<string>).detail);
+    window.addEventListener(HANDED_BACK, tell);
+    return () => window.removeEventListener(HANDED_BACK, tell);
+  }, [isOnScreen]);
+
   // Offline adds wait on the device and are sent in order once there's a connection: when the app starts, comes back
   // online or into view (iOS has no Background Sync). The phone's + is always mounted, so it does the sending.
   const flush = useCallback(() => void flushOutbox(
@@ -209,9 +222,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setColor(r?.color ?? '');
       setResult(r ?? null);
     },
-    (q, e) => {
-      setMessage(`Couldn’t add “${q.text}”: ${e}`);
-    },
+    (q) => window.dispatchEvent(new CustomEvent(HANDED_BACK, { detail: q.id })),
+    (q) => window.dispatchEvent(new CustomEvent(HANDED_BACK, { detail: q.id })),
   ), []);
   useEffect(() => {
     if (variant !== 'fab') return;
@@ -260,7 +272,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function add(sentence: string) {
     const said = sentence.trim();
     if (!said) return;
-    const q = compose(said, new Date(), failed.current?.text === said ? failed.current.id : undefined);
+    const again = failed.current?.text === said ? failed.current : null;
+    const typedAt = again?.typedAt;
+    const q = compose(said, typedAt ? new Date(typedAt) : new Date(), again?.id);
     const next = latest.current.aside[0];
     setAside((list) => list.slice(1));
     const onCalendar = path === '/';
@@ -274,7 +288,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setPending(q.text);
     announce('Penciling it in…');
     try {
-      const r = await api<QuickAddResult>('/api/quick-add', { text: q.text, requestId: q.id }, q.owner);
+      const r = await sendNow(q, () => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt, requestId: q.id }, q.owner));
       if (!isMine(q)) return;
       notifyDataChanged();
       const changed = r.items ?? [r];
@@ -294,7 +308,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       // The connection dropped on the way: it waits like any offline add.
       if (isNetworkError(e) || !isMine(q)) return wait(q);
       setPending('');
-      const failure = { id: q.id, text: q.text, error: (e as Error).message };
+      const failure = { id: q.id, text: q.text, error: (e as Error).message, typedAt };
       if (latest.current.typing) setAside((list) => [...list, failure]);
       else putBack(failure);
       reopen();
@@ -407,10 +421,16 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   function bringBack(f: Failed) {
     voice.current?.cancel();
-    const now = { id: failed.current?.id ?? crypto.randomUUID(), text: text.trim(), error };
-    setAside(aside.flatMap((x) => (x !== f ? [x] : now.text ? [now] : [])));
+    const now = { id: failed.current?.id ?? crypto.randomUUID(), text: text.trim(), error, typedAt: failed.current?.typedAt };
+    const kept = now.text ? [now] : [];
+    setAside(aside.includes(f) ? aside.flatMap((x) => (x === f ? kept : [x])) : [...kept, ...aside]);
     putBack(f);
     input.current?.focus({ preventScroll: true });
+  }
+
+  function takeOut(q: Queued) {
+    void dequeue(q.id);
+    bringBack({ id: q.id, text: q.text, error: q.refused ? (q.error ?? '') : '', typedAt: q.typedAt });
   }
 
   return (
@@ -473,6 +493,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           </form>
           {/* The error comes with a freshly opened sheet, so it's an alert; the hint region stays mounted so changes are announced. */}
           {error && <p className="add-hint error" role="alert">{error}</p>}
+          {handedBack.map((q) => (
+            <p key={q.id} className="add-hint error" role="alert">
+              {whyNot(q)}{' '}
+              <button type="button" className="text-button" onClick={() => takeOut(q)}>Bring it back</button>
+            </p>
+          ))}
           {aside.map((f) => (
             <p key={f.id} className="add-hint error" role="alert">
               {f.error ? `Couldn’t add “${f.text}”: ${f.error}` : `Not added yet: “${f.text}”`}{' '}
@@ -497,6 +523,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         <Toast onClose={() => setQueued(null)} undo={unqueue}>
           <span className="added">
             <span>Waiting to add “{queued.text}”<span className="muted"><br />It goes in once you’re back online.</span></span>
+          </span>
+        </Toast>
+      )}
+      {notice && (
+        <Toast lane="handed-back" onClose={() => setNoticeId('')} action={{ label: 'Bring it back', onClick: () => (takeOut(notice), reopen()) }}>
+          <span className="added-text">
+            {whyNot(notice)}
+            {handedBack.length > 1 && <span className="toast-note muted">{handedBack.length - 1} more waiting in Add</span>}
           </span>
         </Toast>
       )}

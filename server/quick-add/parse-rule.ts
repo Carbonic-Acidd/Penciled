@@ -2,6 +2,8 @@ import * as chrono from 'chrono-node';
 import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
 import { addDays, daysBetween, pad, utcToZoned, weekdayOf } from '../../shared/time.js';
 import { editDistance, isTypo } from './fuzzy.js';
+import { missingDay } from './missing-day.js';
+import { endsAtNoon, readTimeRange, spellOutTwelve } from './time-range.js';
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
 
@@ -290,9 +292,21 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
   }
   const intent = !asAdd && isDoneSentence(text) ? 'done' : 'add';
   // "turned in my statics design problem 4" is not a place.
-  const { minutes, rest } = parseDuration(intent === 'done' ? text.replace(/\b(?:turned|handed)\s+in\b/gi, ' ') : text);
+  const { minutes, rest: said } = parseDuration(intent === 'done' ? text.replace(/\b(?:turned|handed)\s+in\b/gi, ' ') : text);
 
+  const rest = spellOutTwelve(said);
   const result = parseDate(rest, wallClock(now, tz));
+  const range = result ? readTimeRange(result, { sentence: rest, afternoonHours: afternoon(result.start), untilNoon: endsAtNoon(said) }) : null;
+  const namesDay = !!result && (result.start.isCertain('day') || result.start.isCertain('weekday'));
+  const missing = missingDay(rest, {
+    today: utcToZoned(now, tz).date,
+    past: intent === 'done',
+    slashDates: namesDay ? 'nowhere' : detectKind(text) === 'assignment' ? 'after due' : 'everywhere',
+    alreadyRead: (from, to) => !!result?.start.isCertain('day') && from >= result.index && to <= result.index + result.text.length,
+  });
+  let refusal: string | undefined;
+  if (missing) refusal = `There’s no ${missing}, so nothing was ${intent === 'done' ? 'changed' : 'added'}.`;
+  else if (range?.backwards && intent === 'add') refusal = 'That ends before it starts, so nothing was added.';
   let date: string | null = null;
   let time: string | null = null;
   let remaining = rest;
@@ -306,15 +320,18 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
       const today = utcToZoned(now, tz).date;
       date = addDays(today, (s.get('weekday')! - weekdayOf(today) + 7) % 7);
     }
-    if (s.isCertain('hour')) time = `${pad(s.get('hour')! + afternoon(s))}:${pad(s.get('minute') ?? 0)}`;
+    if (s.isCertain('hour')) time = range?.time ?? `${pad(s.get('hour')! + afternoon(s))}:${pad(s.get('minute') ?? 0)}`;
+    if (range?.time && intent === 'add') {
+      const { date: today, time: clockNow } = utcToZoned(now, tz);
+      const isGone = range.time < clockNow;
+      if (!namesDay && range.guessedWrong) date = isGone ? addDays(today, 1) : today;
+      else if (date === today && isGone && range.time < '06:00' && /\btonight\b/i.test(result.text)) date = addDays(today, 1);
+    }
     remaining = rest.slice(0, result.index) + ' ' + rest.slice(result.index + result.text.length);
   }
   // A done sentence may mean a day already gone ("canceled december 7th").
   if (intent === 'done' && date) date = dateReadings(text, now, tz)[0] ?? date;
-  let duration = minutes;
-  if (!duration && result?.end && result.end.isCertain('hour')) {
-    duration = Math.round((result.end.date().getTime() - result.start.date().getTime()) / 60_000 - (result.end.isCertain('meridiem') ? afternoon(result.start) * 60 : 0)) || null;
-  }
+  const duration = minutes ?? range?.minutes ?? null;
 
   // The last "in X" / "at X" left after removing the date is the location.
   let location: string | null = null;
@@ -339,7 +356,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
     return parseRule(input, now, tz, { asAdd: true });
   }
 
-  return { intent, title, kind: detectKind(text), date, time, durationMinutes: duration, location };
+  return { intent, title, kind: detectKind(text), date, time, durationMinutes: duration, location, ...(refusal ? { refusal } : {}) };
 }
 
 /**

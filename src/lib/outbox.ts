@@ -3,23 +3,30 @@ import { idbAll, idbDelete, idbPut } from './idb';
 import { isNetworkError } from './online';
 
 /** A quick add typed with no connection, waiting on the device (IndexedDB) to be sent. */
-export type Queued = { id: string; owner: string; text: string; typedAt: string; undone?: true };
+export type Queued = { id: string; owner: string; text: string; typedAt: string; undone?: true; tries?: number; error?: string; refused?: true };
 
 let owner: string | null = null;
 let queue: readonly Queued[] = [];
 let shown: readonly Queued[] = [];
+let returned: readonly Queued[] = [];
 let flushing: Promise<void> | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 const RETRY_MS = 10_000;
 const RETRY_MAX_MS = 600_000;
 let failures = 0;
+const TRIES_BEFORE_ASIDE = 3;
+const sending = new Set<string>();
+let sendingAgain: string | undefined;
 const typedBy = new Map<string, string>();
 const listeners = new Set<() => void>();
 function setQueue(next: readonly Queued[]) {
   queue = next;
-  shown = next.filter((q) => !q.undone);
+  const typed = next.filter((q) => !q.undone && !sending.has(q.id));
+  shown = typed.filter((q) => !q.refused);
+  returned = typed.filter((q) => q.id !== sendingAgain && (q.refused || isStuck(q)));
   listeners.forEach((l) => l());
 }
+export const isStuck = (q: Queued) => (q.tries ?? 0) >= TRIES_BEFORE_ASIDE;
 const find = (id: string) => queue.find((q) => q.id === id);
 const byTyped = (a: Queued, b: Queued) => a.typedAt.localeCompare(b.typedAt);
 
@@ -39,11 +46,17 @@ export async function startOutbox(userId: string): Promise<void> {
   setQueue(list);
 }
 
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
+
 export function useOutbox(): readonly Queued[] {
-  return useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => shown);
+  return useSyncExternalStore(subscribe, () => shown);
 }
 
+export const handedBack = () => returned;
+export const useHandedBack = (): readonly Queued[] => useSyncExternalStore(subscribe, handedBack);
+
 export const waiting = () => shown;
+export const notIn = () => queue.filter((q) => !q.undone && !sending.has(q.id));
 
 export function compose(text: string, typedAt = new Date(), id: string = crypto.randomUUID()): Queued {
   if (!owner) throw new Error('Not signed in');
@@ -56,9 +69,33 @@ export const isMine = (q: Queued) => q.owner === owner;
 export async function enqueue(add: string | Queued, typedAt?: Date): Promise<Queued> {
   const q = typeof add === 'string' ? compose(add, typedAt) : add;
   if (!typedBy.has(q.id)) return q;
-  if (isMine(q)) setQueue([...queue, q]);
+  if (isMine(q)) setQueue(find(q.id) ? [...queue] : [...queue, q]);
   await idbPut('outbox', q);
   return q;
+}
+
+const tabLocks = () => (typeof navigator !== 'undefined' ? navigator.locks : undefined);
+const sendingLock = (id: string) => `penciled-sending:${id}`;
+
+export async function sendNow<T>(q: Queued, send: (q: Queued) => Promise<T>): Promise<T> {
+  sending.add(q.id);
+  const run = async () => {
+    await enqueue(q);
+    try {
+      const result = await send(q);
+      await dequeue(q.id);
+      return result;
+    } catch (e) {
+      if (!isNetworkError(e) && isMine(q)) await dequeue(q.id);
+      throw e;
+    }
+  };
+  try {
+    const locks = tabLocks();
+    return await (locks ? locks.request(sendingLock(q.id), run) : run());
+  } finally {
+    sending.delete(q.id);
+  }
 }
 
 /** Takes a waiting add out (its Undo, or once it's sent). */
@@ -94,13 +131,49 @@ export function isRetryable(e: unknown): boolean {
   return isNetworkError(e) || status === undefined || status === 401 || status === 408 || status === 429 || status >= 500;
 }
 
+function isAboutTheAdd(e: unknown): boolean {
+  const status = (e as { status?: number } | null)?.status;
+  return status === undefined || (status >= 500 && status !== 503);
+}
+
+async function sendAgain<T>(q: Queued, send: (q: Queued) => Promise<T>): Promise<T> {
+  sendingAgain = q.id;
+  setQueue(queue);
+  try {
+    return await send(q);
+  } finally {
+    sendingAgain = undefined;
+    setQueue(queue);
+  }
+}
+
+async function change(id: string, changes: Partial<Queued>): Promise<Queued | undefined> {
+  const isOnDevice = (await idbAll<Queued>('outbox')).some((x) => x.id === id);
+  const q = find(id);
+  if (!q) return undefined;
+  if (!isOnDevice) {
+    setQueue(queue.filter((x) => x !== q));
+    return undefined;
+  }
+  const changed: Queued = { ...q, ...changes };
+  setQueue(queue.map((x) => (x === q ? changed : x)));
+  await idbPut('outbox', changed);
+  return find(id) && isMine(changed) ? changed : undefined;
+}
+
 /**
  * Sends the waiting adds in the order they were typed, one at a time. A sent one leaves the queue (`onSent`); one
- * the server refuses (it couldn't make sense of it) leaves with its error (`onFailed`); a retryable failure stops the
- * run and keeps the rest for next time. iOS has no Background Sync, so the app calls this when it starts, comes back
- * online or into view. Two open tabs take turns (Web Locks), so an add is never sent twice.
+ * the server refuses (it couldn't make sense of it) is handed back with its error (`onFailed`); a retryable failure
+ * stops the run and keeps the rest for next time, but one that keeps failing (`onStuck`) goes last from then on. iOS
+ * has no Background Sync, so the app calls this when it starts, comes back online or into view. Two open tabs take
+ * turns (Web Locks), so an add is never sent twice.
  */
-export function flushOutbox<T>(send: (q: Queued) => Promise<T>, onSent: (q: Queued, result: T) => void, onFailed: (q: Queued, error: string) => void): Promise<void> {
+export function flushOutbox<T>(
+  send: (q: Queued) => Promise<T>,
+  onSent: (q: Queued, result: T) => void,
+  onFailed: (q: Queued, error: string) => void,
+  onStuck: (q: Queued, error: string) => void = () => {},
+): Promise<void> {
   clearTimeout(retry);
   flushing ??= (async () => {
     const run = async () => {
@@ -112,30 +185,47 @@ export function flushOutbox<T>(send: (q: Queued) => Promise<T>, onSent: (q: Queu
           setQueue(list);
         }
       }
-      const todo = queue.map((q) => q.id);
+      const unsent = queue.filter((q) => !q.refused);
+      const todo = [...unsent.filter((q) => !isStuck(q)), ...unsent.filter(isStuck)].map((q) => q.id);
+      const locked = new Set((await tabLocks()?.query())?.held?.map((lock) => lock.name));
+      let tryAgain = false;
       for (const id of todo) {
         const q = find(id);
-        if (!q) continue;
-        const settle = async (tell: () => void) => {
-          if (!q.undone && find(id)?.undone) return todo.push(id);
-          await dequeue(id);
-          if (!q.undone && isMine(q)) tell();
-        };
+        if (!q || sending.has(id) || locked.has(sendingLock(id))) continue;
+        const undoneMeanwhile = () => !q.undone && find(id)?.undone;
         try {
-          const result = await send(q);
+          const result = await sendAgain(q, send);
           failures = 0;
-          await settle(() => onSent(q, result));
-        } catch (e) {
-          if (isRetryable(e)) {
-            if (!isNetworkError(e)) retry = setTimeout(() => void flushOutbox(send, onSent, onFailed), Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS));
-            return;
+          if (undoneMeanwhile()) {
+            todo.push(id);
+            continue;
           }
-          await settle(() => onFailed(q, e instanceof Error ? e.message : String(e)));
+          await dequeue(id);
+          if (!q.undone && isMine(q)) onSent(q, result);
+        } catch (e) {
+          if (isNetworkError(e)) return;
+          const error = e instanceof Error ? e.message : String(e);
+          if (isRetryable(e)) {
+            tryAgain = true;
+            if (!isAboutTheAdd(e)) break;
+            const tried = await change(id, { tries: (find(id)?.tries ?? 0) + 1, error });
+            if (tried && !isStuck(tried)) break;
+            if (tried && !tried.undone && !isStuck(q)) onStuck(tried, error);
+            continue;
+          }
+          if (undoneMeanwhile()) {
+            todo.push(id);
+            continue;
+          }
+          const refused = q.undone ? undefined : await change(id, { refused: true, error });
+          if (refused) onFailed(refused, error);
+          else await dequeue(id);
         }
       }
+      if (tryAgain) retry = setTimeout(() => void flushOutbox(send, onSent, onFailed, onStuck), Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS));
     };
     try {
-      const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+      const locks = tabLocks();
       await (locks ? locks.request('penciled-outbox', run) : run());
     } finally {
       flushing = null;

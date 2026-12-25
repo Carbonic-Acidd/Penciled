@@ -170,11 +170,12 @@ const EVERY = /\b(?:all|every|whole|entire|classes|clases|lectures|labs|recitati
 
 export function readRule(text: string, now: Date, tz: string): QuickAddParse {
   const every = EVERY.test(normalizeWords(text)) ? { every: true } : {};
+  const parse = parseRule(text, now, tz);
+  if (parse.refusal) return parse;
   const span = readSpan(text, now, tz);
   if (span) {
     const rest = parseRule(span.rest, now, tz);
     if (rest.intent === 'done') return { ...rest, date: span.from, until: span.to, ...every };
   }
-  const parse = parseRule(text, now, tz);
   return parse.intent === 'done' ? { ...parse, ...every } : parse;
 }

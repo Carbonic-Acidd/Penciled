@@ -26,6 +26,7 @@ export type QuickAddParse = {
   until?: string | null;
   every?: boolean;
   said?: string;
+  refusal?: string;
 };
 
 // typedAt: when a sentence typed offline was typed (it's sent later), so "tomorrow" means the day after that.

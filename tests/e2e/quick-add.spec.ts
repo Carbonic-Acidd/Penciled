@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { CS_ID, DEV_USER_ID, item, openAddSheet, phone, proofShot, service, signIn, clearPadTabs, firstNote } from './helpers';
 
 const OTHER_USER_ID = '22222222-2222-2222-2222-222222222222';
@@ -75,6 +75,177 @@ test('a quick add still on its way at sign-out never reaches the next user', asy
   await page.waitForTimeout(1500);
   await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
   expect(await events('', OTHER_USER_ID)).toEqual([]);
+});
+
+test('a quick add still on its way when the app reloads goes in once, and no other tab sends it too', async ({ page, context }) => {
+  await signIn(page);
+  await onQuickAdd(page, () => new Promise(() => {}));
+  const asked = page.waitForRequest('**/api/quick-add');
+  await quickAdd(page, `${TITLE} reload tomorrow 3pm`);
+  await asked;
+
+  const other = await context.newPage();
+  const sentTwice: string[] = [];
+  other.on('request', (r) => r.url().endsWith('/api/quick-add') && sentTwice.push(r.url()));
+  await other.goto('/');
+  await expect(other.locator('.month')).toBeVisible();
+  await other.waitForTimeout(1000);
+  expect(sentTwice).toEqual([]);
+  await other.close();
+
+  expect(await events('reload')).toEqual([]);
+  await page.reload();
+  await expect(mainToast(page)).toContainText(`Added ${TITLE} reload`);
+  await mainToast(page).hover();
+  await proofShot(page, 'quick-add-after-reload');
+  expect(await events('reload')).toEqual([`${TITLE} reload`]);
+  await page.reload();
+  await expect(page.locator('.month')).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(await events('reload')).toEqual([`${TITLE} reload`]);
+});
+
+test('a waiting quick add the server keeps failing on lets the next one in, and can be brought back', async ({ page, context }) => {
+  await signIn(page);
+  await page.route('**/api/quick-add', (r) =>
+    (r.request().postDataJSON() as { text: string }).text.includes('stuck') ? r.fulfill({ status: 500, json: { error: 'Something went wrong' } }) : r.continue());
+  await context.setOffline(true);
+  await quickAdd(page, `${TITLE} stuck tomorrow 3pm`);
+  await expect(mainToast(page)).toContainText('Waiting to add');
+  await quickAdd(page, `${TITLE} behind tomorrow 5pm`);
+  await expect(mainToast(page)).toContainText('behind');
+  const tried = page.waitForResponse('**/api/quick-add');
+  await context.setOffline(false);
+  await tried;
+  expect(await events('behind')).toEqual([]);
+  for (let i = 0; i < 2; i++) {
+    const again = page.waitForResponse('**/api/quick-add');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await again;
+    await page.waitForTimeout(200);
+  }
+  await expect.poll(() => events('behind')).toEqual([`${TITLE} behind`]);
+  expect(await events('stuck')).toEqual([]);
+  await expect(mainToast(page).filter({ hasText: `Couldn’t add “${TITLE} stuck tomorrow 3pm” yet: Something went wrong` })).toBeVisible();
+  await expect(mainToast(page).filter({ hasText: `Added ${TITLE} behind` })).toBeVisible();
+  await mainToast(page).filter({ hasText: 'stuck' }).hover();
+  await proofShot(page, 'quick-add-set-aside-notice');
+
+  await page.reload();
+  await openAddSheet(page);
+  const dialog = page.getByRole('dialog');
+  await page.getByLabel('Quick add').fill('Half typed');
+  await expect(dialog.getByRole('alert')).toContainText(`Couldn’t add “${TITLE} stuck tomorrow 3pm” yet: Something went wrong`);
+  await proofShot(page, 'quick-add-set-aside');
+  await page.unroute('**/api/quick-add');
+  await dialog.getByRole('button', { name: 'Bring it back' }).click();
+  await expect(page.getByLabel('Quick add')).toHaveValue(`${TITLE} stuck tomorrow 3pm`);
+  await expect(dialog.getByRole('alert')).toHaveText(/^Not added yet: “Half typed”/);
+  await page.getByLabel('Quick add').press('Enter');
+  await expect(page.getByLabel('Quick add')).toHaveValue('Half typed');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(mainToast(page)).toContainText(`Added ${TITLE} stuck`);
+  expect(await events('stuck')).toEqual([`${TITLE} stuck`]);
+});
+
+test('a waiting quick add that can’t go in is handed back from its notification', async ({ page, context }) => {
+  await signIn(page);
+  await context.setOffline(true);
+  await quickAdd(page, `${TITLE} feb 30 at 3pm`);
+  await expect(mainToast(page)).toContainText('Waiting to add');
+  await context.setOffline(false);
+  await expect(mainToast(page)).toContainText(`Couldn’t add “${TITLE} feb 30 at 3pm”: There’s no February 30, so nothing was added.`);
+  await mainToast(page).hover();
+  await proofShot(page, 'quick-add-handed-back');
+  await mainToast(page).getByRole('button', { name: 'Bring it back' }).click();
+  await expect(page.getByLabel('Quick add')).toHaveValue(`${TITLE} feb 30 at 3pm`);
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('There’s no February 30, so nothing was added.');
+  await expect(mainToast(page)).toHaveCount(0);
+  expect(await events()).toEqual([]);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openAddSheet(page);
+  await expect(page.getByLabel('Quick add')).toHaveValue(`${TITLE} feb 30 at 3pm`);
+});
+
+test('a sentence brought back is read as of when it was first typed', async ({ page, context }) => {
+  await signIn(page);
+  const sent: { text: string; typedAt?: string }[] = [];
+  page.on('request', (r) => r.url().endsWith('/api/quick-add') && sent.push(r.postDataJSON() as { text: string; typedAt?: string }));
+  await context.setOffline(true);
+  await quickAdd(page, `${TITLE} typed tomorrow 3pm`);
+  await expect(mainToast(page)).toContainText('Waiting to add');
+  await onQuickAdd(page, (r) => r.fulfill({ status: 422, json: { error: 'Nope.' } }));
+  await context.setOffline(false);
+  await mainToast(page).getByRole('button', { name: 'Bring it back' }).click();
+  await page.getByLabel('Quick add').press('Enter');
+  await expect(mainToast(page)).toContainText(`Added ${TITLE} typed`);
+  expect(sent).toHaveLength(2);
+  expect(sent[1].typedAt).toBe(sent[0].typedAt);
+});
+
+test('a day that doesn’t exist or an end before the start is said, not guessed', async ({ page }) => {
+  await signIn(page);
+  const field = page.getByLabel('Quick add');
+  const alert = page.getByRole('dialog').getByRole('alert');
+  await quickAdd(page, `${TITLE} dentist Feb 30 at 3pm`);
+  await expect(alert).toHaveText('There’s no February 30, so nothing was added.');
+  await expect(field).toHaveValue(`${TITLE} dentist Feb 30 at 3pm`);
+  await proofShot(page, 'quick-add-no-such-day');
+  await field.fill(`${TITLE} study from 5pm to 3pm tomorrow`);
+  await field.press('Enter');
+  await expect(alert).toHaveText('That ends before it starts, so nothing was added.');
+  await proofShot(page, 'quick-add-backwards');
+  expect(await events()).toEqual([]);
+  await field.fill(`${TITLE} study from 10pm to 2am tomorrow`);
+  await field.press('Enter');
+  await expect(mainToast(page)).toContainText(`Added ${TITLE} study`);
+  const { data } = await service.from('events').select('duration_minutes').eq('user_id', DEV_USER_ID).ilike('title', `${TITLE}%`).single();
+  expect(data?.duration_minutes).toBe(240);
+});
+
+const tapTwice = async (page: Page, button: Locator) => {
+  const { x, y, width, height } = (await button.boundingBox())!;
+  const at = [x + width / 2, y + height / 2] as const;
+  if (!phone(page)) return page.mouse.dblclick(...at, { delay: 20 });
+  await page.touchscreen.tap(...at);
+  await page.waitForTimeout(80);
+  await page.touchscreen.tap(...at);
+};
+const tapsOnPage = (page: Page) => page.evaluate(() => {
+  const taps: string[] = [];
+  Object.assign(window, { taps });
+  document.addEventListener('click', (e) => (e.target as Element).closest('.app, .modal') && taps.push((e.target as Element).outerHTML.slice(0, 80)), true);
+});
+const taps = (page: Page) => page.evaluate(() => (window as unknown as { taps: string[] }).taps);
+
+test('a double tap on Undo takes the add back once and never reaches the page under it', async ({ page }) => {
+  await signIn(page);
+  await quickAdd(page, `${TITLE} twice tomorrow 3pm`);
+  await expect(mainToast(page)).toContainText(`Added ${TITLE} twice`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await tapsOnPage(page);
+  await tapTwice(page, mainToast(page).getByRole('button', { name: 'Undo' }));
+  await expect.poll(() => events('twice')).toEqual([]);
+  expect(await taps(page)).toEqual([]);
+  await page.waitForTimeout(600);
+  await page.locator('.cal-h1').click();
+  expect(await taps(page)).toHaveLength(1);
+  await expect(page.locator('.tap-shield')).toHaveCount(0);
+});
+
+test('a double tap on Undo with several days asks which one, and undoes none of them', async ({ page }) => {
+  await signIn(page);
+  await quickAdd(page, `add ${TITLE} pick tomorrow 6pm; add ${TITLE} pick in 3 days 6pm`);
+  const undo = mainToast(page).locator('.toast-action');
+  await expect(undo).toHaveText('Undo');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await tapTwice(page, undo);
+  await expect(mainToast(page)).toContainText('Undo which day?');
+  await page.waitForTimeout(700);
+  expect(await events('pick')).toHaveLength(2);
+  await undo.click();
+  await expect.poll(() => events('pick')).toEqual([]);
 });
 
 test('the next user never sees the last one’s Inbox count, notice or announcements', async ({ page }) => {

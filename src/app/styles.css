@@ -662,6 +662,7 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
   background: var(--ink); color: var(--paper); box-shadow: var(--shadow);
   animation: pop var(--dur) var(--ease);
 }
+.tap-shield { position: fixed; z-index: 1000; }
 /* A message with no button: room for the countdown bar under it. */
 .toast:not(:has(.toast-action)) { padding: 12px 16px 14px; }
 body:has(.app.focus) .toasts { bottom: calc(16px + env(safe-area-inset-bottom)); }
