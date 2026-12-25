@@ -76,6 +76,36 @@ for (const theme of ['light', 'dark'])
     await expect.poll(() => fetched).toEqual([first, second]);
   });
 
+for (const theme of ['light', 'dark'])
+  test(`login: the ${theme} squiggle is drawn from under a paper-colored cover, which then goes away`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('penciled-theme', t), theme);
+    await page.addInitScript(() => document.addEventListener('animationstart', (e) => {
+      if (e.animationName !== 'logo-cover') return;
+      const cover = (e.target as Element).querySelector('rect')!;
+      const { fill, visibility } = getComputedStyle(cover);
+      document.documentElement.dataset.cover = `${visibility} ${fill === getComputedStyle(document.body).backgroundColor ? 'paper' : fill}`;
+    }));
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-cover', 'visible paper');
+    await expect(page.locator('.login .logo-mark svg')).toBeHidden();
+  });
+
+for (const media of [{ reducedMotion: 'reduce' }, { forcedColors: 'active' }, { media: 'print' }] as const)
+  test(`login: the squiggle has no cover with ${Object.values(media)[0]} ${Object.keys(media)[0]}`, async ({ page }) => {
+    await page.emulateMedia(media);
+    await page.goto('/');
+    await expect(page.locator('.login .logo-mark svg')).toHaveCSS('display', 'none');
+  });
+
+test('the logo prints', async ({ page }) => {
+  const images = async () => (await page.pdf()).toString('latin1').split('/Subtype /Image').length - 1;
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  const withLogo = await images();
+  await page.addStyleTag({ content: '.logo-mark { background: none !important; }' });
+  expect(withLogo).toBeGreaterThan(await images());
+});
+
 test('login: a wrong password is refused, a new account signs up, sign out returns to login', async ({ page }, info) => {
   const email = `e2e-${info.project.name}-${Date.now()}@penciled.local`;
   try {
