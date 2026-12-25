@@ -17,6 +17,7 @@ import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAdd } from '../features/quick-add/quick-add';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
+import { Find } from '../features/search/find';
 import { preloadCanvasSettings } from '../features/settings/canvas-settings';
 import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
@@ -36,7 +37,7 @@ type Route = [pattern: string, render: (params: Record<string, string>) => React
 
 // First match wins, so fixed paths come before :params.
 const routes: Route[] = [
-  ['/', () => <CalendarPage tools={<ScratchPad variant="icon" />} />],
+  ['/', () => <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />],
   ['/classes', () => <ClassesPage />],
   ['/classes/new', () => <ClassFormPage />],
   ['/classes/:id', (p) => <ClassPage key={p.id} id={p.id} />],

@@ -627,6 +627,24 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); }
   .modal { border-radius: 18px; padding-bottom: 22px; animation-name: pop; }
   .modal-grip { visibility: hidden; height: 0; margin: 4px 0 0; }
 }
+.find-sheet { display: flex; flex-direction: column; overflow: hidden; }
+.find-sheet > :not(.find-list) { flex: none; }
+.find-list { min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.find-list .agenda-item { cursor: pointer; }
+.find-list .agenda-item:first-child { border-top: none; }
+.find-list .agenda-item:last-child { border-bottom: none; }
+.find-list .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-note { margin: 12px 2px 0; color: var(--ink-soft); font-size: var(--text-md); overflow-wrap: anywhere; }
+@media (max-width: 759px) {
+  .find-sheet > input { order: 1; }
+  .find-list { margin: 0 -20px 12px; }
+  .find-note { margin: 0 2px 12px; }
+}
+@media (min-width: 760px) {
+  .modal-backdrop:has(> .find-sheet) { align-items: flex-start; padding-top: 12dvh; }
+  .find-sheet { max-height: 76dvh; }
+  .find-list [aria-selected='true'] { background: var(--sheet-2); border-radius: var(--r-chip); }
+}
 /* Menu popover */
 .menu { position: relative; }
 .menu-panel {
@@ -729,6 +747,10 @@ body:has(.modal-backdrop) .toasts { visibility: hidden; }
 @media (hover: hover) { .today-pill:hover { box-shadow: inset 0 0 0 1.5px var(--graphite); } }
 /* Phones: the row tightens instead of overflowing when Today appears (fits 360px). Buttons stay 44px tall. */
 @media (max-width: 759px) {
+  .cal-h1 { font-size: min(var(--text-2xl), 6.9vw); }
+  .cal-h1 .year { font-size: 0.62em; }
+  .cal-tools { gap: 0; }
+  .cal-tools .icon-button { width: clamp(38px, 11vw, 44px); }
   .cal-nav { gap: 2px; }
   .cal-nav .seg button { min-height: 44px; padding: 0 clamp(8px, 3vw, 14px); }
   .cal-nav .icon-button { width: clamp(38px, 11vw, 44px); }
