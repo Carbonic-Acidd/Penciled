@@ -4,7 +4,7 @@ import { POST } from '../../api/quick-add';
 import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { quickAddResultSchema, type QuickAddUndo } from '../../shared/quick-add';
-import { unchangedSince, undoBatch, undoChanges } from '../../shared/quick-add-undo';
+import { unchangedSince, undoBatch, undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import { DEV_USER_ID, signIn, supabaseUp } from './helpers';
 
 const TITLE = 'Batchy recital';
@@ -94,6 +94,26 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
     expect(await undoneAt()).toEqual(expect.any(String));
     expect(await recitals()).toEqual([]);
     expect(await undoBatch(session, added)).toEqual({ message: 'That was already undone.', failed: false });
+  });
+
+  it('one day taken back leaves the other days to undo later, from any device', async () => {
+    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const added = quickAddResultSchema.parse(await (await call(token, `${TITLE} one tomorrow 3pm and add ${TITLE} two in 3 days at 3pm`)).json());
+    const session = await signIn('dev@penciled.local');
+    const [first, second] = undoByDay(added.undo);
+    const saved = async () => (await session.from('quick_add_batches').select('result, undone_at').eq('id', added.undoId!).single()).data!;
+
+    expect(await undoBatch(session, added, undefined, first.date)).toMatchObject({ message: '', failed: false });
+    expect(await recitals()).toHaveLength(1);
+    const left = quickAddResultSchema.parse((await saved()).result);
+    expect(undoByDay(left.undo)).toEqual([second]);
+    expect(left.skipped).toEqual([expect.stringMatching(/^Already undone: \w{3}, \w{3} \d+$/)]);
+    expect(left.items.map((i) => i.date)).toEqual([second.date, first.date]);
+    expect((await saved()).undone_at).toBeNull();
+
+    expect(await undoBatch(session, left, undefined, second.date)).toEqual({ message: '', failed: false });
+    expect(await recitals()).toEqual([]);
+    expect((await saved()).undone_at).toEqual(expect.any(String));
   });
 
   it('another account can’t read or take back the batch', async () => {

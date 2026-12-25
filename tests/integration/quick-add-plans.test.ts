@@ -7,7 +7,7 @@ import { readPlan } from '../../server/quick-add/parse-gemini';
 import { quickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient } from '../../server/supabase';
 import type { PlanAction, QuickAddResult } from '../../shared/quick-add';
-import { undoChanges } from '../../shared/quick-add-undo';
+import { undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import { utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time';
 import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
@@ -125,7 +125,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     const text = 'cancle all my diff eq clases for the week of the 17th';
     const result = await say(text, (ref) => [{ op: 'mark_done', said: text, target: { type: 'class', ids: [ref(classes.diffeq)], from: '2027-01-17', to: '2027-01-23', all: true } }]);
     expect(await completionsOf(mine)).toEqual(['2027-01-18', '2027-01-20', '2027-01-21'].map((date) => ({ id: classes.diffeq, date, time: '11:45:00' })));
-    expect(result.summary).toBe('Marked 3 classes done');
+    expect(result.summary).toBe('Done: ZQ\u00a02341 Jan\u00a018,\u00a020,\u00a021');
     expect(result.details).toHaveLength(1);
     expect(result.details[0]).toBe('ZQ\u00a02341: Jan 18, 20, 21');
     await undoRestores(result, before);
@@ -147,7 +147,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     const marked = result.items.map((i) => i.id);
     expect(marked.filter((id) => !meetsWednesday.includes(id))).toEqual([]);
     expect(marked.filter((id) => mine.includes(id)).sort()).toEqual([classes.diffeq, classes.physics, classes.seminar].sort());
-    expect(result.summary).toBe(`Marked ${marked.length} classes done`);
+    expect(result.summary).toMatch(/^Done: ZQ\u00a01151, .*Wed( \+\d+ more)?$/);
     expect(result.details.length).toBeGreaterThan(0);
     expect(result.details.length).toBeLessThanOrEqual(3);
     await undoRestores(result, before);
@@ -160,6 +160,21 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     expect(await completionsOf(mine)).toEqual([{ id: classes.diffeq, date: '2027-01-13', time: '11:45:00' }]);
     expect(result.summary).toMatch(/^Marked done: ZQ.*Wed$/);
     expect(result.details).toEqual([]);
+    await undoRestores(result, before);
+  });
+
+  it('moving and changing one event in one sentence says both, on its new day', async () => {
+    const dentist = await event('ZQ Dentist', '2027-01-12', '15:00');
+    const before = await state();
+    const text = 'push my dentist thing to thursday, make it 90 min, and add zq gym friday 7am';
+    const result = await say(text, (ref) => [
+      { op: 'move', said: text, target: { type: 'event', ids: [ref(dentist.id)] }, toDate: '2027-01-14' },
+      { op: 'update', said: text, target: { type: 'event', ids: [ref(dentist.id)] }, durationMinutes: 90 },
+      { op: 'add_event', said: text, title: 'ZQ Gym', date: '2027-01-15', time: '07:00' },
+    ]);
+    expect(result.summary).toMatch(/^Moved ZQ Dentist to Thu 3pm · ZQ Dentist: 90 min · Added ZQ Gym Fri 7–8am$/);
+    expect(result.items[0].date).toBe('2027-01-14');
+    expect(undoByDay(result.undo).map((d) => d.date)).toEqual(['2027-01-14', '2027-01-15']);
     await undoRestores(result, before);
   });
 
@@ -185,7 +200,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
       expect(row.is_completed).toBe(true);
       expect(Date.parse(row.completed_at!)).toBe(NOW.getTime());
     }
-    expect(result.summary).toBe('Marked 3 items done');
+    expect(result.summary).toBe('Done: ZQ HW 4 Fri · ZQ HW 5 Sat · ZQ HW 6 Sun');
     expect(result.details).toEqual(['Done: ZQ HW 4, ZQ HW 5, ZQ HW 6']);
     await undoRestores(result, before);
   });
@@ -230,7 +245,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     expect((await eventRow(soccer.id)).is_completed).toBe(false);
     expect(await completionsOf([soccer.id])).toEqual([{ id: soccer.id, date: '2027-01-12', time: null }]);
     expect(result.items.map((i) => [i.action, i.type, i.perOccurrence])).toEqual([['done', 'coursework', false], ['done', 'event', true]]);
-    expect(result.summary).toMatch(/^Marked done: ZQ lab report .* · Marked done: ZQ club soccer$/);
+    expect(result.summary).toMatch(/^Done: ZQ lab report .* · ZQ club soccer today$/);
     expect(result.details).toEqual([]);
     await undoRestores(result, before);
   });
@@ -299,8 +314,8 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     const result = await say('fill my thursday with a hundred blocks', many(100));
     const { count } = await service.from('events').select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID).like('title', 'ZQ block %');
     expect(count).toBe(100);
-    expect(result.summary).toBe('Added 100 events');
-    expect(result.summary.length).toBeLessThanOrEqual(60);
+    expect(result.summary).toMatch(/^Added ZQ block 1, ZQ block 2, .* Thu \+95 more$/);
+    expect(result.summary.length).toBeLessThanOrEqual(80);
     expect(result.details.length).toBeLessThanOrEqual(3);
     await undoRestores(result, before);
   });

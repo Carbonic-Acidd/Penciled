@@ -47,6 +47,22 @@ export function updateRows(db: Client, table: ItemTable, ids: string[], values: 
   return owned(query.in('id', ids), userId);
 }
 
+const undoesRow = (change: QuickAddUndo): change is Extract<QuickAddUndo, { table: ItemTable }> => change.undo === 'set' || change.undo === 'delete';
+
+export const EVERY_WEEK = 'weekly';
+export type UndoDay = { date: string; undo: QuickAddUndo[] };
+
+export function undoByDay(undo: QuickAddUndo[]): UndoDay[] {
+  const rowDay = new Map(undo.filter(undoesRow).map((change) => [`${change.table}:${change.id}`, change.date]));
+  const days = new Map<string, QuickAddUndo[]>();
+  for (const change of undo) {
+    const date = undoesRow(change) ? rowDay.get(`${change.table}:${change.id}`) : change.date;
+    if (!date) return [];
+    days.set(date, [...(days.get(date) ?? []), change]);
+  }
+  return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, changes]) => ({ date, undo: changes }));
+}
+
 export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: string): Promise<Failure> {
   const sets: RowSet[] = [];
   const completionIds: string[] = [];
@@ -70,7 +86,6 @@ export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: str
 }
 
 const EDIT_SLACK_MS = 5_000;
-const undoesRow = (change: QuickAddUndo): change is Extract<QuickAddUndo, { table: ItemTable }> => change.undo === 'set' || change.undo === 'delete';
 
 export async function unchangedSince(db: Client, undo: QuickAddUndo[], savedAt: string): Promise<{ undo: QuickAddUndo[]; changed: number; error: Failure }> {
   const after = new Date(new Date(savedAt).getTime() + EDIT_SLACK_MS).toISOString();
@@ -86,17 +101,31 @@ export async function unchangedSince(db: Client, undo: QuickAddUndo[], savedAt: 
   return { undo: kept, changed: undo.length - kept.length, error };
 }
 
-export type Undone = { message: string; failed: boolean };
+export type Undone = { message: string; failed: boolean; left?: QuickAddResult };
+
+const dayName = (day: string) => (day === EVERY_WEEK ? 'the weekly ones' : new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }));
+
+function without(result: QuickAddResult, day: string, taken: QuickAddUndo[]): QuickAddResult {
+  const gone = new Set(taken.flatMap((change) => (change.undo === 'delete' ? [change.id] : [])));
+  return {
+    ...result,
+    items: [...result.items.filter((i) => !gone.has(i.id)), ...result.items.filter((i) => gone.has(i.id))],
+    undo: result.undo.filter((change) => !taken.includes(change)),
+    skipped: [...(result.skipped ?? []), `Already undone: ${dayName(day)}`],
+  };
+}
 export type Erase = (ids: string[]) => Promise<() => void>;
 
-export async function undoBatch(db: Client, result: QuickAddResult, erase: Erase = async () => () => {}): Promise<Undone> {
+export async function undoBatch(db: Client, result: QuickAddResult, erase: Erase = async () => () => {}, day?: string): Promise<Undone> {
   const { undoId, savedAt } = result;
+  const taken = day ? undoByDay(result.undo).find((d) => d.date === day)?.undo ?? [] : result.undo;
+  const left = day && taken.length < result.undo.length ? without(result, day, taken) : undefined;
   if (undoId) {
     const { data, error } = await db.from('quick_add_batches').select('undone_at').eq('id', undoId).maybeSingle();
     if (error) return { message: error.message, failed: true };
     if (data?.undone_at) return { message: 'That was already undone.', failed: false };
   }
-  const { undo, changed, error: checkError } = savedAt ? await unchangedSince(db, result.undo, savedAt) : { undo: result.undo, changed: 0, error: null };
+  const { undo, changed, error: checkError } = savedAt ? await unchangedSince(db, taken, savedAt) : { undo: taken, changed: 0, error: null };
   if (checkError) return { message: checkError.message, failed: true };
   if (!undo.length) return { message: 'Nothing was undone: it was all changed since.', failed: false };
   const restore = await erase(undo.flatMap((change) => (change.undo === 'delete' ? [change.id] : [])));
@@ -106,8 +135,8 @@ export async function undoBatch(db: Client, result: QuickAddResult, erase: Erase
     return { message: error.message, failed: true };
   }
   if (undoId) {
-    const { error: markError } = await db.from('quick_add_batches').update({ undone_at: new Date().toISOString() }).eq('id', undoId);
+    const { error: markError } = await db.from('quick_add_batches').update(left ? { result: left } : { undone_at: new Date().toISOString() }).eq('id', undoId);
     if (markError) console.error('[quick-add] couldn’t mark the batch undone', markError);
   }
-  return { message: changed ? 'Undone, except what you changed since.' : '', failed: false };
+  return { message: changed ? 'Undone, except what you changed since.' : '', failed: false, left };
 }

@@ -1385,7 +1385,7 @@ test('quick-add toast: names fields copied from past events, but never the color
   }
 });
 
-test('quick add: one messy sentence cancels a class for a whole week and adds an event, and one Undo takes it all back', async ({ page }) => {
+test('quick add: one messy sentence cancels a class for a whole week and adds an event, and Undo takes back one day or all of it', async ({ page }) => {
   const NAME = 'E2E Zylophone Studio';
   const RECITAL = 'Zylophone recital';
   const today = todayIn(NY);
@@ -1415,10 +1415,11 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
     await page.getByLabel('Quick add').press('Enter');
 
     const toast = page.locator('.toast');
-    await expect(toast.locator('.link')).toHaveText(/marked 3\b.*added 1\b/i);
-    await expect(toast.getByRole('listitem').filter({ hasText: NAME })).toContainText(new RegExp(`\\b${Number(monday.slice(8))}\\b.*\\b${Number(wednesday.slice(8))}\\b.*\\b${Number(thursday.slice(8))}$`));
-    await expect(toast.getByRole('listitem').filter({ hasText: RECITAL })).toBeVisible();
-    const undo = toast.getByRole('button', { name: 'Undo' });
+    await expect(toast.locator('.link')).toHaveText(new RegExp(`^Done: ${NAME} .*\\b${Number(thursday.slice(8))} · Added ${RECITAL} .*\\b${day}\\b`));
+    expect(await toast.locator('.link').evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))).toBeLessThanOrEqual(4);
+    await expect(toast.getByRole('listitem')).toHaveCount(0);
+    await expect(toast.locator('.toast-note')).toHaveCount(0);
+    const undo = toast.locator('.toast-action');
     await undo.focus();
     await expect.poll(() => toast.locator('.link').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     await expect.poll(() => toast.evaluate((el) => {
@@ -1431,10 +1432,40 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
     await proofShot(page, 'several-done');
 
     await undo.click();
-    await expect.poll(completions).toEqual([]);
+    await expect(toast).toContainText('Undo which day?');
+    await expect(undo).toHaveText('Undo all');
+    const days = toast.locator('.undo-day');
+    await expect(toast.locator('.sr-only')).toHaveText(/Monday.*Wednesday.*Thursday/);
+    await expect(days).toHaveText([monday, wednesday, thursday].map((d) => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekdayOf(d)]} ${Number(d.slice(8))}`));
+    expect(await completions()).toHaveLength(3);
+    await proofShot(page, 'several-pick-day');
+
+    await days.nth(1).focus();
+    await days.nth(1).press('Enter');
+    await expect.poll(completions).toEqual([monday, thursday].map((occurrence_date) => ({ occurrence_date })));
     await expect.poll(recitals).toEqual([]);
+    await expect(days.nth(1)).toHaveAttribute('aria-disabled', 'true');
+    await expect(days.nth(1)).toBeFocused();
+    await days.nth(1).dispatchEvent('click');
+    expect(await completions()).toHaveLength(2);
+    await expect(page.getByRole('button', { name: new RegExp(`${NAME}.*done`) })).toHaveCount(2);
+    await proofShot(page, 'several-one-day-undone');
+
+    await undo.click();
+    await expect.poll(completions).toEqual([]);
+    await expect(toast).toHaveCount(0);
     await expect(page.getByRole('button', { name: new RegExp(`${NAME}.*done`) })).toHaveCount(0);
     await proofShot(page, 'several-undone');
+
+    await page.goto(`/?view=week&date=${wednesday}`);
+    await openAddSheet(page);
+    await page.getByLabel('Quick add').fill(`cancle all my zylophone studio clases for the week of the ${nth}`);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect.poll(completions).toHaveLength(3);
+    await expect(toast.locator('.link')).toBeVisible();
+    await page.locator('body').press('ControlOrMeta+z');
+    await expect.poll(completions).toEqual([]);
+    await expect(toast).toHaveCount(0);
 
     const refused = 'cancle all my zylophone studio clases';
     await openAddSheet(page);
@@ -1455,6 +1486,42 @@ const cleanQuickAdds = async () => {
   await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
   await service.from('quick_add_batches').delete().eq('user_id', DEV_USER_ID);
 };
+
+test('a day whose Undo fails comes back to be tried again', async ({ page }) => {
+  const NAME = 'E2E dance practice';
+  const days = [2, 3].map((n) => addDays(todayIn(NY), n));
+  const spoken = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' });
+  const clean = () => service.from('events').delete().eq('user_id', DEV_USER_ID).ilike('title', NAME);
+  const left = async () => (await service.from('events').select('id').eq('user_id', DEV_USER_ID).ilike('title', NAME)).data?.length;
+  await clean();
+  try {
+    await signIn(page);
+    await openAddSheet(page);
+    await page.getByLabel('Quick add').fill(days.map((d) => `add ${NAME} ${spoken(d)} 6pm`).join('; '));
+    await page.getByLabel('Quick add').press('Enter');
+    const toast = page.locator('.toast');
+    await expect(toast.locator('.link')).toHaveText(new RegExp(`^Added ${NAME} .* 6–7pm$`));
+    await toast.locator('.toast-action').click();
+    const chips = toast.locator('.undo-day');
+    await expect(chips).toHaveCount(2);
+
+    await page.route('**/rest/v1/events*', (route) => (route.request().method() === 'DELETE' ? route.fulfill({ status: 500, json: { message: 'Nope' } }) : route.fallback()));
+    await chips.first().focus();
+    await chips.first().press('Enter');
+    await expect(toast).toContainText('Nope');
+    await expect(chips.first()).toHaveAttribute('aria-disabled', 'false');
+    await page.unroute('**/rest/v1/events*');
+
+    await chips.nth(1).press('Enter');
+    await expect.poll(left).toBe(1);
+    await expect(toast).not.toContainText('Nope');
+    await chips.first().press('Enter');
+    await expect.poll(left).toBe(0);
+    await expect(toast).toHaveCount(0);
+  } finally {
+    await clean();
+  }
+});
 
 test('a quick add from the Shortcut is undone from its notification', async ({ page }) => {
   const key = await resetToken(service, DEV_USER_ID, 'quick_add');

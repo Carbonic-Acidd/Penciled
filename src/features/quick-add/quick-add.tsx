@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { QUICK_ADD_UNDO_MS, quickAddResultSchema, type QuickAddResult } from '../../../shared/quick-add';
-import { undoBatch, undoChanges, type Erase } from '../../../shared/quick-add-undo';
+import { EVERY_WEEK, undoBatch, undoByDay, undoChanges, type Erase, type Undone } from '../../../shared/quick-add-undo';
+import { weekdayOf } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
-import { Toast, announce } from '../../components/toast';
+import { TOAST_MS, Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
 import { compose, enqueue, flushOutbox, isMine, takeBack, useOutbox, type Queued } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
+import { WEEKDAY_NAMES, formatDate } from '../../lib/format';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -66,6 +68,8 @@ async function loadBatch(id: string): Promise<Batch> {
   return parsed.success ? { kind: 'found', result: parsed.data } : { kind: 'gone' };
 }
 
+const fullDay = (date: string) => date === EVERY_WEEK ? 'the weekly ones' : formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' });
+
 const erase: Erase = async (ids) => {
   const restores = await Promise.all(ids.map((id) => eraseItem(id)));
   return () => restores.forEach((restore) => restore());
@@ -94,9 +98,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // The toast names the fields copied from past events, but not the color: it already shows on the check and Undo.
   const shownFilled = result?.filled.filter((f) => f !== 'color') ?? [];
   const items = result ? result.items ?? [result] : [];
-  const details = result?.details ?? [];
-  const assumptions = result?.assumptions ?? [];
-  const long = details.length > 0 || assumptions.length > 0;
+  const [undoneDays, setUndoneDays] = useState<{ of: QuickAddResult; dates: string[] } | null>(null);
+  const picking = !!result && undoneDays?.of === result ? undoneDays.dates : null;
+  const days = picking && result ? undoByDay(result.undo) : [];
+  const undoing = useRef<Promise<unknown>>(Promise.resolve());
+  const notUndone = useRef<{ of: QuickAddResult; left: QuickAddResult } | null>(null);
+  const daysLeft = days.filter((d) => !picking?.includes(d.date));
   const [error, setError] = useState('');
   // A sentence typed offline, waiting on the device to be sent: its toast says so, and its Undo takes it back.
   const [queuedAdd, setQueued] = useState<Queued | null>(null);
@@ -295,12 +302,37 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setError(f?.error ?? '');
   }
 
-  async function undo() {
+  function undoInTurn(from: QuickAddResult, day?: string): Promise<Undone> {
+    const run = undoing.current.then(async () => {
+      const undone = await undoBatch(supabase, notUndone.current?.of === from ? notUndone.current.left : from, erase, day);
+      if (undone.left) notUndone.current = { of: from, left: undone.left };
+      return undone;
+    });
+    undoing.current = run.catch(() => {});
+    return run;
+  }
+
+  async function undoAll() {
     if (!result?.undo) return;
-    const taken = result;
     setResult(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
-    setMessage((await undoBatch(supabase, taken, erase)).message);
+    setMessage((await undoInTurn(result)).message);
+    notifyDataChanged();
+  }
+
+  function undo() {
+    if (result && !picking && undoByDay(result.undo).length > 1) setUndoneDays({ of: result, dates: [] });
+    else void undoAll();
+  }
+
+  async function undoDay(date: string) {
+    if (!result || !picking || picking.includes(date)) return;
+    if (daysLeft.length === 1) return undoAll();
+    setUndoneDays({ of: result, dates: [...picking, date] });
+    const { message, left } = await undoInTurn(result, date);
+    if (left) announce(`Undone: ${fullDay(date)}`);
+    else setUndoneDays((now) => (now?.of === result ? { of: result, dates: now.dates.filter((d) => d !== date) } : now));
+    setMessage(message);
     notifyDataChanged();
   }
 
@@ -460,9 +492,36 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       )}
       {(result || message) && !queued && (
         // The check and the Undo button take the new item's color; the button runs out as the toast's time does.
-        <Toast onClose={close} undo={result?.undo ? undo : undefined} color={result ? color || undefined : undefined}>
-          {result ? (
-            <span className={`added${long ? ' long' : ''}`}>
+        <Toast
+          onClose={close}
+          undo={result?.undo ? undo : undefined}
+          undoLabel={picking ? 'Undo all' : undefined}
+          undoKey={result?.undo ? () => void undoAll() : undefined}
+          color={result ? color || undefined : undefined}
+          ms={picking ? TOAST_MS * 2 : undefined}
+        >
+          {picking ? (
+            <span className="added-text">
+              <span className="undo-ask">Undo which day?</span>
+              <span className="sr-only">{days.map((d) => `${fullDay(d.date)}, `).join('')}or all of them.</span>
+              <span className="undo-days">
+                {days.map((d) => (
+                  <button
+                    key={d.date}
+                    type="button"
+                    className="undo-day"
+                    aria-label={`Undo ${fullDay(d.date)}`}
+                    aria-disabled={picking.includes(d.date)}
+                    onClick={() => void undoDay(d.date)}
+                  >
+                    {d.date === EVERY_WEEK ? 'Weekly' : `${WEEKDAY_NAMES[weekdayOf(d.date)]} ${Number(d.date.slice(8))}`}
+                  </button>
+                ))}
+              </span>
+              {message && <span className="toast-note muted">{message}</span>}
+            </span>
+          ) : result ? (
+            <span className="added">
               <svg
                 className={`added-check${color ? ' item-color' : ''}`}
                 style={color ? ({ '--c': color } as CSSProperties) : undefined}
@@ -472,13 +531,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                 <path className="mark" d="M9 15.5l4 4 8-9" />
               </svg>
               <span className="added-text">
-                <button type="button" className={`link${items.length > 1 || long ? ' several' : ''}`} onClick={() => (navigate(items[0].url), close())}>{items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
-                {details.length > 0 && (
-                  <ul className="toast-details">
-                    {details.map((line, i) => <li key={i}>{line}</li>)}
-                  </ul>
-                )}
-                {assumptions.map((line, i) => <span key={i} className="toast-note muted">{line}</span>)}
+                <button type="button" className={`link${items.length > 1 ? ' several' : ''}`} onClick={() => (navigate(items[0].url), close())}>{items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
+                {result.skipped?.map((line, i) => <span key={i} className="toast-note muted">{line}</span>)}
                 {shownFilled.length > 0 && <span className="toast-note muted">Filled in from past events: {shownFilled.join(', ')}</span>}
               </span>
             </span>

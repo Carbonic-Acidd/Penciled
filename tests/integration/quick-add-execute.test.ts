@@ -3,7 +3,7 @@ import { loadSnapshot, type Snapshot } from '../../server/quick-add/context';
 import { execute } from '../../server/quick-add/execute';
 import { createServiceClient, type Db } from '../../server/supabase';
 import type { QuickAddAddPlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddPlan, QuickAddUndonePlan } from '../../shared/quick-add';
-import { undoChanges } from '../../shared/quick-add-undo';
+import { EVERY_WEEK, undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
 import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
@@ -165,6 +165,21 @@ describe.skipIf(!supabaseUp)('quick add: writing a batch and taking it back', ()
     expect(items[11]).toMatchObject({ date: day(4), color: '#123456', url: `/?view=day&date=${day(4)}&open=event:${oneOff}:${day(4)}` });
 
     expect(await undoChanges(service, undo, DEV_USER_ID)).toBeNull();
+    await expectAsBefore();
+  });
+
+  it('undoing one day takes back only that day’s changes', async () => {
+    const { plans, snap } = await everyKind();
+    const { undo } = await execute(service, DEV_USER_ID, plans, snap);
+    const days = undoByDay(undo);
+    expect(days.map((d) => d.date)).toEqual([day(-1), day(1), day(2), day(3), day(4), EVERY_WEEK]);
+
+    expect(await undoChanges(service, days.find((d) => d.date === day(1))!.undo, DEV_USER_ID)).toBeNull();
+    const { events } = await rows();
+    expect(events.map((e) => e.title)).toEqual(['dentist', 'finished', 'gym', 'weekly'].map((n) => `${MARK} ${n}`));
+    expect((await completions()).map((r) => r.join(' ')).sort()).toEqual([`class ${day(2)} 08:00:00`, `class ${day(3)} 08:00:00`]);
+
+    expect(await undoChanges(service, days.filter((d) => d.date !== day(1)).flatMap((d) => d.undo), DEV_USER_ID)).toBeNull();
     await expectAsBefore();
   });
 

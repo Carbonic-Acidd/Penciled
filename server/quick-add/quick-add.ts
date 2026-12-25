@@ -15,7 +15,7 @@ const MAX_ASSUMPTIONS = 3;
 const MAX_NOTES = 2;
 
 type Ask = { said: string | null | undefined; plan: () => QuickAddPlan[] };
-type Planned = { snap: Snapshot; plans: QuickAddPlan[]; summary: string; details: string[]; assumptions: string[] };
+type Planned = { snap: Snapshot; plans: QuickAddPlan[]; summary: string; headline: string; details: string[]; assumptions: string[]; skipped: string[] };
 
 function geminiAsks(reply: GeminiPlan, snap: Snapshot, text: string): Ask[] {
   return reply.actions.map((action) => ({ said: action.said, plan: () => resolveAction(action, snap, text) }));
@@ -69,8 +69,9 @@ function mergePlans(plans: QuickAddPlan[]): QuickAddPlan[] {
     }
     if (same.action === 'move' || same.action === 'update') {
       if (plan.action !== 'move' && plan.action !== 'update') return;
-      const set = { ...same.set, ...plan.set };
-      merged.set(key, { ...plan, action: set.starts_at || set.due_at ? 'move' : 'update', set, before: { ...plan.before, ...same.before } });
+      const main = same.action === 'move' && plan.action === 'update' ? same : plan;
+      const summary = same.action === 'move' && plan.action === 'move' ? plan.summary : [main, main === plan ? same : plan].map((p) => p.summary).join(' · ');
+      merged.set(key, { ...main, summary, set: { ...same.set, ...plan.set }, before: { ...plan.before, ...same.before } });
       return;
     }
     if ((same.action !== 'done' && same.action !== 'undone') || (plan.action !== 'done' && plan.action !== 'undone')) return;
@@ -91,9 +92,10 @@ async function planSentence(db: Db, userId: string, text: string, now: Date, rul
   const unique = mergePlans(plans);
   if (!unique.length) throw skipped.find((e) => e.status === 409) ?? new HttpError(422, UNCLEAR_MESSAGE);
   if (unique.length > MAX_CHANGES) throw new HttpError(422, `That’s more than ${MAX_CHANGES} changes at once, so nothing was changed. Send them in two goes.`);
-  const { summary, details } = summarizeChanges(unique, snap.today, snap.tz);
+  const { summary, headline, details } = summarizeChanges(unique, snap.today, snap.tz);
   const assumptions = (reply?.assumptions ?? []).map((a) => clip(a.trim())).filter(Boolean).slice(0, MAX_ASSUMPTIONS);
-  return { snap, plans: unique, summary, details: [...details, ...notes(skipped)], assumptions };
+  const skippedNotes = notes(skipped);
+  return { snap, plans: unique, summary, headline, details: [...details, ...skippedNotes], assumptions, skipped: skippedNotes };
 }
 
 export async function planQuickAdd(db: Db, userId: string, text: string, { now = new Date(), rulesOnly = false } = {}): Promise<QuickAddPlans> {
@@ -149,19 +151,21 @@ export async function quickAdd(
   const sent = requestId ? await claim(db, userId, requestId) : null;
   if (sent) return sent;
   let result: QuickAddResult;
+  let title: string;
   try {
-    const { snap, plans, summary, details, assumptions } = await planSentence(db, userId, text, now, false);
+    const { snap, plans, summary, headline, details, assumptions, skipped } = await planSentence(db, userId, text, now, false);
     const { items, undo } = await execute(db, userId, plans, snap);
     const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
       ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };
-    result = { ...first, summary, items, undo, details, assumptions };
+    result = { ...first, summary, items, undo, details, assumptions, skipped };
+    title = headline;
   } catch (e) {
     if (requestId) await db.from('quick_add_requests').delete().eq('user_id', userId).eq('id', requestId);
     throw e;
   }
   const saved = await saveBatch(db, userId, result);
   if (requestId) await record(db, userId, requestId, saved);
-  if (push) await getPushSender().send(userId, { title: saved.summary, body: saved.details.join('\n'), url: pushUrl(saved) });
+  if (push) await getPushSender().send(userId, { title, body: saved.details.join('\n'), url: pushUrl(saved) });
   return saved;
 }
 
