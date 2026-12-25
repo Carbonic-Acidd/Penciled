@@ -281,3 +281,16 @@ test('a Due soon item opens again after it was closed, and stays closed after a 
   await page.waitForTimeout(500);
   await expect(dialog).toHaveCount(0);
 });
+
+test('N does nothing while a popup is open', async ({ page }) => {
+  test.skip(phone(page), 'laptop shortcut');
+  await signIn(page);
+  await page.locator('.due-open').filter({ visible: true }).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.keyboard.press('n');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByLabel('Quick add')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});

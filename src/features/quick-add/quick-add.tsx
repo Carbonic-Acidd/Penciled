@@ -163,7 +163,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     if (variant !== 'sidebar') return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable]')) return;
+      if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || document.querySelector('[role=dialog]')) return;
       e.preventDefault();
       setOpen(true);
     };
