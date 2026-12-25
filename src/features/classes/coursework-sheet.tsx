@@ -8,6 +8,7 @@ import { ProgressControl } from '../../components/progress-control';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
+import { markRecent } from '../../lib/recent';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 
@@ -29,6 +30,7 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
     const { error } = await supabase.from('coursework').update({ is_completed: done, completed_at: done ? new Date().toISOString() : null }).eq('id', work.id);
     setBusy(false);
     if (error) return (console.error(error), setError('Couldn’t save that. Check your connection and try again.'));
+    if (done) markRecent('struck', `coursework:${work.id}`);
     notifyDataChanged();
     onClose();
   }

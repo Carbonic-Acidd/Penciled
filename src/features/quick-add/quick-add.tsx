@@ -13,6 +13,7 @@ import { compose, dequeue, enqueue, flushOutbox, isMine, sendNow, takeBack, useH
 import { eraseItem } from '../../lib/erase';
 import { WEEKDAY_NAMES, formatDate } from '../../lib/format';
 import { landItem } from '../../lib/land';
+import { markRecent } from '../../lib/recent';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
@@ -292,6 +293,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       if (!isMine(q)) return;
       notifyDataChanged();
       const changed = r.items ?? [r];
+      changed.filter((i) => i.action === 'done').forEach((i) => markRecent('struck', `${i.type}:${i.id}`));
       const added = changed.find((i) => i.action === 'add');
       if (onCalendar && location.pathname === '/') {
         // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.

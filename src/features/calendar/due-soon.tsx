@@ -1,13 +1,15 @@
-import { useCallback, type CSSProperties } from 'react';
+import { useCallback, useState, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { useCached } from '../../lib/cache';
 import { useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
+import { isRecent } from '../../lib/recent';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { DEFAULT_COLOR } from './build-items';
+import { finishedLast } from './finished-last';
 
 type Due = Tables<'coursework'> & { classes: { name: string; color: string } | null };
 const OVERDUE_DAYS = 14;
@@ -40,6 +42,14 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const until = tz && zonedToUtc(addDays(today!, AHEAD_DAYS + 1), '00:00', tz).toISOString();
   const items = loaded && loaded.filter((i) => !gone.has(i.id) && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
 
+  const ids = items?.map((i) => i.id);
+  const [shown, setShown] = useState(ids);
+  const [star, setStar] = useState<'still' | 'drawing' | 'drawn'>('still');
+  if (ids && ids.join() !== shown?.join()) {
+    setShown(ids);
+    setStar(finishedLast(shown, ids, (id) => isRecent('struck', `coursework:${id}`)) ? 'drawing' : 'still');
+  }
+
   if (!tz || !today || !items) return null;
   const now = new Date();
   const when = (due: Date) => {
@@ -55,7 +65,12 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
         Due soon
         {overdue > 0 && <span className="due-overdue">{overdue} overdue</span>}
       </h2>
-      {!items.length && <p className="due-empty">Nothing due in the next 7 days.</p>}
+      {!items.length && (
+        <p className="due-empty">
+          <Star drawing={star === 'drawing'} onDrawn={() => setStar('drawn')} />
+          {star === 'still' ? 'Nothing due in the next 7 days.' : 'All caught up.'}
+        </p>
+      )}
       {items.length > 0 && <ul className="due-list">
         {items.map((i) => {
           const due = new Date(i.due_at);
@@ -72,6 +87,15 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
         })}
       </ul>}
     </section>
+  );
+}
+
+function Star({ drawing, onDrawn }: { drawing: boolean; onDrawn: () => void }) {
+  return (
+    <svg className={`due-star${drawing ? ' drawing' : ''}`} viewBox="0 0 48 48" aria-hidden>
+      <path className="shade" d="M20.4 17.8L30.4 13.4L17 25.6L36.2 18.8L15.4 33L34.4 27L18.6 38.2L36.8 33.6" pathLength={100} onAnimationEnd={onDrawn} />
+      <path d="M12.6 43.4C15.6 30.6 18.6 18 22.2 4.6C27 16.4 32.4 28.6 38.8 40.6C27.4 34.6 15.4 27.4 3.4 20.4C16.6 19.6 30 17.4 44.2 14C33.4 23.6 22.6 33.4 10.4 45" pathLength={100} />
+    </svg>
   );
 }
 

@@ -934,8 +934,17 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .due-title { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 8px; font-size: var(--text-lg); font-weight: 800; }
 .due-overdue { font-size: var(--text-sm); font-weight: 700; color: var(--danger); }
 .due-list { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-card); overflow: hidden; }
-.due-empty { margin: 0 2px; color: var(--ink-soft); font-size: var(--text-md); }
-.due-side .due-empty { margin: 0 10px; font-size: var(--text-sm); }
+.due-empty { display: flex; align-items: center; gap: 10px; min-height: 56px; margin: 0 2px; color: var(--ink-soft); font-size: var(--text-md); }
+.due-side .due-empty { min-height: 44px; text-wrap: balance; margin: 0 10px; font-size: var(--text-sm); }
+.due-star { flex: none; width: 46px; height: 46px; fill: none; stroke: var(--ink); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.due-side .due-star { width: 34px; height: 34px; }
+.due-star .shade { stroke: var(--accent); stroke-width: 3.4; }
+@media (prefers-reduced-motion: no-preference) {
+  .due-star.drawing path { stroke-dasharray: 100 102; animation: star-outline 850ms 400ms ease-in-out both; }
+  .due-star.drawing .shade { animation: star-shade 380ms 1220ms ease-in-out both; }
+}
+@keyframes star-outline { from { stroke-dashoffset: 101; opacity: 0; } 1% { opacity: 1; } 19% { stroke-dashoffset: 80.7; } 38% { stroke-dashoffset: 61.6; } 58% { stroke-dashoffset: 42; } 78% { stroke-dashoffset: 22.1; } }
+@keyframes star-shade { from { stroke-dashoffset: 101; opacity: 0; } 1% { opacity: 1; } }
 /* Each row carries its class color as an edge; tap opens the item (Mark done lives in its sheet). */
 .due-list li { display: flex; align-items: stretch; min-height: 54px; box-shadow: inset 4px 0 0 var(--c); }
 .due-list li + li { border-top: 1px solid var(--rule); }
