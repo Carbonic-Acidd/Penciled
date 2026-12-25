@@ -1,4 +1,7 @@
-import { useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
+import { Icon } from '../../components/icon';
+import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { NAME_MAX, type ScratchTab, type TabEdit } from './scratch-tabs';
 
 export const TAB_COLORS = [
@@ -19,10 +22,41 @@ export type PadTabsProps = {
   onAdd: () => void;
   onEdit: (tab: ScratchTab, changes: TabEdit) => void;
   onRemove: (tab: ScratchTab) => void;
+  children: ReactNode;
 };
 
-export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onEdit, onRemove }: PadTabsProps) {
+const PEEK = 44;
+
+const paint = (color: string | null) => (color ? { '--c': color } as CSSProperties : undefined);
+
+export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onEdit, onRemove, children }: PadTabsProps) {
   const [editing, setEditing] = useState(false);
+  const strip = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const pencil = useRef<HTMLButtonElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const ownKeys = useMediaQuery(OWN_KEYS);
+  const plain = tabs.length === 1 && !selected.color;
+
+  const place = useCallback(() => {
+    const box = strip.current;
+    const on = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    const edit = pencil.current;
+    if (!box || !on || !edit) return;
+    edit.style.transform = `translateX(${on.offsetLeft + on.offsetWidth - edit.offsetWidth}px)`;
+    const before = Math.max(0, on.offsetLeft - PEEK);
+    const after = Math.min(before, on.offsetLeft + on.offsetWidth + PEEK - box.clientWidth);
+    if (box.scrollLeft > before) box.scrollLeft = before;
+    else if (box.scrollLeft < after) box.scrollLeft = after;
+  }, []);
+
+  useLayoutEffect(place, [place, selected.id, selected.name, tabs.length]);
+  useLayoutEffect(() => {
+    const ro = new ResizeObserver(place);
+    ro.observe(strip.current!);
+    ro.observe(list.current!);
+    return () => ro.disconnect();
+  }, [place]);
 
   function arrows(e: KeyboardEvent<HTMLElement>) {
     const at = tabs.indexOf(selected);
@@ -33,35 +67,78 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
     e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[to].focus();
   }
 
+  function toggleEditing() {
+    flushSync(() => setEditing(!editing));
+    if (editing || ownKeys) return;
+    nameField.current?.focus();
+    nameField.current?.select();
+  }
+
+  function finishEditing() {
+    setEditing(false);
+    pencil.current?.focus();
+  }
+
+  function remove(tab: ScratchTab) {
+    setEditing(false);
+    onRemove(tab);
+  }
+
   return (
-    <>
-      <div role="tablist" aria-label="Notes">
-        {tabs.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={t.id === selected.id} tabIndex={t.id === selected.id ? 0 : -1} onClick={() => onOpen(t)} onKeyDown={arrows}>{t.name}</button>
-        ))}
+    <div className={`pad${plain ? ' plain' : ''}`} style={paint(selected.color)} data-color={selected.color ?? undefined} data-editing={editing || undefined}>
+      <div className="dividers">
+        <div className="divider-strip" ref={strip}>
+          <div className="divider-list" role="tablist" aria-label="Notes" ref={list}>
+            {tabs.map((t) => (
+              <button key={t.id} type="button" className="divider" style={paint(t.color)} data-color={t.color ?? undefined} role="tab" aria-selected={t.id === selected.id} tabIndex={t.id === selected.id ? 0 : -1} onClick={() => onOpen(t)} onKeyDown={arrows}>
+                <span>{t.name}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="divider-edit" ref={pencil} aria-label="Edit tab" aria-expanded={editing} disabled={readOnly} onClick={toggleEditing}>
+            <span><Icon name="edit" size={15} /></span>
+          </button>
+        </div>
+        <button type="button" className="icon-button divider-add" aria-label="New tab" disabled={readOnly} onClick={onAdd}><Icon name="plus" size={18} /></button>
       </div>
-      <button type="button" aria-label="New tab" disabled={readOnly} onClick={onAdd}>+</button>
-      <button type="button" aria-label="Edit tab" aria-expanded={editing} disabled={readOnly} onClick={() => setEditing(!editing)}>Edit</button>
-      {editing && <TabEditor key={selected.id} tab={selected} canRemove={tabs.length > 1} onEdit={onEdit} onRemove={onRemove} />}
-    </>
+      <div className="pad-page" role="tabpanel" aria-label={selected.name}>
+        {editing && <TabEditor key={`edit-${selected.id}`} tab={selected} nameField={nameField} canRemove={tabs.length > 1} onEdit={onEdit} onRemove={remove} onDone={finishEditing} />}
+        {children}
+      </div>
+    </div>
   );
 }
 
-function TabEditor({ tab, canRemove, onEdit, onRemove }: { tab: ScratchTab; canRemove: boolean } & Pick<PadTabsProps, 'onEdit' | 'onRemove'>) {
+type TabEditorProps = Pick<PadTabsProps, 'onEdit' | 'onRemove'> & {
+  tab: ScratchTab;
+  nameField: RefObject<HTMLInputElement | null>;
+  canRemove: boolean;
+  onDone: () => void;
+};
+
+function TabEditor({ tab, nameField, canRemove, onEdit, onRemove, onDone }: TabEditorProps) {
   const [name, setName] = useState(tab.name);
   return (
-    <div>
-      <input aria-label="Tab name" value={name} maxLength={NAME_MAX} onChange={(e) => {
+    <div className="pad-edit">
+      <input ref={nameField} aria-label="Tab name" value={name} maxLength={NAME_MAX} autoComplete="off" enterKeyHint="done" onKeyDown={(e) => {
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        onDone();
+      }} onChange={(e) => {
         setName(e.target.value);
         if (e.target.value.trim()) onEdit(tab, { name: e.target.value.trim() });
       }} />
-      <div role="group" aria-label="Tab color">
-        <button type="button" aria-label="No color" aria-pressed={!tab.color} onClick={() => onEdit(tab, { color: null })} />
+      {canRemove && <button type="button" className="icon-button pad-delete" aria-label="Delete tab" title="Delete tab" onClick={() => onRemove(tab)}><Icon name="eraser" /></button>}
+      <div className="pad-colors" role="group" aria-label="Tab color">
+        <button type="button" className="pad-color none" aria-label="No color" aria-pressed={!tab.color} onClick={() => onEdit(tab, { color: null })}>
+          <span>{!tab.color && <Icon name="check" size={16} />}</span>
+        </button>
         {TAB_COLORS.map((c) => (
-          <button key={c.hex} type="button" aria-label={c.name} aria-pressed={tab.color === c.hex} style={{ '--c': c.hex } as CSSProperties} onClick={() => onEdit(tab, { color: c.hex })} />
+          <button key={c.hex} type="button" className="pad-color" aria-label={c.name} aria-pressed={tab.color === c.hex} style={paint(c.hex)} onClick={() => onEdit(tab, { color: c.hex })}>
+            <span>{tab.color === c.hex && <Icon name="check" size={16} />}</span>
+          </button>
         ))}
       </div>
-      {canRemove && <button type="button" onClick={() => onRemove(tab)}>Delete tab</button>}
     </div>
   );
 }

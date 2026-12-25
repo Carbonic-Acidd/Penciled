@@ -43,7 +43,7 @@ test('scratch pad tabs: the old note is the first tab; add, name, color and swit
     await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
     await expect(pad(page).getByRole('button', { name: 'Pink' })).toHaveAttribute('aria-pressed', 'true');
     await proofShot(page, 'pad-edit-tab');
-    await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+    await pad(page).getByRole('textbox', { name: 'Tab name' }).press('Enter');
     await expect(pad(page).getByRole('textbox', { name: 'Tab name' })).toHaveCount(0);
   });
   await test.step('each tab keeps its own text', async () => {
@@ -65,6 +65,33 @@ test('scratch pad tabs: the old note is the first tab; add, name, color and swit
   });
 });
 
+test('scratch pad tabs: on a phone, tapping the name brings up the keys and everything stays in view', async ({ page }) => {
+  test.skip(!phone(page), 'the notebook keyboard is for phones');
+  await seedTabs({ name: 'Groceries', body: 'Milk\nEggs\nCoffee filters\nSomething green', color: '#f09a92' }, { name: 'Lab' });
+  await signIn(page);
+  await openPad(page);
+  await tab(page, 'Groceries').tap();
+  await expect(page.locator('.phone-keys')).toHaveCount(0);
+  await pad(page).getByRole('button', { name: 'Edit tab' }).tap();
+  await expect(page.locator('.phone-keys')).toHaveCount(0);
+  const name = pad(page).getByRole('textbox', { name: 'Tab name' });
+  await name.tap();
+  await page.waitForTimeout(300);
+  const keys = page.locator('.phone-keys');
+  await expect(keys).toBeVisible();
+  await expect(name).toBeFocused();
+  const top = (await keys.boundingBox())!.y;
+  for (const part of [tab(page, 'Groceries'), name, pad(page).getByRole('button', { name: 'Green' }), note(page)]) {
+    const box = (await part.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(top);
+  }
+  expect((await note(page).boundingBox())!.height).toBeGreaterThanOrEqual(112);
+  await proofShot(page, 'pad-rename-keys');
+  await keys.locator('[data-ch="s"]').tap();
+  await expect(tab(page, 'Groceriess')).toBeVisible();
+});
+
 test('scratch pad tabs: delete with undo; the last tab can’t be deleted; an empty name keeps the old one', async ({ page }) => {
   await seedTabs({ name: 'Groceries', body: 'Milk', color: '#f09a92' }, { name: 'Lab' });
   await signIn(page);
@@ -76,6 +103,8 @@ test('scratch pad tabs: delete with undo; the last tab can’t be deleted; an em
   await pad(page).getByRole('button', { name: 'Delete tab' }).click();
   await expect(tab(page, 'Groceries')).toHaveCount(0);
   await expect(tab(page, 'Lab')).toHaveAttribute('aria-selected', 'true');
+  await expect(pad(page).getByRole('button', { name: 'Delete tab' })).toHaveCount(0);
+  await expect(pad(page).getByRole('button', { name: 'Undo' })).toBeFocused();
   await expect.poll(rows).toEqual([{ name: 'Lab', color: null, body: '' }]);
   await proofShot(page, 'pad-deleted');
   await pad(page).getByRole('button', { name: 'Undo' }).click();

@@ -21,6 +21,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const [removed, setRemoved] = useState<ScratchTab | null>(null);
   const [told, setTold] = useState<typeof failure>();
   const text = useRef<HTMLTextAreaElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
   const ownKeys = useMediaQuery(OWN_KEYS);
   const offline = !useOnline();
   const selected = tabs.find((t) => t.id === selectedId) ?? tabs[0];
@@ -56,7 +57,8 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     const at = tabs.indexOf(tab);
     select(tabs[at + 1] ?? tabs[at - 1]);
     removeTab(tab);
-    setRemoved(tab);
+    flushSync(() => setRemoved(tab));
+    undo.current?.focus();
   }
 
   function undoRemove(tab: ScratchTab) {
@@ -74,22 +76,25 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
       )}
       {open && selected && (
         <Modal title="Scratch pad" onClose={close}>
-          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={(tab) => (ownKeys ? select(tab) : selectAndType(tab))} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} />
-          <textarea
-            key={selected.id}
-            ref={text}
-            className="scratch"
-            aria-label="Scratch pad"
-            placeholder="Anything to remember…"
-            autoFocus={!switched}
-            inputMode={ownKeys ? 'none' : undefined}
-            onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
-            value={selected.body}
-            readOnly={offline}
-            onChange={(e) => editTab(selected, { body: e.target.value })}
-          />
+          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={(tab) => (ownKeys ? select(tab) : selectAndType(tab))} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove}>
+            <textarea
+              key={selected.id}
+              ref={text}
+              className="scratch"
+              aria-label="Scratch pad"
+              placeholder="Anything to remember…"
+              autoFocus={!switched}
+              inputMode={ownKeys ? 'none' : undefined}
+              onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+              value={selected.body}
+              readOnly={offline}
+              onChange={(e) => editTab(selected, { body: e.target.value })}
+            />
+          </PadTabs>
           <div className="pad-foot">
-            {removed && !offline && <span>Deleted {removed.name}. <button type="button" className="text-button" onClick={() => undoRemove(removed)}>Undo</button></span>}
+            <div className="pad-removed" aria-live="polite">
+              {removed && !offline && <>Deleted {removed.name}. <button ref={undo} type="button" className="text-button" onClick={() => undoRemove(removed)}>Undo</button></>}
+            </div>
             <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved. Check your connection.' : offline ? OFFLINE_EDIT : 'Saved'}</p>
           </div>
         </Modal>
