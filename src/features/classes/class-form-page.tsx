@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom';
 import { PRESETS } from '../../../shared/colors';
 import { followMeetings, markKey, movedTests, patternWrites, rekeyCompletions, testKey, type Pattern as StoredPattern, type Placement } from '../../../shared/class-times';
 import type { Tables } from '../../../shared/database.types';
-import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
+import type { ClassDraft, ClassSection } from '../../../shared/syllabus';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG } from '../../../shared/syllabus-size';
 import { fitDates } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
@@ -15,6 +16,7 @@ import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { trackEdits } from '../../lib/edited-fields';
 import { Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
+import { storage } from '../../lib/storage';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -127,7 +129,7 @@ function ClassForm({ id }: { id?: string }) {
     try {
       const { data } = await supabase.auth.getUser();
       const path = `${data.user!.id}/drafts/${crypto.randomUUID()}/${file.name.replace(/[^\w.-]+/g, '_')}`;
-      const up = await supabase.storage.from('syllabi').upload(path, file, { contentType: 'application/pdf' });
+      const up = await storage.from('syllabi').upload(path, file, { contentType: 'application/pdf' });
       if (up.error) throw up.error;
       const d = await api<ClassDraft>('/api/syllabus-draft', { path, semesterId });
       const room = d.location ?? d.meetings.find((m) => m.location)?.location ?? '';
@@ -337,7 +339,7 @@ function ClassForm({ id }: { id?: string }) {
   async function attachSyllabus(classId: string, from: string, section: string) {
     const parts = from.split('/');
     const to = `${parts[0]}/${classId}/${parts[parts.length - 1]}`;
-    const moved = await supabase.storage.from('syllabi').move(from, to);
+    const moved = await storage.from('syllabi').move(from, to);
     if (moved.error) return console.error(moved.error);
     await supabase.from('classes').update({ syllabus_path: to }).eq('id', classId);
     void api('/api/syllabus', { classId, path: to, ...(section && { section }) }).then(() => notifyDataChanged(), (err) => console.error(err));
@@ -412,7 +414,7 @@ function ClassForm({ id }: { id?: string }) {
     const { data, error } = await supabase.from('classes').delete().eq('id', id).select('syllabus_path');
     if (error) return fail('Couldn’t delete the class. Check your connection and try again.');
     const paths = data.flatMap((c) => c.syllabus_path ?? []);
-    if (paths.length) await supabase.storage.from('syllabi').remove(paths);
+    if (paths.length) await storage.from('syllabi').remove(paths);
     finish('/classes');
   }
 

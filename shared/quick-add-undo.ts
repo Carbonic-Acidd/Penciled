@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './database.types.js';
 import type { CompletionRow, QuickAddResult, QuickAddUndo } from './quick-add.js';
 
-type Client = SupabaseClient<Database>;
+type Client = Pick<SupabaseClient<Database>, 'from'>;
 export type ItemTable = 'events' | 'coursework';
 export type RowValues = Extract<QuickAddUndo, { undo: 'set' }>['values'];
 export type RowSet = { table: ItemTable; id: string; values: RowValues };

@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { isTest } from '../../shared/coursework.js';
+import { doneOnApprove, isTest } from '../../shared/coursework.js';
 import type { Json, Tables } from '../../shared/database.types.js';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../shared/replace-class.js';
-import { doneOnApprove, reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
+import { reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
 import type { Db } from '../supabase.js';
 
 type Payload = Record<string, Json | undefined>;

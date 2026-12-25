@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { firstScreen } from './server/build/first-screen.ts';
 import { devApi } from './server/dev/vite-api.ts';
 
 export default defineConfig(({ mode }) => {
@@ -14,6 +15,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       devApi(),
+      firstScreen(),
       VitePWA({
         // A new version waits until src/app/auto-update.ts says it's a good moment to reload.
         registerType: 'prompt',

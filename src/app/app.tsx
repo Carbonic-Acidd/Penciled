@@ -1,57 +1,26 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
 import { announce } from '../components/toast';
-import { LoginPage } from '../features/auth/login-page';
-import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
 import { DueSoon } from '../features/calendar/due-soon';
-import { ArchivePage } from '../features/classes/archive-page';
-import { ClassFormPage } from '../features/classes/class-form-page';
-import { ClassPage } from '../features/classes/class-page';
-import { ClassesPage } from '../features/classes/classes-page';
-import { SemesterPage } from '../features/classes/semester-page';
-import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
-import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAdd } from '../features/quick-add/quick-add';
-import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { Find } from '../features/search/find';
-import { preloadCanvasSettings } from '../features/settings/canvas-settings';
-import { SettingsPage } from '../features/settings/settings-page';
-import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
 import { startCache } from '../lib/cache';
 import { useOnline } from '../lib/online';
 import { startOutbox, useOutbox } from '../lib/outbox';
-import { Link, matchPath, usePath } from '../lib/router';
+import { afterFirstScreen, later, Later } from '../lib/later';
+import { Link, usePath } from '../lib/router';
 import '../lib/sign-out';
 import { useProfileTheme } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
 import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
-import { usePageFocus } from './use-page-focus';
 import { InboxNotice } from './inbox-notice';
 
-type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
-
-// First match wins, so fixed paths come before :params.
-const routes: Route[] = [
-  ['/', () => <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />],
-  ['/classes', () => <ClassesPage />],
-  ['/classes/new', () => <ClassFormPage />],
-  ['/classes/:id', (p) => <ClassPage key={p.id} id={p.id} />],
-  ['/classes/:id/edit', (p) => <ClassFormPage key={p.id} id={p.id} />],
-  ['/archive', () => <ArchivePage />],
-  ['/semesters/:id', (p) => <SemesterPage key={p.id} id={p.id} />],
-  ['/events/new', () => <EventFormPage />],
-  ['/events/:id', (p) => <EventFormPage key={p.id} id={p.id} />],
-  ['/coursework/new', () => <CourseworkFormPage />],
-  ['/coursework/:id', (p) => <CourseworkFormPage key={p.id} id={p.id} />],
-  ['/settings', () => <SettingsPage />],
-  ['/settings/shortcut', () => <ShortcutSetupPage />],
-  ['/review', () => <ReviewPage />],
-];
+const pages = later(() => import('./pages'));
 
 const tabs: { to: string; label: string; icon: IconName; match: RegExp }[] = [
   { to: '/', label: 'Calendar', icon: 'calendar', match: /^\/$/ },
@@ -74,18 +43,15 @@ function ProfileTheme() {
  * pages draw, so they open from it at once, offline too. Also asks the browser to keep it: Safari can clear a site's
  * storage after 7 days without a visit, and a Home Screen app is more likely to be granted persistent storage.
  */
-function useSavedData(userId: string | undefined): boolean {
+function useSavedData(userId: string): boolean {
   const [ready, setReady] = useState<string | null>(null);
-  // Signed out: the next sign-in, even as the same user, waits for its saved copy again (sign-out cleared it).
-  if (!userId && ready) setReady(null);
   useEffect(() => {
-    if (!userId) return;
     let live = true;
     void Promise.all([startCache(userId), startOutbox(userId)]).then(() => live && setReady(userId));
     void navigator.storage?.persist?.().catch(() => {});
     return () => void (live = false);
   }, [userId]);
-  return !!userId && ready === userId;
+  return ready === userId;
 }
 
 /** A small, quiet tag while there's no connection: the screens show the saved copy and changes wait. */
@@ -100,39 +66,31 @@ function OfflineTag({ className }: { className: string }) {
   );
 }
 
-export function App() {
-  const session = useSession();
-  const userId = session?.user.id;
+export function App({ userId }: { userId: string }) {
   const saved = useSavedData(userId);
-  useEffect(() => announce(''), [userId]);
+  useEffect(() => {
+    announce('');
+    return () => announce('');
+  }, [userId]);
   const path = usePath();
-  useSyncOnOpen(!!session);
-  useLiveRefresh(!!session);
-  usePageFocus();
+  useSyncOnOpen();
+  useLiveRefresh();
   const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
   useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);
-  useEffect(() => void (session && preloadCanvasSettings()), [session]);
+  useEffect(() => afterFirstScreen(() => void pages.load().then((m) => m.preloadCanvasSettings()).catch(() => {})), []);
   // The sidebar is hidden on phones; not mounting its add sheet keeps a second N shortcut and toast out of the way.
   const wide = useMediaQuery(WIDE);
   // Changing tab: the pencil underline erases off the old tab while it draws under the new one.
   const active = tabs.findIndex((t) => t.match.test(path));
   const [tabWas, setTabWas] = useState({ now: active, prev: -1 });
   if (tabWas.now !== active) setTabWas({ now: active, prev: tabWas.now });
-  if (session === undefined || (session && !saved)) return <Squiggle />;
-  if (!session) return <LoginPage />;
+  if (!saved) return <Squiggle />;
 
-  let page: ReactNode = (
-    <div className="empty"><strong>This page doesn’t exist.</strong><Link to="/">Back to the calendar</Link></div>
-  );
-  for (const [pattern, render] of routes) {
-    const params = matchPath(pattern, path);
-    if (params) {
-      page = render(params);
-      break;
-    }
-  }
+  const page = path === '/'
+    ? <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />
+    : <Later of={pages}>{(m) => m.pageAt(path)}</Later>;
   const focus = FOCUS.test(path);
   // The add sheet makes events and coursework, so it lives on the calendar; Classes has its own "+ Class".
   const showFab = path === '/';

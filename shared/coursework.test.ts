@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doneOnApprove } from './review.js';
+import { doneOnApprove } from './coursework.js';
 
 const now = new Date('2027-02-01T12:00:00Z');
 const past = '2027-01-12T04:59:00Z';

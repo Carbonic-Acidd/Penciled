@@ -1,15 +1,18 @@
 import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { App } from './app';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { startAutoUpdate } from './auto-update';
 import { followStatusBar } from '../lib/status-bar';
+import { Root } from './root';
 import './styles.css';
 
 startAutoUpdate();
 followStatusBar(document.querySelector('.status-tint')!);
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root')!;
+const app = (
   <StrictMode>
-    <App />
-  </StrictMode>,
+    <Root />
+  </StrictMode>
 );
+if (root.hasChildNodes()) hydrateRoot(root, app);
+else createRoot(root).render(app);

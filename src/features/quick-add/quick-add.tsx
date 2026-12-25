@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { QUICK_ADD_UNDO_MS, quickAddResultSchema, type QuickAddResult } from '../../../shared/quick-add';
+import type { QuickAddResult } from '../../../shared/quick-add';
 import { EVERY_WEEK, undoBatch, undoByDay, undoChanges, type Erase, type Undone } from '../../../shared/quick-add-undo';
 import { weekdayOf } from '../../../shared/time';
 import { Icon } from '../../components/icon';
@@ -63,10 +63,12 @@ type Batch = { kind: 'found'; result: QuickAddResult } | { kind: 'gone' } | { ki
 const NOT_A_UUID = '22P02';
 
 async function loadBatch(id: string): Promise<Batch> {
-  const since = new Date(Date.now() - QUICK_ADD_UNDO_MS).toISOString();
+  const schema = await import('../../../shared/quick-add').catch(() => null);
+  if (!schema) return { kind: 'unreachable' };
+  const since = new Date(Date.now() - schema.QUICK_ADD_UNDO_MS).toISOString();
   const { data, error } = await supabase.from('quick_add_batches').select('result').eq('id', id).gte('created_at', since).is('undone_at', null).maybeSingle();
   if (error && error.code !== NOT_A_UUID) return { kind: 'unreachable' };
-  const parsed = quickAddResultSchema.safeParse(data?.result);
+  const parsed = schema.quickAddResultSchema.safeParse(data?.result);
   return parsed.success ? { kind: 'found', result: parsed.data } : { kind: 'gone' };
 }
 

@@ -1,5 +1,6 @@
 import { PRESET_NAMES, PRESETS } from '../../shared/colors.js';
-import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../shared/syllabus.js';
+import type { ClassDraft, ClassSection } from '../../shared/syllabus.js';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG } from '../../shared/syllabus-size.js';
 import { fitDates } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';

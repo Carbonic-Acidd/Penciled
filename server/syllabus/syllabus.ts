@@ -1,5 +1,6 @@
 import type { Json, TablesInsert } from '../../shared/database.types.js';
-import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type SyllabusExtraction, type SyllabusResult } from '../../shared/syllabus.js';
+import type { SyllabusExtraction, SyllabusResult } from '../../shared/syllabus.js';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG } from '../../shared/syllabus-size.js';
 import { utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';

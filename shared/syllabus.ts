@@ -1,8 +1,5 @@
 import { z } from 'zod';
 
-export const MAX_SYLLABUS_BYTES = 10 * 1024 * 1024;
-export const SYLLABUS_TOO_BIG = 'That PDF is over 10 MB. Try a smaller copy of the syllabus.';
-
 const hhmm = z.iso.time({ precision: -1 });
 const ymd = z.iso.date();
 

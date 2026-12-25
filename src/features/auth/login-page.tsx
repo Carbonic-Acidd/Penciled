@@ -1,10 +1,9 @@
-import { useState, type FormEvent } from 'react';
-import { supabase } from '../../lib/supabase';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { auth } from '../../lib/auth';
 import { LogoMark } from '../../components/logo-mark';
 
 export function LoginPage() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const form = useRef<HTMLFormElement>(null);
   const [mode, setMode] = useState<Mode>('in');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -12,17 +11,26 @@ export function LoginPage() {
   // The mode just left, while its words roll out of the button and the line under the card (cleared when that ends).
   const [leaving, setLeaving] = useState<Mode | null>(null);
 
-  async function submit(e: FormEvent) {
+  useEffect(() => {
+    const root = document.getElementById('root')!;
+    root.onsubmit = null;
+    if (root.dataset.submitted === undefined) return;
+    delete root.dataset.submitted;
+    form.current!.requestSubmit();
+  }, []);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const typed = new FormData(e.currentTarget);
+    const credentials = { email: String(typed.get('email')), password: String(typed.get('password')) };
     setLeaving(null); // the busy label replaces a roll still running
     setBusy(true);
     setError('');
     setNotice('');
-    const { data, error } =
-      mode === 'in'
-        ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password });
+    const answer = await (mode === 'in' ? auth.signInWithPassword(credentials) : auth.signUp(credentials)).catch(() => null);
     setBusy(false);
+    if (!answer) return setError('Couldn’t reach Penciled. Check your connection, reload and try again.');
+    const { data, error } = answer;
     if (error) setError(error.message);
     // With "Confirm email" on, sign-up returns no session until the link is clicked.
     else if (mode === 'up' && !data.session) setNotice('Check your email for a link to confirm your account, then sign in.');
@@ -45,14 +53,14 @@ export function LoginPage() {
           </h1>
         </div>
         <p className="tagline">Classes, coursework and everything else, on one calendar.</p>
-        <form className="login-sheet" onSubmit={submit}>
+        <form ref={form} className="login-sheet" onSubmit={submit}>
           <label>
             Email
-            <input type="email" name="email" autoComplete="email" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input type="email" name="email" autoComplete="email" spellCheck={false} required />
           </label>
           <label>
             Password
-            <input type="password" name="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input type="password" name="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} />
           </label>
           {error && <p role="alert" className="error login-message">{error}</p>}
           {notice && <p role="status" className="login-message">{notice}</p>}

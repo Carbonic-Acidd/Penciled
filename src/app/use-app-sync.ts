@@ -5,22 +5,20 @@ import { onBackOnline } from '../lib/online';
 import { supabase } from '../lib/supabase';
 
 /** On app open: background Canvas sync if the last one is over 6 hours old (the server decides). */
-export function useSyncOnOpen(signedIn: boolean) {
+export function useSyncOnOpen() {
   useEffect(() => {
-    if (!signedIn) return;
     api<{ skipped?: boolean }>('/api/canvas-sync', { ifStale: true })
       .then((r) => !r.skipped && notifyDataChanged())
       .catch((e) => console.warn('Background Canvas sync failed', e));
-  }, [signedIn]);
+  }, []);
 }
 
 /**
  * Shows changes made on another device: Supabase Realtime announces row changes as they happen, and the tab also
  * reloads when it comes back into view (a sleeping phone or laptop can miss Realtime messages) or back online.
  */
-export function useLiveRefresh(signedIn: boolean) {
+export function useLiveRefresh() {
   useEffect(() => {
-    if (!signedIn) return;
     let last = Date.now();
     const refresh = () => {
       if (document.visibilityState !== 'visible' || Date.now() - last < 5000) return;
@@ -33,10 +31,9 @@ export function useLiveRefresh(signedIn: boolean) {
       window.clearTimeout(timer);
       timer = window.setTimeout(notifyDataChanged, 300);
     };
-    const channel = supabase
-      .channel('data-changes')
-      .on('postgres_changes', { event: '*', schema: 'public' }, changed)
-      .subscribe();
+    let live = true;
+    let stopListening = () => {};
+    void import('../lib/row-changes').then((m) => live && (stopListening = m.onRowChange(changed))).catch(() => {});
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
     // Back online: what's on screen may be the saved copy, so fetch it fresh.
@@ -44,11 +41,12 @@ export function useLiveRefresh(signedIn: boolean) {
     return () => {
       offBack();
       window.clearTimeout(timer);
-      void supabase.removeChannel(channel);
+      live = false;
+      stopListening();
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [signedIn]);
+  }, []);
 }
 
 /** A tab or Home Screen app hidden at least this long counts as re-opened (shorter is plain tab switching). */

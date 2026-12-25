@@ -58,6 +58,11 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   await pullSheet(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await page.getByRole('link', { name: 'Calendar' }).first().click();
+  await expect(page.locator('.month')).toBeVisible();
+
   // A quick add waits on the device, and says so.
   await page.locator('.fab').click();
   await page.getByLabel('Quick add').fill(`${TITLE} tomorrow at noon`);
@@ -75,6 +80,37 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
 
 test.describe('without the service worker, so the route sees the request', () => {
   test.use({ serviceWorkers: 'block' });
+
+  test('sign in: the form is there before any script, and what was typed and sent goes through', async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/assets/*.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/', { waitUntil: 'commit' });
+    await page.getByLabel('Email').fill('dev@penciled.local');
+    await page.getByLabel('Password').fill('password123');
+    await page.getByLabel('Password').press('Enter');
+    await expect(page.locator('#root')).toHaveAttribute('data-submitted', '');
+    await expect(page).toHaveURL(/\/$/);
+    release();
+    await expect(page.locator('.month')).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('a page whose script is gone after a new version reloads the app once, then says so', async ({ page }) => {
+    await page.route('**/assets/pages-*.js', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await signIn(page);
+    const reloaded = page.waitForEvent('load');
+    await page.getByRole('link', { name: 'Classes' }).first().click();
+    await reloaded;
+    await expect(page.getByRole('alert')).toContainText('This page couldn’t load.');
+    await expect(page).toHaveURL(/\/classes$/);
+    await page.unrouteAll();
+    await page.getByRole('button', { name: 'Reload' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible();
+  });
 
   test('a quick add whose answer was lost on the way goes in once when it is sent again', async ({ page, context }) => {
     await signIn(page);

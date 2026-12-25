@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { COURSEWORK_LABELS } from '../../../shared/coursework';
+import { COURSEWORK_LABELS, doneOnApprove } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../../shared/replace-class';
-import { doneOnApprove, type ReviewResult } from '../../../shared/review';
+import type { ReviewResult } from '../../../shared/review';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';

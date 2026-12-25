@@ -1,14 +1,8 @@
-import { createClient } from '@supabase/supabase-js';
+import { PostgrestClient } from '@supabase/postgrest-js';
 import type { Database } from '../../shared/database.types';
-import { trackedFetch } from './online';
+import { auth, authedFetch } from './auth';
+import { SUPABASE_URL } from './supabase-env';
 
-const url = import.meta.env.VITE_SUPABASE_URL;
+const rest = new PostgrestClient<Database>(new URL('rest/v1', SUPABASE_URL).href, { schema: 'public', fetch: authedFetch });
 
-/** Where supabase-js keeps the session in localStorage: its own default name, spelled out so it can be read offline. */
-export const SESSION_KEY = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`;
-
-export const supabase = createClient<Database>(url, import.meta.env.VITE_SUPABASE_ANON_KEY, {
-  auth: { storageKey: SESSION_KEY },
-  // Every request tells online.ts whether the server could be reached.
-  global: { fetch: trackedFetch },
-});
+export const supabase = Object.assign(rest, { auth });

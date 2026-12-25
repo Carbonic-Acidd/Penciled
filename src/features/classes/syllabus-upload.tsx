@@ -1,10 +1,12 @@
 import { useState, type ChangeEvent } from 'react';
-import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type SyllabusResult } from '../../../shared/syllabus';
+import type { SyllabusResult } from '../../../shared/syllabus';
+import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG } from '../../../shared/syllabus-size';
 import { Icon } from '../../components/icon';
 import { ReadingPage } from '../../components/reading-page';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
+import { storage } from '../../lib/storage';
 import { supabase } from '../../lib/supabase';
 
 /** Upload a syllabus PDF to the class's private folder, then have the server read it into the review list. */
@@ -25,7 +27,7 @@ export function SyllabusUpload({ classId, current, onUploaded }: { classId: stri
       const folder = `${data.user!.id}/${classId}`;
       const name = file.name.replace(/[^\w.-]+/g, '_');
       const path = current === `${folder}/${name}` ? `${folder}/${Date.now()}/${name}` : `${folder}/${name}`;
-      const files = supabase.storage.from('syllabi');
+      const files = storage.from('syllabi');
       const attach = async () => {
         const saved = await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
         if (saved.error) throw saved.error;

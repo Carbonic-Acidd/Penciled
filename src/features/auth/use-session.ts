@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { Session } from '@supabase/supabase-js';
+import type { Session } from '@supabase/auth-js';
+import { auth } from '../../lib/auth';
 import { isOnline } from '../../lib/online';
-import { SESSION_KEY, supabase } from '../../lib/supabase';
-
-/** How long to wait on a slow sign-in check (a token refresh on a bad connection) before opening from the saved session. */
-const PATIENCE_MS = 3000;
+import { SESSION_KEY } from '../../lib/supabase-env';
 
 /**
  * The session saved on this device, as supabase-js stored it. Offline with an expired access token, getSession()
@@ -23,18 +21,23 @@ function savedSession(): Session | null {
 /** A null session that only means the server couldn't be asked: keep the saved one. */
 const orSaved = (s: Session | null, signedOut = false) => s ?? (!signedOut && !isOnline() ? savedSession() : null);
 
+const fromEmailLink = () => /[#&]access_token=/.test(location.hash);
+
 /** undefined while loading, null when signed out. */
-export function useSession(): Session | null | undefined {
-  const [session, setSession] = useState<Session | null | undefined>(() => (isOnline() ? undefined : savedSession() ?? undefined));
+export function useSession(loadApp: () => Promise<unknown>): Session | null | undefined {
+  const [session, setSession] = useState<Session | null | undefined>(() => savedSession() ?? (fromEmailLink() ? undefined : null));
   useEffect(() => {
-    let answered = false;
-    const slow = setTimeout(() => !answered && setSession((s) => (s === undefined ? savedSession() ?? undefined : s)), PATIENCE_MS);
-    supabase.auth.getSession().then(({ data }) => {
-      answered = true;
-      setSession(orSaved(data.session));
-    });
-    const { data } = supabase.auth.onAuthStateChange((event, s) => setSession(orSaved(s, event === 'SIGNED_OUT')));
-    return () => (clearTimeout(slow), data.subscription.unsubscribe());
-  }, []);
+    let live = true;
+    let stop = () => {};
+    const listen = () => {
+      if (live) stop = auth.onAuthStateChange((event, s) => setSession(orSaved(s, event === 'SIGNED_OUT')));
+    };
+    if (savedSession()) loadApp().then(listen, listen);
+    else listen();
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [loadApp]);
   return session;
 }
