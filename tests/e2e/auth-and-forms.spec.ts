@@ -1,5 +1,5 @@
 import { expect, test, type Dialog, type Page } from '@playwright/test';
-import { addDays, todayIn } from '../../shared/time';
+import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { CS_ID, DEV_USER_ID, openAddSheet, proofShot, service, signIn } from './helpers';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
@@ -12,6 +12,17 @@ const cleanWork = () => service.from('coursework').delete().eq('user_id', DEV_US
 const cleanTagged = async () => {
   for (const [table, column] of Object.entries(NAMED)) await service.from(table).delete().eq('user_id', DEV_USER_ID).like(column, `${TAG}%`);
 };
+const sameTime = (a: string, b: Date) => expect(new Date(a).toISOString()).toBe(b.toISOString());
+const NY = 'America/New_York';
+async function addClass(name: string, from: string, to: string, meetings: [weekdays: number[], start: string, end: string][]) {
+  const { data: sem } = await service.from('semesters').select('id').eq('user_id', DEV_USER_ID).limit(1).single();
+  const { data: cls, error } = await service.from('classes').insert({ user_id: DEV_USER_ID, semester_id: sem!.id, name: `${TAG} ${name}`, start_date: from, end_date: to }).select('id').single();
+  if (error) throw error;
+  await service.from('class_patterns').insert(meetings.map(([weekdays, start_time, end_time]) => ({ user_id: DEV_USER_ID, class_id: cls.id, weekdays, start_time, end_time })));
+  return cls.id as string;
+}
+const meetingsOf = async (classId: string) => (await service.from('class_patterns').select('weekdays, start_time, end_time').eq('class_id', classId)).data!.map((p) => `${p.weekdays} ${p.start_time.slice(0, 5)}-${p.end_time.slice(0, 5)}`).sort();
+const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 const tagged = async (table: keyof typeof NAMED, name: string) => (await service.from(table).select('id').eq('user_id', DEV_USER_ID).like(NAMED[table], `${TAG} ${name}%`)).data!.length;
 
 async function hold(page: Page, table: string, method: string) {
@@ -89,7 +100,7 @@ test('coursework form: create, edit and delete an assignment', async ({ page }) 
       await expect(page.getByRole('heading', { level: 1, name: 'New coursework' })).toBeVisible();
       await page.getByLabel('Title').fill(WORK);
       await page.getByLabel('Due date').fill(due);
-      await page.getByLabel('Due time').fill('17:00');
+      await page.getByLabel('Due time').fill('11:00');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`date=${due}`));
       await expect(page.getByRole('button', { name: new RegExp(WORK) }).first()).toBeVisible();
@@ -392,7 +403,7 @@ test('class form: two tabs saving one class keep its meetings once, and newly ap
     const [left] = await other.getByRole('group', { name: 'Office hours 1' }).locator('[aria-pressed=true]').evaluateAll((days) => days.map((d) => d.getAttribute('aria-label')));
     await other.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(other.getByRole('heading', { level: 1, name: `${TAG} tabs` })).toBeVisible();
-    expect(await stored()).toEqual(['meeting 1 08:30', `office_hours ${left === 'Tuesday' ? 2 : 3} 09:00`, 'office_hours 4 09:00']);
+    expect(await stored()).toEqual(['meeting 1 08:30', 'meeting 5 10:00', `office_hours ${left === 'Tuesday' ? 2 : 3} 09:00`, 'office_hours 4 09:00']);
   } finally {
     await cleanTagged();
   }
@@ -412,6 +423,319 @@ test('classes: a double click on "Add semester" adds one', async ({ page }) => {
     await expect(page.getByRole('link', { name: `${TAG} twice` }).first()).toBeVisible();
     await page.waitForTimeout(500);
     expect(await tagged('semesters', 'twice')).toBe(1);
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('class form: a class that moves takes its quizzes, exams and done marks along', async ({ page }) => {
+  await cleanTagged();
+  const today = todayIn(NY);
+  const monday = addDays(today, 7 - weekdayOf(today) + 1);
+  const wednesday = addDays(monday, 2);
+  const id = await addClass('moves', addDays(monday, -28), addDays(monday, 28), [[[1, 3], '10:00', '11:05']]);
+  const work = (kind: string, title: string, date: string, time: string, duration_minutes: number | null = null) =>
+    ({ user_id: DEV_USER_ID, class_id: id, kind, title: `${TAG} ${title}`, due_at: zonedToUtc(date, time, NY).toISOString(), duration_minutes });
+  await service.from('coursework').insert([
+    work('quiz', 'quiz', monday, '10:00'),
+    work('exam', 'midterm', wednesday, '10:00', 65),
+    work('exam', 'evening exam', wednesday, '19:00', 120),
+    work('assignment', 'essay', monday, '10:00'),
+  ]);
+  const doneDays = [addDays(monday, -7), addDays(wednesday, -7)];
+  await service.from('occurrence_completions').insert(doneDays.map((occurrence_date) => ({ user_id: DEV_USER_ID, class_id: id, occurrence_date, occurrence_time: '10:00' })));
+  const due = async (title: string) => (await service.from('coursework').select('due_at, duration_minutes').eq('title', `${TAG} ${title}`).single()).data!;
+  const marks = async () => (await service.from('occurrence_completions').select('occurrence_date, occurrence_time').eq('class_id', id).order('occurrence_date')).data!.map((r) => `${r.occurrence_date} ${r.occurrence_time.slice(0, 5)}`);
+  try {
+    await signIn(page);
+    await page.goto(`/classes/${id}/edit`);
+    const first = page.getByRole('group', { name: 'Meeting 1' });
+    await first.getByLabel('From', { exact: true }).fill('11:30');
+    await first.getByLabel('To', { exact: true }).fill('12:20');
+    await first.getByRole('button', { name: 'Monday' }).click();
+    await page.getByRole('button', { name: 'Add meeting time' }).click();
+    const second = page.getByRole('group', { name: 'Meeting 2' });
+    await second.getByRole('button', { name: 'Monday' }).click();
+    await second.getByLabel('From', { exact: true }).fill('14:00');
+    await second.getByLabel('To', { exact: true }).fill('15:00');
+    await save(page);
+    await expect(page.getByRole('heading', { level: 1, name: `${TAG} moves` })).toBeVisible();
+
+    expect(await marks()).toEqual([`${doneDays[0]} 14:00`, `${doneDays[1]} 11:30`]);
+    sameTime((await due('quiz')).due_at, zonedToUtc(monday, '14:00', NY));
+    sameTime((await due('midterm')).due_at, zonedToUtc(wednesday, '11:30', NY));
+    expect((await due('midterm')).duration_minutes).toBe(50);
+    sameTime((await due('evening exam')).due_at, zonedToUtc(wednesday, '19:00', NY));
+    sameTime((await due('essay')).due_at, zonedToUtc(monday, '10:00', NY));
+
+    await page.goto(`/?view=day&date=${monday}`);
+    await expect(page.getByRole('button', { name: new RegExp(`${TAG} quiz.* 3pm$`) })).toBeVisible();
+    await expect(page.getByRole('button', { name: new RegExp(`(?<!due, )${TAG} moves`) })).toHaveCount(0);
+    await proofShot(page, 'quiz-moved-with-class');
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('class form: Save again after exams failed to move finishes the move once', async ({ page }) => {
+  await cleanTagged();
+  const today = todayIn(NY);
+  const id = await addClass('retry', addDays(today, -7), addDays(today, 14), [[[0, 1, 2, 3, 4, 5, 6], '09:00', '10:00'], [[0, 1, 2, 3, 4, 5, 6], '10:00', '11:00']]);
+  const day = addDays(today, 1);
+  const quiz = (title: string, time: string) => ({ user_id: DEV_USER_ID, class_id: id, kind: 'quiz', title: `${TAG} ${title}`, due_at: zonedToUtc(day, time, NY).toISOString() });
+  await service.from('coursework').insert([quiz('nine', '09:00'), quiz('ten', '10:00')]);
+  const due = async (title: string) => (await service.from('coursework').select('due_at').eq('title', `${TAG} ${title}`).single()).data!.due_at;
+  try {
+    await signIn(page);
+    await page.goto(`/classes/${id}/edit`);
+    const at = async (i: number) => page.getByRole('group', { name: `Meeting ${i}` }).getByLabel('From', { exact: true });
+    const nineFirst = (await (await at(1)).inputValue()) === '09:00';
+    const [nine, ten] = nineFirst ? [1, 2] : [2, 1];
+    const move = async (i: number, from: string, to: string) => {
+      const row = page.getByRole('group', { name: `Meeting ${i}` });
+      await row.getByLabel('From', { exact: true }).fill(from);
+      await row.getByLabel('To', { exact: true }).fill(to);
+    };
+    await move(nine, '10:00', '11:00');
+    await move(ten, '11:00', '12:00');
+    let patches = 0;
+    await page.route('**/rest/v1/coursework*', async (r) => {
+      if (r.request().method() !== 'PATCH' || ++patches !== 1) return r.fallback();
+      await r.fetch();
+      await r.abort('failed');
+    });
+    await save(page);
+    await expect(page.getByRole('alert')).toContainText('Check your connection and try again');
+    await move(ten, '11:30', '12:30');
+    await save(page);
+    await expect(page.getByRole('heading', { level: 1, name: `${TAG} retry` })).toBeVisible();
+    sameTime(await due('nine'), zonedToUtc(day, '10:00', NY));
+    sameTime(await due('ten'), zonedToUtc(day, '11:30', NY));
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('class form: Save again after a lost answer goes by the class as it was before the first try', async ({ page }) => {
+  await cleanTagged();
+  const today = todayIn(NY);
+  const monday = addDays(today, 7 - weekdayOf(today) + 1);
+  const last = addDays(monday, 28);
+  const id = await addClass('first try', addDays(monday, -7), last, [[[1], '10:00', '11:00']]);
+  await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: id, kind: 'office_hours', weekdays: [2], start_time: '10:00', end_time: '11:00' });
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: id, kind: 'quiz', title: `${TAG} late quiz`, due_at: zonedToUtc(last, '10:00', NY).toISOString() });
+  const lose = async (table: string, method: string) => {
+    let lost = false;
+    await page.route(`**/rest/v1/${table}*`, async (r) => {
+      if (r.request().method() !== method || lost) return r.fallback();
+      lost = true;
+      await r.fetch();
+      await r.abort('failed');
+    });
+  };
+  try {
+    await signIn(page);
+    await page.goto(`/classes/${id}/edit`);
+    const meeting = page.getByRole('group', { name: 'Meeting 1' });
+    const tuesday = page.getByRole('group', { name: 'Office hours 1' }).getByRole('button', { name: 'Tuesday' });
+    await page.getByLabel('Last meeting').fill(addDays(monday, 7));
+    await meeting.getByLabel('From', { exact: true }).fill('13:00');
+    await meeting.getByLabel('To', { exact: true }).fill('14:00');
+    await tuesday.click();
+    await lose('classes', 'PATCH');
+    await save(page);
+    await expect(page.getByRole('alert')).toContainText('Couldn’t save the class');
+    await lose('class_patterns', 'DELETE');
+    await save(page);
+    await expect(page.getByRole('alert')).toContainText('Couldn’t save the meeting times');
+    expect(await meetingsOf(id)).toEqual(['1 13:00-14:00']);
+    await page.getByLabel('Last meeting').fill(last);
+    await tuesday.click();
+    await save(page);
+    await expect(page.getByRole('heading', { level: 1, name: `${TAG} first try` })).toBeVisible();
+    expect(await meetingsOf(id)).toEqual(['1 13:00-14:00', '2 10:00-11:00']);
+    sameTime((await service.from('coursework').select('due_at').eq('title', `${TAG} late quiz`).single()).data!.due_at, zonedToUtc(last, '13:00', NY));
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('forms: two devices moving one item to different times leave it in one piece', async ({ page }) => {
+  await cleanTagged();
+  const today = todayIn(NY);
+  const monday = addDays(today, 7 - weekdayOf(today) + 1);
+  const tuesday = addDays(monday, 1);
+  const id = await addClass('pieces', monday, addDays(monday, 28), [[[1], '10:00', '11:00'], [[2], '14:00', '15:00'], [[3], '10:00', '12:00']]);
+  const { data: exam } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: id, kind: 'exam', title: `${TAG} pieces`, due_at: zonedToUtc(monday, '10:00', NY).toISOString(), duration_minutes: 60 }).select('id').single();
+  const { data: event } = await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TAG} pieces`, starts_at: zonedToUtc(monday, '18:00', NY).toISOString(), duration_minutes: 60 }).select('id').single();
+  try {
+    await signIn(page);
+    const other = await page.context().newPage();
+    const open = async (path: string) => {
+      for (const tab of [page, other]) {
+        await tab.goto(path);
+        await expect(tab.getByLabel('Title', { exact: true })).toHaveValue(`${TAG} pieces`);
+      }
+    };
+    const saveBoth = async (path: string) => {
+      for (const tab of [page, other]) {
+        await save(tab);
+        await expect(tab).not.toHaveURL(new RegExp(path));
+      }
+    };
+    await open(`/coursework/${exam!.id}`);
+    await page.getByLabel('Exam date').fill(addDays(monday, 2));
+    await other.getByLabel('Exam date').fill(tuesday);
+    await other.getByLabel('Start time').fill('14:00');
+    await saveBoth('/coursework/');
+    const { data: placed } = await service.from('coursework').select('due_at, duration_minutes').eq('id', exam!.id).single();
+    sameTime(placed!.due_at, zonedToUtc(tuesday, '14:00', NY));
+    expect(placed!.duration_minutes).toBe(60);
+
+    await open(`/events/${event!.id}`);
+    await page.getByLabel('Date', { exact: true }).fill(tuesday);
+    await other.getByRole('button', { name: 'Weekly' }).click();
+    await saveBoth('/events/');
+    const { data: weekly } = await service.from('events').select('starts_at, weekdays').eq('id', event!.id).single();
+    sameTime(weekly!.starts_at, zonedToUtc(monday, '18:00', NY));
+    expect(weekly!.weekdays).toEqual([1]);
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('forms: the same item edited on two devices keeps both edits', async ({ page }) => {
+  await cleanTagged();
+  const day = addDays(todayIn(NY), 1);
+  const at = zonedToUtc(day, '12:00', NY);
+  const { data: event } = await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TAG} both`, starts_at: at.toISOString(), duration_minutes: 60 }).select('id').single();
+  const { data: work } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: `${TAG} both`, due_at: at.toISOString() }).select('id').single();
+  const { data: sem } = await service.from('semesters').insert({ user_id: DEV_USER_ID, name: `${TAG} both`, start_date: '2028-01-03', end_date: '2028-04-28' }).select('id').single();
+  const classId = await addClass('both', day, addDays(day, 60), [[[1], '09:00', '10:00'], [[3], '13:00', '14:00']]);
+  try {
+    await signIn(page);
+    const other = await page.context().newPage();
+    const open = async (path: string, label: string) => {
+      for (const tab of [page, other]) {
+        await tab.goto(path);
+        await expect(tab.getByRole('textbox', { name: label, exact: true })).toHaveValue(`${TAG} both`);
+      }
+    };
+
+    for (const [table, id, field, time] of [['events', event!.id, 'starts_at', 'Start'], ['coursework', work!.id, 'due_at', 'Due time']] as const) await test.step(table, async () => {
+      await open(`/${table}/${id}`, 'Title');
+      await page.getByLabel(time, { exact: true }).fill('15:00');
+      await other.getByLabel('Title', { exact: true }).fill(`${TAG} both, renamed`);
+      await save(page);
+      await expect(page).not.toHaveURL(new RegExp(id));
+      await save(other);
+      await expect(other).not.toHaveURL(new RegExp(id));
+      const { data } = await service.from(table).select('*').eq('id', id).single();
+      expect(data.title).toBe(`${TAG} both, renamed`);
+      sameTime(data[field], zonedToUtc(day, '15:00', NY));
+    });
+
+    await test.step('classes', async () => {
+      await open(`/classes/${classId}/edit`, 'Name');
+      const row = async (tab: Page, from: string) => {
+        const first = tab.getByRole('group', { name: 'Meeting 1' });
+        return (await first.getByLabel('From', { exact: true }).inputValue()) === from ? first : tab.getByRole('group', { name: 'Meeting 2' });
+      };
+      const nine = await row(page, '09:00');
+      await nine.getByLabel('From', { exact: true }).fill('08:00');
+      const lab = await row(page, '13:00');
+      await lab.getByLabel('From', { exact: true }).fill('11:00');
+      await lab.getByLabel('To', { exact: true }).fill('12:00');
+      await page.getByLabel('Location', { exact: true }).fill('Snell 108');
+      await other.getByRole('textbox', { name: 'Name', exact: true }).fill(`${TAG} both, renamed`);
+      await (await row(other, '09:00')).getByRole('button', { name: 'Friday' }).click();
+      const one = await row(other, '13:00');
+      await one.getByLabel('To', { exact: true }).fill('14:30');
+      await save(page);
+      await expect(page).not.toHaveURL(/edit/);
+      await save(other);
+      await expect(other).not.toHaveURL(/edit/);
+      const { data } = await service.from('classes').select('name, location').eq('id', classId).single();
+      expect(data).toEqual({ name: `${TAG} both, renamed`, location: 'Snell 108' });
+      expect(await meetingsOf(classId)).toEqual(['1,5 08:00-10:00', '3 13:00-14:30']);
+    });
+
+    await test.step('semesters', async () => {
+      await open(`/semesters/${sem!.id}`, 'Name');
+      await other.getByRole('textbox', { name: 'Name', exact: true }).fill(`${TAG} both, renamed`);
+      await page.getByLabel('Ends').fill('2028-05-05');
+      await save(page);
+      await expect(page.getByRole('status')).toContainText('Saved.');
+      await expect(other.getByLabel('Ends')).toHaveValue('2028-05-05');
+      await expect(other.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(`${TAG} both, renamed`);
+      await save(other);
+      await expect(other.getByRole('status')).toContainText('Saved.');
+      const { data } = await service.from('semesters').select('name, end_date').eq('id', sem!.id).single();
+      expect(data).toEqual({ name: `${TAG} both, renamed`, end_date: '2028-05-05' });
+    });
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('event form: undoing an edit whose answer was lost puts the old value back', async ({ page }) => {
+  await cleanTagged();
+  const { data: event } = await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TAG} back`, starts_at: new Date().toISOString(), duration_minutes: 60 }).select('id').single();
+  try {
+    await signIn(page);
+    await page.goto(`/events/${event!.id}`);
+    const title = page.getByLabel('Title', { exact: true });
+    await expect(title).toHaveValue(`${TAG} back`);
+    let lost = false;
+    await page.route('**/rest/v1/events*', async (r) => {
+      if (r.request().method() !== 'PATCH' || lost) return r.fallback();
+      lost = true;
+      await r.fetch();
+      await r.abort('failed');
+    });
+    await title.fill(`${TAG} back, renamed`);
+    await save(page);
+    await expect(page.getByRole('alert')).toContainText('Check your connection and try again');
+    expect(await tagged('events', 'back, renamed')).toBe(1);
+    await title.fill(`${TAG} back`);
+    await save(page);
+    await expect(page).not.toHaveURL(new RegExp(event!.id));
+    expect(await tagged('events', 'back, renamed')).toBe(0);
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('classes: "Add semester" again after a lost answer adds one, and the next one is its own', async ({ page }) => {
+  await cleanTagged();
+  const fill = async (name: string) => {
+    await page.getByRole('textbox', { name: 'Name' }).fill(`${TAG} ${name}`);
+    await page.getByLabel('Starts').fill('2028-01-03');
+    await page.getByLabel('Ends').fill('2028-04-28');
+    await page.getByRole('button', { name: 'Add semester', exact: true }).click();
+  };
+  try {
+    await signIn(page);
+    await loseFirstAnswer(page, 'semesters');
+    await openSemesterForm(page);
+    await fill('spring');
+    await expect(page.getByRole('alert')).toContainText('Check your connection and try again');
+    expect(await tagged('semesters', 'spring')).toBe(1);
+    await page.getByRole('button', { name: 'Add semester', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveCount(0);
+    expect(await tagged('semesters', 'spring')).toBe(1);
+
+    await page.unrouteAll();
+    await loseFirstAnswer(page, 'semesters');
+    await openSemesterForm(page);
+    await fill('summer');
+    await expect(page.getByRole('alert')).toContainText('Check your connection and try again');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: /options$/ }).click();
+    await page.getByRole('button', { name: /Add semester/ }).click();
+    await fill('fall');
+    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveCount(0);
+    expect(await tagged('semesters', '')).toBe(3);
   } finally {
     await cleanTagged();
   }

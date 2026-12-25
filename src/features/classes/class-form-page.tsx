@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { PRESETS } from '../../../shared/colors';
-import { rekeyCompletions, type Meeting } from '../../../shared/completion';
+import { followMeetings, markKey, movedTests, patternWrites, rekeyCompletions, testKey, type Pattern as StoredPattern, type Placement } from '../../../shared/class-times';
 import type { Tables } from '../../../shared/database.types';
 import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
 import { fitDates } from '../../../shared/time';
@@ -13,8 +13,10 @@ import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
+import { trackEdits } from '../../lib/edited-fields';
 import { Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
 import { reducedMotion } from '../../lib/use-media-query';
 import { groupKey, groupsOf, pickedSections, pickMessage, SectionPicker, sectionLine, type Picks } from './section-picker';
@@ -27,12 +29,26 @@ import { SyllabusReading } from './syllabus-reading';
 // too: the group of the picked section a meeting row came from, so picking another section of that group swaps just its rows.
 type Pattern = {
   id: string; kind: 'meeting' | 'office_hours'; weekdays: number[]; start_time: string; end_time: string; location: string;
-  showRoom?: boolean; room?: string; section?: string; was?: Meeting['was'];
+  showRoom?: boolean; room?: string; section?: string;
 };
 type State = {
   semesterId: string; name: string; teacher: string; teacherEmail: string; teacherPhone: string; location: string;
   color: string; startDate: string; endDate: string; patterns: Pattern[];
 };
+
+const TIMES_FIELDS = 'start_date, end_date, class_patterns(id, class_id, kind, weekdays, start_time, end_time, location)';
+type ClassTimes = Pick<Tables<'classes'>, 'start_date' | 'end_date'> & { class_patterns: StoredPattern[] };
+const rowOf = (s: State) => ({
+  semester_id: s.semesterId, name: s.name.trim(), teacher: s.teacher.trim() || null, teacher_email: s.teacherEmail.trim() || null,
+  teacher_phone: s.teacherPhone.trim() || null, location: s.location.trim() || null, color: s.color,
+  start_date: s.startDate, end_date: s.endDate,
+});
+const patternRow = (p: Pattern, classId: string): StoredPattern =>
+  ({ id: p.id, class_id: classId, kind: p.kind, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location.trim() || null });
+const trackClass = (s: State, classId: string) => ({
+  row: trackEdits(rowOf(s)),
+  patterns: new Map(s.patterns.map((p) => [p.id, trackEdits(patternRow(p, classId))])),
+});
 
 /**
  * A syllabus listing several sections waits for the student's pick. autoLocation: what the draft or the last pick put
@@ -76,7 +92,11 @@ function ClassForm({ id }: { id?: string }) {
   const [semesters, setSemesters] = useState<Tables<'semesters'>[]>([]);
   const [state, setState] = useState<State | null>(null);
   const [knownPatternIds, setKnownPatternIds] = useState<string[]>([]);
-  const movedCompletions = useRef(new Set<string>());
+  const edits = useRef<ReturnType<typeof trackClass>>(null);
+  const timesBefore = useRef<ClassTimes>(null);
+  const markOrigins = useRef(new Map<string, string>());
+  const testOrigins = useRef(new Map<string, Placement>());
+  const tz = useProfile()?.timezone;
   const [teacherOpen, setTeacherOpen] = useState(false);
   const { error, setError, errorRef, fail: showError } = useFormError();
   const [badPattern, setBadPattern] = useState(-1);
@@ -170,14 +190,15 @@ function ClassForm({ id }: { id?: string }) {
       if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       setKnownPatternIds(data.class_patterns.map((p) => p.id));
-      setState({
+      const loaded: State = {
         semesterId: data.semester_id, name: data.name, teacher: data.teacher ?? '', teacherEmail: data.teacher_email ?? '',
         teacherPhone: data.teacher_phone ?? '', location: data.location ?? '', color: data.color, startDate: data.start_date, endDate: data.end_date,
         patterns: data.class_patterns.map((p) => ({
           id: p.id, kind: p.kind as Pattern['kind'], weekdays: p.weekdays, start_time: p.start_time.slice(0, 5), end_time: p.end_time.slice(0, 5), location: p.location ?? '',
-          was: { weekdays: p.weekdays, start_time: p.start_time },
         })),
-      });
+      };
+      edits.current = trackClass(loaded, id);
+      setState(loaded);
     })();
     return () => void (live = false);
   }, [id, presetSemester, setError]);
@@ -215,7 +236,7 @@ function ClassForm({ id }: { id?: string }) {
       </form>
     );
   }
-  if (!state) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
+  if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   if (!semesters.length) {
     return (
       <div className="page">
@@ -324,7 +345,7 @@ function ClassForm({ id }: { id?: string }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!state) return;
+    if (!state || !tz) return;
     if (!state.name.trim()) return fail('Give the class a name.');
     if (choice && pickMessage(choice.sections, choice.picks)) return fail(pickMessage(choice.sections, choice.picks), AT_PICKER);
     const bad = state.patterns.findIndex((p) => !isBlank(p) && (!p.weekdays.length || p.end_time <= p.start_time));
@@ -333,40 +354,53 @@ function ClassForm({ id }: { id?: string }) {
     setBusy(true);
     setError('');
     setBadPattern(-1);
-    const row = {
-      semester_id: state.semesterId, name: state.name.trim(), teacher: state.teacher.trim() || null, teacher_email: state.teacherEmail.trim() || null,
-      teacher_phone: state.teacherPhone.trim() || null, location: state.location.trim() || null, color: state.color,
-      start_date: state.startDate, end_date: state.endDate,
+    const row = rowOf(state);
+    const classFailed = (err: unknown) => {
+      console.error(err);
+      fail('Couldn’t save the class. Check your connection and try again.');
     };
-    const saved = id
-      ? await supabase.from('classes').update(row).eq('id', id).select('id').single()
-      : await supabase.from('classes').upsert({ ...row, id: newId }).select('id').single();
-    if (saved.error) {
-      console.error(saved.error);
-      return fail('Couldn’t save the class. Check your connection and try again.');
-    }
-    const classId = saved.data.id;
+    const now = id ? await supabase.from('classes').select(TIMES_FIELDS).eq('id', id).single() : null;
+    if (now?.error) return classFailed(now.error);
+    if (now) timesBefore.current ??= now.data;
+    const changes = edits.current?.row(row, ['start_date', 'end_date']) ?? row;
+    const saved = !id ? await supabase.from('classes').upsert({ ...row, id: newId })
+      : Object.keys(changes).length ? await supabase.from('classes').update(changes).eq('id', id) : null;
+    if (saved?.error) return classFailed(saved.error);
+    const classId = id ?? newId;
     const timesFailed = (err: unknown) => {
       console.error(err);
       fail('Couldn’t save the meeting times. Check your connection and try again.');
     };
     // Insert the new patterns before deleting the old ones, so a failure never leaves the class without its schedule.
-    const rows = state.patterns.filter((p) => !isBlank(p)).map((p) => ({ id: p.id, class_id: classId, kind: p.kind, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location.trim() || null }));
-    const ids = rows.map((p) => p.id);
-    const known = [...new Set([...knownPatternIds, ...ids])];
-    setKnownPatternIds(known);
-    const written = await supabase.from('class_patterns').upsert(rows);
-    if (written.error) return timesFailed(written.error);
-    const removed = await supabase.from('class_patterns').delete().eq('class_id', classId).not('id', 'in', `(${ids})`).or(`kind.eq.meeting,id.in.(${known})`);
-    if (removed.error) return timesFailed(removed.error);
-    if (id) {
-      const done = await supabase.from('occurrence_completions').select('id, occurrence_date, occurrence_time').eq('class_id', id);
-      if (done.error) return timesFailed(done.error);
-      for (const move of rekeyCompletions(state.patterns, done.data, movedCompletions.current)) {
+    const form = state.patterns.map((p) => ({ blank: isBlank(p), row: patternRow(p, classId), edits: edits.current?.patterns.get(p.id)?.(patternRow(p, classId), ['start_time', 'end_time']) }));
+    const rows = form.filter((f) => !f.blank);
+    const { upsert, remove, after } = patternWrites(rows, knownPatternIds, now?.data.class_patterns ?? []);
+    setKnownPatternIds([...new Set([...knownPatternIds, ...rows.map((f) => f.row.id)])]);
+    const written = upsert.length ? await supabase.from('class_patterns').upsert(upsert) : null;
+    if (written?.error) return timesFailed(written.error);
+    const removed = remove.length ? await supabase.from('class_patterns').delete().in('id', remove) : null;
+    if (removed?.error) return timesFailed(removed.error);
+    const was = timesBefore.current;
+    if (now && was) {
+      const [done, tests] = await Promise.all([
+        supabase.from('occurrence_completions').select('id, occurrence_date, occurrence_time').eq('class_id', classId),
+        supabase.from('coursework').select('id, class_id, kind, due_at, duration_minutes').eq('class_id', classId).in('kind', ['exam', 'quiz']),
+      ]);
+      if (done.error || tests.error) return timesFailed(done.error ?? tests.error);
+      const marks = new Map(done.data.map((d) => [d.id, d.occurrence_time!]));
+      for (const move of rekeyCompletions(followMeetings(was.class_patterns, after), done.data, markOrigins.current)) {
+        for (const m of move.ids) markOrigins.current.set(markKey(m, move.to), markOrigins.current.get(markKey(m, marks.get(m)!)) ?? marks.get(m)!);
         const moved = await supabase.from('occurrence_completions').update({ occurrence_time: move.to }).in('id', move.ids);
         if (moved.error) return timesFailed(moved.error);
-        move.ids.forEach((m) => movedCompletions.current.add(m));
       }
+      const before = { id: classId, start_date: was.start_date, end_date: was.end_date, patterns: was.class_patterns };
+      const placed = await Promise.all(movedTests(before, { ...before, ...now.data, ...changes, patterns: after }, tests.data, tz, testOrigins.current).map(({ id: testId, ...place }) => {
+        const from = tests.data.find((t) => t.id === testId)!;
+        testOrigins.current.set(testKey(testId, place.due_at), testOrigins.current.get(testKey(testId, from.due_at)) ?? from);
+        return supabase.from('coursework').update(place).eq('id', testId);
+      }));
+      const lost = placed.find((r) => r.error);
+      if (lost) return timesFailed(lost.error);
     }
     if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, keptPicks(choice)) : '');
     setBusy(false);

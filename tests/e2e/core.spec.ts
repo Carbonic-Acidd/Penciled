@@ -879,7 +879,7 @@ test('class form: a failed save of the meeting times saves once on retry, and a 
   const cleanup = () => service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   await cleanup();
   let failing = 'POST';
-  await page.route('**/rest/v1/class_patterns*', (r) => {
+  await page.route(/\/rest\/v1\/(class_patterns|occurrence_completions)/, (r) => {
     if (r.request().method() !== failing) return r.fallback();
     failing = '';
     return r.fulfill({ status: 503, json: { message: 'unavailable' } });
@@ -904,7 +904,7 @@ test('class form: a failed save of the meeting times saves once on retry, and a 
     const today = todayIn(NY);
     const lastMonday = addDays(today, -((weekdayOf(today) + 6) % 7) - 7);
     await service.from('occurrence_completions').insert({ user_id: DEV_USER_ID, class_id: cls.id, occurrence_date: lastMonday, occurrence_time: '10:00' });
-    failing = 'DELETE';
+    failing = 'PATCH';
     await page.goto(`/classes/${cls.id}/edit`);
     await meeting.getByLabel('To', { exact: true }).fill('12:30');
     await meeting.getByLabel('From', { exact: true }).fill('11:30');

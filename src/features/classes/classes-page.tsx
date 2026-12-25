@@ -114,13 +114,15 @@ async function fetchSemesters(): Promise<Semester[]> {
 /** Every semester with its classes, oldest first: shared by Classes and Archived, and saved on the device for offline. */
 export const useSemesters = () => useCached('semesters', fetchSemesters, { keep: 1 });
 
+const emptySemester = () => ({ id: crypto.randomUUID(), name: '', start: '', end: '' });
+
 export function ClassesPage() {
   const tz = useProfile()?.timezone;
   const picked = useSearchParams().get('semester');
   // `now`: when the classes were loaded, for "Next class" and "Overdue".
   const { data: semesters, error: loadError, at: now } = useSemesters();
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ name: '', start: '', end: '' });
+  const [form, setForm] = useState(emptySemester);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -150,13 +152,17 @@ export function ClassesPage() {
     if (!form.name.trim()) return setError(SEMESTER_NAME_ERROR);
     if (form.end < form.start) return setError(SEMESTER_DATES_ERROR);
     setBusy(true);
-    const { error } = await supabase.from('semesters').insert({ name: form.name.trim(), start_date: form.start, end_date: form.end });
+    const { error } = await supabase.from('semesters').upsert({ id: form.id, name: form.name.trim(), start_date: form.start, end_date: form.end });
     setBusy(false);
     if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
+    closeForm();
+    notifyDataChanged();
+  }
+
+  function closeForm() {
     setAdding(false);
     setError('');
-    setForm({ name: '', start: '', end: '' });
-    notifyDataChanged();
+    setForm(emptySemester());
   }
 
   return (
@@ -215,7 +221,7 @@ export function ClassesPage() {
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions group-actions">
             <button type="submit" className="btn primary" disabled={busy}>Add semester</button>
-            <button type="button" className="btn" onClick={() => (setAdding(false), setError(''))}>Cancel</button>
+            <button type="button" className="btn" onClick={closeForm}>Cancel</button>
           </div>
         </form>
       )}

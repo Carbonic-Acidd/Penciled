@@ -4,15 +4,20 @@ import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { goneError, useCached } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
+import { trackEdits } from '../../lib/edited-fields';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassGrid, SEMESTER_DATES_ERROR, SEMESTER_NAME_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
 
+type Form = { name: string; start: string; end: string };
+const rowOf = (f: Form) => ({ name: f.name.trim(), start_date: f.start, end_date: f.end });
+const baseOf = (form: Form) => ({ form, edits: trackEdits(rowOf(form)) });
+
 /** One semester, current or archived: edit its name and dates, archive, bring it back or delete it, open its classes. */
 export function SemesterPage({ id }: { id: string }) {
   const tz = useProfile()?.timezone;
-  const [form, setForm] = useState({ name: '', start: '', end: '' });
+  const [form, setForm] = useState<Form>({ name: '', start: '', end: '' });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false); // step 1 of 2: the delete box is open
@@ -28,12 +33,12 @@ export function SemesterPage({ id }: { id: string }) {
   }, [id]);
   // `now`: when the classes were loaded, for "Next class" and "Overdue".
   const { data: semester, error: loadError, at: now } = useCached(`semester:${id}`, fetchSemester);
-  // The form follows the saved name and dates when they change (not when only its classes' coursework does).
-  const saved = semester && `${semester.name}\n${semester.start_date}\n${semester.end_date}`;
-  const [formOf, setFormOf] = useState<string | undefined>(undefined);
-  if (semester && saved !== formOf) {
-    setFormOf(saved);
-    setForm({ name: semester.name, start: semester.start_date, end: semester.end_date });
+  const [base, setBase] = useState(() => baseOf(form));
+  if (semester && (semester.name !== base.form.name || semester.start_date !== base.form.start || semester.end_date !== base.form.end)) {
+    const next = baseOf({ name: semester.name, start: semester.start_date, end: semester.end_date });
+    const follow = (field: keyof Form) => (form[field] === base.form[field] ? next.form[field] : form[field]);
+    setBase(next);
+    setForm({ name: follow('name'), start: follow('start'), end: follow('end') });
   }
 
   if (loadError && !semester) return <div className="page"><p className="error">{loadError}</p></div>;
@@ -69,7 +74,9 @@ export function SemesterPage({ id }: { id: string }) {
     e.preventDefault();
     if (!form.name.trim()) return (setMessage(''), setError(SEMESTER_NAME_ERROR));
     if (form.end < form.start) return (setMessage(''), setError(SEMESTER_DATES_ERROR));
-    void update({ name: form.name.trim(), start_date: form.start, end_date: form.end }, 'Saved.');
+    const changes = base.edits(rowOf(form), ['start_date', 'end_date']);
+    if (!Object.keys(changes).length) return (setError(''), setMessage('Saved.'));
+    void update(changes, 'Saved.');
   };
 
   return (
