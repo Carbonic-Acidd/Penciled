@@ -11,7 +11,7 @@ const RETREAT_MS = 200;
 const CHECK = 'M9 23C13 25.5 16 29.5 18 34.5C22.5 22 30 11 39 4.5';
 
 type Swipe = { undoing: boolean; armed: boolean; marked: boolean };
-type Touch = { x: number; y: number; mode: 'unknown' | 'swipe' | 'scroll'; undoing: boolean; pulled: number };
+type Touch = { id: number; x: number; y: number; mode: 'unknown' | 'swipe' | 'scroll'; undoing: boolean; pulled: number };
 
 export function slideFor(pulled: number): number {
   if (pulled <= LOOSE) return Math.max(0, pulled);
@@ -57,13 +57,14 @@ export function SwipeRow({ className, style, itemId, done, onSwipe, children }: 
     if (e.touches.length > 1) return;
     cancelAnimationFrame(frame.current);
     setSwipe(null);
-    touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'unknown', undoing: done, pulled: 0 };
+    touch.current = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'unknown', undoing: done, pulled: 0 };
   };
   const onTouchMove = (e: TouchEvent) => {
     const t = touch.current;
-    if (!t) return;
-    const x = e.touches[0].clientX - t.x;
-    const y = e.touches[0].clientY - t.y;
+    const finger = Array.from(e.touches).find((f) => f.identifier === t?.id);
+    if (!t || !finger) return;
+    const x = finger.clientX - t.x;
+    const y = finger.clientY - t.y;
     if (t.mode === 'unknown' && Math.max(Math.abs(x), Math.abs(y)) > SLOP) {
       t.mode = Math.abs(x) > Math.abs(y) && x > 0 ? 'swipe' : 'scroll';
       if (t.mode === 'swipe') {
@@ -79,9 +80,10 @@ export function SwipeRow({ className, style, itemId, done, onSwipe, children }: 
   };
   const end = (e: TouchEvent, letGo: boolean) => {
     const t = touch.current;
+    if (t?.mode === 'swipe') e.stopPropagation();
+    if (Array.from(e.touches).some((f) => f.identifier === t?.id)) return;
     touch.current = null;
     if (t?.mode !== 'swipe') return;
-    e.stopPropagation();
     if (letGo && t.pulled >= REACH && latestDone.current === t.undoing) onSwipe(!t.undoing);
     const marked = letGo && t.pulled >= REACH && latestDone.current !== t.undoing;
     setSwipe((s) => s && { ...s, armed: false, marked });

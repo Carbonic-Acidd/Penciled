@@ -175,6 +175,44 @@ test('swipe to done: the item opened before its save lands already says it is do
   await expect.poll(() => isDone(SHORT)).toBe(true);
 });
 
+test('swipe to done: a second finger tapping the row neither marks it nor ends the swipe', async ({ page }) => {
+  const send = (type: 'touchstart' | 'touchmove' | 'touchend', changed: number, down: Record<number, number>) =>
+    item(page, SHORT).evaluate((row, [type, changed, down]) => {
+      const { left, top } = row.getBoundingClientRect();
+      const at = (id: number, x: number) => new Touch({ identifier: id, target: row, clientX: left + x, clientY: top + 24 });
+      const touches = Object.entries(down).map(([id, x]) => at(Number(id), x));
+      row.dispatchEvent(new TouchEvent(type, { bubbles: true, touches, changedTouches: [touches.find((t) => t.identifier === changed) ?? at(changed, 0)] }));
+    }, [type, changed, down] as const);
+  await send('touchstart', 1, { 1: 40 });
+  await send('touchmove', 1, { 1: 60 });
+  await send('touchmove', 1, { 1: 180 });
+  await expect(item(page, SHORT)).toHaveClass(/armed/);
+  await send('touchstart', 2, { 1: 180, 2: 300 });
+  await send('touchend', 2, { 1: 180 });
+  await expect(item(page, SHORT)).toHaveClass(/armed/);
+  await send('touchmove', 1, { 1: 70 });
+  await expect(item(page, SHORT)).not.toHaveClass(/armed/);
+  await send('touchmove', 1, { 1: 180 });
+  await send('touchend', 1, {});
+  await expect.poll(() => isDone(SHORT)).toBe(true);
+});
+
+test('swipe to done on a tablet: undoing one leaves the page where it was, with Due soon in the sidebar', async ({ page }) => {
+  await service.from('coursework').update({ is_completed: true }).eq('user_id', DEV_USER_ID).eq('title', SHORT);
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto(`/?view=week&date=${addDays(todayIn(NY), 1)}`);
+  await expect(item(page, SHORT)).toHaveClass(/done/);
+  await page.addStyleTag({ content: 'body { min-height: 3000px; }' });
+  const due = page.getByRole('region', { name: 'Due soon' }).getByRole('button', { name: SHORT });
+  const touch = await finger(page, SHORT);
+  await touch.to(0.7);
+  const top = await page.evaluate(() => scrollY);
+  await touch.lift();
+  await expect(due).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => scrollY)).toBe(top);
+});
+
 test('swipe to done works with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const touch = await finger(page, SHORT);

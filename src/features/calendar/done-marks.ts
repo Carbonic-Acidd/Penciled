@@ -32,18 +32,26 @@ export function saveInOrder(key: string, save: () => Promise<void>): Promise<voi
   return saving;
 }
 
+export function remark(key: string, old: Mark | undefined, done: boolean): void {
+  if (!old || marks.get(key) !== old) return;
+  const mark = { done };
+  setMark(key, mark);
+  void caughtUp().then(() => unmark(key, mark));
+}
+
+function unmark(key: string, mark: Mark): void {
+  if (marks.get(key) === mark) setMark(key, null);
+}
+
 export async function markDone(key: string, done: boolean, save: () => Promise<void>): Promise<void> {
   const mark = { done };
-  const unmark = () => {
-    if (marks.get(key) === mark) setMark(key, null);
-  };
   setMark(key, mark);
   try {
     await saveInOrder(key, save);
   } catch (e) {
-    unmark();
+    unmark(key, mark);
     throw e;
   }
   notifyDataChanged();
-  void caughtUp().then(unmark);
+  void caughtUp().then(() => unmark(key, mark));
 }

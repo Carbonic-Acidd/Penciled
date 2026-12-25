@@ -15,7 +15,7 @@ import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { moveItem, setCompleted } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
-import { markDone, saveInOrder, useDoneMarks } from './done-marks';
+import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
@@ -158,6 +158,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
   async function complete(item: CalendarItem, done: boolean) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+    const mark = doneMarks().get(item.key);
     try {
       await saveInOrder(item.key, () => setCompleted(item, done));
     } catch {
@@ -167,6 +168,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     if (done) markRecent('struck', item.key);
     // Every list (this calendar, Due soon, class pages) reloads, so a done item leaves Due soon and comes back when undone.
     notifyDataChanged();
+    remark(item.key, mark, done);
     sayMarked(item, done);
   }
   async function swipeDone(item: CalendarItem, done: boolean) {

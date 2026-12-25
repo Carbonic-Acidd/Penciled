@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCache, invalidateAll, read, setCacheStorage, watch } from '../../lib/cache';
-import { doneMarks, markDone } from './done-marks';
+import { doneMarks, markDone, remark } from './done-marks';
 
 function deferred() {
   let resolve!: () => void;
@@ -97,5 +97,22 @@ describe('markDone', () => {
     await settleFetches();
     await settleFetches();
     expect(doneMarks().has('class:1')).toBe(false);
+  });
+
+  it('gives way to a later change saved from the sheet while a refetch is still failing, but not to an older one', async () => {
+    await settleFetches();
+    await markDone('coursework:1', true, async () => {});
+    fetches.shift()!.reject(new Error('503'));
+    await tick();
+    const swiped = doneMarks().get('coursework:1');
+    remark('coursework:1', swiped, false);
+    expect(doneMarks().get('coursework:1')?.done).toBe(false);
+    remark('coursework:1', swiped, true);
+    expect(doneMarks().get('coursework:1')?.done).toBe(false);
+    remark('coursework:2', undefined, true);
+    expect(doneMarks().has('coursework:2')).toBe(false);
+    invalidateAll();
+    await settleFetches();
+    expect(doneMarks().has('coursework:1')).toBe(false);
   });
 });

@@ -49,7 +49,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   useLayoutEffect(() => {
     if (!section.current) return;
     const grew = section.current.offsetHeight - height.current;
-    if (grew > 0 && height.current && [...marks.values()].some((m) => !m.done)) window.scrollBy({ top: grew, behavior: 'instant' });
+    if (variant === 'home' && grew > 0 && height.current && [...marks.values()].some((m) => !m.done)) window.scrollBy({ top: grew, behavior: 'instant' });
     height.current = section.current.offsetHeight;
   });
 
