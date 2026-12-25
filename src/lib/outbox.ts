@@ -11,6 +11,8 @@ let shown: readonly Queued[] = [];
 let flushing: Promise<void> | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 const RETRY_MS = 10_000;
+const RETRY_MAX_MS = 600_000;
+let failures = 0;
 const typedBy = new Map<string, string>();
 const listeners = new Set<() => void>();
 function setQueue(next: readonly Queued[]) {
@@ -121,10 +123,11 @@ export function flushOutbox<T>(send: (q: Queued) => Promise<T>, onSent: (q: Queu
         };
         try {
           const result = await send(q);
+          failures = 0;
           await settle(() => onSent(q, result));
         } catch (e) {
           if (isRetryable(e)) {
-            if (!isNetworkError(e)) retry = setTimeout(() => void flushOutbox(send, onSent, onFailed), RETRY_MS);
+            if (!isNetworkError(e)) retry = setTimeout(() => void flushOutbox(send, onSent, onFailed), Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS));
             return;
           }
           await settle(() => onFailed(q, e instanceof Error ? e.message : String(e)));

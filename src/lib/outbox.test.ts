@@ -64,6 +64,27 @@ describe('outbox', () => {
     }
   });
 
+  it('a server that keeps failing: waits longer each time, up to 10 minutes, and starts over once one goes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await enqueue('first');
+      const send = vi.fn(() => Promise.reject(httpError(500, 'Something went wrong.')));
+      await flushOutbox(send, vi.fn(), vi.fn());
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(send).toHaveBeenCalledTimes(6);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(send).toHaveBeenCalledTimes(12);
+      await flushOutbox(vi.fn(async () => 'ok'), vi.fn(), vi.fn());
+      await enqueue('second');
+      send.mockClear();
+      await flushOutbox(send, vi.fn(), vi.fn());
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offline: waits for the connection instead of trying again on a timer', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
