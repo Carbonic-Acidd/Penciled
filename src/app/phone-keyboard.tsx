@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { SketchKeyboard, type TypingField } from '../components/sketch-keyboard/sketch-keyboard';
+import { openSystemKeyboard, SketchKeyboard, type TypingField } from '../components/sketch-keyboard/sketch-keyboard';
 import { OWN_KEYS, useMediaQuery } from '../lib/use-media-query';
+import { trackVisualViewport } from '../lib/visual-viewport';
 
 /** Input types the notebook keyboard types into (they have a caret it can move); the rest keep the system's own
  * keyboard or picker: email and password (autofill), numbers, dates and times. */
@@ -30,13 +31,15 @@ function tag(el: TypingField) {
   el.setAttribute('inputmode', 'none');
 }
 
+function untag(el: TypingField) {
+  const mode = el.dataset.keysMode;
+  if (mode) el.setAttribute('inputmode', mode);
+  else el.removeAttribute('inputmode');
+  delete el.dataset.keysMode;
+}
+
 function untagAll() {
-  for (const el of document.querySelectorAll<TypingField>('[data-keys-mode]')) {
-    const mode = el.dataset.keysMode;
-    if (mode) el.setAttribute('inputmode', mode);
-    else el.removeAttribute('inputmode');
-    delete el.dataset.keysMode;
-  }
+  document.querySelectorAll<TypingField>('[data-keys-mode]').forEach(untag);
 }
 
 /** Scrolls the field (each scrolling box around it, then the page) so it sits above the keys at `limit`. */
@@ -62,6 +65,8 @@ function reveal(el: HTMLElement, limit: number) {
 export function PhoneKeyboard() {
   const on = useMediaQuery(OWN_KEYS);
   const [target, setTarget] = useState<{ el: TypingField; id: number } | null>(null);
+  const [system, setSystem] = useState<TypingField | null>(null);
+  const onSystem = useRef<TypingField | null>(null);
   const input = useRef<TypingField | null>(null);
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -72,21 +77,30 @@ export function PhoneKeyboard() {
     if (!on) return;
     let n = 0;
     let pressed: TypingField | null = null;
+    const leaveSystem = () => {
+      if (onSystem.current) tag(onSystem.current);
+      onSystem.current = null;
+      setSystem(null);
+    };
     const focus = (el: TypingField) => {
+      if (el === onSystem.current) return;
+      leaveSystem();
       tag(el);
       setTarget((t) => (t?.el === el ? t : { el, id: ++n }));
     };
     // Tagged before the tap focuses it, so the system keyboard never starts to open.
     const onDown = (e: PointerEvent) => {
       pressed = fieldFor(e.target);
-      if (pressed) tag(pressed);
+      if (pressed && pressed !== onSystem.current) tag(pressed);
     };
     const onFocusIn = (e: FocusEvent) => {
       if (typable(e.target)) focus(e.target);
     };
     const onFocusOut = () => setTimeout(() => {
       const el = document.activeElement;
-      if (!typable(el)) setTarget(null);
+      if (typable(el)) return;
+      leaveSystem();
+      setTarget(null);
     });
     // A tap on anything but a field or the keys (a button, the page) puts the keys away once its own click is done.
     const onClick = (e: MouseEvent) => {
@@ -94,7 +108,10 @@ export function PhoneKeyboard() {
       if (!typable(el) || el === pressed || fieldFor(e.target) || (e.target as Element).closest?.('.phone-keys')) return;
       setTimeout(() => {
         if (document.activeElement === el) el.blur();
-        else if (!el.isConnected && !typable(document.activeElement)) setTarget(null);
+        else if (!el.isConnected && !typable(document.activeElement)) {
+          leaveSystem();
+          setTarget(null);
+        }
       });
     };
     document.addEventListener('pointerdown', onDown, true);
@@ -107,10 +124,23 @@ export function PhoneKeyboard() {
       document.removeEventListener('focusin', onFocusIn, true);
       document.removeEventListener('focusout', onFocusOut, true);
       document.removeEventListener('click', onClick, true);
+      leaveSystem();
       untagAll();
       setTarget(null);
     };
   }, [on]);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!system || !vv) return;
+    const stopTracking = trackVisualViewport();
+    const fit = () => reveal(system, vv.offsetTop + vv.height);
+    vv.addEventListener('resize', fit);
+    return () => {
+      vv.removeEventListener('resize', fit);
+      stopTracking();
+    };
+  }, [system]);
 
   // While the keys are up: --keys-h and data-sketch-keys on <html> make room for them (styles.css), and the field
   // scrolls above them when it gets focus, when it grows and when the keys change height.
@@ -147,6 +177,15 @@ export function PhoneKeyboard() {
   // React only learns of a change from an input event; the keyboard has already put the value (and caret) in the field.
   const typed = useCallback(() => input.current?.dispatchEvent(new Event('input', { bubbles: true })), []);
   const done = useCallback(() => input.current?.blur(), []);
+  const toSystemKeyboard = useCallback(() => {
+    const el = input.current;
+    if (!el) return;
+    onSystem.current = el;
+    setSystem(el);
+    setTarget(null);
+    untag(el);
+    openSystemKeyboard(el);
+  }, []);
 
   if (!on || !el) return null;
   const mode = el.dataset.keysMode ?? '';
@@ -161,6 +200,7 @@ export function PhoneKeyboard() {
         onText={typed}
         action={el instanceof HTMLTextAreaElement ? 'return' : 'done'}
         onAction={done}
+        onSystemKeyboard={toSystemKeyboard}
         plain={plain}
         numbers={numbers}
       />

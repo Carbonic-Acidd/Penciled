@@ -4,7 +4,7 @@ import { EVERY_WEEK, undoBatch, undoByDay, undoChanges, type Erase, type Undone 
 import { weekdayOf } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
-import { SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
+import { openSystemKeyboard, SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
 import { TOAST_MS, Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
@@ -132,11 +132,16 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const fab = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   // Phones type on the sheet's own notebook keyboard instead of the system one.
-  const ownKeys = useMediaQuery(OWN_KEYS);
+  const [systemKeys, setSystemKeys] = useState(false);
+  const ownKeys = useMediaQuery(OWN_KEYS) && !systemKeys;
   // Phone: the sheet's × carries it back down and lands as the + before the sheet goes (fab-morph.ts).
   const shut = useCallback(() => {
-    if (!fab.current) return setOpen(false);
-    morphClose(fab.current.getBoundingClientRect()).then(() => setOpen(false), () => {});
+    const gone = () => {
+      setOpen(false);
+      setSystemKeys(false);
+    };
+    if (!fab.current) return gone();
+    morphClose(fab.current.getBoundingClientRect()).then(gone, () => {});
   }, []);
   // A failed add brings the sheet back; if it is still on its way down, it turns around from where it is.
   const reopen = () => {
@@ -362,6 +367,11 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   };
   const addTyped = useCallback((t: string) => void latest.current.add(t), []);
   const toggleMic = useCallback(() => latest.current.mic(), []);
+  const toSystemKeyboard = useCallback(() => {
+    if (!input.current) return;
+    setSystemKeys(true);
+    openSystemKeyboard(input.current, { preventScroll: true });
+  }, []);
 
   // Words show in the field as they are heard; the sentence is added when speech ends (a pause, or the mic tapped again).
   function listen() {
@@ -475,7 +485,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
             )}
           </div>
           {ownKeys && (
-            <SketchKeyboard input={input} onText={typed} action="add" onAction={addTyped} onMic={Speech && toggleMic} listening={listening} />
+            <SketchKeyboard input={input} onText={typed} action="add" onAction={addTyped} onMic={Speech && toggleMic} onSystemKeyboard={toSystemKeyboard} listening={listening} />
           )}
           <div className="add-manual">
             <Link to={`/events/new${dateQuery}`} className="btn"><Icon name="calendar" size={18} />Event</Link>
