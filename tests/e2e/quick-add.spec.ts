@@ -233,6 +233,19 @@ test('a double tap on Undo takes the add back once and never reaches the page un
   await expect(page.locator('.tap-shield')).toHaveCount(0);
 });
 
+test('a second tap that lands the moment Undo is pressed is caught too', async ({ page }) => {
+  await signIn(page);
+  await quickAdd(page, `${TITLE} at once tomorrow 3pm`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const under = await mainToast(page).getByRole('button', { name: 'Undo' }).evaluate((undo: HTMLElement) => {
+    const { x, y, width, height } = undo.getBoundingClientRect();
+    undo.click();
+    return document.elementFromPoint(x + width / 2, y + height / 2)?.className;
+  });
+  expect(under).toBe('tap-shield');
+  await expect.poll(() => events('at once')).toEqual([]);
+});
+
 test('a double tap on Undo with several days asks which one, and undoes none of them', async ({ page }) => {
   await signIn(page);
   await quickAdd(page, `add ${TITLE} pick tomorrow 6pm; add ${TITLE} pick in 3 days 6pm`);
