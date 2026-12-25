@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { PRESETS } from '../../../shared/colors';
 import { rekeyCompletions, type Meeting } from '../../../shared/completion';
 import type { Tables } from '../../../shared/database.types';
@@ -226,6 +227,10 @@ function ClassForm({ id }: { id?: string }) {
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const setPattern = (i: number, patch: Partial<Pattern>) => set({ patterns: state.patterns.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   const addPattern = (kind: Pattern['kind']) => set({ patterns: [...state.patterns, emptyPattern(kind)] });
+  const openOfficeHours = () => {
+    flushSync(() => addPattern('office_hours'));
+    formRef.current?.querySelector<HTMLElement>('[aria-label="Office hours 1"] button')?.focus();
+  };
   const count = (kind: Pattern['kind']) => state.patterns.filter((p) => p.kind === kind).length;
   const showTeacher = teacherOpen || !!(state.teacher || state.teacherEmail);
   const showOfficeHours = count('office_hours') > 0;
@@ -479,7 +484,7 @@ function ClassForm({ id }: { id?: string }) {
       {(!showTeacher || !showOfficeHours) && (
         <div className="add-chips">
           {!showTeacher && <button type="button" className="add-chip" onClick={() => setTeacherOpen(true)}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Teacher</button>}
-          {!showOfficeHours && <button type="button" className="add-chip" onClick={() => addPattern('office_hours')}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Office hours</button>}
+          {!showOfficeHours && <button type="button" className="add-chip" onClick={openOfficeHours}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Office hours</button>}
         </div>
       )}
 

@@ -484,3 +484,27 @@ test('color wheel: Enter in its fields uses the color and stays on the form', as
     await cleanTagged();
   }
 });
+
+test('forms: focus stays in place when the pressed button disappears', async ({ page }) => {
+  await cleanTagged();
+  try {
+    await signIn(page);
+    await page.goto('/classes/new');
+    await page.getByRole('button', { name: 'Add Office hours' }).press('Enter');
+    await expect(page.getByRole('group', { name: 'Office hours 1' }).getByRole('button', { name: 'Sunday' })).toBeFocused();
+
+    await page.goto('/events/new');
+    const toggle = page.getByRole('group', { name: 'Color' }).getByRole('button', { expanded: false });
+    for (const name of ['Cancel', 'Use this color']) {
+      await toggle.press('Enter');
+      await page.locator('.color-wheel-panel').getByRole('button', { name, exact: true }).press('Enter');
+      await expect(toggle).toBeFocused();
+    }
+    await toggle.press('Enter');
+    await page.getByLabel('Name to save this color as').fill(`${TAG} blue`);
+    await page.getByRole('button', { name: 'Save and use' }).press('Enter');
+    await expect(toggle).toBeFocused();
+  } finally {
+    await cleanTagged();
+  }
+});
