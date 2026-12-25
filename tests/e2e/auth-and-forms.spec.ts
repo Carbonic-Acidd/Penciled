@@ -353,3 +353,39 @@ test('forms: saving an item that was deleted elsewhere says so and keeps the for
     await cleanTagged();
   }
 });
+
+test('class form: two tabs saving one class keep its meetings once, and newly approved office hours stay', async ({ page }) => {
+  await cleanTagged();
+  const { data: sem } = await service.from('semesters').select('id, start_date, end_date').eq('user_id', DEV_USER_ID).order('start_date', { ascending: false }).limit(1).single();
+  const { data: cls } = await service.from('classes').insert({ user_id: DEV_USER_ID, semester_id: sem!.id, name: `${TAG} tabs`, start_date: sem!.start_date, end_date: sem!.end_date }).select('id').single();
+  const pattern = (kind: string, day: number) => ({ user_id: DEV_USER_ID, class_id: cls!.id, kind, weekdays: [day], start_time: '09:00', end_time: '10:00' });
+  await service.from('class_patterns').insert([pattern('meeting', 1), pattern('office_hours', 2), pattern('office_hours', 3)]);
+  const stored = async () => (await service.from('class_patterns').select('kind, weekdays, start_time').eq('class_id', cls!.id)).data!.map((p) => `${p.kind} ${p.weekdays} ${p.start_time.slice(0, 5)}`).sort();
+  try {
+    await signIn(page);
+    const other = await page.context().newPage();
+    for (const tab of [page, other]) {
+      await tab.goto(`/classes/${cls!.id}/edit`);
+      await expect(tab.getByRole('group', { name: 'Office hours 2' })).toBeVisible();
+    }
+    await service.from('class_patterns').insert(pattern('office_hours', 4));
+
+    await page.getByRole('button', { name: 'Add meeting time' }).click();
+    await page.getByRole('group', { name: 'Meeting 2' }).getByRole('button', { name: 'Friday' }).click();
+    await loseFirstAnswer(page, 'class_patterns');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Couldn’t save the meeting times');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: `${TAG} tabs` })).toBeVisible();
+    expect(await stored()).toEqual(['meeting 1 09:00', 'meeting 5 10:00', 'office_hours 2 09:00', 'office_hours 3 09:00', 'office_hours 4 09:00']);
+
+    await other.getByRole('group', { name: 'Meeting 1' }).getByLabel('From', { exact: true }).fill('08:30');
+    await other.getByRole('group', { name: 'Office hours 1' }).getByRole('button', { name: 'Remove these hours' }).click();
+    const [left] = await other.getByRole('group', { name: 'Office hours 1' }).locator('[aria-pressed=true]').evaluateAll((days) => days.map((d) => d.getAttribute('aria-label')));
+    await other.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(other.getByRole('heading', { level: 1, name: `${TAG} tabs` })).toBeVisible();
+    expect(await stored()).toEqual(['meeting 1 08:30', `office_hours ${left === 'Tuesday' ? 2 : 3} 09:00`, 'office_hours 4 09:00']);
+  } finally {
+    await cleanTagged();
+  }
+});
