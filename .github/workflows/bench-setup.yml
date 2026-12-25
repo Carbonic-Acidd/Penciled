@@ -5,105 +5,60 @@ on:
 permissions:
   contents: read
 jobs:
-  supabase:
+  cold:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [ecr-disk, ghcr-disk, ecr-ram, ghcr-ram]
-        rep: [1, 2]
+    strategy: { matrix: { rep: [1, 2] } }
     steps:
       - uses: actions/checkout@v7
+      - id: setup
+        uses: ./.github/actions/setup
+      - run: |
+          echo "BENCH db=${{ steps.setup.outputs.database-hit }} modules=${{ steps.setup.outputs.modules-hit }}"
+          docker exec supabase_db_penciled pg_dump -U postgres --data-only --schema=public --schema=auth postgres | grep -v '^--\|restrict' | sort | sed -E 's/\$2a\$06\S+/HASH/; s/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f-]+/UUID/g; s/[0-9]{2}:[0-9]{2}:[0-9.]+\+00/T/g' | tee /tmp/dump | sha256sum | sed 's/^/BENCH dump /'
+          docker exec supabase_db_penciled pg_dump -U postgres --schema-only postgres | grep -v restrict | sha256sum | sed 's/^/BENCH schema /'
+          npm run --silent screenshots 2>&1 | tail -5; sha256sum screenshots/*.png | sed 's/^/SHOT /'
+          fc-list | wc -l
+  save:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - id: keys
+        run: bash scripts/ci-setup.sh keys
+      - id: modules
+        uses: actions/cache@v6
+        with: { path: node_modules, key: "${{ steps.keys.outputs.modules }}", lookup-only: true }
+      - id: database
+        uses: actions/cache@v6
+        with: { path: ~/supabase.tar.zst, key: "${{ steps.keys.outputs.database }}", lookup-only: true }
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - name: Machine
-        run: docker info | grep -iE 'driver|root|server version'; df -h / /mnt /dev/shm; free -g; lsblk; nproc
-      - name: Docker in memory
-        if: ${{ endsWith(matrix.variant, 'ram') }}
-        run: |
-          s=$(date +%s%3N)
-          sudo systemctl stop docker.socket docker
-          sudo mount -t tmpfs -o size=8g tmpfs /var/lib/docker
-          sudo systemctl start docker
-          echo "BENCH docker-restart $(( $(date +%s%3N) - s ))"
-      - name: Start
-        run: |
-          s=$(date +%s%3N)
-          if [[ "${{ matrix.variant }}" == ghcr* ]]; then export SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io; fi
-          npx supabase start -x studio,imgproxy,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta > /tmp/o 2>&1 &
-          p=$!; while kill -0 $p 2>/dev/null; do grep -q 'Starting database' /tmp/o && [ -z "$d" ] && d=$(date +%s%3N); sleep 0.1; done
-          wait $p; e=$(date +%s%3N)
-          grep -iE 'toomany|Retry' /tmp/o | head; sed -n '/Starting database/,$p' /tmp/o | head -30
-          echo "BENCH ${{ matrix.variant }} pull $((d-s)) boot $((e-d)) total $((e-s)) refused $(grep -c toomany /tmp/o)"
-          sudo du -sm /var/lib/docker; free -m; docker images
-  snapshot:
+        with: { node-version: 22, package-manager-cache: false }
+      - run: bash scripts/ci-setup.sh modules
+      - run: bash scripts/ci-setup.sh snapshot
+  warm:
+    needs: save
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy: { matrix: { rep: [1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@v7
+      - id: setup
+        uses: ./.github/actions/setup
+      - run: |
+          echo "BENCH db=${{ steps.setup.outputs.database-hit }} modules=${{ steps.setup.outputs.modules-hit }}"
+          docker exec supabase_db_penciled pg_dump -U postgres --data-only --schema=public --schema=auth postgres | grep -v '^--\|restrict' | sort | sed -E 's/\$2a\$06\S+/HASH/; s/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f-]+/UUID/g; s/[0-9]{2}:[0-9]{2}:[0-9.]+\+00/T/g' | tee /tmp/dump | sha256sum | sed 's/^/BENCH dump /'
+          docker exec supabase_db_penciled pg_dump -U postgres --schema-only postgres | grep -v restrict | sha256sum | sed 's/^/BENCH schema /'
+          docker logs supabase_db_penciled 2>&1 | grep -iE 'shut down|interrupted|recovery' | tail -4
+          npm run --silent screenshots 2>&1 | tail -5; sha256sum screenshots/*.png | sed 's/^/SHOT /'
+          free -m
+  fonts:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
+      - uses: ./.github/actions/setup
       - run: |
-          sudo systemctl stop docker.socket docker
-          sudo mount -t tmpfs -o size=8g tmpfs /var/lib/docker
-          sudo systemctl start docker
-          SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io npx supabase start -x studio,imgproxy,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta > /tmp/o 2>&1
-          npx supabase status -o env | cut -c1-30
-      - run: |
-          t() { s=$(date +%s%3N); "${@:2}"; echo "BENCH $1 $(( $(date +%s%3N) - s ))"; }
-          t stop sudo systemctl stop docker.socket docker
-          mkdir -p ~/snap
-          for l in 1 3 9; do
-            t "tar-zstd-$l" sudo tar --xattrs --xattrs-include='*' --numeric-owner -C /var/lib/docker -I "zstd -T0 -$l" -cf /tmp/s$l.tzst .
-            ls -la /tmp/s$l.tzst
-          done
-          sudo umount /var/lib/docker
-          sudo mount -t tmpfs -o size=8g tmpfs /var/lib/docker
-          t untar sudo tar --xattrs --xattrs-include='*' --numeric-owner -C /var/lib/docker -I zstd -xf /tmp/s3.tzst
-          t start sudo systemctl start docker
-          t healthy bash -c 'for i in $(seq 300); do [ "$(docker ps --format "{{.Status}}" | grep -c "Up")" -ge 6 ] && ! docker ps --format "{{.Status}}" | grep -qE "starting|unhealthy|Restarting" && curl -sf -o /dev/null http://127.0.0.1:54321/auth/v1/health && break; sleep 0.1; done'
-          docker ps -a
-          npx supabase status | head -20
-          npm run --silent env:local
-          REQUIRE_SUPABASE=1 npx vitest run tests/integration 2>&1 | tail -30
-          sudo mv /tmp/s3.tzst ~/snap/s.tzst; sudo chown $USER ~/snap/s.tzst
-      - uses: actions/cache/save@v6
-        with: { path: ~/snap, key: "bench-snap-${{ github.run_id }}" }
-  restore:
-    needs: snapshot
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      matrix: { rep: [1, 2, 3] }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with: { path: ~/snap, key: "bench-snap-${{ github.run_id }}" }
-      - run: |
-          t() { s=$(date +%s%3N); "${@:2}"; echo "BENCH $1 $(( $(date +%s%3N) - s ))"; }
-          t stop sudo systemctl stop docker.socket docker
-          sudo mount -t tmpfs -o size=8g tmpfs /var/lib/docker
-          t untar sudo tar --xattrs --xattrs-include='*' --numeric-owner -C /var/lib/docker -I zstd -xf ~/snap/s.tzst
-          t start sudo systemctl start docker
-          t healthy bash -c 'for i in $(seq 300); do [ "$(docker ps --format "{{.Status}}" | grep -c "Up")" -ge 6 ] && ! docker ps --format "{{.Status}}" | grep -qE "starting|unhealthy|Restarting" && curl -sf -o /dev/null http://127.0.0.1:54321/auth/v1/health && break; sleep 0.1; done'
-          docker ps -a
-  chromium:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      matrix: { rep: [1, 2] }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: |
-          t() { s=$(date +%s%3N); "${@:2}"; echo "BENCH $1 $(( $(date +%s%3N) - s ))"; }
-          t shell bash -c 'npm run --silent e2e:install -- --only-shell | grep -v "%"'
-          cd node_modules/playwright-core/.local-browsers; ls; du -sm *
-          sh=$(find . -name '*headless*shell' -type f | head -1); echo $sh; ldd $sh | grep 'not found' && echo MISSING || echo "BENCH nothing missing"
-          fc-list | wc -l; fc-list | sed 's/.*: //' | sort -u | head -80
-          for c in 2713 2605 2192 2190 2318 2303 21E7 2325 1F600 3042 0E01 2026 00D7 203A 2022; do echo "$c $(fc-match -s :charset=$c family | head -1)"; done
+          npx playwright install-deps chromium > /dev/null
+          npm run --silent screenshots 2>&1 | tail -5; sha256sum screenshots/*.png | sed 's/^/SHOT /'
+          fc-list | wc -l
