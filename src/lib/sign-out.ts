@@ -18,8 +18,7 @@ export async function signOut(): Promise<boolean> {
   if (n && !confirm(`${n === 1 ? 'A quick add is' : `${n} quick adds are`} still waiting for a connection. Sign out and drop ${n === 1 ? 'it' : 'them'}?`)) return false;
   await clearOutbox();
   await forget();
-  const { error } = await supabase.auth.signOut();
-  if (error) await supabase.auth.signOut({ scope: 'local' });
+  await supabase.auth.signOut({ scope: 'local' });
   return true;
 }
 

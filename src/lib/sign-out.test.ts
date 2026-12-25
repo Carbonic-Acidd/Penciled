@@ -4,6 +4,7 @@ import { signOut } from './sign-out';
 
 const auth = vi.hoisted(() => ({ listener: (_event: string) => {} }));
 const calls: string[] = [];
+const scopes: unknown[] = [];
 let deleteResult: () => Promise<{ error: Error | null }>;
 
 vi.mock('./cache', () => ({ clearCache: async () => void calls.push('clearCache') }));
@@ -19,7 +20,7 @@ vi.mock('./supabase', () => ({
       }),
     }),
     auth: {
-      signOut: async () => (calls.push('auth.signOut'), { error: null }),
+      signOut: async (options?: { scope: string }) => (scopes.push(options?.scope), calls.push('auth.signOut'), { error: null }),
       onAuthStateChange: (cb: (event: string) => void) => void (auth.listener = cb),
     },
   },
@@ -53,6 +54,13 @@ describe('signOut', () => {
     expect(calls.indexOf(`delete push_subscriptions endpoint=${endpoint}`)).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf(`delete push_subscriptions endpoint=${endpoint}`)).toBeLessThan(calls.indexOf('auth.signOut'));
     expect(store.has(KEPT_KEY)).toBe(false);
+  });
+
+  it('leaves the other devices signed in', async () => {
+    device(undefined);
+    scopes.length = 0;
+    await expect(signOut()).resolves.toBe(true);
+    expect(scopes).toEqual(['local']);
   });
 
   it('still unsubscribes and signs out when the delete never answers', async () => {
