@@ -5,7 +5,8 @@ import { runnerImport, type Plugin, type ResolvedConfig, type Rollup } from 'vit
 import { ASK, BUSY, OTHER, SUBMIT } from '../../src/features/auth/login-words.js';
 
 const LOGIN_PAGE = 'src/features/auth/login-page.tsx';
-const SIGNED_IN = ['src/lib/supabase.ts', 'src/app/app.tsx'];
+const CALENDAR = ['src/lib/supabase.ts', 'src/app/app.tsx'];
+const OTHER_PAGES = ['src/app/pages.tsx'];
 
 const BEFORE_SCRIPT = `
   #root[data-mode] .roll, #root[data-sent] .btn .roll { display: none; }
@@ -15,10 +16,10 @@ const BEFORE_SCRIPT = `
   #root[data-sent] .btn::after { content: '${BUSY.in}'; }
   #root[data-sent][data-mode] .btn::after { content: '${BUSY.up}'; }`;
 
-function showFirstScreen(signedInFiles: string[]) {
+function showFirstScreen(calendar: string[], otherPages: string[]) {
   const root = document.getElementById('root')!;
   const preload = () => {
-    for (const href of signedInFiles) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
+    for (const href of location.pathname === '/' ? calendar : otherPages) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
   };
   if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) return preload();
   if (/[#&]access_token=/.test(location.hash)) return;
@@ -43,14 +44,14 @@ export function withBuiltAssets(html: string, bundle: Rollup.OutputBundle): stri
   return out;
 }
 
-export function signedInFiles(root: string, bundle: Rollup.OutputBundle): string[] {
+export function filesFor(sources: string[], root: string, bundle: Rollup.OutputBundle): string[] {
   const files = new Set<string>();
   const add = (chunk: Rollup.OutputAsset | Rollup.OutputChunk | undefined) => {
     if (chunk?.type !== 'chunk' || chunk.isEntry || files.has(`/${chunk.fileName}`)) return;
     files.add(`/${chunk.fileName}`);
     chunk.imports.forEach((name) => add(bundle[name]));
   };
-  for (const source of SIGNED_IN) {
+  for (const source of sources) {
     const chunk = Object.values(bundle).find((f) => f.type === 'chunk' && !f.isEntry && f.moduleIds.includes(path.join(root, source)));
     if (!chunk) throw new Error(`${source} is in the first script now, so it loads before the first screen.`);
     add(chunk);
@@ -71,7 +72,7 @@ export function firstScreen(): Plugin {
         const define = Object.fromEntries(Object.entries(env).map(([k, v]) => [`import.meta.env.${k}`, JSON.stringify(v)]));
         const { module } = await runnerImport<typeof import('../../src/features/auth/login-page.tsx')>(path.join(root, LOGIN_PAGE), { root, configFile: false, define });
         const login = withBuiltAssets(renderToString(createElement(module.LoginPage)), bundle!);
-        const script = `(${showFirstScreen})(${JSON.stringify(signedInFiles(root, bundle!))})`;
+        const script = `(${showFirstScreen})(${[CALENDAR, OTHER_PAGES].map((sources) => JSON.stringify(filesFor(sources, root, bundle!)))})`;
         return html.replace('</head>', () => `<style>${BEFORE_SCRIPT}</style></head>`).replace('<div id="root"></div>', () => `<div id="root"></div>\n    <template id="login">${login}</template>\n    <script>${script}</script>`);
       },
     },

@@ -39,7 +39,7 @@ it('keeps the first script to React and the sign-in screen', () => {
 });
 
 it('keeps what the calendar needs before it draws small', () => {
-  const files = JSON.parse(html.match(/\}\)\((\[.*?\])\)<\/script>/s)![1]) as string[];
+  const files = JSON.parse(html.match(/\}\)\((\[.*?\]),\[/)![1]) as string[];
   expect(kb([...entry, ...files.map((file) => file.slice(1))])).toBeLessThan(190);
 });
 

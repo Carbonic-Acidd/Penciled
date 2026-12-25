@@ -132,6 +132,16 @@ test.describe('without the service worker, so the route sees the request', () =>
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 
+  test('opening another page directly asks for its script before any other script has run', async ({ page }) => {
+    await signIn(page);
+    const release = await holdScripts(page, '**/assets/index-*.js');
+    const asked = page.waitForRequest(/\/assets\/pages-.*\.js/);
+    await page.goto('/classes', { waitUntil: 'commit' });
+    await asked;
+    release();
+    await expect(page.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible();
+  });
+
   for (const [name, damage] of [
     ['revoked', (stored: string) => JSON.stringify({ ...JSON.parse(stored), expires_at: 1, refresh_token: 'gone' })],
     ['damaged', () => '{}'],
