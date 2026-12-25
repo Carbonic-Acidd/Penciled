@@ -24,6 +24,16 @@ async function hold(page: Page, table: string, method: string) {
   return release;
 }
 
+async function loseFirstAnswer(page: Page, table: string) {
+  let lost = false;
+  await page.route(`**/rest/v1/${table}*`, async (r) => {
+    if (r.request().method() !== 'POST' || lost) return r.fallback();
+    lost = true;
+    await r.fetch();
+    await r.abort('failed');
+  });
+}
+
 test.beforeEach(async () => {
   // No auto Canvas sync on open.
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
@@ -288,6 +298,34 @@ test('forms: a save or delete that lands after you left never touches the next f
       await save();
       await expect.poll(() => tagged('events', 'next form')).toBe(1);
       expect(await tagged('events', 'late event')).toBe(1);
+    });
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('forms: Save again after a lost answer keeps one item', async ({ page }) => {
+  await cleanTagged();
+  const forms: [path: string, table: 'events' | 'coursework' | 'classes', label: string][] = [
+    ['/events/new', 'events', 'Title'],
+    [`/coursework/new?class=${CS_ID}`, 'coursework', 'Title'],
+    ['/classes/new', 'classes', 'Name'],
+  ];
+  try {
+    await signIn(page);
+    for (const [path, table, label] of forms) await test.step(table, async () => {
+      await loseFirstAnswer(page, table);
+      await page.goto(path);
+      await page.getByLabel(label, { exact: true }).fill(`${TAG} lost`);
+      if (table === 'classes') await page.getByRole('button', { name: 'Monday' }).click();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText('Check your connection and try again');
+      expect(await tagged(table, 'lost')).toBe(1);
+      await page.getByLabel(label, { exact: true }).fill(`${TAG} lost, saved again`);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page).not.toHaveURL(/\/new/);
+      expect(await tagged(table, 'lost')).toBe(1);
+      expect(await tagged(table, 'lost, saved again')).toBe(1);
     });
   } finally {
     await cleanTagged();

@@ -34,6 +34,7 @@ function CourseworkForm({ id }: { id?: string }) {
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
   const finish = useFinish();
+  const [newId] = useState(() => crypto.randomUUID());
   const [showDetails, setShowDetails] = useState(false);
   const { error, setError, errorRef, fail } = useFormError();
   const presetClass = params.get('class');
@@ -131,7 +132,7 @@ function CourseworkForm({ id }: { id?: string }) {
     setBusy(true);
     const { error } = id
       ? await supabase.from('coursework').update({ ...row, is_edited: true }).eq('id', id)
-      : await supabase.from('coursework').insert(row);
+      : await supabase.from('coursework').upsert({ ...row, id: newId });
     setBusy(false);
     if (error) {
       console.error(error);

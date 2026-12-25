@@ -76,7 +76,6 @@ function ClassForm({ id }: { id?: string }) {
   const [state, setState] = useState<State | null>(null);
   const [oldPatternIds, setOldPatternIds] = useState<string[]>([]);
   const movedCompletions = useRef(new Set<string>());
-  const createdId = useRef<string | null>(null);
   const [teacherOpen, setTeacherOpen] = useState(false);
   const { error, setError, errorRef, fail: showError } = useFormError();
   const [badPattern, setBadPattern] = useState(-1);
@@ -84,6 +83,7 @@ function ClassForm({ id }: { id?: string }) {
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
   const finish = useFinish();
+  const [newId] = useState(() => crypto.randomUUID());
   // A new class's syllabus, read into the form and waiting in the drafts folder until Save.
   const [draftPath, setDraftPath] = useState('');
   const [fill, setFill] = useState({ busy: false, text: '' });
@@ -332,10 +332,9 @@ function ClassForm({ id }: { id?: string }) {
       teacher_phone: state.teacherPhone.trim() || null, location: state.location.trim() || null, color: state.color,
       start_date: state.startDate, end_date: state.endDate,
     };
-    const target = id ?? createdId.current;
-    const saved = target
-      ? await supabase.from('classes').update(row).eq('id', target).select('id').single()
-      : await supabase.from('classes').insert(row).select('id').single();
+    const saved = id
+      ? await supabase.from('classes').update(row).eq('id', id).select('id').single()
+      : await supabase.from('classes').upsert({ ...row, id: newId }).select('id').single();
     if (saved.error) {
       console.error(saved.error);
       return fail('Couldn’t save the class. Check your connection and try again.');
@@ -345,7 +344,6 @@ function ClassForm({ id }: { id?: string }) {
       console.error(err);
       fail('Couldn’t save the meeting times. Check your connection and try again.');
     };
-    createdId.current = classId;
     // Insert the new patterns before deleting the old ones, so a failure never leaves the class without its schedule.
     const inserted = await supabase.from('class_patterns').insert(
       state.patterns.filter((p) => !isBlank(p)).map((p) => ({ class_id: classId, kind: p.kind, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location.trim() || null })),

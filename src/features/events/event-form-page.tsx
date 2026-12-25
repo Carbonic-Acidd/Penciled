@@ -45,6 +45,7 @@ function EventForm({ id }: { id?: string }) {
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
   const finish = useFinish();
+  const [newId] = useState(() => crypto.randomUUID());
   const date = params.get('date');
 
   useEffect(() => {
@@ -99,7 +100,7 @@ function EventForm({ id }: { id?: string }) {
     setBusy(true);
     const { error } = id
       ? await supabase.from('events').update({ ...row, is_edited: true }).eq('id', id)
-      : await supabase.from('events').insert(row);
+      : await supabase.from('events').upsert({ ...row, id: newId });
     setBusy(false);
     if (error) {
       console.error(error);
