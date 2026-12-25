@@ -121,6 +121,30 @@ test('the next user never sees the last one’s Inbox count, notice or announcem
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((t) => /Inbox|^\d+$/.test(t)))).toEqual([]);
 });
 
+test('a quick add that fails while the next one is typed loses neither sentence', async ({ page }) => {
+  await signIn(page);
+  const { open, passed } = gate();
+  await onQuickAdd(page, async (r) => (await passed, r.fulfill({ status: 500, json: { error: 'Something went wrong.' } })));
+  await quickAdd(page, `${TITLE} first tomorrow 3pm`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openAddSheet(page);
+  const field = page.getByLabel('Quick add');
+  await field.fill(`${TITLE} second tomorrow 5pm`);
+  open();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toContainText(`Couldn’t add “${TITLE} first tomorrow 3pm”: Something went wrong.`);
+  await expect(field).toHaveValue(`${TITLE} second tomorrow 5pm`);
+
+  await dialog.getByRole('button', { name: 'Bring it back' }).click();
+  await expect(field).toHaveValue(`${TITLE} first tomorrow 3pm`);
+  await expect(dialog).toContainText(`Not added yet: “${TITLE} second tomorrow 5pm”`);
+  await field.press('Enter');
+  await expect(field).toHaveValue(`${TITLE} second tomorrow 5pm`);
+  await field.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await events()).sort()).toEqual([`${TITLE} first`, `${TITLE} second`]);
+});
+
 test('a slow quick add never pulls you off the page you moved to', async ({ page }) => {
   let asked = 0;
   page.on('dialog', (d) => (asked++, d.accept()));

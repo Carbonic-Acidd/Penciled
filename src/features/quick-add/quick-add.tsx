@@ -18,6 +18,7 @@ import { trackVisualViewport } from '../../lib/visual-viewport';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
 import { VoiceLine } from './voice-line';
 
+type Failed = { id: string; text: string; error: string };
 type SpeechResults = { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } };
 type SpeechCtor = new () => {
   lang: string;
@@ -68,7 +69,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // Only while it's still waiting: once sent (by whichever add sheet sends, the phone's + on a laptop too) it leaves.
   const outbox = useOutbox();
   const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
-  const failed = useRef<Queued | null>(null);
+  const failed = useRef<Failed | null>(null);
+  const [aside, setAside] = useState<Failed[]>([]);
   const hasError = useRef(false);
   useEffect(() => {
     hasError.current = !!error;
@@ -186,17 +188,17 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   }
 
   async function add(sentence: string) {
-    const text = sentence.trim();
-    if (!text) return;
-    const q = compose(text, new Date(), failed.current?.text === text ? failed.current.id : undefined);
-    failed.current = null;
+    const said = sentence.trim();
+    if (!said) return;
+    const q = compose(said, new Date(), failed.current?.text === said ? failed.current.id : undefined);
+    const next = latest.current.aside[0];
+    setAside((list) => list.slice(1));
     const onCalendar = path === '/';
-    setError('');
     setResult(null);
     setQueued(null);
     // Close the sheet at once so you can move on; the + pencils a squiggle until the answer lands. A failure brings the sentence back.
-    shut();
-    setText('');
+    if (!next) shut();
+    putBack(next ?? null);
     setMessage('');
     if (!isOnline()) return wait(q);
     setPending(q.text);
@@ -222,11 +224,17 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       // The connection dropped on the way: it waits like any offline add.
       if (isNetworkError(e) || !isMine(q)) return wait(q);
       setPending('');
-      failed.current = q;
-      setText(q.text);
-      setError((e as Error).message);
+      const failure = { id: q.id, text: q.text, error: (e as Error).message };
+      if (latest.current.typing) setAside((list) => [...list, failure]);
+      else putBack(failure);
       reopen();
     }
+  }
+
+  function putBack(f: Failed | null) {
+    failed.current = f;
+    setText(f?.text ?? '');
+    setError(f?.error ?? '');
   }
 
   async function undo() {
@@ -244,9 +252,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   // The phone keyboard's callbacks stay the same function for the sheet's life, so typing never re-renders its keys.
   const mic = () => (listening ? voice.current?.stop() : listen());
-  const latest = useRef({ add, mic });
+  const typing = listening || !!text.trim();
+  const latest = useRef({ add, mic, typing, aside });
   useLayoutEffect(() => {
-    latest.current = { add, mic };
+    latest.current = { add, mic, typing, aside };
   });
   const typed = useCallback((t: string) => {
     setText(t);
@@ -298,6 +307,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     typed('');
     setListening(true);
     rec.start();
+  }
+
+  function bringBack(f: Failed) {
+    voice.current?.cancel();
+    const now = { id: failed.current?.id ?? crypto.randomUUID(), text: text.trim(), error };
+    setAside(aside.flatMap((x) => (x !== f ? [x] : now.text ? [now] : [])));
+    putBack(f);
+    input.current?.focus({ preventScroll: true });
   }
 
   return (
@@ -360,6 +377,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           </form>
           {/* The error comes with a freshly opened sheet, so it's an alert; the hint region stays mounted so changes are announced. */}
           {error && <p className="add-hint error" role="alert">{error}</p>}
+          {aside.map((f) => (
+            <p key={f.id} className="add-hint error" role="alert">
+              {f.error ? `Couldn’t add “${f.text}”: ${f.error}` : `Not added yet: “${f.text}”`}{' '}
+              <button type="button" className="text-button" onClick={() => bringBack(f)}>Bring it back</button>
+            </p>
+          ))}
           <div aria-live="polite">
             {error ? null : (
               <p className="add-hint">{listening ? 'Say it how you’d text it. Tap the mic when you’re done.' : 'Say it how you’d text it. Missing details come from similar past events.'}</p>
