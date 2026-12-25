@@ -278,6 +278,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
           relative={view !== 'week' || !wide}
           headings={view !== 'day'}
+          nowLine={view === 'day' && !wide}
         />
       )}
       {selected && (

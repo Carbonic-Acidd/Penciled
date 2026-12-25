@@ -3,7 +3,7 @@ import { addDays, utcToZoned } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, type CalendarItem } from './build-items';
-import { nextUp } from './next-up';
+import { nowLineIndex } from './now-line';
 
 const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };
 const SWIPE_DONE = 80;
@@ -67,18 +67,14 @@ function useMinuteTick(on: boolean) {
   }, [on]);
 }
 
-function DayRows({ items, isToday, children: rows }: { items: CalendarItem[]; isToday: boolean; children: ReactNode[] }) {
-  useMinuteTick(isToday);
-  const next = isToday ? nextUp(items, new Date()) : null;
-  if (!next) return rows;
+function DayRows({ items, hasNowLine, children: rows }: { items: CalendarItem[]; hasNowLine: boolean; children: ReactNode[] }) {
+  useMinuteTick(hasNowLine);
+  const index = hasNowLine ? nowLineIndex(items, new Date()) : null;
+  if (index === null) return rows;
   return [
-    ...rows.slice(0, next.index),
-    <p key="now" className="agenda-now">
-      <span className="sr-only">Now. Next up </span>
-      {next.name && <span className="name">{next.name} </span>}
-      <span className="wait">{next.wait}</span>
-    </p>,
-    ...rows.slice(next.index),
+    ...rows.slice(0, index),
+    <p key="now" className="agenda-now"><span className="sr-only">Now</span></p>,
+    ...rows.slice(index),
   ];
 }
 
@@ -100,8 +96,9 @@ export function Agenda(props: {
   relative?: boolean;
   /** Day view already names the day in the page title. */
   headings?: boolean;
+  nowLine?: boolean;
 }) {
-  const { days, today, byDate, tz, onOpen, onToggle, onDay, className, relative = true, headings = true } = props;
+  const { days, today, byDate, tz, onOpen, onToggle, onDay, className, relative = true, headings = true, nowLine = false } = props;
   const name = (d: string) => (d === today ? 'Today' : !relative ? null : d === addDays(today, 1) ? 'Tomorrow' : d === addDays(today, -1) ? 'Yesterday' : null);
   return (
     <div className={className} data-settle>
@@ -123,7 +120,7 @@ export function Agenda(props: {
                 <span className={`agenda-date${date === today ? ' is-today' : ''}`}>{heading}</span>
               )}
             </h2>
-            <DayRows items={items} isToday={date === today}>{items.map((i) => (
+            <DayRows items={items} hasNowLine={nowLine && date === today}>{items.map((i) => (
               <SwipeRow key={i.key} className={`agenda-item${i.isCompleted ? ' done' : ''}${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} onSwipe={() => onToggle(i, !i.isCompleted)}>
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>

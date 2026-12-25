@@ -15,6 +15,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 - **A class moves as a whole.** When a class moves to a new time, the quizzes and exams that take its meetings' place and its done marks move with it. A weekday split out into its own row at a new time counts as the same meeting moved. An exam or quiz held outside class stays where it is.
 - **Done matters.** Everything can be marked done, and done items fade so what's left is what still needs attention.
 - **The calendar is the app.** It opens to the month, and everything else is one tap away.
+- **A yellow line marks now.** On a phone it shows only in today's day view, once the day has two or more things on it. It never counts down to the next one.
 
 ## Principles
 

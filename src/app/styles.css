@@ -859,18 +859,15 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-item.swiping.armed { background: var(--accent); }
 .agenda-item.swiping > * { transform: translateX(var(--dx, 0)); }
 .agenda-item.swiping > :not(.edge) { background: var(--paper); }
-.agenda-now { position: relative; display: flex; align-items: center; margin: 0 0 0 -4px; height: 26px; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700; white-space: nowrap; }
+.agenda-now { position: relative; display: flex; align-items: center; margin: 0 0 0 -4px; height: 16px; }
 .agenda-now::before { content: ''; flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 var(--line) var(--outline); }
 .agenda-now::after {
-  content: ''; flex: 1; min-width: 48px; height: 8px; margin: 0 8px 0 -1px; order: 1; background: var(--accent);
+  content: ''; flex: 1; height: 8px; margin-left: -1px; background: var(--accent);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 8' preserveAspectRatio='none'%3E%3Cpath d='M2 4.4C24 3 41 5.6 68 4.6S112 3 139 4.4S186 5.8 211 4.2S256 3.4 278 4.4' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 8' preserveAspectRatio='none'%3E%3Cpath d='M2 4.4C24 3 41 5.6 68 4.6S112 3 139 4.4S186 5.8 211 4.2S256 3.4 278 4.4' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
-.agenda-now .name, .agenda-now .wait { order: 2; }
-.agenda-now .name { overflow: hidden; text-overflow: ellipsis; }
-.agenda-now .wait { flex: none; margin-right: 2px; }
-.agenda-now .name + .wait { margin-left: 4px; }
 .agenda-now + .agenda-item { border-top-color: transparent; }
+.agenda-item:has(+ .agenda-now) { border-bottom-color: transparent; }
 .agenda-time { flex: none; width: 64px; color: var(--ink); font-size: var(--text-sm); font-weight: 700; padding-top: 2px; }
 .agenda-empty { display: none; }
 /* Day view has no visible day heading to say it, so the empty line shows. */
