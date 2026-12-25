@@ -68,6 +68,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // Only while it's still waiting: once sent (by whichever add sheet sends, the phone's + on a laptop too) it leaves.
   const outbox = useOutbox();
   const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
+  const failed = useRef<Queued | null>(null);
   const hasError = useRef(false);
   useEffect(() => {
     hasError.current = !!error;
@@ -185,8 +186,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   }
 
   async function add(sentence: string) {
-    if (!sentence.trim()) return;
-    const q = compose(sentence.trim());
+    const text = sentence.trim();
+    if (!text) return;
+    const q = compose(text, new Date(), failed.current?.text === text ? failed.current.id : undefined);
+    failed.current = null;
     const onCalendar = path === '/';
     setError('');
     setResult(null);
@@ -219,7 +222,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       // The connection dropped on the way: it waits like any offline add.
       if (isNetworkError(e) || !isMine(q)) return wait(q);
       setPending('');
-      setText(sentence);
+      failed.current = q;
+      setText(q.text);
       setError((e as Error).message);
       reopen();
     }
@@ -246,6 +250,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   });
   const typed = useCallback((t: string) => {
     setText(t);
+    if (t.trim() !== failed.current?.text) failed.current = null;
     if (hasError.current) setError('');
   }, []);
   // The ×: wipes the sentence and puts the caret back at the start, keeping the field (and the phone's keys) up.
@@ -290,8 +295,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     voice.current = { stop: () => rec.stop(), cancel: () => ((done = true), (voice.current = null), rec.abort()) };
     // The keyboard goes away so the words have the room.
     (document.activeElement as HTMLElement | null)?.blur();
-    setText('');
-    setError('');
+    typed('');
     setListening(true);
     rec.start();
   }

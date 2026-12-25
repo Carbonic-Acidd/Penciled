@@ -138,3 +138,28 @@ test('a slow quick add never pulls you off the page you moved to', async ({ page
   await expect(page.getByLabel('Title')).toHaveValue('Half typed');
   expect(asked).toBe(0);
 });
+
+test('sending a quick add again after a timeout whose add went through adds it once', async ({ page }) => {
+  await signIn(page);
+  const ids: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/quick-add')) ids.push((r.postDataJSON() as { requestId: string }).requestId);
+  });
+  await onQuickAdd(page, async (r) => (await r.fetch(), r.fulfill({ status: 504, body: 'gateway timeout' })));
+  await quickAdd(page, `${TITLE} gate tomorrow 3pm`);
+  const field = page.getByLabel('Quick add');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('504');
+  await expect(field).toHaveValue(`${TITLE} gate tomorrow 3pm`);
+  await field.press('Enter');
+  await expect(mainToast(page)).toContainText(`Added ${TITLE}`);
+  expect(await events('gate')).toEqual([`${TITLE} gate`]);
+
+  await onQuickAdd(page, async (r) => r.fulfill({ status: 500, json: { error: 'Something went wrong.' } }));
+  await quickAdd(page, `${TITLE} gate tomorrow 3pm`);
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+  await field.fill(`${TITLE} gate tomorrow 4pm`);
+  await field.press('Enter');
+  await expect.poll(() => events('gate')).toHaveLength(2);
+  expect(ids[1]).toBe(ids[0]);
+  expect(new Set(ids).size).toBe(3);
+});
