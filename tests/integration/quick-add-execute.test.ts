@@ -5,10 +5,9 @@ import { createServiceClient, type Db } from '../../server/supabase';
 import type { QuickAddAddPlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddPlan, QuickAddUndonePlan } from '../../shared/quick-add';
 import { EVERY_WEEK, undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import { DEV_USER_ID, OTHER_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
 
 const TZ = 'America/New_York';
-const SEMESTER = 'a0000000-0000-0000-0000-000000000001';
 const MARK = 'Quokka';
 
 describe.skipIf(!supabaseUp)('quick add: writing a batch and taking it back', () => {
@@ -59,7 +58,7 @@ describe.skipIf(!supabaseUp)('quick add: writing a batch and taking it back', ()
 
   beforeAll(async () => {
     const { data, error } = await service.from('classes')
-      .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER, name: `${MARK} class`, color: '#0a0b0c', start_date: day(-60), end_date: day(300) })
+      .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: `${MARK} class`, color: '#0a0b0c', start_date: day(-60), end_date: day(300) })
       .select('id').single();
     if (error) throw error;
     classId = data.id;

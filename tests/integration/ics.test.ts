@@ -3,7 +3,7 @@ import { GET } from '../../api/ics';
 import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, supabaseUp } from './helpers';
+import { DEV_USER_ID, MATH_2331_ID, supabaseUp } from './helpers';
 
 const get = (token: string) => GET(new Request(`http://localhost/api/ics?token=${encodeURIComponent(token)}`));
 
@@ -31,7 +31,7 @@ describe.skipIf(!supabaseUp)('GET /api/ics', () => {
     let mon = addDays(todayIn('America/New_York'), 1);
     while (weekdayOf(mon) !== 1) mon = addDays(mon, 1);
     const { data: exam } = await service.from('coursework').insert({
-      user_id: DEV_USER_ID, class_id: 'c0000000-0000-0000-0000-000000000002', kind: 'exam', title: 'ICS test midterm',
+      user_id: DEV_USER_ID, class_id: MATH_2331_ID, kind: 'exam', title: 'ICS test midterm',
       due_at: zonedToUtc(mon, '10:30', 'America/New_York').toISOString(), duration_minutes: 65, is_completed: true, completed_at: new Date().toISOString(),
     }).select('id').single();
     try {

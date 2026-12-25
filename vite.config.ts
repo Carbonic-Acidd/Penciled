@@ -1,7 +1,19 @@
+import { globSync, readFileSync } from 'node:fs';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { devApi } from './server/dev/vite-api.ts';
+
+const testFiles = ['**/*.test.ts'];
+const notTests = ['node_modules/**', 'tests/e2e/**', 'dist/**', '.claude/**', '.worktrees/**'];
+
+function testProjects() {
+  const mockFree = globSync(testFiles, { exclude: [...notTests, 'tests/integration/**'] }).filter((file) => !/\bvi\b/.test(readFileSync(file, 'utf8')));
+  return [
+    { extends: true as const, test: { name: 'mock-free', include: mockFree, isolate: false } },
+    { extends: true as const, test: { name: 'isolated', include: testFiles, exclude: [...notTests, ...mockFree] } },
+  ];
+}
 
 export default defineConfig(({ mode }) => {
   // Server-side code (dev API handlers, tests) reads process.env like it will on Vercel. Real env vars win;
@@ -41,10 +53,8 @@ export default defineConfig(({ mode }) => {
     // The offline e2e test runs the built app (the dev service worker saves nothing); its /api calls go to the dev server.
     preview: process.env.PREVIEW_API ? { proxy: { '/api': process.env.PREVIEW_API } } : {},
     test: {
-      include: ['**/*.test.ts'],
-      exclude: ['node_modules', 'tests/e2e/**', 'dist', '.claude/**', '.worktrees/**'],
-      fileParallelism: false,
       passWithNoTests: true,
+      projects: testProjects(),
       // Tests always use the rule-based parsers, never the real Gemini API.
       env: { GEMINI_API_KEY: '' },
     },
