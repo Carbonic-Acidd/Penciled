@@ -34,7 +34,7 @@ Five Opus personas drove the local app at `3ba6652`, on three separate local sta
 
 ## Confirmed, left for the user
 
-- **Signing out on one device ends the session on all of them.** The other device still looks signed in, but quick add answers "Invalid session" (`src/lib/sign-out.ts` passes no scope, so Supabase signs out everywhere). Signing out only this device is a one-word change, but it gives up signing a lost phone out from the laptop.
+- **Signing out on one device ended the session on all of them.** Settled after the Phase 5 review, in `c8fd795`: signing out now ends only this device's session. The cost is that a lost phone can no longer be signed out from the laptop.
 - **After the profile timezone changes, a weekly event can land a day off.** It is stored as a UTC start plus weekdays, so the weekdays don't move with it (`shared/recurrence.ts`). The project rule says weekly times are stored as local wall time; doing that for events needs a schema change.
 - **An in-class quiz stays at the old time when its class moves.** Nothing stores the link, which may be on purpose (`shared/replace-class.ts`).
 - **Moving one weekday to a new row loses its done marks.** The new row could equally be a new meeting.

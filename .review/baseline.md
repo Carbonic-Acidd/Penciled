@@ -45,3 +45,17 @@ The swarm found 25 bugs, all fixed test-first in 29 commits; see [swarm.md](swar
 | `index-*.css` | 99.97 kB (gzip 20.74) |
 
 The original reproduction scripts were run again on the fixed app, and the bugs are gone.
+
+## After the verdict's fixes (final code)
+
+Run again after `1f743ce`, split across the same three stacks. Later commits touch only proof shots in tests and these notes.
+
+| Check | Result |
+|---|---|
+| db reset with all four migrations, typecheck, lint, build, `new-comments.mjs` | pass |
+| unit + integration | 76 files, 1357 passed |
+| e2e | 137 passed, 7 skipped, 0 failed |
+| `index-*.js` | 759.95 kB (gzip 222.72), 3.17 kB gzip more than main |
+| `index-*.css` | 99.97 kB (gzip 20.74) |
+
+One Inbox test failed twice in the first pass, on phone and laptop, only because a proof shot waited until the toast had gone. The shot was removed and the whole Inbox file then passed at both sizes, with and without capture.
