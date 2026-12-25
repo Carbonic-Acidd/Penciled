@@ -9,7 +9,6 @@ const HOUR = 64; // px per hour
 const DAY = 24 * 60;
 const MIN_BLOCK = 45; // minutes of height the shortest block (and every due item) takes: room for its name and time
 const SNAP = 15;
-const HOUR_LABEL_ROOM = 16;
 
 export const dropMinute = (top: number, dy: number) => Math.min(Math.max(top + Math.round((dy / HOUR) * 60 / SNAP) * SNAP, 0), DAY - 1);
 
@@ -122,7 +121,6 @@ export function HourGrid(props: {
   const bars = spanBars(spans, days, tz);
   const y = (min: number) => (min / 60) * HOUR;
   const nowMin = minutesOf(now, tz);
-  const clock = days.includes(today) ? formatTime(now, tz) : null;
   const running = nowAt(byDate.get(today) ?? [], now, tz)?.running ?? [];
 
   // Open at now on today's period; otherwise at 8am, or earlier if something starts earlier. An hour of context above.
@@ -236,14 +234,12 @@ export function HourGrid(props: {
       <div className="hg-body" style={{ height: y(DAY) }}>
         <div className="hg-gutter" aria-hidden="true">
           {Array.from({ length: 23 }, (_, k) => k + 1).map((h) => (
-            <span key={h} hidden={!!clock && Math.abs(h * 60 - nowMin) < HOUR_LABEL_ROOM} style={{ top: y(h * 60) }}>{hourLabel(h)}</span>
+            <span key={h} style={{ top: y(h * 60) }}>{hourLabel(h)}</span>
           ))}
-          {clock && <span className="now-time" style={{ top: y(nowMin) }}>{clock.replace(/[ap]m$/, '')}</span>}
         </div>
         <div className="hg-cols" ref={cols} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (setDrag(null), setPencil(null))}>
           {days.map((date, c) => (
             <div key={date} className={`hg-col${date === today ? ' is-today' : ''}`} onPointerDown={(e) => startPencil(e, date)}>
-              {date === today && <div className="hg-now" style={{ top: y(nowMin) }}><span className="sr-only">Now, {clock}</span></div>}
               {layout(timed[c], date, tz).map((p) => {
                 const { item } = p;
                 const drags = canDrag(item) && !p.before;
@@ -281,6 +277,7 @@ export function HourGrid(props: {
                   <span className="hg-time">{rangeLabel(pencilled.start, pencilled.end)}</span>
                 </div>
               )}
+              {date === today && !running.length && <div className="hg-now" style={{ top: y(nowMin) }}><span className="sr-only">Now, {formatTime(now, tz)}</span></div>}
             </div>
           ))}
         </div>

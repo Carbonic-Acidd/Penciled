@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { zonedToUtc } from '../../../shared/time';
-import { nowAt, nowOnBars } from './now';
+import { nowAt } from './now';
 
 const tz = 'America/New_York';
 const at = (time: string, date = '2026-03-10') => zonedToUtc(date, time, tz);
@@ -45,29 +45,10 @@ describe('nowAt', () => {
     const trip = item('trip', at('14:00'), at('14:00', '2026-03-12'));
     expect(nowAt([study, trip], at('13:00'), tz)).toEqual({ running: [], gap: 1 });
     expect(nowAt([study, trip], at('14:30'), tz)).toEqual({ running: [], gap: 2 });
-    expect(nowOnBars([study, trip], at('13:00'), tz)).toEqual({ key: 'trip', edge: 'above' });
   });
 
   it('is nowhere on a day with nothing timed', () => {
     expect(nowAt([], at('09:00'), tz)).toBeNull();
     expect(nowAt([allDay], at('09:00'), tz)).toBeNull();
-  });
-});
-
-describe('nowOnBars', () => {
-  it('points at the running bar, the latest started when they overlap', () => {
-    expect(nowOnBars([study, lecture], at('14:10'), tz)).toEqual({ key: 'lecture', edge: 'on' });
-    expect(nowOnBars([study, item('call', at('12:00'), at('13:00'))], at('12:10'), tz)).toEqual({ key: 'call', edge: 'on' });
-  });
-
-  it('points above the next bar, or below the last one', () => {
-    expect(nowOnBars([study, lecture], at('08:20'), tz)).toEqual({ key: 'study', edge: 'above' });
-    expect(nowOnBars([study, lecture], at('13:00'), tz)).toEqual({ key: 'lecture', edge: 'above' });
-    expect(nowOnBars([study, lecture], at('21:40'), tz)).toEqual({ key: 'lecture', edge: 'below' });
-  });
-
-  it('points at nothing without a timed bar', () => {
-    expect(nowOnBars([], at('09:00'), tz)).toBeNull();
-    expect(nowOnBars([allDay], at('09:00'), tz)).toBeNull();
   });
 });

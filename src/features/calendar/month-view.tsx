@@ -4,7 +4,6 @@ import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
 import type { CalendarItem } from './build-items';
 import { ItemChip } from './item-chip';
 import { markShape, packMarks, type MarkShape } from './month-marks';
-import { nowAt, nowOnBars, useNow } from './now';
 
 const MAX_PER_DAY = 4;
 const STEP: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
@@ -18,16 +17,6 @@ const countLabel = (items: CalendarItem[]) => NOUNS.map(([shape, one, many]) => 
   const n = items.filter((i) => markShape(i) === shape).length;
   return n ? `, ${n} ${n === 1 ? one : many}` : '';
 }).join('');
-
-const ARROW = 'M2.5 7.6C5.5 6.4 9 7.8 14.5 7M10.2 2.8C11.6 4.8 13.2 6 15.4 7C13 8.2 11.4 9.6 10.6 11.4';
-function NowArrow({ edge }: { edge: string }) {
-  return (
-    <svg className={`now-arrow ${edge}`} viewBox="0 0 18 14">
-      <path d={ARROW} />
-      <path d={ARROW} />
-    </svg>
-  );
-}
 
 /**
  * Laptop: a grid of titled chips; the day number opens that day.
@@ -48,7 +37,6 @@ export function MonthView(props: {
 }) {
   const { from, to, month, today, selected, compact, byDate, tz, onOpen, onDay } = props;
   const dates = dateRange(from, to);
-  const now = useNow();
   // Phone: one Tab stop for the whole grid (the selected day, else today, else the 1st); arrow keys move the day.
   const stop = [selected, today, `${month}-01`].find((d) => d && dates.includes(d));
   const move = (e: KeyboardEvent<HTMLButtonElement>, date: string) => {
@@ -69,9 +57,6 @@ export function MonthView(props: {
         const cls = `month-cell${date.slice(0, 7) !== month ? ' other-month' : ''}${date === today ? ' today' : ''}${date === selected ? ' selected' : ''}`;
         if (compact) {
           const { rows, bars, more } = packMarks(items);
-          const running = (date === today && nowAt(byDate.get(date) ?? [], now, tz)?.running) || [];
-          const examRow = rows.findIndex((row) => row.some((i) => running.includes(i.key)));
-          const at = date === today && examRow === -1 ? nowOnBars(bars, now, tz) : null;
           const label = `${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ', today' : ''}${countLabel(items)}`;
           return (
             <button key={date} type="button" className={cls} aria-label={label} aria-pressed={date === selected} aria-current={date === today ? 'date' : undefined} data-date={date} tabIndex={date === stop ? 0 : -1} onKeyDown={(e) => move(e, date)} onClick={() => onDay(date)}>
@@ -80,11 +65,10 @@ export function MonthView(props: {
                 {/* Rows are positions, so a mark that moves to another row slides there instead of fading. */}
                 {rows.map((row, n) => (
                   <span key={n} className="mark-row">
-                    {n === examRow && <NowArrow edge="on" />}
                     {row.map((i) => <span key={i.key} className={`${markShape(i)}${i.isCompleted ? ' done' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
                   </span>
                 ))}
-                {bars.map((i) => <span key={i.key} className={`bar${i.isCompleted ? ' done' : ''}`} style={color(i)} data-item-id={i.itemId}>{at?.key === i.key && <NowArrow edge={at.edge} />}</span>)}
+                {bars.map((i) => <span key={i.key} className={`bar${i.isCompleted ? ' done' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
                 {more > 0 && <span className="more-marks">+{more}</span>}
               </span>
             </button>

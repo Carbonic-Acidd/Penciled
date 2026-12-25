@@ -13,13 +13,6 @@ export function nowAt(sortedToday: Timed[], now: Date, tz: string): NowAt | null
   return { running: [], gap: next === -1 ? sortedToday.length : next };
 }
 
-export function nowOnBars(bars: Timed[], now: Date, tz: string): { key: string; edge: 'on' | 'above' | 'below' } | null {
-  const at = nowAt(bars, now, tz);
-  if (!at) return null;
-  if (at.gap === null) return { key: at.running[at.running.length - 1], edge: 'on' };
-  return at.gap < bars.length ? { key: bars[at.gap].key, edge: 'above' } : { key: bars[bars.length - 1].key, edge: 'below' };
-}
-
 export function useNow(): Date {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {

@@ -14,7 +14,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 - **School is built in.** Semesters, classes, weekly meeting times, coursework, syllabi, office hours and Canvas are real things in the app, not colored blocks set up by hand. A new semester should be on the calendar after one review pass.
 - **A class moves as a whole.** When a class moves to a new time, the quizzes and exams that take its meetings' place and its done marks move with it. A weekday split out into its own row at a new time counts as the same meeting moved. An exam or quiz held outside class stays where it is.
 - **Done matters.** Everything can be marked done, and done items fade so what's left is what still needs attention.
-- **You can see where you are in the day.** The phone marks now in month, week and day, and the laptop in week and day but never in month. It never counts down to the next thing.
+- **You can see where you are in the day.** A yellow highlighter marks what's on now, or the gap between things, with no clock time beside it. It shows in week and day on phone and laptop, and in the list under the phone's month, never in a month calendar. It never counts down to the next thing.
 - **The calendar is the app.** It opens to the month, and everything else is one tap away.
 
 ## Principles
