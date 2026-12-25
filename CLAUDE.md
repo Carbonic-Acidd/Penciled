@@ -90,7 +90,7 @@ Write the body to `.pr-assets/<branch>/body.md`. Fill `.github/pull_request_temp
 - Impact: 2 to 4 short bullets on users, data or schema, performance, and risks or follow-ups.
 - Proof: always last. Remove any part that doesn't apply. Never claim a check you didn't run.
 
-Keep the whole body under 200 words, not counting image and video references. One line per bullet. No lists of examples, files or test counts, and no links to other PRs or issues. Apply unslop's prose rules to the body.
+Keep the whole body under 200 words, not counting image and video references. One line per bullet. No lists of examples, files or test counts, and no links to other PRs or issues, except `Fixes #N` on its own line after the summary when the PR fully fixes issue N, so merging closes it. If it fixes only part, leave the line out. Apply unslop's prose rules to the body.
 
 ### Proof
 
