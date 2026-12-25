@@ -60,7 +60,7 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     const meetings = [addDays(sunday, 1), addDays(sunday, 3), addDays(sunday, 4)];
     expect(await completions()).toEqual(meetings.map((d) => ({ occurrence_date: d, occurrence_time: '08:00:00' })));
     expect(result.items.map((i) => [i.action, i.type, i.id, i.date, i.times])).toEqual(meetings.map((d) => ['done', 'class', deq, d, ['08:00']]));
-    expect(result.summary).toBe('Marked 3 classes done');
+    expect(result.summary).toMatch(/^Done: ZYLO.9341 .*\d$/);
     expect(result.details).toEqual([expect.stringMatching(/^ZYLO.9341: /)]);
 
     const user = await signIn('dev@penciled.local');
@@ -75,7 +75,7 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     expect(result.items.map((i) => i.action)).toEqual(['done', 'add']);
     expect(await completions()).toEqual([{ occurrence_date: monday, occurrence_time: '08:00:00' }]);
     expect(await recitals()).toHaveLength(1);
-    expect(result.summary).toMatch(/^Marked done: ZYLO.9341 .* · Added Zylophone recital /);
+    expect(result.summary).toMatch(/^Done: ZYLO.9341 .* · Added Zylophone recital /);
 
     expect(await undoChanges(await signIn('dev@penciled.local'), result.undo)).toBeNull();
     expect(await completions()).toEqual([]);
@@ -126,8 +126,9 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     const sentence = Array.from({ length: 12 }, (_, n) => `add ${TITLE} ${n + 1} ${monday} at ${n + 1}pm`).join('; ').replace('12pm', '11am');
     const result = await quickAdd(service, DEV_USER_ID, sentence);
     expect(await recitals()).toHaveLength(12);
-    expect(result.summary).toBe('Added 12 events');
+    expect(result.summary).toMatch(/^Added Zylophone recital 1, Zylophone recital 2 .* \+10 more$/);
     expect(result.details).toHaveLength(3);
+    expect(result.skipped).toEqual([]);
     expect(result.details[2]).toBe('+10 more');
     expect(send).toHaveBeenCalledWith(DEV_USER_ID, { title: 'Added 12 events', body: result.details.join('\n'), url: `/?view=day&date=${result.date}&undo=${result.undoId}` });
     expect(await undoChanges(await signIn('dev@penciled.local'), result.undo)).toBeNull();
@@ -149,6 +150,7 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     const result = await quickAdd(service, DEV_USER_ID, `cancel diff eq ${weekday(monday)} and add ${TITLE} ${weekday(monday)} at 3pm`, { push: false });
     expect(result.items.map((i) => i.action)).toEqual(['add']);
     expect(result.details).toEqual([expect.stringMatching(/^Already done: ZYLO/)]);
+    expect(result.skipped).toEqual(result.details);
   });
 
   it('a write that fails takes back what the sentence already wrote', async () => {
@@ -187,7 +189,7 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     const result = await quickAdd(service, DEV_USER_ID, 'can sell all my diff eq clases nxt wk and add a zylophone recital monday 3pm for 90 min at snell library', { push: false });
     expect(result.items.map((i) => [i.action, i.date])).toEqual([['done', addDays(next, 1)], ['done', addDays(next, 3)], ['done', addDays(next, 4)], ['add', monday]]);
     expect(result.assumptions).toEqual(['Next week starts Sunday']);
-    expect(result.summary).toBe('Marked 3 classes done, added 1 event');
+    expect(result.summary).toMatch(/^Done: ZYLO.9341 .* · Added Zylophone recital.*(Mon|\w{3}\s\d+)( 3–4:30pm)?$/);
     const { data: recital } = await service.from('events').select('title, duration_minutes, location').eq('id', result.items[3].id).single();
     expect(recital).toEqual({ title: TITLE, duration_minutes: 90, location: 'Snell Library' });
   });
@@ -206,6 +208,7 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     const result = await quickAdd(service, DEV_USER_ID, 'cancel diff eq monday and order me a pizza', { push: false });
     expect(result.items.map((i) => [i.action, i.date])).toEqual([['done', monday]]);
     expect(result.details).toEqual(['Skipped “order me a pizza”']);
+    expect(result.skipped).toEqual(['Skipped “order me a pizza”']);
     expect(await completions()).toEqual([{ occurrence_date: monday, occurrence_time: '08:00:00' }]);
   });
 

@@ -110,11 +110,12 @@ export type QuickAddPlans = QuickAddPlan & { plans: QuickAddPlan[]; details: str
 
 export type CompletionRow = { class_id: string | null; event_id: string | null; occurrence_date: string; occurrence_time: string | null };
 
-export type QuickAddUndo =
+export type QuickAddUndo = (
   | { undo: 'delete'; table: 'events' | 'coursework'; id: string }
   | { undo: 'delete-completions'; ids: string[] }
   | { undo: 'restore-completions'; rows: CompletionRow[] }
-  | { undo: 'set'; table: 'events' | 'coursework'; id: string; values: EditFields & { is_completed?: boolean; completed_at?: string | null } };
+  | { undo: 'set'; table: 'events' | 'coursework'; id: string; values: EditFields & { is_completed?: boolean; completed_at?: string | null } }
+) & { date?: string };
 
 export type QuickAddResult = QuickAddItem & {
   items: QuickAddItem[];
@@ -123,6 +124,7 @@ export type QuickAddResult = QuickAddItem & {
   assumptions: string[];
   undoId?: string;
   savedAt?: string;
+  skipped?: string[];
 };
 
 export type QuickAddItem = {
@@ -230,11 +232,12 @@ const rowValuesSchema = z.object({
   is_completed: z.boolean().optional(),
   completed_at: z.string().nullable().optional(),
 });
+const undoDate = { date: z.string().optional() };
 const quickAddUndoSchema = z.discriminatedUnion('undo', [
-  z.object({ undo: z.literal('delete'), table: itemTableSchema, id: z.string() }),
-  z.object({ undo: z.literal('delete-completions'), ids: z.array(z.string()) }),
-  z.object({ undo: z.literal('restore-completions'), rows: z.array(completionRowSchema) }),
-  z.object({ undo: z.literal('set'), table: itemTableSchema, id: z.string(), values: rowValuesSchema }),
+  z.object({ undo: z.literal('delete'), table: itemTableSchema, id: z.string(), ...undoDate }),
+  z.object({ undo: z.literal('delete-completions'), ids: z.array(z.string()), ...undoDate }),
+  z.object({ undo: z.literal('restore-completions'), rows: z.array(completionRowSchema), ...undoDate }),
+  z.object({ undo: z.literal('set'), table: itemTableSchema, id: z.string(), values: rowValuesSchema, ...undoDate }),
 ]);
 const quickAddItemSchema = z.object({
   action: z.enum(['add', 'done', 'undone', 'move', 'update']),
@@ -256,4 +259,5 @@ export const quickAddResultSchema = quickAddItemSchema.extend({
   assumptions: z.array(z.string()),
   undoId: z.string().optional(),
   savedAt: z.string().optional(),
+  skipped: z.array(z.string()).optional(),
 }) satisfies z.ZodType<QuickAddResult>;

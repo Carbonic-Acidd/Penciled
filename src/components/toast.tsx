@@ -34,6 +34,8 @@ type Props = {
   onClose: () => void;
   /** An Undo button; Ctrl/⌘+Z presses it from anywhere. */
   undo?: () => void;
+  undoLabel?: string;
+  undoKey?: () => void;
   /** Any other action, such as View; pressing it closes the toast. */
   action?: { label: string; onClick: () => void };
   /** The action button's fill; the yellow accent when unset. */
@@ -48,15 +50,17 @@ type Props = {
  * it away. While it has the pointer or focus, or a sheet covers it, it waits full, then runs out from the start again.
  * Ctrl/⌘+Z presses the newest Undo, so it never has to be reached in time.
  */
-export function Toast({ children, onClose, undo, action, color, lane, ms = TOAST_MS }: Props) {
+export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, action, color, lane, ms = TOAST_MS }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const keyUndo = useRef(undoKey);
   const restart = useRef(() => {});
   const said = useRef('');
   const undone = useRef(false);
   useEffect(() => {
     close.current = onClose;
-  }, [onClose]);
+    keyUndo.current = undoKey;
+  }, [onClose, undoKey]);
 
   useEffect(() => {
     const key = lane ?? 'main';
@@ -69,7 +73,9 @@ export function Toast({ children, onClose, undo, action, color, lane, ms = TOAST
       // Only the newest Undo answers.
       if ([...host.querySelectorAll('.toast[data-undo]')].pop() !== ref.current) return;
       e.preventDefault();
-      ref.current?.querySelector<HTMLButtonElement>('.toast-action')?.click();
+      if (!keyUndo.current) return ref.current?.querySelector<HTMLButtonElement>('.toast-action')?.click();
+      undone.current = true;
+      keyUndo.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -152,7 +158,7 @@ export function Toast({ children, onClose, undo, action, color, lane, ms = TOAST
             if (!undo) close.current();
           }}
         >
-          {undo ? 'Undo' : action!.label}
+          {undo ? undoLabel : action!.label}
         </button>
       )}
     </div>,
