@@ -29,10 +29,12 @@ function zonedParts(instant: Date, tz: string) {
   return p as { year: number; month: number; day: number; hour: number; minute: number; second: number };
 }
 
+const utcMs = (y: number, m: number, d: number, hh: number, mm: number, ss: number) => new Date(new Date(0).setUTCFullYear(y, m - 1, d)).setUTCHours(hh, mm, ss);
+
 /** Offset of `tz` from UTC at `instant`, in ms (New York in winter: -5h). */
 export function tzOffset(instant: Date, tz: string): number {
   const p = zonedParts(instant, tz);
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  const asUtc = utcMs(p.year, p.month, p.day, p.hour, p.minute, p.second);
   return asUtc - Math.floor(instant.getTime() / 1000) * 1000;
 }
 
@@ -41,7 +43,7 @@ export const pad = (n: number) => String(n).padStart(2, '0');
 /** The local calendar date and wall time of an instant in `tz`. */
 export function utcToZoned(instant: Date, tz: string): { date: string; time: string; weekday: number } {
   const p = zonedParts(instant, tz);
-  const date = `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+  const date = `${String(p.year).padStart(4, '0')}-${pad(p.month)}-${pad(p.day)}`;
   return { date, time: `${pad(p.hour)}:${pad(p.minute)}`, weekday: weekdayOf(date) };
 }
 
@@ -53,7 +55,7 @@ export function utcToZoned(instant: Date, tz: string): { date: string; time: str
 export function zonedToUtc(date: string, time: string, tz: string): Date {
   const [y, m, d] = date.split('-').map(Number);
   const [hh, mm, ss = 0] = time.split(':').map(Number);
-  const guess = Date.UTC(y, m - 1, d, hh, mm, ss);
+  const guess = utcMs(y, m, d, hh, mm, ss);
   const before = tzOffset(new Date(guess - 86_400_000), tz);
   const after = tzOffset(new Date(guess + 86_400_000), tz);
   const first = new Date(guess - before);

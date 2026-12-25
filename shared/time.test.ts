@@ -24,6 +24,15 @@ describe('zonedToUtc / utcToZoned', () => {
     expect(zonedToUtc('2026-11-01', '01:30', NY).toISOString()).toBe('2026-11-01T05:30:00.000Z'); // 01:30 EDT
   });
 
+  it('keeps the first years of the calendar, which a half-typed year passes through', () => {
+    for (const date of ['0002-01-09', '0020-07-09', '0099-12-31', '0202-01-09']) {
+      const at = zonedToUtc(date, '23:59', NY);
+      expect(at.getUTCFullYear()).toBeLessThan(203);
+      expect(utcToZoned(at, NY)).toMatchObject({ date, time: '23:59' });
+    }
+    expect(zonedToUtc('0027-01-09', '12:00', 'UTC').toISOString()).toBe('0027-01-09T12:00:00.000Z');
+  });
+
   it('round-trips', () => {
     expect(utcToZoned(new Date('2026-03-09T18:00:00Z'), NY)).toEqual({ date: '2026-03-09', time: '14:00', weekday: 1 });
     expect(utcToZoned(new Date('2026-01-01T03:00:00Z'), NY).date).toBe('2025-12-31');
