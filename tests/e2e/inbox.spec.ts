@@ -51,6 +51,17 @@ test('Inbox editor: a typed date is kept as typed, and a cleared time stops the 
   expect((await added()).map((c) => Date.parse(c.due_at))).toEqual([zonedToUtc('2035-01-09', '17:15', NY).getTime()]);
 });
 
+test('Inbox editor: a blank title is asked for in plain words, and the toast names the new one', async ({ page }) => {
+  await openInbox(page, [TITLES[0]]);
+  await card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();
+  await editing(page).getByLabel('Title').fill('   ');
+  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+  await expect(message(page)).toHaveText('1 failed: Give it a title.');
+  await editing(page).getByLabel('Title').fill('E2E Inbox Renamed');
+  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+  await expect(page.locator('.toast')).toContainText('Approved: E2E Inbox Renamed');
+});
+
 test('a weekly overnight event marked done shows as done on the day after it starts', async ({ page }) => {
   const TITLE = 'E2E Night Duty';
   const done = page.locator('.hg-block.done, .agenda-item.done');

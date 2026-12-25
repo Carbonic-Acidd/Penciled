@@ -274,7 +274,7 @@ export function ReviewPage() {
       const failed = new Set(r.failed.map((f) => f.id));
       const step: Step = { approved: prev.approved + r.approved, rejected: prev.rejected + r.rejected, ids: [...prev.ids, ...ids.filter((id) => !failed.has(id))] };
       const one = step.ids.length === 1 && items?.find((i) => i.id === step.ids[0]);
-      if (one) Object.assign(step, { title: itemName(one), color: one.classes?.color });
+      if (one) Object.assign(step, { title: itemName(withEdits ? { ...one, payload: { ...(one.payload as P), ...editing[one.id] } as Item['payload'] } : one), color: one.classes?.color });
       if (r.failed.length) setMessage(`${r.failed.length} failed: ${r.failed[0].error}`);
       if (step.approved + step.rejected) setToast(step);
       setEditing((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id) || failed.has(id))));
