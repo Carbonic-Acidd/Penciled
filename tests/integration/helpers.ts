@@ -37,8 +37,6 @@ const copyEmail = (email: string) => `${copyPrefix}-${email}`;
 
 async function copySeededUser({ email, seedId, id }: (typeof seededUsers)[number]) {
   const service = createServiceClient();
-  const { error } = await service.auth.admin.createUser({ id, email: copyEmail(email), password_hash: PASSWORD123_HASH, email_confirm: true });
-  if (error) throw error;
   const [profile, semesters, classes, patterns, coursework, events, colors] = await Promise.all([
     service.from('profiles').select('*').eq('user_id', seedId).single().throwOnError(),
     service.from('semesters').select('*').eq('user_id', seedId).throwOnError(),
@@ -48,6 +46,8 @@ async function copySeededUser({ email, seedId, id }: (typeof seededUsers)[number
     service.from('events').select('*').eq('user_id', seedId).throwOnError(),
     service.from('saved_colors').select('*').eq('user_id', seedId).throwOnError(),
   ]);
+  const { error } = await service.auth.admin.createUser({ id, email: copyEmail(email), password_hash: PASSWORD123_HASH, email_confirm: true });
+  if (error) throw error;
   const own = <T extends { id: string }>(row: T) => ({ ...row, id: copyId(row.id), user_id: id });
   const ownInClass = <T extends { id: string; class_id: string }>(row: T) => ({ ...own(row), class_id: copyId(row.class_id) });
   await Promise.all([
