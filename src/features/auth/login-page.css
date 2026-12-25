@@ -10,7 +10,9 @@
 .login-lockup .logo-mark { flex: none; }
 .logo-draw { stroke-dasharray: 100; animation: logo-draw var(--dur-slow) var(--ease-draw) 40ms both; }
 @keyframes logo-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-@media (prefers-reduced-motion: reduce) { .logo-draw { stroke-dasharray: none; animation: none; } }
+.logo-mark svg { visibility: hidden; animation: logo-cover calc(40ms + var(--dur-slow)); }
+@keyframes logo-cover { from, to { visibility: visible; } }
+@media (prefers-reduced-motion: reduce), (forced-colors: active), print { .logo-mark svg { display: none; } }
 .login-lockup .display { font-size: 3.25rem; line-height: 1; letter-spacing: -0.035em; color: var(--ink); padding-bottom: 6px; }
 .login .tagline { margin: 0 0 24px; text-align: center; color: var(--ink-soft); font-size: var(--text-md); text-wrap: balance; }
 .login-sheet {

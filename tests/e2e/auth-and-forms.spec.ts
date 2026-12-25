@@ -56,6 +56,26 @@ test.beforeEach(async () => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
 });
 
+for (const theme of ['light', 'dark'])
+  test(`login fetches only the ${theme} logo, and the other one when the theme changes`, async ({ page }) => {
+    const [first, second] = theme === 'light' ? ['logo.webp', 'logo-dark.webp'] : ['logo-dark.webp', 'logo.webp'];
+    const fetched: string[] = [];
+    page.on('request', (r) => {
+      const file = new URL(r.url()).pathname.split('/').pop()!;
+      if (r.resourceType() === 'image' && file.startsWith('logo')) fetched.push(file);
+    });
+    await page.addInitScript((t) => localStorage.setItem('penciled-theme', t), theme);
+    await page.goto('/');
+    await expect(page.locator('.login .logo-mark')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(fetched).toEqual([first]);
+    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', new RegExp(`/${first}"`));
+
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme === 'light' ? 'dark' : 'light');
+    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', new RegExp(`/${second}"`));
+    await expect.poll(() => fetched).toEqual([first, second]);
+  });
+
 test('login: a wrong password is refused, a new account signs up, sign out returns to login', async ({ page }, info) => {
   const email = `e2e-${info.project.name}-${Date.now()}@penciled.local`;
   try {

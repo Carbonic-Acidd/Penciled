@@ -81,10 +81,8 @@
   color-scheme: light;
 }
 
-/* The logo is two images (src/components/logo-mark.tsx); the theme shows one. */
-.logo-mark { display: flex; }
-.logo-dark, :root[data-theme='dark'] .logo-light { display: none; }
-:root[data-theme='dark'] .logo-dark { display: inline; }
+.logo-mark { display: flex; background: url('../components/logo.webp') 0 0 / 100% 100%; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+:root[data-theme='dark'] .logo-mark { background-image: url('../components/logo-dark.webp'); }
 
 /* Dark: graphite paper, cream ink, the same pencil. Chosen in Settings (saved to the account); use-profile.ts sets data-theme. */
 :root[data-theme='dark'] {

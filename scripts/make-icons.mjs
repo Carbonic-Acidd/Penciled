@@ -1,5 +1,5 @@
 // Cuts the pencil-p and its squiggle out of design/Polished Penciled Logo on Cream.png and writes the in-app logo
-// (src/components/logo.png, logo-dark.png) and the favicon, Apple touch icon and PWA icons in public/.
+// (src/components/logo.webp, logo-dark.webp) and the favicon, Apple touch icon and PWA icons in public/.
 // Run with `npm run icons` (uses Playwright's Chromium; install it once with `npm run e2e:install`).
 /* global console, document, Image, ImageData -- the page.evaluate part runs in Chromium */
 import assert from 'node:assert/strict';
@@ -136,19 +136,51 @@ const out = await page.evaluate(
       if (background) { g.fillStyle = background; g.fillRect(0, 0, W, H); }
       g.imageSmoothingQuality = 'high';
       g.drawImage(cur, Math.round((W - sw) / 2), Math.round((H - sh) / 2), sw, sh);
-      return c.toDataURL('image/png').split(',')[1];
+      return c;
+    }
+    const base64 = (c, type, quality) => c.toDataURL(type, quality).split(',')[1];
+
+    function fewerColors(c) {
+      const alphaStep = 15, tolerance = 7;
+      const g = c.getContext('2d');
+      const image = g.getImageData(0, 0, c.width, c.height);
+      const { data } = image;
+      const colors = new Map();
+      const pixels = [];
+      for (let i = 0; i < data.length; i += 4) {
+        const a = Math.round(data[i + 3] / alphaStep) * alphaStep;
+        const rgba = [...data.subarray(i, i + 3)].map((v) => Math.round(v * a / 255)).concat(a);
+        const key = rgba.join();
+        const color = colors.get(key) ?? { rgba, count: 0 };
+        color.count++;
+        colors.set(key, color);
+        pixels.push(color);
+      }
+      const palette = [];
+      for (const { rgba } of [...colors.values()].sort((a, b) => b.count - a.count))
+        if (!palette.some((kept) => kept.every((v, k) => Math.abs(v - rgba[k]) <= tolerance))) palette.push(rgba);
+      const distance = (a, b) => a.reduce((sum, v, k) => sum + (v - b[k]) ** 2, 0);
+      for (const color of colors.values())
+        color.kept = palette.reduce((best, kept) => (distance(kept, color.rgba) < distance(best, color.rgba) ? kept : best));
+      pixels.forEach(({ kept: [r, green, b, a] }, p) => data.set(a ? [r, green, b].map((v) => v * 255 / a).concat(a) : [0, 0, 0, 0], p * 4));
+      g.putImageData(image, 0, 0);
+      return { palette: palette.length, webp: base64(c, 'image/webp', 1) };
     }
     // The mark at `scale` of a size×size square; iOS shows transparency as black, so Home Screen icons get paper.
     const icon = (size, scale, background) => {
       const fit = Math.min(size * scale / w, size * scale / h);
-      return scaled(light, Math.round(w * fit), Math.round(h * fit), background, size);
+      return base64(scaled(light, Math.round(w * fit), Math.round(h * fit), background, size), 'image/png');
     };
-    const inApp = 240; // tall enough for the 72px login logo on a 3x screen
-    const appW = Math.round(w * inApp / h);
+    const loginHeight = 80, densest = 3;
+    const inApp = loginHeight * densest;
+    const appW = Math.round(loginHeight * w / h) * densest;
+    const lightLogo = fewerColors(scaled(light, appW, inApp));
+    const darkLogo = fewerColors(scaled(dark, appW, inApp));
     return {
       ratio: w / h,
-      'src/components/logo.png': scaled(light, appW, inApp),
-      'src/components/logo-dark.png': scaled(dark, appW, inApp),
+      logoColors: Math.max(lightLogo.palette, darkLogo.palette),
+      'src/components/logo.webp': lightLogo.webp,
+      'src/components/logo-dark.webp': darkLogo.webp,
       favicon16: icon(16, 1),
       favicon32: icon(32, 1),
       favicon48: icon(48, 1),
@@ -181,10 +213,11 @@ function ico(images) {
   return Buffer.concat([head, ...images.map((image) => image.data)]);
 }
 
-const png = (b64) => Buffer.from(b64, 'base64');
-const favicon = ico([16, 32, 48].map((size) => ({ size, data: png(out[`favicon${size}`]) })));
+assert.ok(out.logoColors <= 256, `${out.logoColors} logo colours: WebP only packs 256 or fewer into a palette`);
+const bytes = (b64) => Buffer.from(b64, 'base64');
+const favicon = ico([16, 32, 48].map((size) => ({ size, data: bytes(out[`favicon${size}`]) })));
 // Every directory entry must point at a PNG signature.
 for (let i = 0; i < favicon.readUInt16LE(4); i++) assert.equal(favicon.readUInt32BE(favicon.readUInt32LE(6 + 16 * i + 12)), 0x89504e47);
 write('public/favicon.ico', favicon);
-for (const [path, data] of Object.entries(out)) if (path.includes('/')) write(path, png(data));
+for (const [path, data] of Object.entries(out)) if (path.includes('/')) write(path, bytes(data));
 console.log(`logo width/height: ${out.ratio.toFixed(4)} (LOGO_RATIO in src/components/logo-mark.tsx)`);
