@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+PS4='+$EPOCHREALTIME '; set -x
 cd "$(dirname "$0")/.."
 
-snapshot="$HOME/supabase.tar.zst"
+snapshot="$HOME/supabase-snapshot"
 restoring="${RUNNER_TEMP:?}/supabase-restore"
 docker_root=/var/lib/docker
 
@@ -23,14 +24,15 @@ all_healthy() {
 
 restore() {
   docker_in_memory
-  if [ -f "$snapshot" ]; then
-    sudo tar --xattrs --xattrs-include='*' --numeric-owner -C "$docker_root" -I zstd -xf "$snapshot"
+  if [ -d "$snapshot" ]; then
+    printf '%s\0' "$snapshot"/*.tar.zst |
+      xargs -0 -n1 -P4 sudo tar --xattrs --xattrs-include='*' --numeric-owner -C "$docker_root" -I zstd -xf
   fi
   sudo systemctl start docker
 }
 
 running_snapshot() {
-  [ -f "$snapshot" ] && [ "$(cat "$restoring.exit")" = 0 ] || return 1
+  [ -d "$snapshot" ] && [ "$(cat "$restoring.exit")" = 0 ] || return 1
   for _ in $(seq 300); do
     if all_healthy; then
       docker exec -i supabase_db_penciled psql -q -v ON_ERROR_STOP=1 -U postgres postgres < supabase/seed.sql
@@ -42,7 +44,7 @@ running_snapshot() {
 }
 
 start_fresh() {
-  if [ -f "$snapshot" ]; then
+  if [ -d "$snapshot" ]; then
     docker_in_memory
     sudo systemctl start docker
   fi
@@ -81,6 +83,11 @@ case "$1" in
     sudo systemctl start docker
     start_fresh
     sudo systemctl stop docker.socket docker
-    sudo tar --xattrs --xattrs-include='*' --numeric-owner -C "$docker_root" -I 'zstd -T0 -9' -cf "$snapshot" .
+    mkdir -p "$snapshot"
+    pack() { sudo tar --xattrs --xattrs-include='*' --numeric-owner -C "$docker_root" -I 'zstd -T0 -9' -cf "$snapshot/$1.tar.zst" "${@:2}"; }
+    pack state --exclude='./overlay2/*' .
+    sudo sh -c "cd $docker_root && du -s overlay2/*" | sort -rn |
+      awk -v dir="$RUNNER_TEMP" '{ print "./" $2 > (dir "/layers" NR % 3) }'
+    for part in 0 1 2; do pack "layers$part" -T "$RUNNER_TEMP/layers$part"; done
     ;;
 esac

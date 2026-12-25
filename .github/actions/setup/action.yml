@@ -19,7 +19,7 @@ runs:
     - id: database
       uses: actions/cache/restore@v6
       with:
-        path: ~/supabase.tar.zst
+        path: ~/supabase-snapshot
         key: ${{ steps.keys.outputs.database }}
 
     - shell: bash
