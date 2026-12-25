@@ -16,3 +16,18 @@ Build output (client): `index-*.js` 751.76 kB (gzip 219.55 kB), `keyboard-words-
 ## Already failing
 
 Nothing on main fails. The first `vitest run` on a fresh worktree failed every file with "Vitest failed to find the runner" / "Cannot read properties of undefined (reading 'config')" before any test ran. A single file and a full rerun both passed with no change, so it was a cold-start environment flake, not a code failure, and there was nothing to fix.
+
+# Phase 4 rerun (branch 1fb54ea, 2026-12-24)
+
+Same machine. The suites ran side by side on three separate local Supabase stacks, so these times can't be compared with the baseline's. Phase 5 times both sides alone.
+
+| Check | main 0869d87 | branch 1fb54ea |
+|---|---|---|
+| db reset, typecheck, lint, build | pass | pass |
+| unit + integration | 65 files, 1158 passed | 76 files, 1343 passed (64 / 1170 unit, 12 / 173 integration) |
+| e2e | 67 passed, 2 skipped | 85 passed, 5 skipped, 0 failed (phone 40, laptop 42, offline 3) |
+| `index-*.js` | 751.76 kB (gzip 219.55) | 754.90 kB (gzip 220.85) |
+| `keyboard-words-*.js` | 45.16 kB | 45.17 kB |
+| `index-*.css` | 100.03 kB (gzip 20.75) | 99.97 kB (gzip 20.74) |
+
+No regression. The five skips are phone-only or laptop-only tests on the other size. No flake this run.
