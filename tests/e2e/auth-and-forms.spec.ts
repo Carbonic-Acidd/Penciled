@@ -34,6 +34,12 @@ async function loseFirstAnswer(page: Page, table: string) {
   });
 }
 
+async function openSemesterForm(page: Page) {
+  await page.goto('/classes');
+  await page.getByRole('button', { name: /options$/ }).click();
+  await page.getByRole('button', { name: /Add semester/ }).click();
+}
+
 test.beforeEach(async () => {
   // No auto Canvas sync on open.
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
@@ -385,6 +391,25 @@ test('class form: two tabs saving one class keep its meetings once, and newly ap
     await other.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(other.getByRole('heading', { level: 1, name: `${TAG} tabs` })).toBeVisible();
     expect(await stored()).toEqual(['meeting 1 08:30', `office_hours ${left === 'Tuesday' ? 2 : 3} 09:00`, 'office_hours 4 09:00']);
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('classes: a double click on "Add semester" adds one', async ({ page }) => {
+  await cleanTagged();
+  try {
+    await signIn(page);
+    const release = await hold(page, 'semesters', 'POST');
+    await openSemesterForm(page);
+    await page.getByRole('textbox', { name: 'Name' }).fill(`${TAG} twice`);
+    await page.getByLabel('Starts').fill('2028-01-03');
+    await page.getByLabel('Ends').fill('2028-04-28');
+    await page.getByRole('button', { name: 'Add semester', exact: true }).dblclick();
+    release();
+    await expect(page.getByRole('link', { name: `${TAG} twice` }).first()).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await tagged('semesters', 'twice')).toBe(1);
   } finally {
     await cleanTagged();
   }
