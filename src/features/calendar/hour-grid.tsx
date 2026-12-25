@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
-import { formatDate, formatDateTime, formatTime, hhmm } from '../../lib/format';
+import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
 
@@ -10,6 +10,25 @@ const MIN_BLOCK = 45; // minutes of height the shortest block (and every due ite
 const SNAP = 15;
 
 export const dropMinute = (top: number, dy: number) => Math.min(Math.max(top + Math.round((dy / HOUR) * 60 / SNAP) * SNAP, 0), DAY - 1);
+
+const PENCIL_AFTER = 8;
+const clamp = (n: number, min: number, max: number) => Math.min(Math.max(n, min), max);
+
+export function pencilRange(fromY: number, toY: number): { start: number; end: number } | null {
+  if (Math.abs(toY - fromY) < PENCIL_AFTER) return null;
+  const snap = (y: number) => clamp(Math.round((y / HOUR) * 60 / SNAP) * SNAP, 0, DAY);
+  const from = snap(fromY);
+  const to = snap(toY) === from ? from + SNAP * Math.sign(toY - fromY) : snap(toY);
+  return { start: clamp(Math.min(from, to), 0, DAY - SNAP), end: clamp(Math.max(from, to), SNAP, DAY) };
+}
+
+export function rangeLabel(start: number, end: number): string {
+  const [from, to] = [start, end % DAY].map((min) => formatWallTime(hhmm(min)));
+  return `${end < DAY && from.slice(-2) === to.slice(-2) ? from.slice(0, -2) : from}–${to}`;
+}
+
+let kept: { days: string; scrollTop: number } | null = null;
+const keepScroll = (at: typeof kept) => void (kept = at);
 
 const minutesOf = (d: Date, tz: string) => {
   const [h, m] = utcToZoned(d, tz).time.split(':').map(Number);
@@ -72,6 +91,7 @@ function spanBars(items: CalendarItem[], days: string[], tz: string) {
 }
 
 type Drag = { item: CalendarItem; x: number; y: number; top: number; col: number; moved: boolean; toCol: number; toMin: number };
+type Pencil = { date: string; fromY: number; toY: number };
 
 /**
  * Laptop week/day hour grid over the whole day, opened at the morning (or now). Every item is a block: name, then time.
@@ -84,15 +104,17 @@ export function HourGrid(props: {
   tz: string;
   onOpen: (i: CalendarItem) => void;
   onMove: (i: CalendarItem, start: Date) => void;
+  onPencil: (date: string, start: string, end: string) => void;
   onDay?: (date: string) => void;
 }) {
-  const { days, today, byDate, tz, onOpen, onMove, onDay } = props;
+  const { days, today, byDate, tz, onOpen, onMove, onPencil, onDay } = props;
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     const t = setInterval(tick, 60_000);
     return () => clearInterval(t);
   }, []);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [pencil, setPencil] = useState<Pencil | null>(null);
   const suppressClick = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const cols = useRef<HTMLDivElement>(null);
@@ -107,21 +129,24 @@ export function HourGrid(props: {
   const firstStart = Math.min(8 * 60, ...timed.flatMap((list, c) => list.filter((i) => i.date === days[c]).map((i) => minutesOf(i.startsAt, tz))));
   useLayoutEffect(() => {
     const target = days.includes(today) ? nowMin : firstStart;
-    if (scroller.current) scroller.current.scrollTop = Math.max(0, y(target) - HOUR);
+    if (scroller.current) scroller.current.scrollTop = kept?.days === days.join() ? kept.scrollTop : Math.max(0, y(target) - HOUR);
+    const forget = setTimeout(() => keepScroll(null));
+    return () => clearTimeout(forget);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the period changes
   }, [days[0], days.length]);
 
   useEffect(() => {
-    if (!drag) return;
+    if (!drag && !pencil) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
-      suppressClick.current = true;
+      if (drag) suppressClick.current = true;
       setDrag(null);
+      setPencil(null);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [drag]);
+  }, [drag, pencil]);
 
   function down(e: PointerEvent, p: Placed, col: number) {
     suppressClick.current = false;
@@ -130,7 +155,14 @@ export function HourGrid(props: {
     const top = minutesOf(p.item.startsAt, tz); // a block pinned to the bottom still moves from its real time
     setDrag({ item: p.item, x: e.clientX, y: e.clientY, top, col, moved: false, toCol: col, toMin: top });
   }
+  const gridY = (e: PointerEvent) => e.clientY - cols.current!.getBoundingClientRect().top;
+  function startPencil(e: PointerEvent, date: string) {
+    if (e.target !== e.currentTarget || e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setPencil({ date, fromY: gridY(e), toY: gridY(e) });
+  }
   function move(e: PointerEvent) {
+    if (pencil) setPencil(e.buttons ? { ...pencil, toY: gridY(e) } : null);
     if (!drag) return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
@@ -139,7 +171,14 @@ export function HourGrid(props: {
     const toCol = Math.min(days.length - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * days.length)));
     setDrag({ ...drag, moved: true, toCol, toMin: dropMinute(drag.top, dy) });
   }
-  function up() {
+  function up(e: PointerEvent) {
+    if (pencil) {
+      setPencil(null);
+      const range = days.includes(pencil.date) && pencilRange(pencil.fromY, gridY(e));
+      if (!range) return;
+      keepScroll({ days: days.join(), scrollTop: scroller.current!.scrollTop });
+      onPencil(pencil.date, hhmm(range.start), hhmm(range.end % DAY));
+    }
     if (!drag) return;
     setDrag(null);
     if (!drag.moved) return;
@@ -156,6 +195,7 @@ export function HourGrid(props: {
   // An exam cut off at midnight shows only its start; the end would read "12am".
   const time = (i: CalendarItem) => (i.isMarker ? `Due ${formatTime(i.startsAt, tz)}` : i.coursework && utcToZoned(i.endsAt!, tz).time === '00:00' ? formatTime(i.startsAt, tz) : `${formatTime(i.startsAt, tz)}–${formatTime(i.endsAt!, tz)}`);
   const dragging = drag?.moved ? drag : null;
+  const pencilled = pencil && pencilRange(pencil.fromY, pencil.toY);
   return (
     <div className="hg" ref={scroller} style={{ '--days': days.length, '--hour': `${HOUR}px` } as CSSProperties}>
       <div className="hg-head">
@@ -199,9 +239,9 @@ export function HourGrid(props: {
             <span key={h} style={{ top: y(h * 60) }}>{hourLabel(h)}</span>
           ))}
         </div>
-        <div className="hg-cols" ref={cols} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}>
+        <div className="hg-cols" ref={cols} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (setDrag(null), setPencil(null))}>
           {days.map((date, c) => (
-            <div key={date} className={`hg-col${date === today ? ' is-today' : ''}`}>
+            <div key={date} className={`hg-col${date === today ? ' is-today' : ''}`} onPointerDown={(e) => startPencil(e, date)}>
               {layout(timed[c], date, tz).map((p) => {
                 const { item } = p;
                 const drags = canDrag(item) && !p.before;
@@ -231,6 +271,11 @@ export function HourGrid(props: {
                 <div className="hg-block hg-ghost" style={{ '--c': dragging.item.color, top: y(dragging.toMin), height: y(dragging.item.isMarker ? MIN_BLOCK : (dragging.item.endsAt!.getTime() - dragging.item.startsAt.getTime()) / 60_000) - 2 } as CSSProperties}>
                   <span className="hg-title">{dragging.item.title}</span>
                   <span className="hg-time">{formatTime(zonedToUtc(days[c], hhmm(dragging.toMin), tz), tz)}</span>
+                </div>
+              )}
+              {pencilled && pencil.date === date && (
+                <div className={`hg-block hg-ghost hg-pencil${pencilled.end - pencilled.start < 60 ? ' short' : ''}${pencilled.end - pencilled.start === SNAP ? ' tiny' : ''}`} style={{ top: y(pencilled.start), height: y(pencilled.end - pencilled.start) - 2 }} aria-hidden="true">
+                  <span className="hg-time">{rangeLabel(pencilled.start, pencilled.end)}</span>
                 </div>
               )}
               {date === today && <div className="hg-now" style={{ top: y(nowMin) }} />}
