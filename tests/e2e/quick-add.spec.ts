@@ -47,10 +47,17 @@ async function cleanUp() {
   for (const id of [DEV_USER_ID, OTHER_USER_ID]) await service.from('events').delete().eq('user_id', id).ilike('title', `${TITLE}%`);
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).like('external_key', `${REVIEW_KEY}%`);
-  await service.from('profiles').update({ scratch_pad: '', last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
+  await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
 }
-test.beforeEach(cleanUp);
-test.afterEach(cleanUp);
+let noteBefore: string | null | undefined;
+test.beforeEach(async () => {
+  await cleanUp();
+  noteBefore = await note();
+});
+test.afterEach(async () => {
+  await cleanUp();
+  await service.from('profiles').update({ scratch_pad: noteBefore ?? '' }).eq('user_id', DEV_USER_ID);
+});
 
 test('a quick add still on its way at sign-out never reaches the next user', async ({ page, context }) => {
   await signIn(page);
@@ -219,4 +226,36 @@ test('Undo on a waiting quick add takes it back while it is being sent', async (
   await expect(mainToast(page)).toHaveCount(0);
   await expect(item(page, `${TITLE} midway`)).toHaveCount(0);
   expect(await events('midway')).toEqual([]);
+});
+
+test('scratch pad: a save that fails after it closed says so and keeps the text', async ({ page }) => {
+  await signIn(page);
+  const pad = page.getByRole('textbox', { name: 'Scratch pad' });
+  const dialog = page.getByRole('dialog');
+  await page.route('**/rest/v1/profiles*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fallback()));
+  await openPad(page);
+  await pad.fill(`${NOTE} phone number`);
+  await pad.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(mainToast(page)).toContainText('Your note couldn’t be saved');
+  await page.unroute('**/rest/v1/profiles*');
+  await openPad(page);
+  await expect(pad).toHaveValue(`${NOTE} phone number`);
+  await expect(dialog.getByRole('status')).toContainText('Not saved');
+  await pad.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(note).toBe(`${NOTE} phone number`);
+  await expect(mainToast(page)).toHaveCount(0);
+});
+
+test('scratch pad: going Back right after typing keeps the text', async ({ page }) => {
+  test.skip(!phone(page), 'the laptop’s pad stays on every page');
+  await signIn(page);
+  await page.getByRole('link', { name: 'Classes' }).filter({ visible: true }).click();
+  await page.getByRole('link', { name: 'Calendar' }).filter({ visible: true }).click();
+  await openPad(page);
+  await page.getByRole('textbox', { name: 'Scratch pad' }).fill(`${NOTE} back`);
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL(/\/classes/);
+  await expect.poll(note).toBe(`${NOTE} back`);
 });

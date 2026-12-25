@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { saveNote } from './save-note';
+import { saveNote, unsavedNote } from './save-note';
 
 const db = vi.hoisted(() => ({
   profile: { user_id: 'user-a', scratch_pad: '' } as { user_id: string; scratch_pad: string },
@@ -71,4 +71,27 @@ it('a failed save still lets the next one go', async () => {
   await expect(saveNote('a', 'user-a')).rejects.toThrow('offline');
   await saveNote('ab', 'user-a');
   expect(db.writes).toEqual(['user-a: ab']);
+});
+
+it('keeps the text of a failed save for the user who typed it, until a newer save lands', async () => {
+  holdNextWrite();
+  const first = saveNote('Buy', 'user-a');
+  const second = saveNote('Buy milk', 'user-a');
+  await tick();
+  db.fail = true;
+  release();
+  await expect(first).rejects.toThrow('offline');
+  expect(unsavedNote('user-a')).toBeUndefined();
+  await second;
+  expect(unsavedNote('user-a')).toBeUndefined();
+  db.fail = true;
+  await expect(saveNote('Buy eggs', 'user-a')).rejects.toThrow('offline');
+  expect(unsavedNote('user-a')).toBe('Buy eggs');
+  expect(unsavedNote('user-b')).toBeUndefined();
+  db.profile = { user_id: 'user-b', scratch_pad: '' };
+  await saveNote('B’s own', 'user-b');
+  expect(unsavedNote('user-a')).toBe('Buy eggs');
+  db.profile = { user_id: 'user-a', scratch_pad: '' };
+  await saveNote('Buy eggs', 'user-a');
+  expect(unsavedNote('user-a')).toBeUndefined();
 });
