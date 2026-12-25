@@ -1,0 +1,26 @@
+/* Due soon: the to-do list on paper (phone home + laptop sidebar). Overdue says so in words, not just red. */
+.due { margin: 24px 0 4px; }
+.due-title { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 8px; font-size: var(--text-lg); font-weight: 800; }
+.due-overdue { font-size: var(--text-sm); font-weight: 700; color: var(--danger); }
+.due-list { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-card); overflow: hidden; }
+.due-empty { margin: 0 2px; color: var(--ink-soft); font-size: var(--text-md); }
+.due-side .due-empty { margin: 0 10px; font-size: var(--text-sm); }
+/* Each row carries its class color as an edge; tap opens the item (Mark done lives in its sheet). */
+.due-list li { display: flex; align-items: stretch; min-height: 54px; box-shadow: inset 4px 0 0 var(--c); }
+.due-list li + li { border-top: 1px solid var(--rule); }
+.due-open { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; padding: 15px 14px 13px 18px; border: none; background: none; text-align: left; font: inherit; color: var(--ink); }
+@media (hover: hover) { .due-open:hover { background: color-mix(in srgb, var(--sheet-2) 60%, transparent); } }
+.due-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-when { flex: none; font-size: var(--text-sm); color: var(--ink-soft); }
+.due-when.late { color: var(--danger); font-weight: 700; }
+.due-side { margin: 22px 0 0; min-height: 0; overflow: auto; }
+.due-side .due-title { font-size: var(--text-md); margin: 0 10px 6px; }
+.due-side .due-list { background: none; border: none; border-radius: 0; }
+.due-side .due-list li { min-height: 0; }
+.due-side .due-list li + li { border-top: 1px solid var(--rule); }
+.due-side .due-list li { box-shadow: inset 3px 0 0 var(--c); }
+.due-side .due-open { flex-direction: column; gap: 0; padding: 7px 8px 7px 13px; }
+.due-side .due-name { font-size: var(--text-sm); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.due-side .due-when { font-size: var(--text-xs); }
+.hidden-note { display: flex; align-items: center; gap: 8px; margin: -2px 2px 10px; color: var(--ink-soft); font-size: var(--text-sm); }
+.hidden-note .text-button { min-height: 44px; padding: 0; font-size: var(--text-sm); }

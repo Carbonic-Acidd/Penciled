@@ -1,0 +1,36 @@
+/* One calm screen: the logo large, one line, the form on a sheet of good paper. Fits 390x844 without scrolling. */
+.login-wrap {
+  min-height: 100dvh; display: grid; place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+.login { width: 100%; max-width: 380px; margin-bottom: 4dvh; } /* sits a touch above center, where the eye expects it */
+/* Lockup as in the logo: pencil-p with its graphite squiggle, lowercase rounded wordmark. */
+.login-brand { position: relative; width: fit-content; margin: 0 auto 22px; padding-bottom: 6px; animation: pop var(--dur) var(--ease) both; }
+.login-lockup { display: flex; align-items: center; gap: 10px; margin: 0; }
+.login-lockup .logo-mark { flex: none; }
+.logo-draw { stroke-dasharray: 100; animation: logo-draw var(--dur-slow) var(--ease-draw) 40ms both; }
+@keyframes logo-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .logo-draw { stroke-dasharray: none; animation: none; } }
+.login-lockup .display { font-size: 3.25rem; line-height: 1; letter-spacing: -0.035em; color: var(--ink); padding-bottom: 6px; }
+.login .tagline { margin: 0 0 24px; text-align: center; color: var(--ink-soft); font-size: var(--text-md); text-wrap: balance; }
+.login-sheet {
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-sheet);
+  padding: 22px 20px 20px; box-shadow: var(--shadow);
+}
+.login-sheet label { display: block; margin-bottom: 16px; font-size: var(--text-sm); font-weight: 600; color: var(--ink-soft); }
+.login-sheet label input { margin-top: 6px; min-height: 48px; background: var(--paper); }
+.login-message { margin: -4px 0 14px; font-size: var(--text-md); }
+.login-sheet .btn { width: 100%; margin-top: 6px; min-height: 52px; font-size: var(--text-base); }
+.login .switch { margin: 14px 0 0; text-align: center; font-size: var(--text-md); }
+.login .switch .text-button { min-height: 44px; padding: 0 6px; border-radius: var(--r-chip); }
+/* Switching Sign in ↔ Create account: the words that change roll (the old slide up and fade, the new rise in from below)
+   instead of snapping, so the button reads as the same button with a new job. Nothing moves the layout: the old copy sits
+   in the same grid cell and the width follows the new words. Reduced motion: the base rule shortens it to an instant swap. */
+.roll { display: inline-grid; }
+.roll > * { grid-area: 1 / 1; }
+.roll.rolling { clip-path: inset(-0.2em -100vmax); } /* clipped above and below only: longer old words still show whole */
+.roll-in { animation: roll-in var(--dur-slow) var(--ease) both; }
+.roll:not(.rolling) > .roll-in { animation: none; } /* first paint: no roll */
+.roll-out { animation: roll-out var(--dur) var(--ease) forwards; justify-self: center; white-space: nowrap; pointer-events: none; }
+@keyframes roll-in { from { transform: translateY(70%); opacity: 0; } }
+@keyframes roll-out { to { transform: translateY(-70%); opacity: 0; } }

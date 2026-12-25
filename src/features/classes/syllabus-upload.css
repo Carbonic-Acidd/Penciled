@@ -1,0 +1,32 @@
+.list .done .row-title { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+/* New class: one dashed drop target on paper; the syllabus fills the form below it. */
+.form label.syllabus-drop { display: flex; align-items: center; gap: 14px; padding: 16px 18px; background: var(--sheet); border: 1.5px dashed var(--graphite); border-radius: var(--r-card); cursor: pointer; font-weight: 400; }
+.syllabus-drop strong { display: block; color: var(--ink); font-size: var(--text-base); }
+.syllabus-drop-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--ink); }
+.syllabus-drop:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.syllabus-drop[aria-busy='true'] { cursor: progress; }
+@media (hover: hover) { .syllabus-drop:hover { border-style: solid; border-color: var(--ink); } }
+.syllabus-drop-status { margin: -8px 0 18px; }
+/* Reading a syllabus: a small page whose lines get highlighted in turn while a scan line runs down it. */
+.reading-page {
+  position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; width: 40px; height: 52px; padding: 8px 6px;
+  box-sizing: border-box; overflow: hidden; border-radius: 3px; background: #fff; border: 1px solid var(--rule);
+  box-shadow: 0 4px 10px rgb(52 52 52 / 0.14); transform: rotate(-3deg);
+}
+.reading-page i { position: relative; display: block; height: 3px; border-radius: 2px; background: #d6d0c0; }
+.reading-page i:first-child { width: 60%; background: var(--charcoal); }
+.reading-page i:nth-child(3) { width: 80%; }
+.reading-page i:nth-child(5) { width: 70%; }
+.reading-page i:not(:first-child)::after {
+  content: ''; position: absolute; inset: -2px -1px; border-radius: 2px; background: rgb(252 208 86 / 0.8);
+  transform-origin: left center; transform: scaleX(0); animation: read-mark 2.8s var(--ease-draw) infinite;
+}
+.reading-page i:nth-child(3)::after { animation-delay: 0.4s; }
+.reading-page i:nth-child(4)::after { animation-delay: 0.8s; background: rgb(240 154 146 / 0.7); }
+.reading-page i:nth-child(5)::after { animation-delay: 1.2s; }
+@keyframes read-mark { 0% { transform: scaleX(0); } 15%, 85% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+.reading-page::after { content: ''; position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: rgb(52 52 52 / 0.3); animation: read-scan 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
+@keyframes read-scan { to { transform: translateY(38px); } }
+.syllabus-drop .reading-page { margin: 0 2px; }
+.syllabus-reading { display: flex; align-items: center; gap: 12px; margin: 10px 0 0; }
+.syllabus-reading .reading-page { width: 30px; height: 40px; padding: 6px 5px; gap: 4px; }

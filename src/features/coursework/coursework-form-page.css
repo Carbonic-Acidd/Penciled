@@ -1,0 +1,11 @@
+/* Coursework form, "In place of class": the class's coming meetings; the one the exam or quiz takes is pencil-yellow
+   with the charcoal outline, like a picked weekday. */
+.meeting-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0; }
+.meeting-chips button {
+  min-height: 44px; padding: 0 12px; border: 1.5px solid var(--rule); border-radius: var(--r-control); background: var(--paper);
+  color: var(--ink-soft); font-weight: 600; font-size: var(--text-sm);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+@media (hover: hover) { .meeting-chips button:hover { border-color: var(--graphite); color: var(--ink); } }
+.meeting-chips button:active { transform: scale(0.96); }
+.meeting-chips button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); border: var(--line) solid var(--outline); font-weight: 800; }

@@ -1,0 +1,18 @@
+.find-sheet { display: flex; flex-direction: column; overflow: hidden; }
+.find-sheet > :not(.find-list) { flex: none; }
+.find-list { min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.find-list .agenda-item { cursor: pointer; }
+.find-list .agenda-item:first-child { border-top: none; }
+.find-list .agenda-item:last-child { border-bottom: none; }
+.find-list .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-note { margin: 12px 2px 0; color: var(--ink-soft); font-size: var(--text-md); overflow-wrap: anywhere; }
+@media (max-width: 759px) {
+  .find-sheet > input { order: 1; }
+  .find-list { margin: 0 -20px 12px; }
+  .find-note { margin: 0 2px 12px; }
+}
+@media (min-width: 760px) {
+  .modal-backdrop:has(> .find-sheet) { align-items: flex-start; padding-top: 12dvh; }
+  .find-sheet { max-height: 76dvh; }
+  .find-list [aria-selected='true'] { background: var(--sheet-2); border-radius: var(--r-chip); }
+}

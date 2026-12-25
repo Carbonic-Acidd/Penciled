@@ -1,0 +1,17 @@
+/* Menu popover */
+.menu { position: relative; }
+.menu-panel {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 220px;
+  padding: 6px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow);
+  animation: pop var(--dur-fast) var(--ease);
+}
+.menu-title { padding: 8px 10px 4px; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); }
+.menu-item, .check-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 10px;
+  border: none; border-radius: 9px; background: none; text-align: left; font-weight: 600; font-size: 0.9375rem; color: var(--ink); text-decoration: none; cursor: pointer;
+}
+@media (hover: hover) { .menu-item:hover, .check-row:hover { background: var(--sheet-2); } }
+.menu-item.danger { color: var(--danger); }
+.check-row .label-text { flex: 1; }
+.check-box { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--ink-faint); display: grid; place-items: center; color: var(--sheet); }
+.check-row[aria-pressed='true'] .check-box { background: var(--ink); border-color: var(--ink); }

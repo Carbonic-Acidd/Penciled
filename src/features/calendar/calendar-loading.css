@@ -1,0 +1,25 @@
+/* First load: the calendar's shape is sketched in moving pencil hatching (from 300ms on, so quick loads show
+   nothing), then the items ink in left to right once (.inking). */
+.sketching .month, .sketching .hg { position: relative; }
+.sketching .month::after, .sketching .hg::after, .sketching .agenda-day::after {
+  content: ''; pointer-events: none;
+  background: repeating-linear-gradient(135deg, rgb(145 145 145 / 0.18) 0 2px, transparent 2px 7.071px);
+  animation: fade 1ms 300ms both, hatch 1.6s linear infinite;
+}
+.sketching .month::after, .sketching .hg::after { position: absolute; inset: 0; z-index: 1; }
+.sketching .agenda-day::after { display: block; height: 12px; width: 70%; margin: 10px 2px 0; border-radius: 6px; background-color: transparent; }
+.sketching .agenda-day.quiet .agenda-date .when::after { content: none; }
+.sketching .agenda-empty { visibility: hidden; }
+@keyframes hatch { to { background-position: 20px 0; } }
+.inking .chip, .inking .agenda-item, .inking .now-gap, .inking .bar, .inking .dot, .inking .hg-block, .inking .hg-span { animation: ink-in 420ms var(--ease-draw) both; }
+@keyframes ink-in { from { clip-path: inset(0 100% 0 0); } }
+/* A diamond is already clipped: it draws in from its left point (a polygon only blends with a polygon). */
+.inking .diamond { animation: ink-in-diamond 420ms var(--ease-draw) both; }
+@keyframes ink-in-diamond { from { clip-path: polygon(0 50%, 0 50%, 0 50%, 0 50%); } }
+/* Turning to another period (turn.ts): the incoming grid slides or tilts in from the side; the page clips sideways while it
+   does, out to the 16px gutter (where supported), so it never widens the screen. */
+.page.turning { overflow-x: clip; overflow-clip-margin: 16px; }
+/* First run (no classes yet): one calm card that points to the Classes page. */
+.cal-start { margin-top: 16px; padding: 18px 18px 20px; max-width: 560px; }
+.cal-start h2 { font-size: var(--text-lg); font-weight: 800; }
+.cal-start p { margin: 4px 0 14px; color: var(--ink-soft); }

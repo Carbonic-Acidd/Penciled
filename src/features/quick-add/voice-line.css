@@ -1,0 +1,20 @@
+/* Listening: the underline itself becomes the voice line. */
+.add-form.voice { border-bottom-color: transparent; }
+.voice-line { position: absolute; left: 0; right: 0; bottom: calc(-12px - var(--line) / 2); width: 100%; height: 24px; overflow: visible; pointer-events: none; }
+.voice-line path { fill: none; stroke: var(--ink); stroke-width: var(--line); stroke-linecap: round; stroke-linejoin: round; }
+.voice-line .echo { stroke: var(--accent); stroke-width: 3; opacity: 0.9; }
+/* Landing: a pencil stroke in the item's color flies from the + and thickens into its bar (src/lib/land.ts). */
+.fly-stroke { position: fixed; z-index: 70; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+.fly-stroke path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.fly-stroke .smudge { stroke: var(--graphite); stroke-width: 3; opacity: 0.4; }
+.fly-stroke .core { stroke: var(--outline); stroke-width: 5; }
+.fly-stroke .lead { stroke-width: 3; }
+/* Undoing a quick add: a pink eraser scrubs across (src/lib/erase.ts), shedding crumbs. */
+.eraser-sprite { position: fixed; z-index: 70; left: 0; top: 0; width: 50px; height: 30px; pointer-events: none; }
+.eraser-sprite svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 4px rgb(52 52 52 / 0.25)); }
+.eraser-crumb { position: fixed; z-index: 69; left: 0; top: 0; width: 4px; height: 3px; border-radius: 2px; background: var(--eraser-pink); pointer-events: none; }
+.eraser-crumb.gray { width: 3px; background: var(--graphite); }
+.add-hint { margin: 12px 2px 0; min-height: 28px; color: var(--ink-soft); font-size: var(--text-sm); }
+.add-manual { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.add-manual .btn { flex: 1 1 auto; justify-content: flex-start; gap: 8px; padding: 0 12px; font-weight: 600; background: var(--paper); }
+.add-manual .btn .icon { color: var(--ink-soft); }

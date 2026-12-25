@@ -1,0 +1,25 @@
+/* The iPhone status bar takes its color from the page. iOS 26 WebKit reads it from the fixed or sticky element found at
+   the middle of the top edge (LocalFrameView::fixedContainerEdges), using its CSS color, not its pixels. Left to itself it
+   found a popup's full-screen dim, used its full color at once while the dim was still fading in and kept it after the
+   dim was gone, so the bar flashed dark on every open and close (and could change under the squiggle loader or the
+   quick-add stroke). This strip is always that element instead: fixed, full width, well over 10px tall (WebKit skips 10px
+   or thinner) and above everything. It paints nothing (background-clip: text with no text) and takes no taps. Nothing may
+   be stacked above it (z-index 2147483647).
+   It is the page color, and while a popup is open the same dimmed color as the page under the dim, fading with the dim
+   from the same frame, over the same time and curve: in with the backdrop's fade, out with the add sheet's .leaving
+   (instantly when any other popup closes, as its dim does). Both are background-color transitions, so they run on the
+   same clock (an opacity fade on the dim ran on the compositor, ahead of the strip). WebKit reads the strip only in a
+   frame where a fixed element goes in or out, so while it fades src/lib/status-bar.ts makes every frame such a frame
+   (.status-nudge). The bar then shows each read a frame late, so the strip leads the dim by a frame (--bar-lead). */
+.status-tint {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2147483647;
+  height: max(16px, env(safe-area-inset-top));
+  background-color: var(--paper); -webkit-background-clip: text; background-clip: text; color: transparent;
+  pointer-events: none;
+}
+/* Each transition is set on the state it goes to: dimming runs with the backdrop's 160ms fade, undimming with the add
+   sheet's .leaving, and a popup that just goes undims at once, like its dim. */
+html:has(> body > .modal-backdrop:not(.leaving)) .status-tint { background-color: var(--paper-dimmed); transition: background-color 160ms ease-out var(--bar-lead); }
+html:has(> body > .modal-backdrop.leaving):not(:has(> body > .modal-backdrop:not(.leaving))) .status-tint { transition: background-color var(--undim) var(--bar-lead); }
+/* Put in and taken out every frame while the strip fades (status-bar.ts), so WebKit reads it. 1px: never sampled itself. */
+.status-nudge { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none; }
