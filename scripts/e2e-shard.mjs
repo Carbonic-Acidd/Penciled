@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 
-const WORKERS = 3;
+export const WORKERS = 3;
 const SECONDS = new URL('../tests/e2e/seconds.json', import.meta.url);
 const PLAYWRIGHT = fileURLToPath(new URL('./playwright.mjs', import.meta.url));
 const TEST = /\[(\w+)\] › (?:tests\/e2e\/)?([\w./-]+\.spec\.ts):\d+:\d+ › /;

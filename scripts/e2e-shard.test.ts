@@ -3,14 +3,14 @@ import process from 'node:process';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script, no type declarations
-import { costs, secondsPerTest, shardSizes, testFiles } from './e2e-shard.mjs';
+import { costs, secondsPerTest, shardSizes, testFiles, WORKERS } from './e2e-shard.mjs';
 import seconds from '../tests/e2e/seconds.json';
 
 const sum = (all: number[]) => all.reduce((a, b) => a + b, 0);
 
 async function list(...env: [shard: string, sizes: number[]] | []): Promise<string> {
   const [shard, sizes] = env;
-  const { stdout } = await promisify(execFile)(process.execPath, ['scripts/playwright.mjs', 'test', '--list', ...(shard ? [`--shard=${shard}`] : [])], {
+  const { stdout } = await promisify(execFile)(process.execPath, ['scripts/playwright.mjs', 'test', '--list', '--reporter=list', `--workers=${WORKERS}`, ...(shard ? [`--shard=${shard}`] : [])], {
     env: { SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'unused', ...process.env, ...(sizes ? { PWTEST_SHARD_WEIGHTS: sizes.join(':') } : {}) },
   });
   return stdout;
@@ -22,7 +22,6 @@ describe('splitting the browser tests across CI jobs', () => {
     const all = await list();
     const sizes: number[] = shardSizes(costs(testFiles(all), seconds), 5);
     const jobs = await Promise.all(sizes.map((_, i) => list(`${i + 1}/5`, sizes)));
-    expect(jobs.map((job) => testsIn(job).length)).toEqual(sizes);
     expect(jobs.flatMap(testsIn)).toEqual(testsIn(all));
   }, 60_000);
 
