@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { Tables } from '../../../shared/database.types';
-import { read, setCached, useCached } from '../../lib/cache';
+import { read, revalidate, setCached, useCached } from '../../lib/cache';
 import { isOnline } from '../../lib/online';
 import { supabase } from '../../lib/supabase';
+import { updateProfile } from '../../lib/use-profile';
 
 export type ScratchTab = Omit<Tables<'scratch_tabs'>, 'updated_at'>;
 export type TabEdit = Partial<Pick<ScratchTab, 'name' | 'color' | 'body'>>;
@@ -11,6 +12,7 @@ type Pending = { tab: ScratchTab; failed: boolean } & ({ kind: 'save'; changes: 
 
 export const NAME_MAX = 40;
 const SAVE_AFTER_MS = 600;
+const COLUMNS = 'user_id, id, name, color, body, created_at';
 
 let pending: ReadonlyMap<string, Pending> = new Map();
 let last: Promise<void> = Promise.resolve();
@@ -57,32 +59,55 @@ export function flushTabs(userId: string): Promise<void> {
 }
 
 async function sendPending(userId: string) {
+  let oldNoteFailed = false;
   for (const id of pending.keys()) {
     const p = pending.get(id);
     if (p?.tab.user_id !== userId) continue;
-    const landed = await send(p);
+    const landed = !oldNoteFailed && await send(p);
+    if (!landed && isOldNote(p.tab)) oldNoteFailed = true;
     if (pending.get(id) === p) setPending(id, landed ? null : { ...p, failed: true });
   }
 }
 
 async function send(p: Pending): Promise<boolean> {
   const { user_id, id } = p.tab;
-  const saved = savedTabs(user_id);
-  if (!saved || !isOnline()) return false;
-  const known = saved.some((t) => t.id === id);
-  const { error } = p.kind === 'remove'
-    ? await supabase.from('scratch_tabs').delete().match({ user_id, id })
-    : await supabase.from('scratch_tabs').upsert(known ? { user_id, id, ...p.changes } : { ...p.tab, ...p.changes });
+  if (!savedTabs(user_id) || !isOnline()) return false;
+  const table = () => supabase.from('scratch_tabs');
+
+  if (p.kind === 'remove') {
+    const { error } = await table().delete().match({ user_id, id });
+    if (error) return false;
+    keep(user_id, (tabs) => apply(tabs, p));
+    if (isOldNote(p.tab)) await updateProfile({ scratch_pad: '' }, user_id).catch(() => {});
+    return true;
+  }
+
+  const changed = Object.keys(p.changes).length > 0;
+  if (changed) {
+    const { data, error } = await table().update(p.changes).match({ user_id, id }).select(COLUMNS);
+    if (error) return false;
+    if (data.length) return keep(user_id, (tabs) => withTab(tabs, data[0]));
+  }
+  const { data, error } = await table().upsert({ ...p.tab, ...p.changes }, { ignoreDuplicates: true }).select(COLUMNS);
   if (error) return false;
-  if (savedTabs(user_id)) setCached<ScratchTab[]>(cacheKey(user_id), (tabs = []) => apply(tabs, p));
+  if (data.length) return keep(user_id, (tabs) => withTab(tabs, data[0]));
+  await revalidate(cacheKey(user_id));
+  return !changed;
+}
+
+function keep(userId: string, update: (tabs: ScratchTab[]) => ScratchTab[]): true {
+  if (savedTabs(userId)) setCached<ScratchTab[]>(cacheKey(userId), (tabs = []) => update(tabs));
   return true;
 }
 
+const isOldNote = (tab: ScratchTab) => tab.id === tab.user_id;
+const withoutTab = (tabs: ScratchTab[], id: string) => tabs.filter((t) => t.id !== id);
+const withTab = (tabs: ScratchTab[], tab: ScratchTab) =>
+  [...withoutTab(tabs, tab.id), tab].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+
 function apply(tabs: ScratchTab[], p: Pending): ScratchTab[] {
-  const others = tabs.filter((t) => t.id !== p.tab.id);
-  if (p.kind === 'remove') return others;
-  const base = tabs.find((t) => t.id === p.tab.id) ?? p.tab;
-  return [...others, { ...base, ...p.changes }].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  if (p.kind === 'remove') return withoutTab(tabs, p.tab.id);
+  return withTab(tabs, { ...(tabs.find((t) => t.id === p.tab.id) ?? p.tab), ...p.changes });
 }
 
 export function tabsFor(owner: Owner | null, saved: ScratchTab[] | undefined) {
@@ -96,10 +121,12 @@ export function tabsFor(owner: Owner | null, saved: ScratchTab[] | undefined) {
 }
 
 async function fetchTabs(): Promise<ScratchTab[]> {
-  const { data, error } = await supabase.from('scratch_tabs').select('user_id, id, name, color, body, created_at').order('created_at');
+  const { data, error } = await supabase.from('scratch_tabs').select(COLUMNS).order('created_at');
   if (error) throw error;
   return data;
 }
+
+export const refreshTabs = (userId: string) => void revalidate(cacheKey(userId));
 
 export function useScratchTabs(owner: Owner | null) {
   const { data } = useCached(owner && cacheKey(owner.user_id), fetchTabs, { keep: 1 });

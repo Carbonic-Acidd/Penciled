@@ -226,7 +226,7 @@ test('scratch pad: a save that fails after it closed says so and keeps the text'
   await signIn(page);
   const pad = page.getByRole('textbox', { name: 'Scratch pad' });
   const dialog = page.getByRole('dialog');
-  await page.route('**/rest/v1/scratch_tabs*', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fallback()));
+  await page.route('**/rest/v1/scratch_tabs*', (r) => (r.request().method() !== 'GET' ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fallback()));
   await openPad(page);
   await pad.fill(`${NOTE} phone number`);
   await pad.press('Escape');

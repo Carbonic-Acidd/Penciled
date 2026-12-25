@@ -415,7 +415,7 @@ test('laptop: Escape closes a popup', async ({ page }) => {
 test('scratch pad: closed while newer text waits to save, the newest text is the one kept', async ({ page }) => {
   test.skip(phone(page), 'one width is enough');
   await clearPadTabs();
-  const saving = (text: string) => (q: Request) => q.method() === 'POST' && !!q.postData()?.includes(JSON.stringify(text));
+  const saving = (text: string) => (q: Request) => q.method() !== 'GET' && !!q.postData()?.includes(JSON.stringify(text));
   let releaseFirst = () => {};
   let releaseNewest = () => {};
   const first = new Promise<void>((r) => (releaseFirst = r));

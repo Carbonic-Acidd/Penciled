@@ -7,7 +7,7 @@ import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { PadTabs } from './pad-tabs';
-import { addTab, editTab, flushTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
+import { addTab, editTab, flushTabs, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 
 const LAST_TAB = 'penciled.scratch-tab';
 
@@ -34,6 +34,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   }
 
   function openPad() {
+    if (userId) refreshTabs(userId);
     setSelectedId(localStorage.getItem(LAST_TAB) ?? '');
     setSwitched(false);
     setRemoved(null);
