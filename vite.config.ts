@@ -54,6 +54,7 @@ export default defineConfig(({ mode }) => {
     preview: process.env.PREVIEW_API ? { proxy: { '/api': process.env.PREVIEW_API } } : {},
     test: {
       passWithNoTests: true,
+      maxWorkers: '50%',
       projects: testProjects(),
       // Tests always use the rule-based parsers, never the real Gemini API.
       env: { GEMINI_API_KEY: '' },

@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        spinners: [0, 4, 12, 30]
+        spinners: [12, 30]
+        copy: [1, 2]
     env:
       REQUIRE_SUPABASE: '1'
     steps:
@@ -41,10 +42,9 @@ jobs:
           for i in $(seq ${{ matrix.spinners }}); do node -e 'for(;;);' & done
           sleep 20; uptime
           t() { local l=$1; shift; local s=$(date +%s%N); "$@" --reporter=json --outputFile=/tmp/r.json > /tmp/out.log 2>&1; node /tmp/sum.cjs "$l" $(( ($(date +%s%N)-s)/1000000 )); }
-          for i in 1 2 3 4; do
-            cd ../base; t main npx vitest run
-            cd "$GITHUB_WORKSPACE"
-            for w in 1 2 3 4; do t mine-w$w npx vitest run --maxWorkers=$w; done
+          for i in 1 2 3 4 5; do
+            cd ../base; t main npx vitest run tests/integration
+            cd "$GITHUB_WORKSPACE"; t mine npx vitest run tests/integration
           done
           uptime
           kill $(jobs -p) || true
