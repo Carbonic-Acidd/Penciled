@@ -331,3 +331,25 @@ test('forms: Save again after a lost answer keeps one item', async ({ page }) =>
     await cleanTagged();
   }
 });
+
+test('forms: saving an item that was deleted elsewhere says so and keeps the form', async ({ page }) => {
+  await cleanTagged();
+  const { data: event } = await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TAG} gone`, starts_at: new Date().toISOString(), duration_minutes: 60 }).select('id').single();
+  const { data: work } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: `${TAG} gone`, due_at: new Date().toISOString() }).select('id').single();
+  try {
+    await signIn(page);
+    for (const [table, id] of [['events', event!.id], ['coursework', work!.id]]) await test.step(table, async () => {
+      await page.goto(`/${table}/${id}`);
+      const title = page.getByLabel('Title', { exact: true });
+      await expect(title).toHaveValue(`${TAG} gone`);
+      await service.from(table).delete().eq('id', id);
+      await title.fill(`${TAG} gone, edited`);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText('has been deleted');
+      await expect(page).toHaveURL(new RegExp(id));
+      await expect(title).toHaveValue(`${TAG} gone, edited`);
+    });
+  } finally {
+    await cleanTagged();
+  }
+});

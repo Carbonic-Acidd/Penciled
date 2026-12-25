@@ -98,14 +98,15 @@ function EventForm({ id }: { id?: string }) {
       link: withScheme(state.link.trim()) || null,
     };
     setBusy(true);
-    const { error } = id
-      ? await supabase.from('events').update({ ...row, is_edited: true }).eq('id', id)
-      : await supabase.from('events').upsert({ ...row, id: newId });
+    const { data: saved, error } = id
+      ? await supabase.from('events').update({ ...row, is_edited: true }).eq('id', id).select('id').maybeSingle()
+      : await supabase.from('events').upsert({ ...row, id: newId }).select('id').maybeSingle();
     setBusy(false);
     if (error) {
       console.error(error);
       return fail('Couldn’t save the event. Check your connection and try again.');
     }
+    if (!saved) return fail('This event has been deleted, so your changes can’t be saved.');
     finish(`/?date=${state.startDate}`);
   }
 

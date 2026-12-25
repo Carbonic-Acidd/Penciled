@@ -130,14 +130,15 @@ function CourseworkForm({ id }: { id?: string }) {
       progress: state.kind === 'project' && state.progress !== '' ? Math.max(0, Math.min(100, Number(state.progress))) : null,
     };
     setBusy(true);
-    const { error } = id
-      ? await supabase.from('coursework').update({ ...row, is_edited: true }).eq('id', id)
-      : await supabase.from('coursework').upsert({ ...row, id: newId });
+    const { data: saved, error } = id
+      ? await supabase.from('coursework').update({ ...row, is_edited: true }).eq('id', id).select('id').maybeSingle()
+      : await supabase.from('coursework').upsert({ ...row, id: newId }).select('id').maybeSingle();
     setBusy(false);
     if (error) {
       console.error(error);
       return fail('Couldn’t save it. Check your connection and try again.');
     }
+    if (!saved) return fail('This item has been deleted, so your changes can’t be saved.');
     finish(`/?date=${state.date}`);
   }
 
