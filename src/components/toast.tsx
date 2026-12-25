@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 /** How long every notification stays: its action button's fill (or the bar under a plain message) runs out over it. */
@@ -27,6 +27,16 @@ export function announce(text: string) {
   pending = setTimeout(() => (live.textContent = text), 100);
 }
 
+const SECOND_TAP_MS = 500;
+
+function catchSecondTap({ left, top, width, height }: DOMRect) {
+  const shield = document.createElement('div');
+  shield.className = 'tap-shield';
+  Object.assign(shield.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+  document.body.append(shield);
+  setTimeout(() => shield.remove(), SECOND_TAP_MS);
+}
+
 const UNDO_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Command Z' : 'Control Z';
 
 type Props = {
@@ -40,7 +50,7 @@ type Props = {
   action?: { label: string; onClick: () => void };
   /** The action button's fill; the yellow accent when unset. */
   color?: string;
-  lane?: 'inbox';
+  lane?: 'inbox' | 'handed-back';
   ms?: number;
 };
 
@@ -144,8 +154,14 @@ export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, ac
   });
 
   const press = undo ?? action?.onClick;
+  const guardWhatIsUnder = (e: MouseEvent<HTMLDivElement>) => {
+    const toast = e.currentTarget;
+    const box = toast.getBoundingClientRect();
+    const pressed = (e.target as HTMLElement).closest('.toast-action');
+    setTimeout(() => (pressed || !toast.isConnected) && catchSecondTap(box));
+  };
   return createPortal(
-    <div className="toast" ref={ref} data-undo={undo ? '' : undefined} style={{ '--toast-ms': `${ms}ms` } as CSSProperties}>
+    <div className="toast" ref={ref} data-undo={undo ? '' : undefined} style={{ '--toast-ms': `${ms}ms` } as CSSProperties} onClick={guardWhatIsUnder}>
       {children}
       {press && (
         <button

@@ -1,5 +1,5 @@
 import { clearCache } from './cache';
-import { clearOutbox, stopOutbox, waiting } from './outbox';
+import { clearOutbox, notIn, stopOutbox } from './outbox';
 import { turnOffPush } from './push';
 import { supabase } from './supabase';
 
@@ -14,8 +14,8 @@ function forget(): Promise<unknown> {
  * server can't be told: the session is dropped on this device only. Resolves false if the user chose to stay.
  */
 export async function signOut(): Promise<boolean> {
-  const n = waiting().length;
-  if (n && !confirm(`${n === 1 ? 'A quick add is' : `${n} quick adds are`} still waiting for a connection. Sign out and drop ${n === 1 ? 'it' : 'them'}?`)) return false;
+  const n = notIn().length;
+  if (n && !confirm(`${n === 1 ? 'A quick add is' : `${n} quick adds are`} still waiting to go in. Sign out and drop ${n === 1 ? 'it' : 'them'}?`)) return false;
   await clearOutbox();
   await forget();
   await supabase.auth.signOut({ scope: 'local' });

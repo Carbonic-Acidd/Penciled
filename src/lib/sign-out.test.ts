@@ -3,12 +3,13 @@ import { KEPT_KEY } from '../components/sketch-keyboard/keyboard-words';
 import { signOut } from './sign-out';
 
 const auth = vi.hoisted(() => ({ listener: (_event: string) => {} }));
+const outbox = vi.hoisted(() => ({ notIn: [] as object[] }));
 const calls: string[] = [];
 const scopes: unknown[] = [];
 let deleteResult: () => Promise<{ error: Error | null }>;
 
 vi.mock('./cache', () => ({ clearCache: async () => void calls.push('clearCache') }));
-vi.mock('./outbox', () => ({ clearOutbox: async () => void calls.push('clearOutbox'), stopOutbox: () => void calls.push('stopOutbox'), waiting: () => [] }));
+vi.mock('./outbox', () => ({ clearOutbox: async () => void calls.push('clearOutbox'), stopOutbox: () => void calls.push('stopOutbox'), notIn: () => outbox.notIn }));
 vi.mock('./supabase', () => ({
   supabase: {
     from: (table: string) => ({
@@ -54,6 +55,16 @@ describe('signOut', () => {
     expect(calls.indexOf(`delete push_subscriptions endpoint=${endpoint}`)).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf(`delete push_subscriptions endpoint=${endpoint}`)).toBeLessThan(calls.indexOf('auth.signOut'));
     expect(store.has(KEPT_KEY)).toBe(false);
+  });
+
+  it('asks before dropping adds that have not gone in, and stays signed in on No', async () => {
+    outbox.notIn = [{}, {}];
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    await expect(signOut()).resolves.toBe(false);
+    outbox.notIn = [];
+    expect(confirm).toHaveBeenCalledWith('2 quick adds are still waiting to go in. Sign out and drop them?');
+    expect(calls).toEqual([]);
   });
 
   it('leaves the other devices signed in', async () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearOutbox, compose, dequeue, enqueue, flushOutbox, isRetryable, ownedBy, startOutbox, stopOutbox, takeBack, waiting, type Queued } from './outbox';
+import { clearOutbox, compose, dequeue, enqueue, flushOutbox, handedBack, isRetryable, isStuck, notIn, ownedBy, sendNow, startOutbox, stopOutbox, takeBack, waiting, type Queued } from './outbox';
 
 const device = vi.hoisted(() => new Map<string, Queued>());
 vi.mock('./idb', () => ({
@@ -147,6 +147,174 @@ describe('outbox', () => {
       expect(device.size).toBe(0);
     },
   );
+
+  it('an add being sent is on the device before it leaves, so a reload sends it again under the same id', async () => {
+    const q = compose('Lunch tomorrow', new Date('2026-12-18T15:00:00Z'));
+    void sendNow(q, () => new Promise(() => {}));
+    await vi.waitFor(() => expect([...device.values()]).toEqual([q]));
+    stopOutbox();
+    await startOutbox('user-a');
+    const list = [...device.values()];
+    vi.resetModules();
+    const reloaded = await import('./outbox');
+    await reloaded.startOutbox('user-a');
+    const send = vi.fn(async (_q: Queued) => 'ok');
+    await reloaded.flushOutbox(send, vi.fn(), vi.fn());
+    expect(send.mock.calls).toEqual([list]);
+    expect(device.size).toBe(0);
+  });
+
+  it('an add being sent is not waiting, and is not sent a second time by a flush', async () => {
+    let answer = (_: string) => {};
+    const q = compose('Lunch tomorrow');
+    const sent = sendNow(q, () => new Promise<string>((r) => (answer = r)));
+    await vi.waitFor(() => expect(device.size).toBe(1));
+    expect(waiting()).toEqual([]);
+    const again = vi.fn();
+    await flushOutbox(again, vi.fn(), vi.fn());
+    expect(again).not.toHaveBeenCalled();
+    answer('ok');
+    expect(await sent).toBe('ok');
+    expect(device.size).toBe(0);
+  });
+
+  it('an add the server answers with an error leaves the device; one that never reached it waits there', async () => {
+    await expect(sendNow(compose('asdfgh'), () => Promise.reject(httpError(422)))).rejects.toThrow('Nope');
+    expect(device.size).toBe(0);
+    const q = compose('Lunch tomorrow');
+    await expect(sendNow(q, () => Promise.reject(new TypeError('Load failed')))).rejects.toThrow('Load failed');
+    await enqueue(q);
+    expect(waiting()).toEqual([q]);
+    expect([...device.values()]).toEqual([q]);
+  });
+
+  it('an add still being sent when its user leaves goes with them: dropped at sign-out, off the device once it goes in', async () => {
+    const answers: ((result: string) => void)[] = [];
+    const send = () => new Promise<string>((r) => answers.push(r));
+    const dropped = sendNow(compose('A’s lunch'), send);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    await clearOutbox();
+    expect(device.size).toBe(0);
+    answers[0]('ok');
+    await dropped;
+    await startOutbox('user-a');
+    const kept = sendNow(compose('A’s dinner'), send);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    stopOutbox();
+    expect(device.size).toBe(1);
+    answers[1]('ok');
+    await kept;
+    expect(device.size).toBe(0);
+  });
+
+  it('one the server keeps failing on is set aside after 3 tries, and the rest go in', async () => {
+    const stuck = await enqueue('first');
+    await enqueue('second');
+    const sent: string[] = [];
+    const send = async (q: Queued) => (q.text === 'first' ? Promise.reject(httpError(500, 'Something went wrong')) : void sent.push(q.text));
+    const onStuck = vi.fn();
+    const flush = () => flushOutbox(send, vi.fn(), vi.fn(), onStuck);
+    await flush();
+    await flush();
+    expect(sent).toEqual([]);
+    expect(onStuck).not.toHaveBeenCalled();
+    await flush();
+    expect(sent).toEqual(['second']);
+    expect(onStuck.mock.calls).toEqual([[expect.objectContaining({ id: stuck.id }), 'Something went wrong']]);
+    expect(waiting().map((q) => [q.text, isStuck(q)])).toEqual([['first', true]]);
+    expect(handedBack().map((q) => q.text)).toEqual(['first']);
+
+    await enqueue('third');
+    await flush();
+    expect(sent).toEqual(['second', 'third']);
+    expect(onStuck).toHaveBeenCalledTimes(1);
+    expect(waiting().map((q) => q.text)).toEqual(['first']);
+  });
+
+  it('one the server refuses is handed back: kept on the device with its error, never sent again, until taken out', async () => {
+    const q = await enqueue('asdfgh');
+    await flushOutbox(() => Promise.reject(httpError(422, 'Couldn’t tell what to add.')), vi.fn(), vi.fn());
+    stopOutbox();
+    await startOutbox('user-a');
+    expect(handedBack().map((x) => [x.id, x.refused])).toEqual([[q.id, true]]);
+    expect(handedBack()[0].error).toBe('Couldn’t tell what to add.');
+    expect(waiting()).toEqual([]);
+    const again = vi.fn();
+    await flushOutbox(again, vi.fn(), vi.fn());
+    expect(again).not.toHaveBeenCalled();
+    await dequeue(q.id);
+    expect(handedBack()).toEqual([]);
+    expect(device.size).toBe(0);
+  });
+
+  it('counts tries across reloads, and a set-aside add still goes in by itself once the server is well', async () => {
+    await enqueue('first');
+    const failing = () => Promise.reject(httpError(500));
+    for (let i = 0; i < 3; i++) {
+      stopOutbox();
+      await startOutbox('user-a');
+      await flushOutbox(failing, vi.fn(), vi.fn());
+    }
+    expect(waiting().map(isStuck)).toEqual([true]);
+    const onSent = vi.fn();
+    await flushOutbox(async () => 'ok', onSent, vi.fn());
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(device.size).toBe(0);
+  });
+
+  it.each([401, 408, 429, 503])('a %i is about the connection, the session or a busy server, not the sentence: nothing is set aside', async (status) => {
+    await enqueue('first');
+    await enqueue('second');
+    const send = vi.fn(() => Promise.reject(httpError(status)));
+    for (let i = 0; i < 5; i++) await flushOutbox(send, vi.fn(), vi.fn());
+    expect(send).toHaveBeenCalledTimes(5);
+    expect(waiting().map(isStuck)).toEqual([false, false]);
+  });
+
+  it('an Undo that keeps failing lets the rest go in too, without a word', async () => {
+    const q = await enqueue('first');
+    await takeBack(q.id);
+    await enqueue('second');
+    const onStuck = vi.fn();
+    const onSent = vi.fn();
+    for (let i = 0; i < 3; i++) await flushOutbox((x) => (x.undone ? Promise.reject(new Error('Still adding that one.')) : Promise.resolve('ok')), onSent, vi.fn(), onStuck);
+    expect(onSent.mock.calls.map(([x]) => (x as Queued).text)).toEqual(['second']);
+    expect(onStuck).not.toHaveBeenCalled();
+    expect([...device.values()].map((x) => x.id)).toEqual([q.id]);
+  });
+
+  it('one taken out while it was being sent stays out when that send fails', async () => {
+    const q = await enqueue('first');
+    await flushOutbox(async () => (await dequeue(q.id), Promise.reject(httpError(500))), vi.fn(), vi.fn());
+    expect(waiting()).toEqual([]);
+    expect(device.size).toBe(0);
+  });
+
+  it('a set-aside add cannot be brought back while it is being sent again, so it never goes in twice', async () => {
+    await enqueue('first');
+    for (let i = 0; i < 3; i++) await flushOutbox(() => Promise.reject(httpError(500)), vi.fn(), vi.fn());
+    expect(handedBack()).toHaveLength(1);
+    const offered: number[] = [];
+    await flushOutbox(async () => (offered.push(handedBack().length), Promise.reject(httpError(500))), vi.fn(), vi.fn());
+    expect(offered).toEqual([0]);
+    expect(handedBack()).toHaveLength(1);
+  });
+
+  it('one another tab took out while it was being sent does not come back when that send fails', async () => {
+    const q = await enqueue('first');
+    await flushOutbox(async () => (device.delete(q.id), Promise.reject(httpError(422))), vi.fn(), vi.fn());
+    expect(handedBack()).toEqual([]);
+    expect(device.size).toBe(0);
+  });
+
+  it('sign-out counts every add that has not gone in: waiting, set aside and refused, each once', async () => {
+    await enqueue('refused');
+    await flushOutbox(() => Promise.reject(httpError(422)), vi.fn(), vi.fn());
+    await enqueue('set aside');
+    for (let i = 0; i < 3; i++) await flushOutbox(() => Promise.reject(httpError(500)), vi.fn(), vi.fn());
+    await enqueue('waiting');
+    expect(notIn()).toHaveLength(3);
+  });
 
   it('belongs to one user: sign-out drops it', async () => {
     await enqueue('Lunch tomorrow');
