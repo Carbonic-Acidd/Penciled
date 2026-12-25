@@ -1,13 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { ownWords } from '../../lib/own-words';
 import { Icon } from '../icon';
+import { PAGES, type Page } from './keyboard-pages';
 import { backspace, currentWord, deleteWord, doubleSpacePeriod, insert, moveCaret, punctuate, replaceWord, wantsCaps, type Field } from './keyboard-text';
 import type { Lexicon } from './keyboard-words';
 
 type Words = typeof import('./keyboard-words');
 
-const LETTERS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-const SYMBOLS = ['1234567890', '-/:;()$&@"', ".,?!'#"];
 /** Punctuation that ends a word: the mark pulls onto the word after a suggestion. */
 const MARKS = new Set([',', '.', '!', '?', ':', ';']);
 const REPEAT_AFTER = 400;
@@ -54,6 +53,14 @@ export type TypingField = HTMLInputElement | HTMLTextAreaElement;
 /** The key right of space: Add (quick add: only with text), return (a new line), or done (puts the keys away). */
 export type KeyAction = 'add' | 'return' | 'done';
 
+export function openSystemKeyboard(el: TypingField, focus?: FocusOptions) {
+  const { selectionStart, selectionEnd } = el;
+  if (el.inputMode === 'none') el.removeAttribute('inputmode');
+  el.blur();
+  el.focus(focus);
+  el.setSelectionRange(selectionStart, selectionEnd);
+}
+
 type Props = {
   input: RefObject<TypingField | null>;
   /** The field's new value, already written to the input (caret included); keep React's copy equal. */
@@ -63,6 +70,7 @@ type Props = {
   onAction?: (text: string) => void;
   /** Absent without speech recognition in this browser (and in every field but quick add). */
   onMic?: () => void;
+  onSystemKeyboard: () => void;
   listening?: boolean;
   /** Links, phone numbers and fields that turn off capitals or autocorrect: no automatic capitals or suggestions. */
   plain?: boolean;
@@ -74,19 +82,19 @@ type Props = {
  * Typing never re-renders the keys: touches are native listeners, and case, Shift and the press highlight are written
  * straight to the DOM. Only the suggestion bar and the sheet's own text state update per key.
  */
-export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, action = 'add', onAction, onMic, listening = false, plain = false, numbers = false }: Props) {
-  const [symbols, setSymbols] = useState(numbers);
+export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, action = 'add', onAction, onMic, onSystemKeyboard, listening = false, plain = false, numbers = false }: Props) {
+  const [page, setPage] = useState<Page>(numbers ? 'numbers' : 'letters');
   const [store] = useState(slotStore);
   const box = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine | null>(null);
-  const latest = useRef({ onText, action, onAction, onMic, listening, plain, numbers });
+  const latest = useRef({ onText, action, onAction, onMic, onSystemKeyboard, listening, plain, numbers });
   useLayoutEffect(() => {
-    latest.current = { onText, action, onAction, onMic, listening, plain, numbers };
+    latest.current = { onText, action, onAction, onMic, onSystemKeyboard, listening, plain, numbers };
     engine.current?.refresh();
-  }, [onText, action, onAction, onMic, listening, plain, numbers]);
+  }, [onText, action, onAction, onMic, onSystemKeyboard, listening, plain, numbers]);
   useEffect(() => {
-    const e = keyboardEngine({ box: box.current!, bubble: bubble.current!, input, props: latest, setSymbols, store, symbols: latest.current.numbers });
+    const e = keyboardEngine({ box: box.current!, bubble: bubble.current!, input, props: latest, setPage, store, page: latest.current.numbers ? 'numbers' : 'letters' });
     engine.current = e;
     let alive = true;
     // The word list is a big download, so it loads only now, on a phone with the sheet open; until then no suggestions.
@@ -97,12 +105,12 @@ export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, acti
       e.destroy();
     };
   }, [input, store]);
-  useLayoutEffect(() => engine.current?.relayout(symbols), [symbols]);
+  useLayoutEffect(() => engine.current?.relayout(page), [page]);
 
   return (
     <div className="sketch-keys" ref={box} role="group" aria-label="Keyboard">
       <SuggestionBar store={store} />
-      <Keys symbols={symbols} hasMic={!!onMic} listening={listening} action={action} />
+      <Keys page={page} hasMic={!!onMic} listening={listening} action={action} />
       <div className="key-preview" ref={bubble} aria-hidden />
     </div>
   );
@@ -125,8 +133,9 @@ const SuggestionBar = memo(function SuggestionBar({ store }: { store: SlotStore 
 });
 
 /** The keys themselves: rendered when the page (letters, symbols) or the mic changes, never while typing. */
-const Keys = memo(function Keys({ symbols, hasMic, listening, action }: { symbols: boolean; hasMic: boolean; listening: boolean; action: KeyAction }) {
-  const rows = symbols ? SYMBOLS : LETTERS;
+const Keys = memo(function Keys({ page, hasMic, listening, action }: { page: Page; hasMic: boolean; listening: boolean; action: KeyAction }) {
+  const rows = PAGES[page];
+  const symbols = page !== 'letters';
   const keys = (row: string, inset = false) => [...row].map((c, i) => (
     <button
       key={c} type="button" data-ch={c} aria-label={c}
@@ -141,8 +150,8 @@ const Keys = memo(function Keys({ symbols, hasMic, listening, action }: { symbol
       <div className="key-row">{keys(rows[1], !symbols)}</div>
       <div className="key-row">
         {symbols
-          ? <span className="key-gap" />
-          : <button type="button" className="key special shift" data-k="shift" aria-label="Shift"><Icon name="up" size={20} /></button>}
+          ? <button key="more" type="button" className="key special" data-k="more" aria-label={page === 'more' ? 'Numbers' : 'More symbols'}>{page === 'more' ? '123' : '#+='}</button>
+          : <button key="shift" type="button" className="key special shift" data-k="shift" aria-label="Shift"><Icon name="up" size={20} /></button>}
         {keys(rows[2])}
         <button type="button" className="key special" data-k="del" aria-label="Delete">
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><path d="M9 6h11v12H9l-6-6zM12.5 9.5l5 5M17.5 9.5l-5 5" /></svg>
@@ -150,6 +159,7 @@ const Keys = memo(function Keys({ symbols, hasMic, listening, action }: { symbol
       </div>
       <div className="key-row">
         <button type="button" className="key special wide" data-k="mode" aria-label={symbols ? 'Letters' : 'Numbers and symbols'}>{symbols ? 'abc' : '123'}</button>
+        <button type="button" className="key special" data-k="system" aria-label="Phone keyboard"><Icon name="globe" size={20} /></button>
         {hasMic && <button type="button" className={`key special${listening ? ' on' : ''}`} data-k="mic" aria-label={listening ? 'Done speaking' : 'Speak'}><Icon name="mic" size={20} /></button>}
         <button type="button" className="key space" data-k="space" aria-label="Space">space</button>
         {/* aria-disabled rather than disabled, so a tap on it still lands on the keyboard (and keeps the field's focus). */}
@@ -177,7 +187,7 @@ function prevWord(value: string, from: number): string | undefined {
   return /([\p{L}\p{N}'’]+)[^\p{L}\p{N}'’.!?]*$/u.exec(value.slice(0, from))?.[1];
 }
 
-type Kind = 'ch' | 'space' | 'shift' | 'del' | 'mode' | 'mic' | 'add' | 'slot';
+type Kind = 'ch' | 'space' | 'shift' | 'del' | 'mode' | 'more' | 'system' | 'mic' | 'add' | 'slot';
 /** A key or suggestion slot with its box on screen (cached; the boxes tile the keyboard with no gaps). */
 type Key = { el: HTMLElement; kind: Kind; ch: string; letter: boolean; l: number; t: number; r: number; b: number; cx: number };
 type Press = {
@@ -192,14 +202,14 @@ type Press = {
 };
 type Engine = ReturnType<typeof keyboardEngine>;
 
-function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols: startSymbols }: {
+function keyboardEngine({ box, bubble, input, props, setPage, store, page: startPage }: {
   box: HTMLDivElement;
   bubble: HTMLDivElement;
   input: RefObject<TypingField | null>;
   props: RefObject<Omit<Props, 'input'>>;
-  setSymbols: (on: boolean) => void;
+  setPage: (page: Page) => void;
   store: SlotStore;
-  symbols: boolean;
+  page: Page;
 }) {
   let keys: Key[] = [];
   let slots: Key[] = [];
@@ -214,7 +224,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
   // Shift tapped off while it was on by itself: the next letter stays small.
   let autoOff = false;
   let lastShiftTap = -Infinity;
-  let symbols = startSymbols;
+  let page = startPage;
   let symbolTyped = false;
   let words: Words | null = null;
   let lex: Lexicon | null = null;
@@ -236,7 +246,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     return { value: v, start: el.selectionStart ?? v.length, end: el.selectionEnd ?? v.length };
   };
   const held = () => [...presses.values()].some((p) => p.key.kind === 'shift');
-  const capsFor = (f: Field | null) => !symbols && (shift !== 'off' || held() || (!plain() && !autoOff && !!f && wantsCaps(f)));
+  const capsFor = (f: Field | null) => page === 'letters' && (shift !== 'off' || held() || (!plain() && !autoOff && !!f && wantsCaps(f)));
 
   function measure() {
     const o = box.getBoundingClientRect();
@@ -418,9 +428,9 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
       }
       write(insert(f, upper ? ch.toUpperCase() : ch));
     }
-    if (symbols) {
+    if (page !== 'letters') {
       symbolTyped = true;
-      if (ch === "'") toLetters();
+      if (ch === "'") turnTo('letters');
     }
   }
 
@@ -430,7 +440,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     const spaced = insert(f, ' ');
     autoOff = false;
     write((!plain() && doubleSpacePeriod(spaced)) || spaced);
-    if (symbols && symbolTyped && !props.current.numbers) toLetters();
+    if (page !== 'letters' && symbolTyped && !props.current.numbers) turnTo('letters');
   }
 
   function typeReturn() {
@@ -474,10 +484,10 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
     }
   }
 
-  function toLetters() {
-    symbols = false;
+  function turnTo(next: Page) {
+    page = next;
     symbolTyped = false;
-    setSymbols(false);
+    setPage(next);
   }
 
   function pickSlot(s: Slot) {
@@ -500,6 +510,7 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
       case 'space': return p.caret ? undefined : typeSpace();
       case 'slot': return p.slot && pickSlot(p.slot);
       case 'mic': return props.current.onMic?.();
+      case 'system': return props.current.onSystemKeyboard();
       case 'add': {
         const { action = 'add', onAction } = props.current;
         if (action === 'return') return typeReturn();
@@ -514,11 +525,8 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
   function down(p: Press) {
     switch (p.key.kind) {
       case 'shift': tapShift(); break;
-      case 'mode':
-        symbols = !symbols;
-        symbolTyped = false;
-        setSymbols(symbols);
-        break;
+      case 'mode': turnTo(page === 'letters' ? 'numbers' : 'letters'); break;
+      case 'more': turnTo(page === 'more' ? 'numbers' : 'more'); break;
       case 'del':
         if (deleteStep(false)) {
           p.steps = 1;
@@ -694,9 +702,9 @@ function keyboardEngine({ box, bubble, input, props, setSymbols, store, symbols:
       odds = { prefix: '\0', map: new Map() };
       refresh();
     },
-    relayout(on: boolean) {
-      symbols = on;
-      if (!on) symbolTyped = false;
+    relayout(next: Page) {
+      page = next;
+      if (next === 'letters') symbolTyped = false;
       measure();
       show(field());
     },
