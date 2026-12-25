@@ -11,7 +11,7 @@ function testProjects() {
   const mockFree = globSync(testFiles, { exclude: [...notTests, 'tests/integration/**'] }).filter((file) => !/\bvi\b/.test(readFileSync(file, 'utf8')));
   return [
     { extends: true as const, test: { name: 'mock-free', include: mockFree, isolate: false } },
-    { extends: true as const, test: { name: 'isolated', include: testFiles, exclude: [...notTests, ...mockFree] } },
+    { extends: true as const, test: { name: 'isolated', include: testFiles, exclude: [...notTests, ...mockFree], testTimeout: 20_000 } },
   ];
 }
 

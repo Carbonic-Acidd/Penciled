@@ -1,0 +1,48 @@
+name: Bench
+on:
+  push:
+    branches: [chore/checks-faster-runs]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      REQUIRE_SUPABASE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: bash scripts/check.sh
+      - run: |
+          git worktree add --detach ../base origin/main
+          cp .env ../base/.env
+          cd ../base && npm ci
+      - name: bench
+        run: |
+          t() { local l=$1; shift; local s=$(date +%s%N); "$@" > /tmp/out.log 2>&1; local rc=$?; echo "BENCH $l $(( ($(date +%s%N)-s)/1000000 )) rc=$rc $(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/out.log | grep -E '^ +Tests ' | tr -s ' ')"; [ $rc = 0 ] || tail -40 /tmp/out.log; }
+          mine=$PWD; base=$PWD/../base
+          for i in 1 2 3; do
+            cd $base
+            for c in typecheck lint test build; do t base-$c npm run --silent $c; done
+            cd $mine
+            rm -rf node_modules/.cache
+            for c in typecheck lint test build; do t mine-cold-$c npm run --silent $c; done
+            for c in typecheck lint test build; do t mine-warm-$c npm run --silent $c; done
+            t lint-c2 npx eslint . --concurrency 2
+            t lint-c4 npx eslint . --concurrency 4
+            for w in 3 4 6 8; do t test-w$w npx vitest run --maxWorkers=$w; t integ-w$w npx vitest run tests/integration --maxWorkers=$w; done
+            export NODE_COMPILE_CACHE=/tmp/ncc; t test-w4-ncc npx vitest run --maxWorkers=4; t integ-w4-ncc npx vitest run tests/integration --maxWorkers=4; unset NODE_COMPILE_CACHE
+          done
+          for i in 1 2 3; do
+            cd $base; t base-check bash scripts/check.sh
+            cd $mine; rm -rf node_modules/.cache; t mine-check-cold bash scripts/check.sh; t mine-check-warm bash scripts/check.sh
+          done
+          t supabase-status npx supabase status
+          t npm-run-noop npm run --silent env:local
