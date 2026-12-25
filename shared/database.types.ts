@@ -245,6 +245,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"scratch_tabs": {
+                  Row: {
+                    "body": string,"color": string | null,"created_at": string,"id": string,"name": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body"?: string,"color"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Update: {
+                    "body"?: string,"color"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"semesters": {
                   Row: {
                     "created_at": string,"end_date": string,"id": string,"is_archived": boolean,"name": string,"start_date": string,"updated_at": string,"user_id": string

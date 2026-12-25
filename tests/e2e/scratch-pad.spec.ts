@@ -1,0 +1,115 @@
+import { expect, test, type Page } from '@playwright/test';
+import { clearPadTabs, DEV_USER_ID, phone, proofShot, pullSheet, service, signIn } from './helpers';
+
+const rows = async () => (await service.from('scratch_tabs').select('name, color, body').eq('user_id', DEV_USER_ID).order('created_at')).data ?? [];
+const pad = (page: Page) => page.getByRole('dialog', { name: 'Scratch pad' });
+const note = (page: Page) => pad(page).getByRole('textbox', { name: 'Scratch pad' });
+const tab = (page: Page, name: string) => pad(page).getByRole('tab', { name, exact: true });
+const openPad = (page: Page) => page.getByRole('button', { name: 'Scratch pad' }).filter({ visible: true }).click();
+
+async function closePad(page: Page) {
+  if (phone(page)) await pullSheet(page);
+  else await page.keyboard.press('Escape');
+  await expect(pad(page)).toHaveCount(0);
+}
+
+async function seedTabs(...tabs: { name: string; color?: string; body?: string }[]) {
+  const { error } = await service.from('scratch_tabs').insert(tabs.map((t, i) => ({
+    color: null, body: '', ...t, id: crypto.randomUUID(), user_id: DEV_USER_ID, created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+  })));
+  expect(error).toBeNull();
+}
+
+test.beforeEach(clearPadTabs);
+test.afterEach(clearPadTabs);
+
+test('scratch pad tabs: the old note is the first tab; add, name, color and switch', async ({ page }) => {
+  await signIn(page);
+  await openPad(page);
+  await expect(tab(page, 'Notes')).toHaveAttribute('aria-selected', 'true');
+  await expect(note(page)).toHaveValue('Ask about the lab extension.');
+  await proofShot(page, 'pad-one-note');
+
+  await test.step('+ opens a new tab, ready to type', async () => {
+    await pad(page).getByRole('button', { name: 'New tab' }).click();
+    await expect(tab(page, 'Note 2')).toHaveAttribute('aria-selected', 'true');
+    await expect(note(page)).toBeFocused();
+    await note(page).fill('Milk\nEggs\nCoffee filters');
+  });
+  await test.step('name and color it', async () => {
+    await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+    await pad(page).getByRole('textbox', { name: 'Tab name' }).fill('Groceries');
+    await pad(page).getByRole('button', { name: 'Pink' }).click();
+    await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
+    await expect(pad(page).getByRole('button', { name: 'Pink' })).toHaveAttribute('aria-pressed', 'true');
+    await proofShot(page, 'pad-edit-tab');
+    await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+    await expect(pad(page).getByRole('textbox', { name: 'Tab name' })).toHaveCount(0);
+  });
+  await test.step('each tab keeps its own text', async () => {
+    await tab(page, 'Notes').click();
+    await expect(note(page)).toHaveValue('Ask about the lab extension.');
+    await tab(page, 'Groceries').click();
+    await expect(note(page)).toHaveValue('Milk\nEggs\nCoffee filters');
+    await expect.poll(rows).toEqual([
+      { name: 'Notes', color: null, body: 'Ask about the lab extension.' },
+      { name: 'Groceries', color: '#f09a92', body: 'Milk\nEggs\nCoffee filters' },
+    ]);
+  });
+  await test.step('it opens on the tab used last, after a reload too', async () => {
+    await closePad(page);
+    await page.reload();
+    await openPad(page);
+    await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
+    await expect(note(page)).toHaveValue('Milk\nEggs\nCoffee filters');
+  });
+});
+
+test('scratch pad tabs: delete with undo; the last tab can’t be deleted; an empty name keeps the old one', async ({ page }) => {
+  await seedTabs({ name: 'Groceries', body: 'Milk', color: '#f09a92' }, { name: 'Lab' });
+  await signIn(page);
+  await openPad(page);
+  await tab(page, 'Groceries').click();
+  await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+  await pad(page).getByRole('textbox', { name: 'Tab name' }).fill('');
+  await expect(tab(page, 'Groceries')).toBeVisible();
+  await pad(page).getByRole('button', { name: 'Delete tab' }).click();
+  await expect(tab(page, 'Groceries')).toHaveCount(0);
+  await expect(tab(page, 'Lab')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(rows).toEqual([{ name: 'Lab', color: null, body: '' }]);
+  await proofShot(page, 'pad-deleted');
+  await pad(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
+  await expect(note(page)).toHaveValue('Milk');
+  await expect.poll(rows).toEqual([{ name: 'Groceries', color: '#f09a92', body: 'Milk' }, { name: 'Lab', color: null, body: '' }]);
+
+  await service.from('scratch_tabs').delete().eq('user_id', DEV_USER_ID).eq('name', 'Lab');
+  await closePad(page);
+  await page.reload();
+  await openPad(page);
+  await expect(pad(page).getByRole('tab')).toHaveCount(1);
+  await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+  await expect(pad(page).getByRole('textbox', { name: 'Tab name' })).toBeVisible();
+  await expect(pad(page).getByRole('button', { name: 'Delete tab' })).toHaveCount(0);
+});
+
+test('scratch pad tabs: many long names stay inside the sheet, and the arrow keys walk through them', async ({ page }) => {
+  const names = ['Groceries', 'Lab report', 'A really long tab name that keeps going', 'Club ideas', 'Books', 'Apartment hunting', 'Gifts', 'Summer'];
+  const colors = ['#f09a92', '#84b4dc', '#93c08a', '#fcd056', undefined, '#b79bd9', '#f0a35e', undefined];
+  await seedTabs(...names.map((name, i) => ({ name, color: colors[i], body: `${name}: first line\nand a second one` })));
+  await signIn(page);
+  await openPad(page);
+  await tab(page, 'Groceries').click();
+  await proofShot(page, 'pad-many-tabs');
+  await tab(page, 'Groceries').focus();
+  await page.keyboard.press('End');
+  await expect(tab(page, 'Summer')).toBeFocused();
+  await expect(tab(page, 'Summer')).toBeInViewport({ ratio: 0.9 });
+  await expect(note(page)).toHaveValue(/^Summer/);
+  await page.keyboard.press('ArrowRight');
+  await expect(tab(page, 'Groceries')).toBeFocused();
+  await expect(tab(page, 'Groceries')).toBeInViewport({ ratio: 0.9 });
+  const overflow = await page.locator('.modal').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await proofShot(page, 'pad-many-tabs-keys');
+});
