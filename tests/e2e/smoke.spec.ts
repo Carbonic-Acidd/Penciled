@@ -2,13 +2,17 @@ import { expect, test } from '@playwright/test';
 import { DEV_USER_ID, service, signIn } from './helpers';
 
 
-test.beforeAll(async () => {
-  // Start from "Canvas never synced" for the dev user, without touching the rest of the seed.
+async function forgetCanvas() {
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID);
   await service.from('coursework').delete().eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null);
   await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
+}
+
+test.beforeAll(async () => {
+  await forgetCanvas();
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID); // no auto-sync on open
 });
+test.afterAll(forgetCanvas);
 
 test('quick add, Canvas review, complete, and the ICS feed', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
