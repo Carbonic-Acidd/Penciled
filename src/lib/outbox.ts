@@ -3,16 +3,22 @@ import { idbAll, idbDelete, idbPut } from './idb';
 import { isNetworkError } from './online';
 
 /** A quick add typed with no connection, waiting on the device (IndexedDB) to be sent. */
-export type Queued = { id: string; owner: string; text: string; typedAt: string };
+export type Queued = { id: string; owner: string; text: string; typedAt: string; undone?: true };
 
 let owner: string | null = null;
 let queue: readonly Queued[] = [];
+let shown: readonly Queued[] = [];
 let flushing: Promise<void> | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 const RETRY_MS = 10_000;
 const typedBy = new Map<string, string>();
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+function setQueue(next: readonly Queued[]) {
+  queue = next;
+  shown = next.filter((q) => !q.undone);
+  listeners.forEach((l) => l());
+}
+const find = (id: string) => queue.find((q) => q.id === id);
 const byTyped = (a: Queued, b: Queued) => a.typedAt.localeCompare(b.typedAt);
 
 export const ownedBy = (all: readonly Queued[], userId: string): Queued[] => all.filter((q) => q.owner === userId).sort(byTyped);
@@ -25,19 +31,17 @@ async function stored(userId: string): Promise<Queued[]> {
 export async function startOutbox(userId: string): Promise<void> {
   if (owner === userId) return;
   owner = userId;
-  queue = [];
-  emit();
+  setQueue([]);
   const list = await stored(userId);
   if (owner !== userId) return;
-  queue = list;
-  emit();
+  setQueue(list);
 }
 
 export function useOutbox(): readonly Queued[] {
-  return useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => queue);
+  return useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => shown);
 }
 
-export const waiting = () => queue;
+export const waiting = () => shown;
 
 export function compose(text: string, typedAt = new Date(), id: string = crypto.randomUUID()): Queued {
   if (!owner) throw new Error('Not signed in');
@@ -50,19 +54,23 @@ export const isMine = (q: Queued) => q.owner === owner;
 export async function enqueue(add: string | Queued, typedAt?: Date): Promise<Queued> {
   const q = typeof add === 'string' ? compose(add, typedAt) : add;
   if (!typedBy.has(q.id)) return q;
-  if (isMine(q)) {
-    queue = [...queue, q];
-    emit();
-  }
+  if (isMine(q)) setQueue([...queue, q]);
   await idbPut('outbox', q);
   return q;
 }
 
 /** Takes a waiting add out (its Undo, or once it's sent). */
 export async function dequeue(id: string): Promise<void> {
-  queue = queue.filter((q) => q.id !== id);
-  emit();
+  setQueue(queue.filter((q) => q.id !== id));
   await idbDelete('outbox', id);
+}
+
+export async function takeBack(id: string): Promise<void> {
+  const q = find(id);
+  if (!q) return;
+  const undone: Queued = { ...q, undone: true };
+  setQueue(queue.map((x) => (x === q ? undone : x)));
+  await idbPut('outbox', undone);
 }
 
 /** Drops every waiting add, on the device too: sign-out. */
@@ -75,8 +83,7 @@ export async function clearOutbox(): Promise<void> {
 
 export function stopOutbox(): void {
   owner = null;
-  queue = [];
-  emit();
+  setQueue([]);
 }
 
 /** Worth trying again later: never reached the server, the session needs refreshing, or the server is struggling. */
@@ -100,23 +107,27 @@ export function flushOutbox<T>(send: (q: Queued) => Promise<T>, onSent: (q: Queu
         const userId = owner;
         const list = await stored(userId);
         if (owner === userId) {
-          queue = list;
-          emit();
+          setQueue(list);
         }
       }
-      for (const q of [...queue]) {
-        if (!queue.includes(q)) continue; // undone meanwhile
+      const todo = queue.map((q) => q.id);
+      for (const id of todo) {
+        const q = find(id);
+        if (!q) continue;
+        const settle = async (tell: () => void) => {
+          if (!q.undone && find(id)?.undone) return todo.push(id);
+          await dequeue(id);
+          if (!q.undone && isMine(q)) tell();
+        };
         try {
           const result = await send(q);
-          await dequeue(q.id);
-          if (isMine(q)) onSent(q, result);
+          await settle(() => onSent(q, result));
         } catch (e) {
           if (isRetryable(e)) {
             if (!isNetworkError(e)) retry = setTimeout(() => void flushOutbox(send, onSent, onFailed), RETRY_MS);
             return;
           }
-          await dequeue(q.id);
-          if (isMine(q)) onFailed(q, e instanceof Error ? e.message : String(e));
+          await settle(() => onFailed(q, e instanceof Error ? e.message : String(e)));
         }
       }
     };

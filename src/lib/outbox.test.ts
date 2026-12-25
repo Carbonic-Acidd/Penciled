@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearOutbox, compose, dequeue, enqueue, flushOutbox, isRetryable, ownedBy, startOutbox, stopOutbox, waiting, type Queued } from './outbox';
+import { clearOutbox, compose, dequeue, enqueue, flushOutbox, isRetryable, ownedBy, startOutbox, stopOutbox, takeBack, waiting, type Queued } from './outbox';
 
 const device = vi.hoisted(() => new Map<string, Queued>());
 vi.mock('./idb', () => ({
@@ -94,6 +94,38 @@ describe('outbox', () => {
     await flushOutbox(send, vi.fn(), vi.fn());
     expect(send).not.toHaveBeenCalled();
   });
+
+  it('Undo hides a waiting add at once and sends it once more, marked undone, even after a reload', async () => {
+    const q = await enqueue('Lunch tomorrow');
+    await takeBack(q.id);
+    expect(waiting()).toEqual([]);
+    stopOutbox();
+    await startOutbox('user-a');
+    expect(waiting()).toEqual([]);
+    const onSent = vi.fn();
+    const send = vi.fn(async (_q: Queued) => 'ok');
+    await flushOutbox(send, onSent, vi.fn());
+    expect(send.mock.calls).toEqual([[{ ...q, undone: true }]]);
+    expect(onSent).not.toHaveBeenCalled();
+    expect(device.size).toBe(0);
+  });
+
+  it.each([['goes in', () => Promise.resolve('ok')], ['is refused', () => Promise.reject(httpError(422))]])(
+    'Undo while a waiting add is being sent: if it %s, nothing is said and an add is taken back',
+    async (_what, answer) => {
+      const q = await enqueue('Lunch tomorrow');
+      const seen: (boolean | undefined)[] = [];
+      const said = vi.fn();
+      await flushOutbox(async (sending) => {
+        seen.push(sending.undone);
+        if (!sending.undone) await takeBack(q.id);
+        return sending.undone ? 'taken back' : answer();
+      }, said, said);
+      expect(seen).toEqual([undefined, true]);
+      expect(said).not.toHaveBeenCalled();
+      expect(device.size).toBe(0);
+    },
+  );
 
   it('belongs to one user: sign-out drops it', async () => {
     await enqueue('Lunch tomorrow');

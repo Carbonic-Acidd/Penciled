@@ -8,7 +8,7 @@ import { Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
-import { compose, dequeue, enqueue, flushOutbox, isMine, useOutbox, type Queued } from '../../lib/outbox';
+import { compose, enqueue, flushOutbox, isMine, takeBack, useOutbox, type Queued } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
@@ -31,6 +31,23 @@ type SpeechCtor = new () => {
 };
 const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
+
+const SEND_GAVE_UP_MS = 120_000;
+
+async function undoSent(q: Queued): Promise<undefined> {
+  const requests = () => supabase.from('quick_add_requests');
+  const { error } = await requests().insert({ user_id: q.owner, id: q.id });
+  if (!error) return;
+  if (error.code !== '23505') throw error;
+  const { data } = await requests().select('result, created_at').eq('id', q.id).maybeSingle().throwOnError();
+  if (!data?.result) {
+    if (data && Date.now() - Date.parse(data.created_at) > SEND_GAVE_UP_MS) return;
+    throw new Error('Still adding that one.');
+  }
+  const failed = await undoChanges(supabase, (data.result as unknown as QuickAddResult).undo);
+  if (failed) throw failed;
+  notifyDataChanged();
+}
 
 /** The + while a sentence is being added: the logo's squiggle, penciled over and over. */
 function Squig({ size }: { size: number }) {
@@ -156,25 +173,25 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   // Offline adds wait on the device and are sent in order once there's a connection: when the app starts, comes back
   // online or into view (iOS has no Background Sync). The phone's + is always mounted, so it does the sending.
+  const flush = useCallback(() => void flushOutbox(
+    (q) => (q.undone ? undoSent(q) : api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }, q.owner)),
+    (_q, r) => {
+      notifyDataChanged();
+      setColor(r?.color ?? '');
+      setResult(r ?? null);
+    },
+    (q, e) => {
+      setMessage(`Couldn’t add “${q.text}”: ${e}`);
+    },
+  ), []);
   useEffect(() => {
     if (variant !== 'fab') return;
-    const flush = () => void flushOutbox(
-      (q) => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }, q.owner),
-      (_q, r) => {
-        notifyDataChanged();
-        setColor(r.color ?? '');
-        setResult(r);
-      },
-      (q, e) => {
-        setMessage(`Couldn’t add “${q.text}”: ${e}`);
-      },
-    );
     if (isOnline()) flush();
     const onVisible = () => document.visibilityState === 'visible' && isOnline() && flush();
     document.addEventListener('visibilitychange', onVisible);
     const off = onBackOnline(flush);
     return () => (off(), document.removeEventListener('visibilitychange', onVisible));
-  }, [variant]);
+  }, [variant, flush]);
 
   async function wait(q: Queued) {
     setPending('');
@@ -183,7 +200,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   }
 
   function unqueue() {
-    if (queued) void dequeue(queued.id);
+    if (queued) void takeBack(queued.id).then(() => isOnline() && flush());
     setQueued(null);
   }
 

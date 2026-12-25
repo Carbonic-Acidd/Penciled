@@ -187,3 +187,36 @@ test('sending a quick add again after a timeout whose add went through adds it o
   expect(ids[1]).toBe(ids[0]);
   expect(new Set(ids).size).toBe(3);
 });
+
+test('Undo on a waiting quick add takes it back when only its answer was lost', async ({ page, context }) => {
+  await signIn(page);
+  await onQuickAdd(page, async (r) => (await r.fetch(), await context.setOffline(true), r.abort('failed')));
+  await quickAdd(page, `${TITLE} lost tomorrow 5pm`);
+  await expect(mainToast(page)).toContainText('Waiting to add');
+  expect(await events('lost')).toEqual([`${TITLE} lost`]);
+  await mainToast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.offline-tag.float')).toHaveText('Offline');
+  await context.setOffline(false);
+  await expect.poll(() => events('lost')).toEqual([]);
+});
+
+test('Undo on a waiting quick add takes it back while it is being sent', async ({ page, context }) => {
+  await signIn(page);
+  await context.setOffline(true);
+  await quickAdd(page, `${TITLE} midway tomorrow 6pm`);
+  await expect(mainToast(page)).toContainText('Waiting to add');
+  const { open, passed } = gate();
+  await onQuickAdd(page, async (r) => (await passed, r.continue()));
+  const sent = page.waitForRequest('**/api/quick-add');
+  await context.setOffline(false);
+  await sent;
+  await mainToast(page).getByRole('button', { name: 'Undo' }).click();
+  const answered = page.waitForResponse('**/api/quick-add');
+  open();
+  await answered;
+  await expect.poll(() => events('midway')).toEqual([]);
+  await page.waitForTimeout(1000);
+  await expect(mainToast(page)).toHaveCount(0);
+  await expect(item(page, `${TITLE} midway`)).toHaveCount(0);
+  expect(await events('midway')).toEqual([]);
+});
