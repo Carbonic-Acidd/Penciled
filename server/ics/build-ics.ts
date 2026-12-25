@@ -132,13 +132,13 @@ export function buildIcs(input: IcsInput): string {
     const isExam = cw.kind === 'exam';
     const slot = slotOf.get(cw.id);
     const label = isExam || slot ? cw.title : `Due: ${cw.title}`;
-    const due = new Date(cw.due_at);
+    const due = new Date(Math.floor(Date.parse(cw.due_at) / 60_000) * 60_000);
     const dayEnd = zonedToUtc(addDays(utcToZoned(due, tz).date, 1), '00:00', tz).getTime();
     lines.push(...vevent([
       ['UID', `coursework-${cw.id}@penciled`], ['DTSTAMP', stamp],
       ['SUMMARY', escapeText(cw.className ? `${label} (${cw.className})` : label)],
       ['DTSTART', utcStamp(slot?.startsAt ?? due)],
-      ['DURATION', duration(slot ? (slot.endsAt.getTime() - slot.startsAt.getTime()) / 60_000 : Math.min(isExam ? (cw.duration_minutes ?? 60) : MARKER_MINUTES, Math.floor((dayEnd - due.getTime()) / 60_000)))],
+      ['DURATION', duration(slot ? (slot.endsAt.getTime() - slot.startsAt.getTime()) / 60_000 : Math.min(isExam ? (cw.duration_minutes ?? 60) : MARKER_MINUTES, (dayEnd - due.getTime()) / 60_000))],
       ['LOCATION', slot?.location ? escapeText(slot.location) : null],
       ['DESCRIPTION', [cw.details, cw.canvas_url].filter(Boolean).map((s) => escapeText(s!)).join('\\n') || null],
       ['URL', cw.canvas_url], ['CATEGORIES', cw.kind[0].toUpperCase() + cw.kind.slice(1)],

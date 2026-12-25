@@ -216,6 +216,7 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
     expect(late).toContain('DURATION:PT1M');
     expect(exam).toContain('DURATION:PT60M');
     expect(early).toContain('DURATION:PT15M');
-    expect(canvas).toContain('DURATION:PT0M');
+    expect(canvas).toContain('DTSTART:20270315T035900Z');
+    expect(canvas).toContain('DURATION:PT1M');
   });
 });
