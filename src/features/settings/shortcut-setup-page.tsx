@@ -67,7 +67,7 @@ export function ShortcutSetupPage() {
   );
 
   return (
-    <div className="page shortcut-setup">
+    <div className="page shortcut-setup" data-unsaved={issued ? true : undefined}>
       <Link to="/settings" className="back-link"><Icon name="left" size={18} />Settings</Link>
       <div className="page-head"><h1 className="page-title display">Quick add from your iPhone</h1></div>
       <p className="page-sub">Hold the Action button, say what to add, and it’s on your calendar.</p>

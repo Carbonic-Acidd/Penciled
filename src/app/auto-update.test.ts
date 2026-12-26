@@ -13,7 +13,7 @@ vi.mock('virtual:pwa-register', () => ({
 }));
 vi.mock('../lib/router', () => ({ hasUnsavedChanges: () => form.unsaved }));
 
-const page = { visibilityState: 'visible', activeElement: null, open: null as object | null, listeners: [] as (() => void)[] };
+const page = { visibilityState: 'visible', activeElement: null, open: null as object | null, fields: [] as { value: string }[], listeners: [] as (() => void)[] };
 const reload = vi.fn();
 const turn = (state: 'visible' | 'hidden') => {
   page.visibilityState = state;
@@ -22,9 +22,9 @@ const turn = (state: 'visible' | 'hidden') => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(page, { visibilityState: 'visible', open: null, listeners: [] });
+  Object.assign(page, { visibilityState: 'visible', open: null, fields: [], listeners: [] });
   form.unsaved = false;
-  vi.stubGlobal('document', Object.assign(page, { querySelector: () => page.open, addEventListener: (_: string, l: () => void) => page.listeners.push(l) }));
+  vi.stubGlobal('document', Object.assign(page, { querySelector: () => page.open, querySelectorAll: () => page.fields, addEventListener: (_: string, l: () => void) => page.listeners.push(l) }));
   vi.stubGlobal('location', { reload });
   startAutoUpdate();
 });
@@ -63,6 +63,11 @@ it('waits while a hidden app has unsaved changes or something open, so coming ba
   turn('hidden');
   expect(sw.update).not.toHaveBeenCalled();
   page.open = null;
+  page.fields = [{ value: '' }, { value: 'half a sentence' }];
+  turn('visible');
+  turn('hidden');
+  expect(sw.update).not.toHaveBeenCalled();
+  page.fields = [{ value: '' }];
   turn('visible');
   turn('hidden');
   expect(sw.update).toHaveBeenCalledOnce();

@@ -2,11 +2,12 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { DEV_USER_ID, OTHER_EMAIL, OTHER_USER_ID, proofShot, pullSheet, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, OTHER_EMAIL, OTHER_USER_ID, proofShot, pullSheet, service, signIn } from './helpers';
 
 // The built app on the preview server (playwright.config.ts "offline" project): its service worker keeps the app,
 // IndexedDB keeps the last data, so with no connection the calendar still opens and quick adds wait.
 const TITLE = 'E2E offline lunch';
+const WAITING_ITEM = 'syllabus:e2e-new-version';
 
 const saved = (page: Page) => page.evaluate(() => new Promise<string[]>((resolve) => {
   const req = indexedDB.open('penciled');
@@ -21,9 +22,13 @@ const events = async () => (await service.from('events').select('id, title').eq(
 test.beforeEach(async () => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
   await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('fingerprint', WAITING_ITEM);
+  await service.from('user_secrets').update({ quick_add_token_hash: null, quick_add_token_created_at: null, quick_add_token_last_used_at: null }).eq('user_id', DEV_USER_ID);
 });
 test.afterEach(async () => {
   await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('fingerprint', WAITING_ITEM);
+  await service.from('user_secrets').update({ quick_add_token_hash: null, quick_add_token_created_at: null, quick_add_token_last_used_at: null }).eq('user_id', DEV_USER_ID);
 });
 
 test('offline: the calendar opens from the saved copy, and a quick add waits, then goes in', async ({ page, context }) => {
@@ -211,10 +216,14 @@ test('a new version never reloads the app in view: it swaps in once the app is o
       res.writeHead(answer.statusCode!, answer.headers);
       answer.pipe(res, { end: false });
       answer.on('end', () => res.end(released && req.url === '/sw.js' ? '\n// next version' : ''));
-    }));
+    }).on('error', () => res.destroy()));
   });
   await new Promise<void>((resolve) => site.listen(0, 'localhost', resolve));
   const waiting = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? null).catch(() => null);
+  const turn = (state: 'hidden' | 'visible') => page.evaluate((s) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
 
   try {
     await signIn(page);
@@ -236,10 +245,60 @@ test('a new version never reloads the app in view: it swaps in once the app is o
     expect(await waiting()).toBe('installed');
     await proofShot(page, 'new-version-waits');
 
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-      document.dispatchEvent(new Event('visibilitychange'));
+    const leaveAndComeBack = async () => {
+      await turn('hidden');
+      await page.waitForTimeout(500);
+      expect(await waiting()).toBe('installed');
+      await turn('visible');
+      expect(loads, 'loads since the app was opened').toBe(1);
+    };
+    await test.step('a key shown only once is still there after leaving to paste it', async () => {
+      await page.getByRole('link', { name: 'Settings' }).first().click();
+      await page.locator('#quick-add').getByRole('link', { name: 'Manage' }).click();
+      await page.getByRole('button', { name: 'Make my key' }).click();
+      const key = await page.getByLabel('Key', { exact: true }).textContent();
+      await leaveAndComeBack();
+      await expect(page.getByLabel('Key', { exact: true })).toHaveText(key!);
     });
+    await test.step('a subscription link shown only once is still there', async () => {
+      page.once('dialog', (d) => void d.accept());
+      await page.getByRole('link', { name: 'Settings' }).first().click();
+      await page.getByRole('button', { name: 'Create subscription link' }).click();
+      await expect(page.locator('.token-issued')).toBeVisible();
+      await leaveAndComeBack();
+      await expect(page.locator('.token-issued')).toBeVisible();
+    });
+    await test.step('a flipped past-due chip and an edit in the Inbox are still there', async () => {
+      await page.getByRole('link', { name: /^Inbox/ }).first().click();
+      await service.from('review_items').insert({
+        user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: CS_ID, external_key: WAITING_ITEM, fingerprint: WAITING_ITEM,
+        payload: { title: `${TITLE} essay`, kind: 'assignment', class_id: CS_ID, due_at: new Date(Date.now() - 3 * 864e5).toISOString() },
+      }).throwOnError();
+      const card = page.locator('.review-item').first();
+      const chip = card.locator('.done-chip');
+      await chip.click();
+      await expect(chip).toHaveAttribute('aria-pressed', 'false');
+      await leaveAndComeBack();
+      await expect(chip).toHaveAttribute('aria-pressed', 'false');
+
+      await card.getByRole('button', { name: 'Edit' }).click();
+      await card.getByLabel('Title').fill(`${TITLE} essay, final`);
+      await card.getByLabel('Title').blur();
+      await leaveAndComeBack();
+      await expect(card.getByLabel('Title')).toHaveValue(`${TITLE} essay, final`);
+    });
+    await test.step('a Canvas link typed but not saved is still there', async () => {
+      await page.getByRole('link', { name: 'Settings' }).first().click();
+      const link = page.locator('#canvas-feed');
+      await link.fill('https://example.instructure.com/feeds/x.ics');
+      await link.blur();
+      await leaveAndComeBack();
+      await expect(link).toHaveValue('https://example.instructure.com/feeds/x.ics');
+      await page.getByRole('link', { name: 'Calendar' }).first().click();
+      await expect(page.locator('.toast')).toHaveCount(0);
+    });
+
+    await turn('hidden');
     await expect.poll(() => loads).toBe(2);
     await expect(page.locator('.month .bar').first()).toBeVisible();
     expect(await waiting()).toBeNull();

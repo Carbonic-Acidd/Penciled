@@ -49,7 +49,7 @@ function IcsReset() {
         {!issued && <button type="button" className="btn small" onClick={reset}>Create {label}</button>}
       </div>
       {issued && (
-        <div className="token-issued">
+        <div className="token-issued" data-unsaved>
           <p className="setting-text"><strong>Copy it now.</strong> It won’t be shown again. If it ever leaks, come back and create a new one.</p>
           <CopyBlock value={issued.url} />
           <p className="setting-text">
