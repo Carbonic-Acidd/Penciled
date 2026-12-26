@@ -69,6 +69,69 @@ test('Inbox editor: a blank title is asked for in plain words, and the toast nam
   await expect(page.locator('.toast')).toContainText('Approved: E2E Inbox Renamed');
 });
 
+test('Inbox editor: office hours without a day or a time ask for one in plain words', async ({ page }) => {
+  await openInbox(page, []);
+  await service.from('review_items').insert({
+    user_id: DEV_USER_ID, source: 'syllabus', kind: 'office_hours', class_id: MATH_ID, external_key: keyOf('hours'), fingerprint: keyOf('hours'),
+    payload: { weekdays: [2], start_time: '14:00', end_time: '15:00', location: 'Room 12' },
+  }).throwOnError();
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const approve = editing(page).getByRole('button', { name: 'Approve with changes' });
+  const tuesday = editing(page).getByRole('button', { name: 'Tuesday' });
+  await tuesday.click();
+  await approve.click();
+  await expect(message(page)).toHaveText('1 failed: Pick at least one day.');
+  await expect(editing(page).locator('.review-when')).toHaveText('No days or times yet');
+  await proofShot(page, 'inbox-no-day');
+  await tuesday.click();
+  await editing(page).getByLabel('To').fill('');
+  await expect(editing(page).locator('.review-when')).toHaveText('No days or times yet');
+  await approve.click();
+  await expect(message(page)).toHaveText('1 failed: Choose a start and end time.');
+  await editing(page).getByLabel('To').fill('13:00');
+  await approve.click();
+  await expect(message(page)).toHaveText('1 failed: The end time has to be after the start time.');
+  expect(await statuses()).toEqual({ [keyOf('hours')]: 'pending' });
+});
+
+test('class page: a replaced syllabus offers a moved exam as a date change, and approving moves it', async ({ page }) => {
+  const NAME = 'ZZZZ 9994 E2E Moved Exam';
+  const bucket = service.storage.from('syllabi');
+  const cleanup = async () => {
+    const { data } = await service.from('classes').select('syllabus_path').eq('user_id', DEV_USER_ID).eq('name', NAME);
+    const paths = data!.flatMap((c) => c.syllabus_path ?? []);
+    if (paths.length) await bucket.remove(paths);
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  };
+  await clearInbox();
+  await cleanup();
+  const { data: sem } = await service.from('semesters').select('id').eq('user_id', DEV_USER_ID).limit(1).single();
+  const { data: cls } = await service.from('classes').insert({ user_id: DEV_USER_ID, semester_id: sem!.id, name: NAME, start_date: '2027-01-07', end_date: '2027-04-30' }).select('id').single();
+  const exams = async () => (await service.from('coursework').select('due_at').eq('class_id', cls!.id)).data!.map((c) => Date.parse(c.due_at));
+  const upload = async (day: string) => {
+    await page.goto(`/classes/${cls!.id}`);
+    await page.locator('.syllabus-upload input[type=file]').setInputFiles({ name: 'syllabus.pdf', mimeType: 'application/pdf', buffer: Buffer.from(makePdf(['ZZZZ 9994 - Spring 2027', `Midterm 1: ${day} at 6:00pm`])) });
+    await expect(page.locator('.syllabus-upload')).toContainText('Found 1 exam');
+    await page.goto('/review');
+    await expect(page.locator('.review-item')).toHaveCount(1);
+  };
+  try {
+    await signIn(page);
+    await upload('February 18');
+    await page.locator('.review-item').getByRole('button', { name: 'Approve' }).click();
+    await expect.poll(exams).toEqual([zonedToUtc('2027-02-18', '18:00', NY).getTime()]);
+    await upload('February 25');
+    await expect(card(page, 'Midterm 1')).toContainText('Changed');
+    await expect(card(page, 'Midterm 1').locator('s')).toContainText('Feb 18');
+    await proofShot(page, 'inbox-moved-exam');
+    await page.locator('.review-item').getByRole('button', { name: 'Approve' }).click();
+    await expect.poll(exams).toEqual([zonedToUtc('2027-02-25', '18:00', NY).getTime()]);
+  } finally {
+    await cleanup();
+  }
+});
+
 test('Inbox: Approve all that fails says so and leaves the likely duplicates waiting', async ({ page }) => {
   await openInbox(page, TITLES, [TITLES[2]]);
   const one = (await service.from('review_items').select('id').eq('user_id', DEV_USER_ID).eq('external_key', keyOf(TITLES[0])).single()).data!.id;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doneOnApprove } from './review.js';
+import { doneOnApprove, reviewEditSchemas } from './review.js';
 
 const now = new Date('2027-02-01T12:00:00Z');
 const past = '2027-01-12T04:59:00Z';
@@ -14,5 +14,21 @@ describe('doneOnApprove', () => {
   it('keeps what the user (or Canvas) set', () => {
     expect(doneOnApprove({ due_at: past, is_completed: false }, now)).toBe(false);
     expect(doneOnApprove({ due_at: future, is_completed: true }, now)).toBe(true);
+  });
+});
+
+describe('office hours edited in the Inbox', () => {
+  const edit = { weekdays: [1], start_time: '14:00:00', end_time: '15:30', location: null };
+  const said = (change: object) => reviewEditSchemas.office_hours.safeParse({ ...edit, ...change }).error?.issues.map((i) => i.message);
+
+  it('says in plain words what is missing', () => {
+    expect(said({ weekdays: [] })).toEqual(['Pick at least one day.']);
+    expect(said({ start_time: '' })).toEqual(['Choose a start and end time.']);
+    expect(said({ end_time: '' })).toEqual(['Choose a start and end time.']);
+    expect(said({ end_time: '14:00' })).toEqual(['The end time has to be after the start time.']);
+  });
+
+  it('takes a complete edit', () => {
+    expect(said({})).toBeUndefined();
   });
 });

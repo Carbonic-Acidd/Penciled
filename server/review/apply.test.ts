@@ -22,6 +22,11 @@ function fakeDb(answer: (call: Call, calls: Call[]) => Answer) {
       });
       return chain;
     },
+    rpc(name: string, args: object) {
+      const call: Call = { table: name, ops: [['rpc', args]] };
+      calls.push(call);
+      return Promise.resolve({ data: null, error: null, ...answer(call, calls) });
+    },
   };
   return { db: db as unknown as Db, calls };
 }
@@ -33,35 +38,26 @@ const item = (id: string, status = 'pending', payload: object = { title: 'HW 1',
 });
 
 describe('decideReviews: approve', () => {
-  it('takes the coursework back off and returns the item to pending when saving its undo fails', async () => {
-    const { db, calls } = fakeDb((call, all) => {
-      if (call.table === 'coursework') return is(call, 'insert') ? { data: { id: 'cw1' } } : {};
-      if (!is(call, 'update')) return { data: [item('r1')] };
-      const n = reviewUpdates(all).indexOf(call);
-      return n === 0 ? { data: [{ id: 'r1' }] } : n === 1 ? { error: { message: 'write failed' } } : {};
-    });
-    const result = await decideReviews(db, 'u1', 'approve', ['r1']);
-    expect(result).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [{ id: 'r1', error: 'write failed' }] });
-    expect(calls.some((c) => c.table === 'coursework' && is(c, 'delete') && c.ops.some(([k, col, v]) => k === 'eq' && col === 'id' && v === 'cw1'))).toBe(true);
-    expect(reviewUpdates(calls)[2].ops[0]).toEqual(['update', { status: 'pending', decided_at: null }]);
+  it('saves the decision, the coursework and its undo in one call', async () => {
+    const { db, calls } = fakeDb((call) => (call.table === 'approve_review_item' ? { data: true } : { data: [item('r1')] }));
+    expect(await decideReviews(db, 'u1', 'approve', ['r1'])).toMatchObject({ approved: 1, failed: [] });
+    const writes = calls.filter((c) => is(c, 'rpc') || is(c, 'insert') || is(c, 'update') || is(c, 'delete'));
+    expect(writes.map((c) => c.table)).toEqual(['approve_review_item']);
+    const args = writes[0].ops[0][1] as { item_id: string; new_payload: { undo: { coursework_id: string } }; change: { id: string; title: string } };
+    expect(args).toMatchObject({ item_id: 'r1', change: { title: 'HW 1' } });
+    expect(args.new_payload.undo.coursework_id).toBe(args.change.id);
   });
 
-  it('reports a failed return to pending along with the failure that caused it', async () => {
-    const { db } = fakeDb((call, all) => {
-      if (call.table === 'coursework') return { error: { message: 'insert failed' } };
-      if (!is(call, 'update')) return { data: [item('r1')] };
-      return reviewUpdates(all).indexOf(call) === 0 ? { data: [{ id: 'r1' }] } : { error: { message: 'revert failed' } };
-    });
-    const { failed } = await decideReviews(db, 'u1', 'approve', ['r1']);
-    expect(failed).toHaveLength(1);
-    expect(failed[0].error).toContain('insert failed');
-    expect(failed[0].error).toContain('revert failed');
+  it('reports a write that failed and writes nothing else', async () => {
+    const { db, calls } = fakeDb((call) => (call.table === 'approve_review_item' ? { error: { message: 'write failed' } } : { data: [item('r1')] }));
+    expect(await decideReviews(db, 'u1', 'approve', ['r1'])).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [{ id: 'r1', error: 'write failed' }] });
+    expect(calls.map((c) => c.table)).toEqual(['review_items', 'approve_review_item']);
   });
 });
 
 describe('decideReviews: items already decided elsewhere', () => {
   it('names the ones it left alone, decided before or during the call', async () => {
-    const { db, calls } = fakeDb((call) => (is(call, 'update') ? { data: [] } : { data: [item('r1', 'rejected'), item('r2')] }));
+    const { db, calls } = fakeDb((call) => (is(call, 'rpc') ? { data: false } : is(call, 'update') ? { data: [] } : { data: [item('r1', 'rejected'), item('r2')] }));
     expect(await decideReviews(db, 'u1', 'approve', ['r1', 'r2'])).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [], skipped: ['r1', 'r2'] });
     expect(calls.some((c) => c.table === 'coursework')).toBe(false);
     expect(await decideReviews(db, 'u1', 'reject', ['r1', 'r2'])).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [], skipped: ['r1', 'r2'] });
@@ -76,22 +72,22 @@ describe('decideReviews: reject and undo', () => {
   });
 
   it('puts an item back to pending only from the status it was read in', async () => {
-    const { db, calls } = fakeDb((call) => (is(call, 'update') ? { data: [{ id: 'r1' }] } : { data: [item('r1', 'rejected')] }));
+    const { db, calls } = fakeDb((call) => (is(call, 'rpc') ? { data: true } : { data: [item('r1', 'rejected')] }));
     expect(await decideReviews(db, 'u1', 'undo', ['r1'])).toMatchObject({ undone: 1, failed: [] });
-    expect(reviewUpdates(calls)[0].ops).toContainEqual(['eq', 'status', 'rejected']);
+    expect(calls[1]).toEqual({ table: 'undo_review_item', ops: [['rpc', { item_id: 'r1', was: 'rejected' }]] });
   });
 
   const approved = item('r1', 'approved', { title: 'HW 1', undo: { coursework_id: 'cw1' } });
 
-  it('an undo that loses the race to another status change leaves the coursework in place', async () => {
-    const { db, calls } = fakeDb((call) => (call.table !== 'review_items' ? {} : is(call, 'update') ? { data: [] } : { data: [approved] }));
-    expect(await decideReviews(db, 'u1', 'undo', ['r1'])).toMatchObject({ undone: 0, failed: [] });
+  it('an undo that loses the race to another status change is named as left alone', async () => {
+    const { db, calls } = fakeDb((call) => (is(call, 'rpc') ? { data: false } : { data: [approved] }));
+    expect(await decideReviews(db, 'u1', 'undo', ['r1'])).toEqual({ approved: 0, rejected: 0, undone: 0, failed: [], skipped: ['r1'] });
     expect(calls.some((c) => c.table === 'coursework')).toBe(false);
   });
 
-  it('an undo whose coursework cannot be taken off puts the item back as approved', async () => {
-    const { db, calls } = fakeDb((call) => (call.table === 'coursework' ? { error: { message: 'delete failed' } } : is(call, 'update') ? { data: [{ id: 'r1' }] } : { data: [approved] }));
+  it('reports an undo whose coursework cannot be taken off, and writes nothing else', async () => {
+    const { db, calls } = fakeDb((call) => (is(call, 'rpc') ? { error: { message: 'delete failed' } } : { data: [approved] }));
     expect(await decideReviews(db, 'u1', 'undo', ['r1'])).toMatchObject({ undone: 0, failed: [{ id: 'r1', error: 'delete failed' }] });
-    expect(reviewUpdates(calls)[1].ops[0]).toEqual(['update', { status: 'approved', decided_at: null, payload: approved.payload }]);
+    expect(calls.map((c) => c.table)).toEqual(['review_items', 'undo_review_item']);
   });
 });

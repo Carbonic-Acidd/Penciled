@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { makePdf, SAMPLE_SYLLABUS } from '../../tests/fixtures/make-pdf.js';
 import type { Db } from '../supabase.js';
 import { draftClass } from './class-draft.js';
 import { processSyllabus } from './syllabus.js';
@@ -30,5 +31,23 @@ describe('a syllabus upload whose profile read fails', () => {
     const download = async () => ({ data: new Blob([new Uint8Array(10)], { type: 'application/pdf' }), error: null });
     const db = { from: (t: string) => query(t === 'profiles' ? failed : cls), storage: { from: () => ({ download }) } } as unknown as Db;
     await expect(processSyllabus(db, 'u1', 'c1', 'u1/c1/s.pdf')).rejects.toThrow('profile read failed');
+  });
+});
+
+describe('a syllabus upload whose read of earlier items fails', () => {
+  it.each(['review_items', 'coursework', 'class_patterns'])('stops at %s instead of queueing everything again', async (broken) => {
+    const rows: Record<string, object> = { classes: { id: 'c1', name: 'PHYS 1151', start_date: '2027-01-07', end_date: '2027-04-30' }, profiles: { timezone: 'America/New_York' } };
+    const written: unknown[] = [];
+    const from = (table: string) => {
+      const answer = table === broken ? { data: null, error: new Error('read failed') } : { data: rows[table] ?? [], error: null };
+      const query: object = new Proxy({}, {
+        get: (_, key) => key === 'then' ? (done: (r: object) => void) => done(answer) : key === 'insert' ? (r: unknown) => (written.push(r), Promise.resolve({ error: null })) : () => query,
+      });
+      return query;
+    };
+    const file = new Blob([makePdf(SAMPLE_SYLLABUS) as BlobPart], { type: 'application/pdf' });
+    const db = { from, storage: { from: () => ({ download: async () => ({ data: file, error: null }) }) } } as unknown as Db;
+    await expect(processSyllabus(db, 'u1', 'c1', 'u1/c1/s.pdf')).rejects.toThrow('read failed');
+    expect(written).toEqual([]);
   });
 });
