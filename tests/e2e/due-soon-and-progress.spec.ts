@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, NY, phone, pullSheet, service, signIn, startClean, WORK } from './helpers';
+import { cleanWork, DEV_USER_ID, firstClassId, NY, phone, proofShot, pullSheet, service, signIn, startClean, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -85,6 +85,41 @@ test('project progress on the class page: a failed save puts the saved value bac
     await control.getByRole('button', { name: '50%' }).click();
     await expect(sheet.getByRole('alert')).toHaveCount(0);
     await expect.poll(progress).toBe(50);
+  } finally {
+    await cleanWork();
+  }
+});
+
+test('project progress is shaded in pencil, one notch after another', async ({ page }) => {
+  await cleanWork();
+  const classId = await firstClassId();
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: classId, kind: 'project', title: WORK, due_at: zonedToUtc(addDays(todayIn(NY), 3), '23:59', NY).toISOString(), source: 'manual', progress: 25 }).throwOnError();
+  try {
+    await signIn(page);
+    await page.goto(`/classes/${classId}`);
+    await page.getByRole('region', { name: 'Coursework' }).getByRole('button', { name: new RegExp(WORK) }).click();
+    const control = page.getByRole('dialog').getByRole('group', { name: 'Progress' });
+    const shading = () => control.getByRole('button').evaluateAll((notches) => notches.map((el) => getComputedStyle(el, '::before').clipPath));
+    const waits = () => control.getByRole('button').evaluateAll((notches) => notches.map((el) => Math.round(parseFloat(getComputedStyle(el, '::before').transitionDelay) * 1000)));
+    const [full, half, bare] = ['inset(0px)', 'inset(0px 50% 0px 0px)', 'inset(0px 100% 0px 0px)'];
+    await expect.poll(shading).toEqual([full, full, half, ...Array(7).fill(bare)]);
+    await control.getByRole('button', { name: '70%' }).click();
+    expect((await waits()).slice(2, 7)).toEqual([0, 45, 90, 135, 180]);
+    await expect.poll(shading).toEqual([...Array(7).fill(full), ...Array(3).fill(bare)]);
+    await proofShot(page, 'shaded-progress');
+    await control.getByRole('button', { name: '40%' }).click();
+    expect((await waits()).slice(4, 7)).toEqual([90, 45, 0]);
+    await expect.poll(shading).toEqual([...Array(4).fill(full), ...Array(6).fill(bare)]);
+    await expect.poll(async () => (await service.from('coursework').select('progress').eq('title', WORK).single()).data?.progress).toBe(40);
+
+    await page.route('**/rest/v1/coursework*', (route) => route.request().method() === 'PATCH' ? route.fulfill({ status: 500, body: '{"message":"nope"}' }) : route.fallback());
+    await control.getByRole('button', { name: '70%' }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+    expect((await waits()).slice(4, 7)).toEqual([90, 45, 0]);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await control.getByRole('button', { name: '100%' }).click();
+    expect(await waits()).toEqual(Array(10).fill(0));
   } finally {
     await cleanWork();
   }

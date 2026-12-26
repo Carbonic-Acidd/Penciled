@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { clampProgress, notchValue, progressLabel } from './progress-value';
+import { clampProgress, notchTurn, notchValue, progressLabel } from './progress-value';
 
 /** How long after the last tap or drag the new value is saved, so a few quick taps make one write. */
 export const PROGRESS_SAVE_DELAY = 450;
@@ -7,6 +7,8 @@ export const PROGRESS_SAVE_DELAY = 450;
 // Every progress write in flight, app-wide, one after another. The coursework form waits for these before it loads
 // a row, so tapping Edit right after a tap never opens (and re-saves) the old value.
 let queue: Promise<unknown> = Promise.resolve();
+
+const shadedTo = (to: number) => (bar: { shadedFrom: number; shown: number }) => (bar.shown === to ? bar : { shadedFrom: bar.shown, shown: to });
 
 /** Resolves once every progress write started so far has finished (whether it worked or not). */
 export function progressSaved(): Promise<void> {
@@ -30,7 +32,7 @@ export function ProgressControl({ value, color, disabled, onSave, onError }: {
   const sent = useRef(clampProgress(value ?? 0));
   const inFlight = useRef(0);
   const mounted = useRef(true);
-  const [shown, setShown] = useState(() => clampProgress(value ?? 0));
+  const [{ shadedFrom, shown }, setBar] = useState(() => ({ shadedFrom: clampProgress(value ?? 0), shown: clampProgress(value ?? 0) }));
   const [error, setError] = useState('');
   const pending = useRef<{ timer: ReturnType<typeof setTimeout>; to: number } | null>(null);
   const callbacks = useRef({ onSave, onError });
@@ -42,7 +44,7 @@ export function ProgressControl({ value, color, disabled, onSave, onError }: {
   useEffect(() => {
     if (pending.current || inFlight.current) return;
     confirmed.current = sent.current = clampProgress(value ?? 0);
-    setShown(confirmed.current);
+    setBar(shadedTo(confirmed.current));
   }, [value]);
 
   const write = (to: number) => {
@@ -60,7 +62,7 @@ export function ProgressControl({ value, color, disabled, onSave, onError }: {
         sent.current = confirmed.current;
         if (!mounted.current) return callbacks.current.onError?.(`Couldn’t save the progress. ${e.message ?? ''}`.trim());
         if (pending.current) return; // a newer tap is waiting; it will be written next
-        setShown(confirmed.current);
+        setBar(shadedTo(confirmed.current));
         setError(message);
       },
     ).finally(() => {
@@ -82,7 +84,7 @@ export function ProgressControl({ value, color, disabled, onSave, onError }: {
 
   const set = (n: number) => {
     const to = clampProgress(n);
-    setShown(to);
+    setBar(shadedTo(to));
     setError('');
     if (pending.current) clearTimeout(pending.current.timer);
     pending.current = { to, timer: setTimeout(() => write(to), PROGRESS_SAVE_DELAY) };
@@ -102,6 +104,7 @@ export function ProgressControl({ value, color, disabled, onSave, onError }: {
             key={i}
             type="button"
             className={`pc-notch${shown >= (i + 1) * 10 ? ' on' : shown > i * 10 ? ' part' : ''}`}
+            style={{ '--turn': notchTurn(shadedFrom, shown, i) } as CSSProperties}
             aria-label={`${(i + 1) * 10}%`}
             aria-pressed={shown >= (i + 1) * 10}
             disabled={disabled}

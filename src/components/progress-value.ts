@@ -19,6 +19,11 @@ function roundUpToTen(n: number): number {
   return Math.ceil(clampProgress(n) / 10) * 10;
 }
 
+export function notchTurn(from: number, to: number, cell: number): number {
+  const first = to >= from ? Math.floor(from / 10) : Math.ceil(from / 10) - 1;
+  return Math.max(0, to >= from ? cell - first : first - cell);
+}
+
 /** What the control says: "Not started", "40%" or "Finished". */
 export function progressLabel(n: number): string {
   const v = clampProgress(n);
