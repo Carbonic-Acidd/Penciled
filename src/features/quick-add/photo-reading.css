@@ -1,0 +1,52 @@
+.copied-stage { --copied-left: 46%; position: relative; flex: none; height: 284px; margin-bottom: 12px; overflow: hidden; border-top: var(--line) solid var(--rule); }
+.copied-side { position: absolute; top: 0; bottom: 0; left: 0; width: var(--copied-left); z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.copied-side p { margin: 0; padding-inline: 4px; text-align: center; text-wrap: balance; font-size: var(--text-sm); color: var(--ink-soft); }
+.copied-print { max-width: 88%; opacity: 0; padding: 6px 6px 14px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; box-shadow: var(--shadow); transform: rotate(-4deg); }
+:root[data-theme='dark'] .copied-print { background: color-mix(in srgb, var(--ink) 75%, var(--sheet)); }
+.copied-print::before { content: ''; position: absolute; top: -8px; left: 50%; z-index: 1; width: 44px; height: 16px; background: color-mix(in srgb, var(--accent) 75%, transparent); transform: translateX(-50%) rotate(5deg); }
+.copied-frame { position: relative; display: block; overflow: hidden; }
+.copied-frame img { display: block; width: auto; height: auto; max-width: 100%; max-height: 204px; }
+.copied-print:not(.copied-landed) { box-sizing: border-box; height: 198px; }
+.copied-landed { opacity: 1; animation: copied-land 340ms var(--ease); }
+@keyframes copied-land { from { opacity: 0; transform: translateY(-12px) scale(1.07); } }
+.copied-marks { position: absolute; inset: 0; animation: copied-lift 520ms var(--ease) 7.5s forwards; }
+@keyframes copied-lift { to { opacity: 0; } }
+.copied-highlight { position: absolute; min-height: 7px; fill: var(--pencil); fill-opacity: 0.55; animation: copied-mark 380ms var(--ease-draw) backwards; }
+@keyframes copied-mark { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.copied-paper { position: absolute; inset: 0; background: repeating-linear-gradient(transparent 0 22px, var(--rule) 22px 23.33px) 0 8.5px, var(--sheet); clip-path: inset(0 0 0 var(--copied-left) round 4px); }
+.copied-paper::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--copied-left) + 38px); width: 1.5px; background: color-mix(in srgb, var(--eraser) 70%, transparent); }
+.copied-page { position: absolute; inset: 0; padding-left: calc(var(--copied-left) + 10px); }
+.copied-ink { position: relative; animation: copied-erase 520ms var(--ease) 7.5s forwards; }
+.copied-row { max-width: 204px; height: 70px; padding: 11px 8px 0 36px; box-sizing: border-box; }
+.copied-row + .copied-row { border-top: 1.5px solid transparent; }
+.copied-line { position: relative; display: block; max-width: 100%; }
+.copied-line > svg { display: block; width: 100%; height: auto; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.copied-title > svg { stroke: var(--ink); stroke-width: 2.4; }
+.copied-date { margin-top: 2px; }
+.copied-date > svg { stroke: var(--ink-faint); stroke-width: 1.4; }
+.copied-title { max-width: 96%; }
+.copied-line path { stroke-dasharray: 100 102; animation: copied-write linear both; }
+@keyframes copied-write { from { stroke-dashoffset: 101; opacity: 0; } 4% { opacity: 1; } to { stroke-dashoffset: 0; } }
+.copied-carry { position: absolute; inset: 0; opacity: 0; pointer-events: none; animation: copied-carry linear; }
+@keyframes copied-carry { from { transform: translateX(-100%); opacity: 1; } to { transform: translateX(0); opacity: 1; } }
+.copied-line .copied-pencil { position: absolute; left: 100%; bottom: 4px; width: 30px; height: 30px; stroke: var(--outline); stroke-width: 1.4; stroke-linejoin: round; transform-origin: 0 100%; animation: copied-jot 140ms ease-in-out infinite alternate; }
+.copied-line .copied-pencil path { stroke-dasharray: none; animation: none; }
+.copied-wood { fill: var(--cream); }
+.copied-body { fill: var(--pencil); }
+.copied-rubber { fill: var(--eraser); }
+.copied-lead { fill: var(--charcoal); }
+@keyframes copied-jot { from { transform: rotate(-5deg); } to { transform: rotate(7deg) translateY(-2px); } }
+@keyframes copied-erase { from { clip-path: inset(-9px 0 -9px 0); } to { clip-path: inset(-9px 0 -9px 100%); } }
+.copied-eraser { position: absolute; top: 0; bottom: 0; right: 0; left: var(--copied-left); opacity: 0; background: linear-gradient(90deg, transparent, var(--eraser) 30% 70%, transparent); animation: copied-swipe 520ms var(--ease) 7.5s; }
+@keyframes copied-swipe { from { transform: translateX(-100%); opacity: 1; } to { transform: translateX(100%); opacity: 1; } }
+.copied-box { position: absolute; left: calc(var(--copied-left) + 10px); top: calc(var(--copied-i) * 70px + 12px); width: 22px; height: 22px; overflow: visible; fill: none; stroke: var(--ink-soft); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.copied-tick { stroke: var(--ink); stroke-width: 2.8; stroke-dasharray: 100 102; animation: copied-write 130ms var(--ease-draw) calc(var(--copied-i) * 45ms + 60ms) both; }
+.copied-spare { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.copied-page, .copied-paper, .copied-side { transition: transform 260ms var(--ease) 160ms, clip-path 260ms var(--ease) 160ms, opacity 200ms var(--ease); }
+.copied-done .copied-ink { animation: none; }
+.copied-done .copied-carry, .copied-done .copied-eraser { display: none; }
+.copied-done .copied-side { opacity: 0; transform: translateX(-24px); }
+.copied-done .copied-paper { clip-path: inset(0); }
+.copied-done .copied-paper::after { display: none; }
+.copied-done .copied-page { transform: translateX(calc(-1 * var(--copied-left) - 6px)); }
+@media (prefers-reduced-motion: reduce) { .copied-stage *, .copied-stage *::before { animation: none !important; } }

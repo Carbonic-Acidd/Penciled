@@ -37,12 +37,22 @@ const stored = async () => {
   };
 };
 
-const picture = async (page: Page) => Buffer.from(await page.evaluate(() => {
+const FLYER = ['Club fair', 'Thursday at 7pm, Curry Student Center', 'Problem set 4', 'Due Friday by 11:59pm', 'Poster session', 'Saturday, room 458'];
+const FLYER_TOP = 350;
+const FLYER_STEP = 270;
+
+const picture = async (page: Page) => Buffer.from(await page.evaluate(({ lines, top, step }) => {
   const canvas = document.createElement('canvas');
   canvas.width = 3000;
   canvas.height = 2000;
+  const paper = canvas.getContext('2d')!;
+  paper.fillStyle = '#fffdf7';
+  paper.fillRect(0, 0, 3000, 2000);
+  paper.fillStyle = '#343434';
+  paper.font = '150px sans-serif';
+  lines.forEach((line, i) => paper.fillText(line, 300, top + i * step));
   return canvas.toDataURL('image/png').split(',')[1];
-}), 'base64');
+}, { lines: FLYER, top: FLYER_TOP, step: FLYER_STEP }), 'base64');
 
 async function choose(page: Page) {
   const chooser = page.waitForEvent('filechooser');
@@ -54,6 +64,17 @@ const sizeOf = (page: Page, jpeg: string) => page.evaluate(async (data) => {
   const bitmap = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${data}`)).blob());
   return [bitmap.width, bitmap.height];
 }, jpeg);
+
+const highlights = (page: Page) => page.locator('.copied-highlight');
+
+const finishOf = (page: Page) => page.evaluate(() => new Promise<{ rows: number; ticks: number }>((resolve) => {
+  const count = (selector: string) => document.querySelectorAll(selector).length;
+  new MutationObserver((_, observer) => {
+    if (!count('.copied-done')) return;
+    observer.disconnect();
+    resolve({ rows: count('.copied-row:not(.copied-spare)'), ticks: count('.copied-tick') });
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+}));
 
 const row = (page: Page, title: string) => page.getByRole('checkbox', { name: new RegExp(`${TITLE} ${title}`) });
 
@@ -77,8 +98,12 @@ for (const theme of ['light', 'dark']) {
     await choose(page);
     await expect(page.getByRole('status').filter({ hasText: 'Reading your photo' })).toBeVisible();
     await expect(page.getByLabel('Quick add')).toBeHidden();
-    await shot('photo-reading');
+    await expect(highlights(page)).toHaveCount(4);
+    if (process.env.PROOF_DIR) await page.waitForTimeout(3500);
+    await proofShot(page, `photo-reading-${theme}`, { still: false });
+    const finish = finishOf(page);
     answer();
+    expect(await finish).toEqual({ rows: 4, ticks: 3 });
 
     const add = page.getByRole('button', { name: 'Add 3' });
     await expect(add).toBeVisible();
@@ -220,6 +245,44 @@ test('add from a photo: a reply that lands after Back shows nothing', async ({ p
   await expect(page.locator('.photo-panel')).toHaveCount(0);
   await expect(page.getByLabel('Quick add')).toBeVisible();
   expect(await stored()).toEqual({ events: [], work: [] });
+});
+
+test('add from a photo: while it is read, the photo is marked line by line and copied onto a page that starts over', async ({ page }) => {
+  const { release, passed } = held();
+  await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ json: { items: [item({})] } })));
+  await signIn(page);
+  await openAddSheet(page);
+  await choose(page);
+  const preview = page.locator('.copied-print img');
+  await expect(preview).toHaveAttribute('src', /^data:image\/jpeg/);
+  await expect(highlights(page)).toHaveCount(4);
+  const marks = () => highlights(page).evaluateAll((all) => all.map((el) => {
+    const { top, height } = (el as unknown as SVGElement).style;
+    return Math.round(parseFloat(top) + parseFloat(height) / 2);
+  }));
+  const before = await marks();
+  FLYER.slice(0, 4).forEach((_, i) => expect(Math.abs(before[i] - ((FLYER_TOP + i * FLYER_STEP - 50) / 2000) * 100)).toBeLessThan(3));
+  await page.locator('.copied-ink').evaluate((el) => el.getAnimations().forEach((a) => a.finish()));
+  await expect.poll(marks).not.toEqual(before);
+  const finish = finishOf(page);
+  release();
+  expect(await finish).toEqual({ rows: 1, ticks: 1 });
+  await expect(page.getByRole('button', { name: 'Add 1' })).toBeVisible();
+});
+
+test('add from a photo: with reduced motion the page rests written, and the list comes without a wait', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { release, passed } = held();
+  await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ json: { items: [item({})] } })));
+  await signIn(page);
+  await openAddSheet(page);
+  await choose(page);
+  await expect(highlights(page)).toHaveCount(4);
+  await expect(page.locator('.copied-print')).toHaveCSS('opacity', '1');
+  expect(await page.locator('.copied-stage').evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await proofShot(page, 'photo-reading-reduced-motion');
+  release();
+  await expect(page.getByRole('button', { name: 'Add 1' })).toBeVisible();
 });
 
 test('add from a photo: a double tap on Add writes once', async ({ page }) => {

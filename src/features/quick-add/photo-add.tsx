@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
 import { PHOTO_EMPTY, PHOTO_UNREADABLE, photoDraftSchema, photoRows, type PhotoContext, type PhotoItem } from '../../../shared/photo';
 import { Icon } from '../../components/icon';
-import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { useOnline } from '../../lib/online';
+import { reducedMotion } from '../../lib/use-media-query';
 import { loadPhotoContext, removePhotoItems, savePhotoDrafts, shrinkPhoto, type PhotoDraft } from './photo';
 import { PhotoListItem } from './photo-list-item';
+import { PhotoReading } from './photo-reading';
 
 type Listed = { id: string; item: PhotoItem; checked: boolean };
 type State =
   | { kind: 'idle' }
   | { kind: 'failed'; message: string }
-  | { kind: 'reading' }
+  | { kind: 'reading'; photo: string | null; found: boolean[] | null }
   | { kind: 'found'; context: PhotoContext; list: Listed[]; editing: string | null; saving: boolean; error: string };
 type Added = { kind: 'added'; drafts: PhotoDraft[] } | { kind: 'stuck'; message: string };
 
 const IDLE: State = { kind: 'idle' };
+const FINISH_MS = 430;
+
+const finish = () => new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : FINISH_MS));
 
 export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () => void; onAdded: () => void }) {
   const [state, setState] = useState<State>(IDLE);
@@ -38,12 +42,16 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     const mine = ++run.current;
     const show = (next: State) => mine === run.current && setState(next);
     onStart();
-    setState({ kind: 'reading' });
+    setState({ kind: 'reading', photo: null, found: null });
     try {
-      const { items } = photoDraftSchema.parse(await api('/api/quick-add?photo', { image: await shrinkPhoto(file) }));
+      const image = await shrinkPhoto(file);
+      show({ kind: 'reading', photo: image, found: null });
+      const { items } = photoDraftSchema.parse(await api('/api/quick-add?photo', { image }));
       if (!items.length) return show({ kind: 'failed', message: PHOTO_EMPTY });
       const context = await loadPhotoContext();
       const list = photoRows(items, context).map((row, i) => ({ id: crypto.randomUUID(), item: items[i], checked: row.state === 'ready' && !row.note }));
+      show({ kind: 'reading', photo: image, found: list.map((l) => l.checked) });
+      await finish();
       show({ kind: 'found', context, list, editing: null, saving: false, error: '' });
     } catch {
       show({ kind: 'failed', message: PHOTO_UNREADABLE });
@@ -118,7 +126,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
           <h3>From your photo</h3>
           <button type="button" className="text-button" onClick={leave}>Back</button>
         </div>
-        {state.kind === 'reading' ? <Squiggle label="Reading your photo" /> : (
+        {state.kind === 'reading' ? <PhotoReading photo={state.photo} found={state.found} /> : (
           <>
             <ul className="photo-list">
               {state.list.map((listed, i) => {

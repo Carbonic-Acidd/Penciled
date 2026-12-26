@@ -140,9 +140,9 @@ export const atRest = (page: Page) => page.evaluate(async () => {
   await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
 });
 
-export async function proofShot(page: Page, name: string) {
+export async function proofShot(page: Page, name: string, { still = true }: { still?: boolean } = {}) {
   const dir = process.env.PROOF_DIR;
   if (!dir) return;
-  await atRest(page);
+  if (still) await atRest(page);
   await page.screenshot({ path: `${dir}/${name}-${phone(page) ? 'phone' : 'laptop'}.png` });
 }
