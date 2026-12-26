@@ -208,6 +208,14 @@ export const caughtUp = () => new Promise<void>((resolve) => {
   tellCaughtUp();
 });
 
+export async function settled(): Promise<void> {
+  for (;;) {
+    const busy = [...fetchers.keys()].map(entry).flatMap((e) => (e.inflight?.gen === e.gen ? [e.inflight.promise] : []));
+    if (!busy.length) return;
+    await Promise.all(busy);
+  }
+}
+
 /** Puts a key on screen: draws from the cache and fetches if stale. Returns the matching "off screen". */
 export function watch(key: string, fetch: () => Promise<unknown>, { keep }: { keep?: number } = {}): () => void {
   const f = fetchers.get(key);

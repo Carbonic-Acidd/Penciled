@@ -1,0 +1,11 @@
+.page[data-pull] { position: relative; transform: translateY(calc(var(--pulled) * 1px)); }
+.page:is([data-pull='refreshing'], [data-pull='closing']) { transition: transform 260ms var(--ease); }
+.pull-mark { position: absolute; left: 0; right: 0; top: -40px; display: none; justify-content: center; pointer-events: none; }
+[data-pull] > .pull-mark { display: flex; opacity: min(1, calc(var(--drawn) * 3)); transition: opacity var(--dur) var(--ease); }
+.pull-mark svg {
+  width: 72px; height: 24px; fill: none; stroke: var(--graphite); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 120 122; stroke-dashoffset: calc(120 - 80 * var(--drawn)); transition: stroke var(--dur-fast) var(--ease);
+}
+:is([data-pull='ready'], [data-pull='refreshing']) > .pull-mark svg { stroke: var(--ink); }
+[data-pull='refreshing'] > .pull-mark svg { animation: squiggle 1.1s var(--ease-draw) -0.6s infinite; }
+@media (prefers-reduced-motion: reduce) { [data-pull='refreshing'] > .pull-mark svg { animation: none; } }
