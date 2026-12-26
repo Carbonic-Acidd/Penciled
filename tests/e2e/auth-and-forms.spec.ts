@@ -268,32 +268,34 @@ test('class form: Cancel in a fresh tab goes to the calendar', async ({ page }) 
   await expect(fresh).toHaveURL(/\/$/);
 });
 
-test('color picker: "Choose a color" stays still while the saved colors load', async ({ page }) => {
-  await signIn(page);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route('**/rest/v1/saved_colors*', async (route) => {
-    await held;
-    await route.continue();
-  });
-  for (const [path, name] of [['/events/new', 'event'], ['/classes/new', 'class']]) {
-    await page.goto(path);
+for (const [form, label] of [['event', 'Choose a color'], ['class', 'Custom']]) {
+  test(`${form} form: the "${label}" color button stays still while the saved colors load`, async ({ page }) => {
+    await signIn(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/rest/v1/saved_colors*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(form === 'event' ? '/events/new' : '/classes/new');
     const picker = page.getByRole('group', { name: 'Color' });
-    const choose = picker.getByRole('button', { name: 'Choose a color' });
-    await expect(choose).toBeVisible();
-    await choose.scrollIntoViewIfNeeded();
-    await expect(picker.getByRole('button', { name: 'Parties' })).toHaveCount(0);
-    const place = () => choose.evaluate((el) => {
+    const wheelButton = picker.getByRole('button', { name: label });
+    const saved = picker.getByRole('button', { name: 'Parties' });
+    const place = () => wheelButton.evaluate((el) => {
       const [button, group] = [el, el.parentElement!].map((e) => e.getBoundingClientRect());
       return { x: button.x - group.x, y: button.y - group.y };
     });
+    await expect(wheelButton).toBeVisible();
+    await expect(saved).toHaveCount(0);
     const before = await place();
+    await wheelButton.scrollIntoViewIfNeeded();
+    await proofShot(page, `${form}-colors-loading`);
     release();
-    await expect(picker.getByRole('button', { name: 'Parties' })).toBeVisible();
+    await expect(saved).toBeVisible();
     expect(await place()).toEqual(before);
-    await proofShot(page, `${name}-colors-loaded`);
-  }
-});
+    await proofShot(page, `${form}-colors-loaded`);
+  });
+}
 
 test('color wheel: a double tap on "Save and use" saves the color once', async ({ page }) => {
   const NAME = 'E2E Double Tap';
