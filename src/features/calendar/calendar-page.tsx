@@ -4,7 +4,7 @@ import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
-import { useCached } from '../../lib/cache';
+import { settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
@@ -22,6 +22,7 @@ import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
 import { MonthView } from './month-view';
+import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
@@ -145,6 +146,10 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     setSpinning(true);
     window.setTimeout(() => setSpinning(false), 700);
   }
+  usePullToRefresh(pageRef, !!profile && !wide, async () => {
+    notifyDataChanged();
+    if (isOnline()) await settled();
+  });
 
   const markFailed = (item: CalendarItem, done: boolean) => setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
   const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
@@ -216,6 +221,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
 
   return (
     <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} {...swipe}>
+      {!wide && <PullMark />}
       <header className="cal-head">
         <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
         <div className="cal-nav">
