@@ -30,6 +30,8 @@ function setPending(id: string, next: Pending | null) {
   listeners.forEach((l) => l());
 }
 
+export const latestBody = (tab: ScratchTab) => pending.get(tab.id)?.changes.body ?? tab.body;
+
 export function editTab(tab: ScratchTab, changes: TabEdit) {
   setPending(tab.id, { kind: 'save', tab, changes: { ...pending.get(tab.id)?.changes, ...changes }, failed: false });
   clearTimeout(timer);

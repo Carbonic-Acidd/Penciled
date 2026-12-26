@@ -9,6 +9,7 @@ import { useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
+import { useUndo } from './use-undo';
 
 const LAST_TAB = 'penciled.scratch-tab';
 
@@ -23,10 +24,11 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const [removed, setRemoved] = useState<ScratchTab | null>(null);
   const [told, setTold] = useState<typeof failure>();
   const text = useRef<HTMLTextAreaElement>(null);
-  const undo = useRef<HTMLButtonElement>(null);
+  const undoDelete = useRef<HTMLButtonElement>(null);
   const ownKeys = useMediaQuery(OWN_KEYS);
   const offline = !useOnline();
   const selected = tabs.find((t) => t.id === selectedId) ?? tabs[0];
+  const typing = useUndo(selected, text);
 
   useEffect(() => (userId ? () => void flushTabs(userId) : undefined), [userId]);
 
@@ -70,7 +72,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     select(tabs[at + 1] ?? tabs[at - 1]);
     removeTab(tab);
     flushSync(() => setRemoved(tab));
-    undo.current?.focus();
+    undoDelete.current?.focus();
   }
 
   function undoRemove(tab: ScratchTab) {
@@ -87,7 +89,13 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
         <button type="button" className="side-link" disabled={!selected} onClick={openPad}><Icon name="note" />Scratch pad</button>
       )}
       {open && selected && (
-        <Modal title="Scratch pad" onClose={close}>
+        <Modal title="Scratch pad" onClose={close} head={<>
+          <h2>Scratch pad</h2>
+          <div className="pad-undo" data-keeps-keys onMouseDown={(e) => e.preventDefault()}>
+            <StepButton icon="undo" label="Undo typing" onStep={offline ? undefined : typing.undo} />
+            <StepButton icon="redo" label="Redo typing" onStep={offline ? undefined : typing.redo} />
+          </div>
+        </>}>
           <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} onMove={(id, to) => moveTab(tabs, id, to)}>
             <textarea
               key={selected.id}
@@ -102,12 +110,13 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
               onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
               value={selected.body}
               readOnly={offline}
-              onChange={(e) => editTab(selected, { body: e.target.value })}
+              onChange={(e) => typing.type(e.target.value)}
+              onKeyDown={offline ? undefined : typing.onKeyDown}
             />
           </PadTabs>
           <div className="pad-foot">
             <div className="pad-removed" aria-live="polite">
-              {removed && !offline && <>Deleted {removed.name}. <button ref={undo} type="button" className="text-button" onClick={() => undoRemove(removed)}>Undo</button></>}
+              {removed && !offline && <>Deleted {removed.name}. <button ref={undoDelete} type="button" className="text-button" onClick={() => undoRemove(removed)}>Undo</button></>}
             </div>
             <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved. Check your connection.' : offline ? OFFLINE_EDIT : 'Saved'}</p>
           </div>
@@ -120,4 +129,8 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
       )}
     </>
   );
+}
+
+function StepButton({ icon, label, onStep }: { icon: 'undo' | 'redo'; label: string; onStep?: () => void }) {
+  return <button type="button" className="icon-button" aria-label={label} title={label} aria-disabled={!onStep} onClick={onStep}><Icon name={icon} /></button>;
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Request } from '@playwright/test';
-import { clearPadTabs, DEV_EMAIL, firstNote, phone, pullSheet, signIn, startClean } from './helpers';
+import { clearPadTabs, DEV_EMAIL, firstNote, phone, proofShot, pullSheet, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -132,4 +132,79 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     await expect(page.locator('#ics .secret')).toContainText('/api/ics');
     await expect(page.getByLabel('Time zone')).toHaveValue('America/New_York');
   });
+});
+
+test('scratch pad: Undo brings back deleted text, Redo takes it away again', async ({ page }) => {
+  const LIST = Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join('\n');
+  await clearPadTabs();
+  try {
+    await signIn(page);
+    await page.getByRole('button', { name: 'Scratch pad' }).click();
+    const dialog = page.getByRole('dialog');
+    const pad = dialog.getByLabel('Scratch pad');
+    const undo = dialog.getByRole('button', { name: 'Undo typing' });
+    const redo = dialog.getByRole('button', { name: 'Redo typing' });
+    const saved = async (text: string) => {
+      await expect(pad).toHaveValue(text);
+      await expect.poll(firstNote).toBe(text);
+    };
+    await expect(undo).toHaveAttribute('aria-disabled', 'true');
+    await pad.fill(LIST);
+    await proofShot(page, 'pad-before-delete');
+
+    await test.step('select everything, delete it, and undo', async () => {
+      await pad.press('ControlOrMeta+a');
+      if (phone(page)) await page.locator('.phone-keys [data-k="del"]').tap();
+      else await pad.press('Backspace');
+      await saved('');
+      await proofShot(page, 'pad-deleted');
+      if (phone(page)) await undo.tap();
+      else await undo.click();
+      await saved(LIST);
+      await expect(pad).toBeFocused();
+      if (phone(page)) await expect(page.locator('.phone-keys')).toBeVisible();
+      await proofShot(page, 'pad-undone');
+      await redo.click();
+      await saved('');
+      await expect(redo).toHaveAttribute('aria-disabled', 'true');
+      await undo.click();
+      await saved(LIST);
+    });
+
+    await test.step('the caret lands where the text came back, in view', async () => {
+      await pad.evaluate((el: HTMLTextAreaElement) => {
+        el.setSelectionRange(0, 'Line 1\nLine 2'.length);
+      });
+      if (phone(page)) await page.locator('.phone-keys [data-k="del"]').tap();
+      else await pad.press('Backspace');
+      await pad.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await undo.click();
+      await expect(pad).toHaveValue(LIST);
+      expect(await pad.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.scrollTop < 60])).toEqual(['Line 1\nLine 2'.length, true]);
+    });
+
+    if (!phone(page)) {
+      await test.step('Ctrl+Z and Ctrl+Shift+Z do the same', async () => {
+        await pad.press('End');
+        await pad.pressSequentially('!!');
+        const typed = await pad.inputValue();
+        await pad.press('ControlOrMeta+z');
+        await saved(LIST);
+        await pad.press('ControlOrMeta+Shift+z');
+        await saved(typed);
+      });
+    }
+
+    await test.step('each tab undoes its own text', async () => {
+      const before = await pad.inputValue();
+      await dialog.getByRole('button', { name: 'New tab' }).click();
+      await expect(pad).toHaveValue('');
+      await expect(undo).toHaveAttribute('aria-disabled', 'true');
+      await dialog.getByRole('tab').first().click();
+      await expect(pad).toHaveValue(before);
+      await expect(undo).toHaveAttribute('aria-disabled', 'false');
+    });
+  } finally {
+    await clearPadTabs();
+  }
 });
