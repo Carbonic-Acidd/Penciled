@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { COURSEWORK_KINDS } from './coursework.js';
+import type { Tables } from './database.types.js';
 
 export const MAX_TEXT = 4000;
 
@@ -25,6 +26,7 @@ export type QuickAddParse = {
   color?: string | null;
   until?: string | null;
   every?: boolean;
+  deletes?: boolean;
   said?: string;
   refusal?: string;
 };
@@ -37,7 +39,7 @@ export const quickAddRequestSchema = z.object({
   requestId: z.uuid().optional(),
 });
 
-export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan;
+export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan | QuickAddDeletePlan;
 
 /** Exactly what a quick add would write. Date/time are local to the user's timezone; startsAt is UTC. */
 export type QuickAddAddPlan = {
@@ -102,6 +104,17 @@ export type QuickAddEditPlan = {
   summary: string;
 };
 
+export type QuickAddDeletePlan = {
+  action: 'delete';
+  type: 'event' | 'coursework';
+  id: string;
+  title: string;
+  date: string;
+  startsAt: string;
+  weekly: boolean;
+  summary: string;
+};
+
 export const MAX_SPAN_DAYS = 31;
 export const MAX_REQUESTS = 100;
 export const MAX_CHANGES = 200;
@@ -111,10 +124,18 @@ export type QuickAddPlans = QuickAddPlan & { plans: QuickAddPlan[]; details: str
 
 export type CompletionRow = { class_id: string | null; event_id: string | null; occurrence_date: string; occurrence_time: string | null };
 
+export type DeletedRows = {
+  events: Tables<'events'>[];
+  coursework: Tables<'coursework'>[];
+  occurrence_completions: Tables<'occurrence_completions'>[];
+  review_items: Tables<'review_items'>[];
+};
+
 export type QuickAddUndo = (
   | { undo: 'delete'; table: 'events' | 'coursework'; id: string }
   | { undo: 'delete-completions'; ids: string[] }
   | { undo: 'restore-completions'; rows: CompletionRow[] }
+  | { undo: 'restore'; rows: DeletedRows }
   | { undo: 'set'; table: 'events' | 'coursework'; id: string; values: EditFields & { is_completed?: boolean; completed_at?: string | null } }
 ) & { date?: string };
 
@@ -129,7 +150,7 @@ export type QuickAddResult = QuickAddItem & {
 };
 
 export type QuickAddItem = {
-  action: 'add' | 'done' | 'undone' | 'move' | 'update';
+  action: 'add' | 'done' | 'undone' | 'move' | 'update' | 'delete';
   /** "class" only for action "done". */
   type: 'event' | 'coursework' | 'class';
   id: string;
@@ -173,7 +194,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const clock = z.string().regex(/^\d{2}:\d{2}$/);
 const maybe = <T extends z.ZodType>(t: T) => t.nullable().optional();
 
-export const QUICK_ADD_OPS = ['add_event', 'add_coursework', 'mark_done', 'undo_done', 'move', 'update', 'unclear'] as const;
+export const QUICK_ADD_OPS = ['add_event', 'add_coursework', 'mark_done', 'undo_done', 'move', 'update', 'delete', 'unclear'] as const;
 
 export const planTargetSchema = z.object({
   type: z.enum(['class', 'event', 'coursework']),
@@ -233,15 +254,23 @@ const rowValuesSchema = z.object({
   is_completed: z.boolean().optional(),
   completed_at: z.string().nullable().optional(),
 });
+const isRow = (value: unknown) => z.looseObject({ id: z.string() }).safeParse(value).success;
+const deletedRowsSchema = z.object({
+  events: z.array(z.custom<Tables<'events'>>(isRow)),
+  coursework: z.array(z.custom<Tables<'coursework'>>(isRow)),
+  occurrence_completions: z.array(z.custom<Tables<'occurrence_completions'>>(isRow)),
+  review_items: z.array(z.custom<Tables<'review_items'>>(isRow)),
+});
 const undoDate = { date: z.string().optional() };
 const quickAddUndoSchema = z.discriminatedUnion('undo', [
   z.object({ undo: z.literal('delete'), table: itemTableSchema, id: z.string(), ...undoDate }),
   z.object({ undo: z.literal('delete-completions'), ids: z.array(z.string()), ...undoDate }),
   z.object({ undo: z.literal('restore-completions'), rows: z.array(completionRowSchema), ...undoDate }),
+  z.object({ undo: z.literal('restore'), rows: deletedRowsSchema, ...undoDate }),
   z.object({ undo: z.literal('set'), table: itemTableSchema, id: z.string(), values: rowValuesSchema, ...undoDate }),
 ]);
 const quickAddItemSchema = z.object({
-  action: z.enum(['add', 'done', 'undone', 'move', 'update']),
+  action: z.enum(['add', 'done', 'undone', 'move', 'update', 'delete']),
   type: z.enum(['event', 'coursework', 'class']),
   id: z.string(),
   title: z.string(),

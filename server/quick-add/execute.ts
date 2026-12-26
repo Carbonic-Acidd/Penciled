@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { QuickAddAddPlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddItem, QuickAddPlan, QuickAddUndo, QuickAddUndonePlan } from '../../shared/quick-add.js';
+import type { QuickAddAddPlan, QuickAddDeletePlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddItem, QuickAddPlan, QuickAddUndo, QuickAddUndonePlan } from '../../shared/quick-add.js';
 import { EVERY_WEEK, chunks, groupSets, inParallel, undoChanges, updateRows, type ItemTable, type RowSet } from '../../shared/quick-add-undo.js';
 import { hhmm } from '../../shared/completion.js';
 import { completionDate } from '../../shared/recurrence.js';
@@ -48,9 +48,11 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
   const added = new Map<QuickAddPlan, Added>();
   const toggles: { done: Toggle[]; undone: Toggle[] } = { done: [], undone: [] };
   const edits: QuickAddEditPlan[] = [];
+  const deletes: QuickAddDeletePlan[] = [];
   for (const plan of plans) {
     if (plan.action === 'add') added.set(plan, { ...plan, id: randomUUID() });
     else if (plan.action === 'done' || plan.action === 'undone') toggles[plan.action].push(plan);
+    else if (plan.action === 'delete') deletes.push(plan);
     else edits.push(plan);
   }
 
@@ -59,6 +61,7 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
   const unmarked = await markUndone(db, userId, toggles.undone, undo);
   const weekly = new Set(snap.events.filter((e) => e.repeat === 'weekly').map((e) => e.id));
   await applyEdits(db, userId, edits, weekly, undo);
+  await deleteItems(db, userId, deletes, undo);
 
   const colorOfClass = (id: string | undefined) => snap.allClasses.find((c) => c.id === id)?.color ?? null;
   const colorOf = (type: QuickAddItem['type'], id: string) => {
@@ -76,6 +79,7 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
       const color = plan.type === 'event' ? plan.color : colorOfClass(plan.class?.id);
       return { ...base, id, filled: plan.filled, color, url: `/?view=day&date=${date}&open=${open}` };
     }
+    if (plan.action === 'delete') return { ...base, id: plan.id, color: colorOf(type, plan.id), url: `/?view=day&date=${date}` };
     const { id, startsAt } = plan;
     const open = type === 'class' ? `class:${id}:${startsAt}` : type === 'event' ? `event:${id}:${date}` : `coursework:${id}`;
     const url = `/?view=day&date=${date}&open=${open}`;
@@ -193,4 +197,32 @@ async function applyEdits(db: Db, userId: string, plans: QuickAddEditPlan[], wee
   const all = [...rows.values()];
   undo.push(...all.map((r) => ({ undo: 'set' as const, ...r.before, date: r.date })));
   await run(groupSets(all.map((r) => r.set)).map((g) => () => updateRows(db, g.table, g.ids, g.values, userId)));
+}
+
+async function deleteItems(db: Db, userId: string, plans: QuickAddDeletePlan[], undo: QuickAddUndo[]) {
+  const none = { events: [], coursework: [], occurrence_completions: [], review_items: [] };
+  const dates = new Map(plans.map((p) => [p.id, p.weekly ? EVERY_WEEK : p.date]));
+  const idsOf = (type: QuickAddDeletePlan['type']) => chunks(plans.filter((p) => p.type === type).map((p) => p.id));
+  for (const ids of idsOf('event')) {
+    const [events, marks] = await Promise.all([
+      db.from('events').select('*').eq('user_id', userId).in('id', ids),
+      db.from('occurrence_completions').select('*').eq('user_id', userId).in('event_id', ids),
+    ]);
+    const completions = check(marks) ?? [];
+    undo.push(...(check(events) ?? []).map((event) => ({
+      undo: 'restore' as const, date: dates.get(event.id), rows: { ...none, events: [event], occurrence_completions: completions.filter((c) => c.event_id === event.id) },
+    })));
+    check(await db.from('events').delete().eq('user_id', userId).in('id', ids));
+  }
+  for (const ids of idsOf('coursework')) {
+    const [coursework, reviews] = await Promise.all([
+      db.from('coursework').select('*').eq('user_id', userId).in('id', ids),
+      db.from('review_items').select('*').eq('user_id', userId).in('coursework_id', ids),
+    ]);
+    const waiting = check(reviews) ?? [];
+    undo.push(...(check(coursework) ?? []).map((work) => ({
+      undo: 'restore' as const, date: dates.get(work.id), rows: { ...none, coursework: [work], review_items: waiting.filter((r) => r.coursework_id === work.id) },
+    })));
+    check(await db.from('coursework').delete().eq('user_id', userId).in('id', ids));
+  }
 }

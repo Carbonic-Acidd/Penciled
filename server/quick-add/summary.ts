@@ -5,7 +5,7 @@ import { summarize } from './plan-add.js';
 import { shortDay, shortName, spanLabel } from './plan-done.js';
 
 const LINE = 60;
-const VERBS = ['done', 'add', 'move', 'update', 'undone'] as const;
+const VERBS = ['done', 'delete', 'add', 'move', 'update', 'undone'] as const;
 type Verb = (typeof VERBS)[number];
 type Toggled = Extract<QuickAddPlan, { action: 'done' | 'undone' }>;
 
@@ -34,6 +34,7 @@ function headlineOf(plans: QuickAddPlan[]): string {
     const what = terse ? String(group.reduce((sum, p) => sum + meetings(p), 0)) : counted(group);
     switch (verb) {
       case 'done': return `marked ${what} done`;
+      case 'delete': return `deleted ${what}`;
       case 'add': return `added ${what}`;
       case 'move': return `moved ${what}`;
       case 'update': return `updated ${what}`;
@@ -69,7 +70,7 @@ function detailLines(plans: QuickAddPlan[], today: string, tz: string): string[]
   return [...subjects.values()].map((group) => {
     const [first] = group;
     if (first.action === 'add') return clip(`Added ${first.summary}`);
-    if (first.action === 'move' || first.action === 'update') return clip(first.summary);
+    if (first.action === 'move' || first.action === 'update' || first.action === 'delete') return clip(first.summary);
     const toggled = group.filter(toggles);
     const back = first.action === 'undone' ? 'Back on: ' : '';
     if (!toggled[0].perOccurrence) return named(back || 'Done: ', toggled.map((p) => p.title));
@@ -135,8 +136,8 @@ function subjectOf(plans: QuickAddPlan[], today: string, tz: string, sharedTitle
     const name = first.summary.slice(prefix.length);
     return { prefix, count: 1, full: { name, when: null }, short: { name: clip(name, SHORT_EDIT), when: null } };
   }
-  const when = daysLabel(plans.map((p) => p.date), today);
-  const prefix = first.action === 'done' ? 'Done: ' : first.type === 'coursework' ? 'Open again: ' : 'Back on: ';
+  const when = first.action === 'delete' && first.weekly ? 'every week' : daysLabel(plans.map((p) => p.date), today);
+  const prefix = first.action === 'delete' ? 'Deleted: ' : first.action === 'done' ? 'Done: ' : first.type === 'coursework' ? 'Open again: ' : 'Back on: ';
   return { prefix, count: 1, full: { name: label(first), when }, short: { name: clip(label(first), SHORT_NAME), when } };
 }
 

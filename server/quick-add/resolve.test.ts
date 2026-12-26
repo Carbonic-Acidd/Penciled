@@ -3,6 +3,7 @@ import type { PlanAction, PlanTarget, QuickAddPlan } from '../../shared/quick-ad
 import { zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { SnapClass, SnapCompletion, SnapEvent, SnapWork, Snapshot } from './context.js';
+import { parseRequests } from './parser.js';
 import { readRule } from './span.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
 
@@ -130,6 +131,117 @@ describe('mark_done', () => {
     expect(got[0]).toMatchObject({ action: 'done', id: 'hw4' });
     const cls = run({ op: 'mark_done', said: 'cancel diff eq friday', target: target('class', [], { words: 'diff eq', from: '2027-01-18', to: '2027-01-18' }) });
     expect(days(cls)).toEqual(['deq 2027-01-18 11:45']);
+  });
+});
+
+describe('delete', () => {
+  const del = (said: string, t: PlanTarget, snap?: Snapshot, input = said) => run({ op: 'delete', said, target: t }, snap, input);
+
+  it('deletes coursework and one-off events, done ones too', () => {
+    expect(del('delete hw 4', target('coursework', ['hw4']))).toEqual([
+      { action: 'delete', type: 'coursework', id: 'hw4', title: 'HW 4', date: '2027-01-15', startsAt: at('2027-01-15', '23:59'), weekly: false, summary: 'Deleted: HW 4 Fri' },
+    ]);
+    expect(del('remove hw 5', target('coursework', ['hw5']))[0]).toMatchObject({ action: 'delete', id: 'hw5' });
+    expect(del('Remove the dentist', target('event', [], { words: 'dentist' }))[0]).toMatchObject({ action: 'delete', id: 'dentist' });
+  });
+
+  it('only marks done when the sentence never says delete or remove', () => {
+    expect(del('get rid of hw 4', target('coursework', ['hw4']))[0]).toMatchObject({ action: 'done', id: 'hw4' });
+    expect(del('cancel the dentist', target('event', ['dentist']))[0]).toMatchObject({ action: 'done', id: 'dentist' });
+    expect(del('finished hw 4', target('coursework', ['hw4']), undefined, 'finished hw 4 and delete the dentist')[0]).toMatchObject({ action: 'done' });
+  });
+
+  it('one verb covers the whole list', () => {
+    expect(del('the dentist', target('event', ['dentist']), undefined, 'delete hw 4 and the dentist')[0]).toMatchObject({ action: 'delete', id: 'dentist' });
+  });
+
+  it('refuses “don’t delete”, a whole class, and an event that isn’t on that day', () => {
+    for (const said of ['don’t delete hw 4', 'don’t actually delete hw 4', 'never ever remove hw 4']) {
+      expect(refusal(() => del(said, target('coursework', ['hw4'])))).toBe('422 That says not to, so nothing was deleted.');
+    }
+    expect(del('dont forget to delete hw 4', target('coursework', ['hw4']))[0]).toMatchObject({ action: 'delete' });
+    expect(refusal(() => del('delete diff eq', target('class', ['deq'])))).toMatch(/^422 Quick add can’t delete a whole class/);
+    expect(refusal(() => del('delete the dentist thursday', target('event', ['dentist'], { from: '2027-01-14', to: '2027-01-14' })))).toBe('422 Dentist isn’t on Thu, Jan 14, so nothing was deleted.');
+  });
+
+  it('a list item without the word is deleted only when it is just the item’s name', () => {
+    for (const said of ['get rid of the dentist', 'scrap the dentist', 'dont touch the dentist']) {
+      expect(del(said, target('event', ['dentist']), undefined, `delete hw 4 and ${said}`)[0]).toMatchObject({ action: 'done' });
+    }
+  });
+
+  it('refuses work due another day, and a one-off event on another weekday', () => {
+    expect(refusal(() => del('delete hw 4 wednesday', target('coursework', ['hw4'], { from: '2027-01-13', to: '2027-01-13' })))).toBe('422 HW 4 isn’t due on Wed, Jan 13, so nothing was deleted.');
+    expect(refusal(() => del('delete the dentist saturday', target('event', ['dentist'], { weekdays: [6] })))).toMatch(/^422 Dentist isn’t on then/);
+  });
+
+  it('deletes a weekly event whole, or crosses off just the days said', () => {
+    expect(del('delete club soccer', target('event', ['soccer']))).toMatchObject([{ action: 'delete', id: 'soccer', weekly: true, summary: 'Deleted: Club soccer every week' }]);
+    expect(del('delete club soccer thursday', target('event', ['soccer'], { from: '2027-01-14', to: '2027-01-14' }))).toMatchObject([{ action: 'done', id: 'soccer', date: '2027-01-14' }]);
+    expect(days(del('remove diff eq wednesday', target('class', ['deq'], { from: '2027-01-13', to: '2027-01-13' })))).toEqual(['deq 2027-01-13 11:45']);
+  });
+});
+
+describe('delete without Gemini', () => {
+  const say = (text: string) => parseRequests(text, now, tz, classes).flatMap((r) => planRuleRequest(r, make(), true));
+
+  it.each([
+    ['delete hw 4', ['hw4']],
+    ['Remove HW 5', ['hw5']],
+    ['please delete my dentist appointment', ['dentist']],
+    ['can you remove the capstone project', ['cap']],
+    ['delte the dentist', ['dentist']],
+    ['delete club soccer', ['soccer']],
+    ['remove the dentist from my calendar', ['dentist']],
+    ['delete fundies hw 4 off my calendar', ['hw4']],
+    ['i wanna delete hw 4 friday', ['hw4']],
+    ['delete the dentist and the capstone project', ['dentist', 'cap']],
+  ])('%s', (text, ids) => {
+    expect(say(text).map((p) => [p.action, 'id' in p && p.id])).toEqual(ids.map((id) => ['delete', id]));
+  });
+
+  it('finds a title that repeats a word', () => {
+    const snap = make({ events: [event('e8', 'steps', 'Step by step rehearsal', at('2027-01-14', '15:00'))] });
+    expect(parseRequests('delete step by step rehearsal', now, tz, classes).flatMap((r) => planRuleRequest(r, snap, true))).toMatchObject([{ action: 'delete', id: 'steps' }]);
+  });
+
+  it('still marks done for every other word', () => {
+    expect(say('cancel the dentist')).toMatchObject([{ action: 'done', id: 'dentist' }]);
+    expect(say('finished hw 4 and delete the dentist')).toMatchObject([{ action: 'done', id: 'hw4' }, { action: 'delete', id: 'dentist' }]);
+  });
+
+  it('adds what “add” names, even when that starts with remove', () => {
+    expect(say('add remove stitches friday 3pm')).toMatchObject([{ action: 'add', title: 'Remove stitches', date: '2027-01-15', time: '15:00' }]);
+  });
+
+  it('crosses off one class meeting and one week of a weekly event', () => {
+    expect(say('delete diff eq wednesday')).toMatchObject([{ action: 'done', id: 'deq', date: '2027-01-13' }]);
+    expect(say('remove club soccer thursday')).toMatchObject([{ action: 'done', id: 'soccer', date: '2027-01-14' }]);
+  });
+
+  it.each([
+    'delete the dentist and move the capstone project to friday',
+    'delete the dentist and keep the capstone project',
+    'delete the dentist, not the capstone project',
+    'delete the dentist and work on the capstone project',
+    'delete hw 4 and do hw 5 tomorrow',
+    'delete the dentist and club soccer',
+    'don’t just delete hw 4',
+    'don’t please delete the dentist',
+    'delete all my homework this week',
+    'delete all my homework',
+    'delete all my dentist appointments',
+    'delete hw 4 wednesday',
+    'remove snow after club soccer thursday',
+  ])('refuses, deleting and crossing off nothing: %s', (text) => {
+    expect(refusal(() => say(text))).toMatch(/^422 /);
+  });
+
+  it('never adds an event or deletes a guess when nothing fits', () => {
+    expect(refusal(() => say('Delete Pottery Night friday 9pm'))).toBe('422 Couldn’t find Pottery Night to delete.');
+    expect(refusal(() => say('don’t delete hw 4'))).toBe('422 That says not to, so nothing was deleted.');
+    expect(refusal(() => say('delete diff eq'))).toMatch(/^422 Quick add can’t delete a whole class/);
+    expect(refusal(() => say('delete'))).toMatch(/^422 Say what to delete/);
   });
 });
 

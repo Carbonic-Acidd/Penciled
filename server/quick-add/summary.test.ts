@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { QuickAddAddPlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddPlan, QuickAddUndonePlan } from '../../shared/quick-add.js';
+import type { QuickAddAddPlan, QuickAddDeletePlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddPlan, QuickAddUndonePlan } from '../../shared/quick-add.js';
 import { zonedToUtc } from '../../shared/time.js';
 import { summarizeChanges } from './summary.js';
 
@@ -25,6 +25,20 @@ const run = (plans: QuickAddPlan[]) => {
 const fits = ({ headline, details }: { headline: string; details: string[] }) => {
   for (const line of [headline, ...details]) expect(line.length).toBeLessThanOrEqual(60);
 };
+
+const deleted = (title: string, weekly = false): QuickAddDeletePlan => ({
+  action: 'delete', type: 'event', id: title, title, date: '2026-12-18', startsAt: '2026-12-18T20:00:00.000Z', weekly, summary: `Deleted: ${title} ${weekly ? 'every week' : 'Fri'}`,
+});
+
+describe('summarizeChanges: deletes', () => {
+  it('names what was deleted, apart from what was marked done', () => {
+    expect(summarizeChanges([deleted('Dentist'), deleted('Lunch')], today, tz).summary).toBe('Deleted: Dentist & Lunch Fri');
+    expect(summarizeChanges([work('Essay'), deleted('Gym', true)], today, tz).summary).toBe('Done: Essay Fri · Deleted: Gym every week');
+    expect(run([deleted('Dentist'), deleted('Lunch'), deleted('Gym', true)])).toEqual({
+      headline: 'Deleted 3 events', details: ['Deleted: Dentist Fri', 'Deleted: Lunch Fri', 'Deleted: Gym every week'],
+    });
+  });
+});
 
 describe('summarizeChanges: the push’s headline and lines', () => {
   it('one change keeps its own summary', () => {
