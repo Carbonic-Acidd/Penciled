@@ -33,8 +33,14 @@ type Pattern = {
 };
 type State = {
   semesterId: string; name: string; teacher: string; teacherEmail: string; teacherPhone: string; location: string;
-  color: string; startDate: string; endDate: string; patterns: Pattern[];
+  color: string; autoColor: string; startDate: string; endDate: string; patterns: Pattern[];
 };
+
+async function unusedColor(semesterId: string | undefined, classId?: string) {
+  const { data } = semesterId ? await supabase.from('classes').select('id, color').eq('semester_id', semesterId) : { data: [] };
+  const used = new Set((data ?? []).filter((c) => c.id !== classId).map((c) => c.color.toLowerCase()));
+  return PRESETS.find((p) => !used.has(p)) ?? PRESETS[0];
+}
 
 const TIMES_FIELDS = 'start_date, end_date, class_patterns(id, class_id, kind, weekdays, start_time, end_time, location)';
 type ClassTimes = Pick<Tables<'classes'>, 'start_date' | 'end_date'> & { class_patterns: StoredPattern[] };
@@ -134,7 +140,7 @@ function ClassForm({ id }: { id?: string }) {
       // With sections to pick from, the rows wait for the pick: only the meetings everyone attends show until then.
       const hasSections = d.sections.length > 0;
       setState((s) => s && {
-        ...s, name: d.name ?? s.name, location: room || s.location, color: d.color, teacher: d.teacher ?? s.teacher,
+        ...s, name: d.name ?? s.name, location: room || s.location, color: d.color, autoColor: d.color, teacher: d.teacher ?? s.teacher,
         teacherEmail: d.teacherEmail ?? s.teacherEmail,
         startDate: d.startDate ?? s.startDate, endDate: d.endDate ?? s.endDate,
         patterns: [
@@ -177,22 +183,21 @@ function ClassForm({ id }: { id?: string }) {
       setSemesters(sems ?? []);
       if (!id) {
         const sem = sems?.find((s) => s.id === presetSemester) ?? sems?.[0];
-        // Start each new class on a color the semester's other classes don't use yet.
-        const { data: current } = sem ? await supabase.from('classes').select('color').eq('semester_id', sem.id) : { data: [] };
+        const autoColor = await unusedColor(sem?.id);
         if (!live) return;
-        const used = new Set((current ?? []).map((c) => c.color.toLowerCase()));
         return setState({
-          semesterId: sem?.id ?? '', name: '', teacher: '', teacherEmail: '', teacherPhone: '', location: '', color: PRESETS.find((p) => !used.has(p)) ?? PRESETS[0],
+          semesterId: sem?.id ?? '', name: '', teacher: '', teacherEmail: '', teacherPhone: '', location: '', color: autoColor, autoColor,
           startDate: sem?.start_date ?? '', endDate: sem?.end_date ?? '', patterns: [emptyPattern('meeting')],
         });
       }
       const { data, error } = await supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single();
+      const autoColor = await unusedColor(data?.semester_id, id);
       if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       setKnownPatternIds(data.class_patterns.map((p) => p.id));
       const loaded: State = {
         semesterId: data.semester_id, name: data.name, teacher: data.teacher ?? '', teacherEmail: data.teacher_email ?? '',
-        teacherPhone: data.teacher_phone ?? '', location: data.location ?? '', color: data.color, startDate: data.start_date, endDate: data.end_date,
+        teacherPhone: data.teacher_phone ?? '', location: data.location ?? '', color: data.color, autoColor, startDate: data.start_date, endDate: data.end_date,
         patterns: data.class_patterns.map((p) => ({
           id: p.id, kind: p.kind as Pattern['kind'], weekdays: p.weekdays, start_time: p.start_time.slice(0, 5), end_time: p.end_time.slice(0, 5), location: p.location ?? '',
         })),
@@ -472,7 +477,7 @@ function ClassForm({ id }: { id?: string }) {
       <label>Name<input required autoFocus={!id} placeholder="Biology 101" value={state.name} onChange={(e) => set({ name: e.target.value })} /></label>
       <div className="label">
         Color
-        <ColorPicker value={state.color} onChange={(color) => set({ color: color ?? '#2563eb' })} saved={colors} onSave={saveColor} />
+        <ColorPicker value={state.color} onChange={(color) => set({ color: color ?? state.autoColor })} saved={colors} onSave={saveColor} />
       </div>
       {semesters.length > 1 && (
         <label>

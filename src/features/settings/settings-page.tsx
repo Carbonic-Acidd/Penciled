@@ -1,8 +1,9 @@
 import { Link, navigate } from '../../lib/router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
 import { CopyBlock } from './copy-block';
 import { NotificationSettings } from './notification-settings';
+import { ColorWheel } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
@@ -78,7 +79,9 @@ function QuickAddRow() {
 
 export function SettingsPage() {
   const profile = useProfile();
-  const { colors, remove } = useSavedColors();
+  const { colors, save, remove } = useSavedColors();
+  const [addingColor, setAddingColor] = useState(false);
+  const addColor = useRef<HTMLButtonElement>(null);
   const [email, setEmail] = useState('');
   const [themeError, setThemeError] = useState('');
   const [zoneError, setZoneError] = useState('');
@@ -94,6 +97,10 @@ export function SettingsPage() {
   }
   // From the saved session, not the server, so it shows offline too.
   useEffect(() => void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? '')), []);
+  function closeWheel() {
+    addColor.current?.focus();
+    setAddingColor(false);
+  }
   async function removeColor(id: string, row: Element | null) {
     await erase(row);
     // remove() reloads the list but doesn't throw; if the delete failed the row is still mounted, so bring it back
@@ -144,7 +151,9 @@ export function SettingsPage() {
             <div className="pref-item">
               <div className="pref-row">
                 <span className="pref-label">Saved colors</span>
+                <button ref={addColor} type="button" className="btn small" aria-expanded={addingColor} onClick={() => setAddingColor(!addingColor)}>Add a color</button>
               </div>
+              {addingColor && <ColorWheel onCancel={closeWheel} onSave={(name, hex) => save(name, hex).then(closeWheel)} />}
               {colors.length ? (
                 <ul className="saved-colors">
                   {colors.map((c) => (
@@ -156,7 +165,7 @@ export function SettingsPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="setting-text">Colors you save while choosing a class or event color show up here and in every color picker.</p>
+                <p className="setting-text">Colors you save show up here and whenever you pick a color for a class or event.</p>
               )}
             </div>
           </section>
