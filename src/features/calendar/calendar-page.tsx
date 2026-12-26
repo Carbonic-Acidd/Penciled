@@ -109,7 +109,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     const dy = e.changedTouches[0].clientY - touchStart.current.y;
     touchStart.current = null;
     // Mostly sideways only: a slightly slanted scroll must not change the month.
-    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(view, step(view, anchor, dx < 0 ? 1 : -1));
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(view, step(view, anchor, dx < 0 ? 1 : -1, today));
   };
   const showTypes = (hidden_types: string[]) => void updateProfile({ hidden_types }).catch((e: Error) => setToast({ text: isOnline() ? `Couldn’t save that. ${e.message}` : OFFLINE_EDIT }));
   const toggle = (type: string) => showTypes(hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type]);
@@ -138,7 +138,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       // defaultPrevented: the phone month grid already used the arrow to move the day.
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable], [role=dialog]')) return;
       const k = e.key.toLowerCase();
-      const to = k === 'arrowleft' ? [view, step(view, anchor, -1)] : k === 'arrowright' ? [view, step(view, anchor, 1)]
+      const to = k === 'arrowleft' ? [view, step(view, anchor, -1, today)] : k === 'arrowright' ? [view, step(view, anchor, 1, today)]
         : k === 't' ? [view, today] : k === 'm' ? ['month', anchor] : k === 'w' ? ['week', anchor] : k === 'd' ? ['day', anchor] : null;
       if (!to) return;
       e.preventDefault();
@@ -234,8 +234,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           </div>
           <span className="spacer" />
           {!showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
-          <button type="button" className="icon-button" aria-label="Previous" onClick={() => go(view, step(view, anchor, -1))}><Icon name="left" /></button>
-          <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1))}><Icon name="right" /></button>
+          <button type="button" className="icon-button" aria-label="Previous" onClick={() => go(view, step(view, anchor, -1, today))}><Icon name="left" /></button>
+          <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1, today))}><Icon name="right" /></button>
         </div>
         <div className="cal-tools">
           <button type="button" className={`icon-button${spinning ? ' spinning' : ''}`} aria-label="Reload calendar" title="Reload calendar" onClick={reloadAll}><Icon name="sync" /></button>
