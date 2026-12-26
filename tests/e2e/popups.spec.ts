@@ -42,8 +42,10 @@ test('phone popups close by swiping their top down; the add sheet and the laptop
   await test.step('a keyboard still reaches the ×, shown while focused', async () => {
     await page.getByRole('button', { name: 'Scratch pad' }).click();
     await expect(sheet.getByRole('status')).toHaveText('Saved');
-    await page.keyboard.press('Tab');
-    await expect(close).toBeFocused();
+    for (const next of [sheet.getByRole('button', { name: 'Undo typing' }), sheet.getByRole('button', { name: 'Redo typing' }), close]) {
+      await page.keyboard.press('Tab');
+      await expect(next).toBeFocused();
+    }
     expect((await close.boundingBox())!.width).toBeGreaterThan(30);
     await page.keyboard.press('Enter');
     await expect(sheet).toHaveCount(0);
