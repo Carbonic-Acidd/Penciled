@@ -70,7 +70,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const hidden = useMemo(() => profile?.hidden_types ?? [], [profile?.hidden_types]);
   // First run: no classes at all (any semester), so the calendar points to the Classes page.
   const classCount = useCached('class-count', countClasses, { keep: 1 }).data ?? null;
-  const [spinning, setSpinning] = useState(false);
 
   // First load: the empty grid is sketched in (.sketching), then the items ink in once (.inking). Data already in the
   // cache (coming back to the calendar) is just there.
@@ -141,11 +140,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [view, anchor, today]);
 
-  function reloadAll() {
-    notifyDataChanged();
-    setSpinning(true);
-    window.setTimeout(() => setSpinning(false), 700);
-  }
   usePullToRefresh(pageRef, !!profile && !wide, async () => {
     notifyDataChanged();
     if (isOnline()) await settled();
@@ -236,7 +230,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1, today))}><Icon name="right" /></button>
         </div>
         <div className="cal-tools">
-          <button type="button" className={`icon-button${spinning ? ' spinning' : ''}`} aria-label="Reload calendar" title="Reload calendar" onClick={reloadAll}><Icon name="sync" /></button>
           <Menu label="Show or hide types" button={<><Icon name="filter" />{hidden.length > 0 && <span className="menu-dot" />}</>}>
             {() => (
               <>
