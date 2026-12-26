@@ -85,7 +85,7 @@ export async function extractGemini(pdf: Uint8Array, className: string, termStar
     'homework, assignments, problem sets, papers, essays and lab reports as "assignment", quizzes as "quiz", projects, presentations and proposals as "project".',
     'Skip items without a specific date and grading-weight lines. Use the term dates to fill in missing years. Use null for anything not stated.',
   ].join(' ');
-  const raw = await geminiJson(prompt, schema, pdf);
+  const raw = await geminiJson(prompt, schema, { data: pdf, mimeType: 'application/pdf' });
   const parsed = extractionReadSchema.safeParse(raw);
   if (raw && !parsed.success) console.error('[gemini] syllabus output didn’t match the schema; using the rule parser', parsed.error.issues);
   return parsed.success ? parsed.data : null;
@@ -149,7 +149,7 @@ export async function extractClassGemini(pdf: Uint8Array, termStart: string, ter
     `Pick the color that best suits the subject${usedColors.length ? `, not one of these (other classes use them): ${usedColors.join(', ')}` : ''}.`,
     'Use null for anything not stated.',
   ].join(' ');
-  const raw = await geminiJson(prompt, classSchema, pdf);
+  const raw = await geminiJson(prompt, classSchema, { data: pdf, mimeType: 'application/pdf' });
   const parsed = classReadSchema.safeParse(raw);
   if (raw && !parsed.success) console.error('[gemini] class output didn’t match the schema; using the rule parser', parsed.error.issues);
   return parsed.success ? parsed.data : null;
