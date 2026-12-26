@@ -1,6 +1,7 @@
-import { expect, test, type Dialog, type Page } from '@playwright/test';
+import { expect, test, type Dialog, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { CS_ID, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, openColorWheel, proofShot, service, signIn } from './helpers';
+import { controlTime, followRequests, letTimePass, requestsHandled } from './quiet';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
 const WORK = 'E2E form item';
@@ -159,22 +160,27 @@ test('forms: a load that finishes late never wipes what was typed', async ({ pag
   const TITLE = 'E2E late load';
   const cleanup = () => service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
   await cleanup();
+  followRequests(page);
   const { data: ev } = await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: new Date().toISOString(), duration_minutes: 60 }).select('id').single();
   const lateSecond = async (match: (url: string) => boolean) => {
     let seen = 0;
     let done!: () => void;
     const late = new Promise<void>((resolve) => (done = resolve));
+    let release!: () => void;
+    let held: Request | undefined;
+    const typed = new Promise<void>((resolve) => (release = resolve));
     await page.route(
       (url) => match(url.href),
       async (route) => {
         if (route.request().method() !== 'GET' || ++seen !== 2) return route.fallback();
+        held = route.request();
         const response = await route.fetch();
-        await new Promise((r) => setTimeout(r, 1500));
+        await typed;
         await route.fulfill({ response });
         done();
       },
     );
-    return { late, seen: () => seen };
+    return { late, release, held: () => held, seen: () => seen };
   };
   try {
     await signIn(page);
@@ -184,13 +190,17 @@ test('forms: a load that finishes late never wipes what was typed', async ({ pag
       [`/events/${ev!.id}`, (u) => u.includes('/rest/v1/events') && u.includes(`id=eq.${ev!.id}`), 'Title'],
     ];
     for (const [path, match, label] of forms) await test.step(path, async () => {
-      const { late, seen } = await lateSecond(match);
+      const { late, release, held, seen } = await lateSecond(match);
       await page.goto(`${DEV_SERVER}${path}`);
       const field = page.getByLabel(label, { exact: true });
-      await field.fill(`${TITLE} typed`);
       await expect.poll(seen, { message: 'the form loads twice under StrictMode' }).toBeGreaterThanOrEqual(2);
+      await requestsHandled(page, held());
+      const opensBeforeTheLateLoad = await field.isVisible();
+      if (!opensBeforeTheLateLoad) release();
+      await field.fill(`${TITLE} typed`);
+      release();
       await late;
-      await page.waitForLoadState('networkidle');
+      await requestsHandled(page);
       await expect(field).toHaveValue(`${TITLE} typed`);
       await page.unrouteAll();
     });
@@ -262,6 +272,7 @@ test('event form: a cleared or half-typed date or time never blanks the app', as
 });
 
 test('forms: a save or delete that lands after you left never touches the next form', async ({ page }) => {
+  await controlTime(page);
   const NEXT = `${TAG} next form`;
   await cleanTagged();
   const { data: old } = await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TAG} old`, starts_at: new Date().toISOString(), duration_minutes: 60 }).select('id').single();
@@ -304,7 +315,7 @@ test('forms: a save or delete that lands after you left never touches the next f
       page.once('dialog', (d) => (asked.push(d.message()), void d.dismiss()));
       release();
       await expect.poll(stored).toBe(1);
-      await page.waitForTimeout(500);
+      await letTimePass(page, 500);
       await expect(page).toHaveURL(/\/events\/new\?date=2027-02-02/);
       await expect(title).toHaveValue(NEXT);
       expect(asked).toEqual([]);
@@ -411,6 +422,7 @@ test('class form: two tabs saving one class keep its meetings once, and newly ap
 
 test('classes: a double click on "Add semester" adds one', async ({ page }) => {
   await cleanTagged();
+  await controlTime(page);
   try {
     await signIn(page);
     const release = await hold(page, 'semesters', 'POST');
@@ -421,7 +433,7 @@ test('classes: a double click on "Add semester" adds one', async ({ page }) => {
     await page.getByRole('button', { name: 'Add semester', exact: true }).dblclick();
     release();
     await expect(page.getByRole('link', { name: `${TAG} twice` }).first()).toBeVisible();
-    await page.waitForTimeout(500);
+    await letTimePass(page, 500);
     expect(await tagged('semesters', 'twice')).toBe(1);
   } finally {
     await cleanTagged();

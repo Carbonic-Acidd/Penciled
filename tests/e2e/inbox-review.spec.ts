@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { CS_ID, DEV_USER_ID, MATH_ID, phone, service, signIn, startClean } from './helpers';
+import { animationsDone, controlTime, letTimePass } from './quiet';
 
 test.beforeEach(startClean);
 
 test('review list: reject, undo, reject all', async ({ page }) => {
+  await controlTime(page);
   page.on('dialog', (d) => d.accept());
   // A fresh Canvas state, so Sync now finds the 8 built-in sample items.
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID);
@@ -20,7 +22,8 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await expect(notice).toContainText('8 new items in your Inbox');
   await expect(notice.getByRole('button', { name: 'View' })).toBeVisible();
   await page.mouse.move(0, 0);
-  await expect(notice).toHaveCount(0, { timeout: 10_000 });
+  await page.clock.runFor(6_000);
+  await expect(notice).toHaveCount(0);
 
   await page.getByRole('link', { name: /^Inbox/ }).first().click();
   const cards = page.locator('.review-item');
@@ -42,7 +45,8 @@ test('review list: reject, undo, reject all', async ({ page }) => {
       await touch([['touchstart', 0.05], ['touchmove', 0.1], ['touchmove', 0.95]]);
       await expect(cards.first()).toHaveClass(/armed/);
       await touch([['touchcancel', 0.95]]);
-      await page.waitForTimeout(800);
+      await animationsDone(page);
+      await letTimePass(page, 800);
       await expect(cards).toHaveCount(8);
       await expect(cards.first()).not.toHaveClass(/swiping/);
       await expect(page.locator('.toast')).toHaveCount(0);
@@ -68,7 +72,8 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   // Rejected Canvas items stay rejected, so checking again finds nothing new.
   await page.getByRole('button', { name: /Check Canvas now/ }).click();
   await expect(page.getByRole('button', { name: 'Nothing new' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Check Canvas now/ })).toBeVisible({ timeout: 5000 });
+  await page.clock.runFor(2_000);
+  await expect(page.getByRole('button', { name: /Check Canvas now/ })).toBeVisible();
 });
 
 test('a past-due syllabus item waits in the Inbox set to go in done; flipped off, it goes in not done', async ({ page }) => {

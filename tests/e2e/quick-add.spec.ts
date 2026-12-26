@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { clearPadTabs, CS_ID, DEV_USER_ID, firstNote, item, openAddSheet, OTHER_EMAIL, OTHER_USER_ID, phone, proofShot, service, signIn } from './helpers';
+import { controlTime, followRequests, letTimePass, outboxSent } from './quiet';
 
 const TITLE = 'E2E quick';
 const NOTE = 'E2E pad';
@@ -52,6 +53,7 @@ test.beforeEach(cleanUp);
 test.afterEach(cleanUp);
 
 test('a quick add still on its way at sign-out never reaches the next user', async ({ page, context }) => {
+  await controlTime(page);
   await signIn(page);
   const { open, passed } = gate();
   await onQuickAdd(page, async (r) => (await passed, r.abort('failed')));
@@ -66,17 +68,21 @@ test('a quick add still on its way at sign-out never reaches the next user', asy
   const dropped = page.waitForEvent('requestfailed');
   open();
   await dropped;
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
   await context.setOffline(true);
+  await expect(page.locator('.offline-tag').filter({ visible: true })).toBeVisible();
   await context.setOffline(false);
   await expect(page.locator('.offline-tag')).toHaveCount(0);
+  await outboxSent(page);
+  await letTimePass(page, 1500);
   await page.waitForTimeout(1500);
   await expect(page.getByText(`${TITLE} secret`)).toHaveCount(0);
   expect(await events('', OTHER_USER_ID)).toEqual([]);
 });
 
 test('a quick add still on its way when the app reloads goes in once, and no other tab sends it too', async ({ page, context }) => {
+  await controlTime(page);
   await signIn(page);
   await onQuickAdd(page, () => new Promise(() => {}));
   const asked = page.waitForRequest('**/api/quick-add');
@@ -86,8 +92,11 @@ test('a quick add still on its way when the app reloads goes in once, and no oth
   const other = await context.newPage();
   const sentTwice: string[] = [];
   other.on('request', (r) => r.url().endsWith('/api/quick-add') && sentTwice.push(r.url()));
+  followRequests(other);
   await other.goto('/');
   await expect(other.locator('.month')).toBeVisible();
+  await outboxSent(other);
+  await letTimePass(other, 1000);
   await other.waitForTimeout(1000);
   expect(sentTwice).toEqual([]);
   await other.close();
@@ -100,7 +109,8 @@ test('a quick add still on its way when the app reloads goes in once, and no oth
   expect(await events('reload')).toEqual([`${TITLE} reload`]);
   await page.reload();
   await expect(page.locator('.month')).toBeVisible();
-  await page.waitForTimeout(1000);
+  await outboxSent(page);
+  await letTimePass(page, 1000);
   expect(await events('reload')).toEqual([`${TITLE} reload`]);
 });
 
@@ -118,10 +128,10 @@ test('a waiting quick add the server keeps failing on lets the next one in, and 
   await tried;
   expect(await events('behind')).toEqual([]);
   for (let i = 0; i < 2; i++) {
+    await outboxSent(page);
     const again = page.waitForResponse('**/api/quick-add');
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await again;
-    await page.waitForTimeout(200);
   }
   await expect.poll(() => events('behind')).toEqual([`${TITLE} behind`]);
   expect(await events('stuck')).toEqual([]);
@@ -219,6 +229,7 @@ const tapsOnPage = (page: Page) => page.evaluate(() => {
 const taps = (page: Page) => page.evaluate(() => (window as unknown as { taps: string[] }).taps);
 
 test('a double tap on Undo takes the add back once and never reaches the page under it', async ({ page }) => {
+  await controlTime(page);
   await signIn(page);
   await quickAdd(page, `${TITLE} twice tomorrow 3pm`);
   await expect(mainToast(page)).toContainText(`Added ${TITLE} twice`);
@@ -227,7 +238,7 @@ test('a double tap on Undo takes the add back once and never reaches the page un
   await tapTwice(page, mainToast(page).getByRole('button', { name: 'Undo' }));
   await expect.poll(() => events('twice')).toEqual([]);
   expect(await taps(page)).toEqual([]);
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
   await page.locator('.cal-h1').click();
   expect(await taps(page)).toHaveLength(1);
   await expect(page.locator('.tap-shield')).toHaveCount(0);
@@ -247,6 +258,7 @@ test('a second tap that lands the moment Undo is pressed is caught too', async (
 });
 
 test('a double tap on Undo with several days asks which one, and undoes none of them', async ({ page }) => {
+  await controlTime(page);
   await signIn(page);
   await quickAdd(page, `add ${TITLE} pick tomorrow 6pm; add ${TITLE} pick in 3 days 6pm`);
   const undo = mainToast(page).locator('.toast-action');
@@ -254,13 +266,14 @@ test('a double tap on Undo with several days asks which one, and undoes none of 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await tapTwice(page, undo);
   await expect(mainToast(page)).toContainText('Undo which day?');
-  await page.waitForTimeout(700);
+  await letTimePass(page, 700);
   expect(await events('pick')).toHaveLength(2);
   await undo.click();
   await expect.poll(() => events('pick')).toEqual([]);
 });
 
 test('the next user never sees the last one’s Inbox count, notice or announcements', async ({ page }) => {
+  await controlTime(page);
   const { error } = await service.from('review_items').insert(
     [1, 2, 3].map((n) => ({
       user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: CS_ID, external_key: `${REVIEW_KEY}${n}`, fingerprint: `${REVIEW_KEY}${n}`,
@@ -292,15 +305,19 @@ test('the next user never sees the last one’s Inbox count, notice or announcem
   const asked = page.waitForRequest('**/rest/v1/review_items*');
   await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
   await asked;
+  if (phone(page)) await page.clock.runFor(6_000);
   await signOut(page);
   await expect(live).toHaveText('');
   await page.evaluate(() => ((window as unknown as { seen: string[] }).seen.length = 0));
+  const askedByOther = page.waitForRequest('**/rest/v1/review_items*');
   await signInAsOther(page);
-  await page.waitForTimeout(500);
+  await askedByOther;
+  await page.clock.runFor(500);
   devs.open();
-  await page.waitForTimeout(500);
+  await (await asked).response();
+  await page.clock.runFor(500);
   others.open();
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((t) => /Inbox|^\d+$/.test(t)))).toEqual([]);
 });
 
@@ -385,6 +402,7 @@ test('Undo on a waiting quick add takes it back when only its answer was lost', 
 });
 
 test('Undo on a waiting quick add takes it back while it is being sent', async ({ page, context }) => {
+  await controlTime(page);
   await signIn(page);
   await context.setOffline(true);
   await quickAdd(page, `${TITLE} midway tomorrow 6pm`);
@@ -399,6 +417,8 @@ test('Undo on a waiting quick add takes it back while it is being sent', async (
   open();
   await answered;
   await expect.poll(() => events('midway')).toEqual([]);
+  await outboxSent(page);
+  await letTimePass(page, 1000);
   await page.waitForTimeout(1000);
   await expect(mainToast(page)).toHaveCount(0);
   await expect(item(page, `${TITLE} midway`)).toHaveCount(0);
@@ -438,6 +458,7 @@ test('scratch pad: going Back right after typing keeps the text', async ({ page 
 });
 
 test('a Due soon item opens again after it was closed, and stays closed after a reload', async ({ page }) => {
+  await controlTime(page);
   const { error } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: `${TITLE} due`, due_at: new Date(Date.now() + 86_400_000).toISOString() });
   expect(error).toBeNull();
   await signIn(page);
@@ -457,7 +478,7 @@ test('a Due soon item opens again after it was closed, and stays closed after a 
   await expect(dialog).toHaveCount(0);
   await page.reload();
   await expect(item(page, `${TITLE} due`).or(row).first()).toBeVisible();
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   await expect(dialog).toHaveCount(0);
 });
 
