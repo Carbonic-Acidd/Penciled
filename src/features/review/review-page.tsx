@@ -437,7 +437,7 @@ export function ReviewPage() {
           <span className="inbox-message" role="status">{syncMessage}</span>
         </div>
       )}
-      <ul className="review-list" data-settle>
+      <ul className="review-list" data-settle data-unsaved={visible.some((i) => i.id in editing || i.id in marks) || undefined}>
         {visible.map((item) => {
           const edit = editing[item.id];
           const p = (edit ?? item.payload) as P;
