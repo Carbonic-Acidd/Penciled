@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
+import { formatPercent, readWeights } from '../../../shared/grades';
 import { addDays, todayIn, utcToZoned, weekdayOf } from '../../../shared/time';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
@@ -13,6 +14,7 @@ import { useProfile } from '../../lib/use-profile';
 import { splitName } from './class-info';
 import { semesterDates } from './classes-page';
 import { CourseworkSheet } from './coursework-sheet';
+import { GradeSection } from './grade-section';
 import { SyllabusUpload } from './syllabus-upload';
 
 type ClassRow = Tables<'classes'> & { class_patterns: Tables<'class_patterns'>[] };
@@ -99,6 +101,7 @@ export function ClassPage({ id }: { id: string }) {
   const groups = groupWork(coursework, showDone, tz, now);
   const opened = coursework.find((w) => w.id === openId);
   const today = todayIn(tz, new Date(now));
+  const weights = readWeights(cls.grade_weights);
 
   return (
     <div className="page wide class-page" style={{ '--c': cls.color } as CSSProperties}>
@@ -153,6 +156,7 @@ export function ClassPage({ id }: { id: string }) {
               </span>
             </div>
           </div>
+          <GradeSection key={cls.id} classId={cls.id} weights={weights} items={coursework} />
         </aside>
 
         <section className="class-work" aria-label="Coursework">
@@ -184,7 +188,10 @@ export function ClassPage({ id }: { id: string }) {
                             {w.is_completed ? `Done. Was due ${formatDate(local.date, { month: 'short', day: 'numeric', ...(local.date.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) })}` : workMeta(w, tz)}
                           </span>
                         </span>
-                        <span className={`work-kind kind-${w.kind}`}>{COURSEWORK_LABELS[w.kind] ?? w.kind}</span>
+                        <span className="work-side">
+                          {weights && w.score != null && <span className="work-score"><span className="sr-only">Score </span>{formatPercent(w.score)}</span>}
+                          <span className={`work-kind kind-${w.kind}`}>{COURSEWORK_LABELS[w.kind] ?? w.kind}</span>
+                        </span>
                       </button>
                     </li>
                   );
@@ -192,7 +199,7 @@ export function ClassPage({ id }: { id: string }) {
               </ul>
             </div>
           ))}
-          {opened && <CourseworkSheet work={opened} color={cls.color} tz={tz} onClose={() => setOpenId(null)} />}
+          {opened && <CourseworkSheet work={opened} color={cls.color} tz={tz} graded={!!weights} onClose={() => setOpenId(null)} />}
           {!groups.length && <p className="work-empty">{showDone ? 'Nothing done yet.' : 'Nothing to do for this class.'}</p>}
         </section>
       </div>

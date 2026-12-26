@@ -1,0 +1,26 @@
+.grade-start { align-self: flex-start; min-height: 44px; }
+.grade { padding: 4px 14px 12px; border: var(--line) solid var(--rule); border-radius: var(--r-card); background: var(--sheet); }
+.grade-head { display: flex; align-items: center; justify-content: space-between; }
+.grade-head .icon-button { margin-right: -10px; color: var(--ink-soft); }
+.grade-title { margin: 0; font-size: var(--text-xs); font-weight: 700; color: var(--ink-faint); }
+.grade-now { margin: 0; color: var(--ink-soft); }
+.grade-now strong { font-size: var(--text-2xl); font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.grade-goal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-weight: 600; }
+.grade-stepper { display: inline-flex; align-items: center; border: 1.5px solid var(--graphite); border-radius: var(--r-control); }
+.grade-stepper button { width: 44px; height: 44px; border: none; border-radius: var(--r-control); background: none; color: var(--ink); font: inherit; font-size: var(--text-xl); cursor: pointer; touch-action: manipulation; }
+.grade-stepper button:disabled { color: var(--ink-faint); opacity: 0.45; cursor: default; }
+@media (hover: hover) { .grade-stepper button:hover:not(:disabled) { background: var(--sheet-2); } }
+.grade-stepper output { min-width: 34px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.grade-need { margin: 6px 0 0; }
+
+.percent-field { position: relative; display: block; margin-top: 6px; }
+.percent-field input { padding-right: 34px; }
+.percent-field > span { position: absolute; top: 50%; right: 13px; transform: translateY(-50%); color: var(--ink-soft); pointer-events: none; }
+.grade-weights .grade-hint { margin: -6px 0 14px; font-size: var(--text-sm); }
+.grade-weights .error { margin: 0 0 14px; }
+
+.score-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin-top: 16px; }
+.score-field label { font-weight: 700; }
+.score-field .percent-field { width: 116px; margin: 0; }
+.score-field p { flex-basis: 100%; margin: 6px 0 0; font-size: var(--text-sm); }
+.score-field p:empty { margin: 0; }

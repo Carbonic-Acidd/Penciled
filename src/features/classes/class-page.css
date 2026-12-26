@@ -64,7 +64,9 @@
 .work-main { flex: 1; min-width: 0; }
 .work-title { display: block; font-weight: 700; overflow-wrap: anywhere; }
 .work-meta { display: block; font-size: var(--text-sm); color: var(--ink-soft); }
-.work-kind { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--sheet-2); font-size: var(--text-xs); font-weight: 700; color: var(--ink); }
+.work-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.work-score { font-size: var(--text-md); font-weight: 800; font-variant-numeric: tabular-nums; }
+.work-kind { padding: 3px 10px; border-radius: 999px; background: var(--sheet-2); font-size: var(--text-xs); font-weight: 700; color: var(--ink); }
 .work-kind.kind-exam { background: var(--eraser-soft); }
 .work-kind.kind-quiz { background: var(--accent-soft); }
 .work-list .done .work-title { color: var(--ink-faint); text-decoration: line-through; text-decoration-color: var(--graphite); }
