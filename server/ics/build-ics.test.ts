@@ -61,7 +61,7 @@ describe('buildIcs: classes', () => {
 });
 
 describe('buildIcs: events and coursework', () => {
-  const ev = { id: 'e1', title: 'Club; meeting, weekly', starts_at: '2026-10-29T23:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [4], repeat_until: '2026-11-19', location: null, notes: 'Line 1\nLine 2', link: null, is_completed: false };
+  const ev = { id: 'e1', title: 'Club; meeting, weekly', starts_at: '2026-10-29T23:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [4], repeat_until: '2026-11-19', timezone: null, location: null, notes: 'Line 1\nLine 2', link: null, is_completed: false };
 
   it('weekly events keep their local time across the November DST change', () => {
     const [e] = events(buildIcs({ ...base, classes: [], events: [ev], completions: [{ class_id: null, event_id: 'e1', occurrence_date: '2026-11-05' }] }));
@@ -170,7 +170,7 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
   });
 
   it('a weekly event at local midnight stays at midnight across 2027-03-14', () => {
-    const midnight = { id: 'e1', title: 'Midnight', starts_at: '2027-03-07T05:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [0], repeat_until: '2027-03-28', location: null, notes: null, link: null, is_completed: false };
+    const midnight = { id: 'e1', title: 'Midnight', starts_at: '2027-03-07T05:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [0], repeat_until: '2027-03-28', timezone: null, location: null, notes: null, link: null, is_completed: false };
     const ev = one({ classes: [], events: [midnight], completions: [{ class_id: null, event_id: 'e1', occurrence_date: '2027-03-14' }, { class_id: null, event_id: 'e1', occurrence_date: '2027-03-21' }] });
     expect(ev).toContain('DTSTART;TZID=America/New_York:20270307T000000');
     expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=SU;UNTIL=20270329T035959Z');
@@ -186,14 +186,14 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
       return dateRange(first, addDays(first, 60)).filter((d) =>
         days.split(',').includes(['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][weekdayOf(d)]) && zonedToUtc(d, '00:00', NY).getTime() <= Date.parse(iso));
     };
-    const event = { id: 'e1', title: 'Break', starts_at: '2027-03-08T05:00:00Z', duration_minutes: 1440, repeat: 'weekly', weekdays: [1, 2, 3, 4, 5], repeat_until: '2027-03-17', location: null, notes: null, link: null, is_completed: false };
+    const event = { id: 'e1', title: 'Break', starts_at: '2027-03-08T05:00:00Z', duration_minutes: 1440, repeat: 'weekly', weekdays: [1, 2, 3, 4, 5], repeat_until: '2027-03-17', timezone: null, location: null, notes: null, link: null, is_completed: false };
     const days = ['2027-03-08', '2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12', '2027-03-15', '2027-03-16', '2027-03-17'];
     expect(meetings(one({ classes: [], events: [event] }))).toEqual(days);
     expect(meetings(one({ classes: [cls('2027-03-08', '2027-03-17', [1, 2, 3, 4, 5], '00:00:00', '01:00:00')] }))).toEqual(days);
   });
 
   it('a one-off event at local midnight is its UTC instant', () => {
-    const once = { id: 'e2', title: 'Midnight', starts_at: '2027-03-14T05:00:00Z', duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null, location: null, notes: null, link: null, is_completed: false };
+    const once = { id: 'e2', title: 'Midnight', starts_at: '2027-03-14T05:00:00Z', duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null, timezone: null, location: null, notes: null, link: null, is_completed: false };
     expect(one({ classes: [], events: [once] })).toContain('DTSTART:20270314T050000Z');
   });
 
@@ -218,5 +218,44 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
     expect(early).toContain('DURATION:PT15M');
     expect(canvas).toContain('DTSTART:20270315T035900Z');
     expect(canvas).toContain('DURATION:PT1M');
+  });
+});
+
+describe('buildIcs: timezones', () => {
+  const show = { id: 'e1', title: 'Late show', starts_at: '2027-01-13T03:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [2], repeat_until: '2027-03-30', timezone: NY, location: null, notes: null, link: null, is_completed: false };
+  const zones = (ics: string) => unfold(ics).split('BEGIN:VTIMEZONE\r\n').slice(1).map((z) => z.split('\r\nEND:VTIMEZONE')[0].split('\r\n'));
+  const zone = (tz: string) => zones(buildIcs({ ...base, tz }))[0];
+
+  it('a weekly event repeats in its own timezone, whatever the profile says now', () => {
+    const ics = buildIcs({ ...base, tz: 'Europe/London', classes: [], events: [show], completions: [{ class_id: null, event_id: 'e1', occurrence_date: '2027-01-19' }] });
+    const [ev] = events(ics);
+    expect(ev).toContain('DTSTART;TZID=America/New_York:20270112T220000');
+    expect(ev).toContain('RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20270331T035959Z');
+    expect(ev).toContain('EXDATE;TZID=America/New_York:20270119T220000');
+    expect(zones(ics).map((z) => z[0])).toEqual(['TZID:America/New_York']);
+  });
+
+  it('defines every timezone it names, once', () => {
+    const ics = unfold(buildIcs({ ...base, tz: 'Europe/London', events: [show, { ...show, id: 'e2' }] }));
+    const named = new Set([...ics.matchAll(/;TZID=([^:]+):/g)].map((m) => m[1]));
+    expect(zones(ics).map((z) => z[0].slice(5)).sort()).toEqual([...named].sort());
+    expect(ics.indexOf('END:VTIMEZONE')).toBeLessThan(ics.indexOf('BEGIN:VEVENT'));
+  });
+
+  it('gives New York its two yearly changes, starting before the first item', () => {
+    expect(zone(NY)).toEqual([
+      'TZID:America/New_York',
+      'BEGIN:STANDARD', 'DTSTART:20250101T000000', 'TZOFFSETFROM:-0500', 'TZOFFSETTO:-0500', 'END:STANDARD',
+      'BEGIN:DAYLIGHT', 'DTSTART:20250309T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU', 'TZOFFSETFROM:-0500', 'TZOFFSETTO:-0400', 'END:DAYLIGHT',
+      'BEGIN:STANDARD', 'DTSTART:20251102T020000', 'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU', 'TZOFFSETFROM:-0400', 'TZOFFSETTO:-0500', 'END:STANDARD',
+    ]);
+  });
+
+  it('says last Sunday for London, no change for Kolkata, and lists changes that follow no yearly rule', () => {
+    expect(zone('Europe/London').filter((l) => l.startsWith('RRULE'))).toEqual(['RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU']);
+    expect(zone('Asia/Kolkata')).toEqual(['TZID:Asia/Kolkata', 'BEGIN:STANDARD', 'DTSTART:20250101T000000', 'TZOFFSETFROM:+0530', 'TZOFFSETTO:+0530', 'END:STANDARD']);
+    const morocco = zone('Africa/Casablanca');
+    expect(morocco.some((l) => l.startsWith('RRULE'))).toBe(false);
+    expect(morocco).toContain('DTSTART:20260215T030000');
   });
 });

@@ -1,6 +1,6 @@
 import { completionKey, completionSet } from '../../../shared/completion';
 import type { Tables } from '../../../shared/database.types';
-import { classOccurrences, eventOccurrences, type Occurrence, type RecurringClass } from '../../../shared/recurrence';
+import { classOccurrences, completionDate, eventOccurrences, type Occurrence, type RecurringClass } from '../../../shared/recurrence';
 import { replacedMeetings, slotSpan } from '../../../shared/replace-class';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatTime } from '../../lib/format';
@@ -8,7 +8,7 @@ import { formatDate, formatTime } from '../../lib/format';
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'location' | 'color' | 'start_date' | 'end_date'>
   & { class_patterns: Pick<Tables<'class_patterns'>, 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
 type CourseworkRow = Pick<Tables<'coursework'>, 'id' | 'class_id' | 'kind' | 'title' | 'due_at' | 'duration_minutes' | 'details' | 'is_completed'>;
-type EventRow = Pick<Tables<'events'>, 'id' | 'title' | 'starts_at' | 'duration_minutes' | 'repeat' | 'weekdays' | 'repeat_until' | 'color' | 'location' | 'notes' | 'is_completed'>;
+type EventRow = Pick<Tables<'events'>, 'id' | 'title' | 'starts_at' | 'duration_minutes' | 'repeat' | 'weekdays' | 'repeat_until' | 'timezone' | 'color' | 'location' | 'notes' | 'is_completed'>;
 
 export type FindData = {
   classes: ClassRow[];
@@ -41,7 +41,7 @@ function nextOrLast(event: EventRow, now: Date, tz: string): { occurrence: Occur
   const from = first > today ? first : today;
   const next = eventOccurrences(event, from, addDays(from, 7), tz).find((o) => o.endsAt > now);
   if (next || !event.repeat_until) return { occurrence: next, ended: false };
-  return { occurrence: eventOccurrences(event, addDays(event.repeat_until, -6), event.repeat_until, tz).at(-1), ended: true };
+  return { occurrence: eventOccurrences(event, addDays(event.repeat_until, -8), addDays(event.repeat_until, 2), tz).at(-1), ended: true };
 }
 
 export function buildEntries(data: FindData, { tz, now, view }: { tz: string; now: Date; view: string }): Entry[] {
@@ -94,7 +94,7 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
   const eventEntries = (event: EventRow): Entry[] => {
     const weekly = event.repeat === 'weekly';
     const startsAt = new Date(event.starts_at);
-    const { occurrence, ended } = weekly
+    const { occurrence, ended }: { occurrence?: Omit<Occurrence, 'itemId'>; ended: boolean } = weekly
       ? nextOrLast(event, now, tz)
       : { occurrence: { date: utcToZoned(startsAt, tz).date, startsAt, endsAt: new Date(startsAt.getTime() + event.duration_minutes * 60_000) }, ended: false };
     if (!occurrence) return [];
@@ -104,7 +104,7 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
       title: event.title,
       detail: joined([`${weekly ? (ended ? 'Ended ' : 'Next ') : ''}${dayAndTime(occurrence.startsAt)}`, event.location]),
       color: event.color ?? 'var(--pencil)',
-      done: weekly ? done.has(completionKey(event.id, occurrence.date)) : event.is_completed,
+      done: weekly ? done.has(completionKey(event.id, completionDate(event, occurrence))) : event.is_completed,
       at: occurrence.startsAt.getTime(),
       past: occurrence.endsAt < now,
       text: searchable([event.title, event.location, event.notes]),

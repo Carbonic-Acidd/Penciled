@@ -3,6 +3,7 @@ import { completedDates, type CompletionRow } from '../../shared/completion.js';
 import type { Occurrence } from '../../shared/recurrence.js';
 import { replacedMeetings, slotSpan } from '../../shared/replace-class.js';
 import { addDays, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
+import { vtimezone } from './vtimezone.js';
 
 // RFC 5545 feed. Recurring items use DTSTART;TZID=<IANA zone> + RRULE so they stay at the same local time
 // across DST; completed occurrences become EXDATEs; completed one-off items are left out. A class meeting taken by
@@ -11,7 +12,7 @@ import { addDays, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js
 export type IcsInput = {
   tz: string;
   classes: (Pick<Tables<'classes'>, 'id' | 'name' | 'location' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] })[];
-  events: Pick<Tables<'events'>, 'id' | 'title' | 'starts_at' | 'duration_minutes' | 'repeat' | 'weekdays' | 'repeat_until' | 'location' | 'notes' | 'link' | 'is_completed'>[];
+  events: Pick<Tables<'events'>, 'id' | 'title' | 'starts_at' | 'duration_minutes' | 'repeat' | 'weekdays' | 'repeat_until' | 'timezone' | 'location' | 'notes' | 'link' | 'is_completed'>[];
   coursework: (Pick<Tables<'coursework'>, 'id' | 'title' | 'kind' | 'due_at' | 'duration_minutes' | 'details' | 'canvas_url' | 'is_completed'> & { class_id?: string; className?: string })[];
   completions: CompletionRow[];
   now?: Date;
@@ -66,7 +67,12 @@ function firstOccurrence(from: string, weekdays: number[]): string {
 export function buildIcs(input: IcsInput): string {
   const { tz, now = new Date() } = input;
   const stamp = utcStamp(now);
-  const lines: string[] = [
+  const zones = new Map<string, string>();
+  const uses = (zone: string, date: string) => {
+    if (date < (zones.get(zone) ?? '9999')) zones.set(zone, date);
+  };
+  const lines: string[] = [];
+  const head = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Penciled//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'X-WR-CALNAME:Penciled', `X-WR-TIMEZONE:${tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H',
   ];
@@ -84,6 +90,7 @@ export function buildIcs(input: IcsInput): string {
       const done = completedDates(cls.id, input.completions, p.start_time);
       const first = firstOccurrence(cls.start_date, p.weekdays);
       if (first > cls.end_date) continue;
+      uses(tz, first);
       const until = lastSecond(cls.end_date, tz);
       const skipped = [...done, ...taken.filter((m) => m.patternId === p.id).map((m) => m.date)];
       const exdates = [...new Set(skipped)].sort().filter((d) => d >= first && d <= cls.end_date && p.weekdays.includes(weekdayOf(d)));
@@ -111,16 +118,18 @@ export function buildIcs(input: IcsInput): string {
       ['URL', ev.link], ['DURATION', duration(ev.duration_minutes)],
     ];
     if (ev.repeat === 'weekly') {
-      const local = utcToZoned(start, tz);
+      const zone = ev.timezone ?? tz;
+      const local = utcToZoned(start, zone);
       const first = firstOccurrence(local.date, ev.weekdays);
       if (ev.repeat_until && first > ev.repeat_until) continue;
+      uses(zone, first);
       const done = completedDates(ev.id, input.completions).filter((d) => d >= first && ev.weekdays.includes(weekdayOf(d)));
-      const until = ev.repeat_until ? `;UNTIL=${lastSecond(ev.repeat_until, tz)}` : '';
+      const until = ev.repeat_until ? `;UNTIL=${lastSecond(ev.repeat_until, zone)}` : '';
       lines.push(...vevent([
         ...common,
-        [`DTSTART;TZID=${tz}:`, localStamp(first, local.time)],
+        [`DTSTART;TZID=${zone}:`, localStamp(first, local.time)],
         ['RRULE', `FREQ=WEEKLY;BYDAY=${ev.weekdays.map((d) => BYDAY[d]).join(',')}${until}`],
-        [`EXDATE;TZID=${tz}:`, done.length ? done.map((d) => localStamp(d, local.time)).join(',') : null],
+        [`EXDATE;TZID=${zone}:`, done.length ? done.map((d) => localStamp(d, local.time)).join(',') : null],
       ]));
     } else if (!ev.is_completed) {
       lines.push(...vevent([...common, ['DTSTART', utcStamp(start)]]));
@@ -145,6 +154,6 @@ export function buildIcs(input: IcsInput): string {
     ]));
   }
 
-  lines.push('END:VCALENDAR');
-  return lines.map(foldLine).join('\r\n') + '\r\n';
+  const definitions = [...zones].flatMap(([zone, date]) => vtimezone(zone, date, now));
+  return [...head, ...definitions, ...lines, 'END:VCALENDAR'].map(foldLine).join('\r\n') + '\r\n';
 }

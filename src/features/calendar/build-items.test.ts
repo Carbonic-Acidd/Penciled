@@ -15,7 +15,7 @@ const data: CalendarData = {
   ],
   events: [
     {
-      ...base, id: 'e1', title: 'Trip', starts_at: '2026-03-06T19:00:00Z', duration_minutes: 2880, repeat: 'once', weekdays: [], repeat_until: null,
+      ...base, id: 'e1', title: 'Trip', starts_at: '2026-03-06T19:00:00Z', duration_minutes: 2880, repeat: 'once', weekdays: [], repeat_until: null, timezone: 'America/New_York',
       color: null, location: null, notes: null, link: null, is_completed: false, completed_at: null, source: 'manual', is_edited: false,
     },
   ],
@@ -167,5 +167,21 @@ describe('isAllDay', () => {
     expect(isAllDay(zonedToUtc('2027-02-01', '09:00', NY), zonedToUtc('2027-02-02', '09:00', NY), NY)).toBe(true);
     expect(isAllDay(zonedToUtc('2027-02-01', '09:00', NY), zonedToUtc('2027-02-02', '08:59', NY), NY)).toBe(false);
     expect(isAllDay(zonedToUtc('2027-02-01', '09:00', NY), null, NY)).toBe(false);
+  });
+});
+
+describe('a weekly event from another timezone', () => {
+  const nightly = { ...data.events[0], id: 'e5', starts_at: '2026-03-01T03:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [0, 1, 2, 3, 4, 5, 6] };
+  const mark = { ...data.completions[0], class_id: null, event_id: 'e5', occurrence_time: null };
+
+  it('is done on the day it shows here when marked by the day there', () => {
+    const items = buildItems({ ...data, classes: [], coursework: [], events: [nightly], completions: [{ ...mark, occurrence_date: '2026-03-03' }] }, '2026-03-03', '2026-03-05', 'Europe/London');
+    expect(items.map((i) => [i.date, i.isCompleted])).toEqual([['2026-03-03', false], ['2026-03-04', true], ['2026-03-05', false]]);
+  });
+
+  it('keeps both when a clock change puts two on one day here', () => {
+    const items = buildItems({ ...data, classes: [], coursework: [], events: [{ ...nightly, starts_at: '2026-03-02T00:00:00Z' }], completions: [] }, '2026-03-08', '2026-03-08', 'Europe/London');
+    expect(items).toHaveLength(2);
+    expect(new Set(items.map((i) => i.key)).size).toBe(2);
   });
 });

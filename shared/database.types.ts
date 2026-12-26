@@ -105,14 +105,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "color": string | null,"completed_at": string | null,"created_at": string,"duration_minutes": number,"id": string,"is_completed": boolean,"is_edited": boolean,"link": string | null,"location": string | null,"notes": string | null,"repeat": string,"repeat_until": string | null,"source": string,"starts_at": string,"title": string,"updated_at": string,"user_id": string,"weekdays": (number)[]
+                    "color": string | null,"completed_at": string | null,"created_at": string,"duration_minutes": number,"id": string,"is_completed": boolean,"is_edited": boolean,"link": string | null,"location": string | null,"notes": string | null,"repeat": string,"repeat_until": string | null,"source": string,"starts_at": string,"timezone": string | null,"title": string,"updated_at": string,"user_id": string,"weekdays": (number)[]
                   }
                   ComputedFields: never
                   Insert: {
-                    "color"?: string | null,"completed_at"?: string | null,"created_at"?: string,"duration_minutes"?: number,"id"?: string,"is_completed"?: boolean,"is_edited"?: boolean,"link"?: string | null,"location"?: string | null,"notes"?: string | null,"repeat"?: string,"repeat_until"?: string | null,"source"?: string,"starts_at": string,"title": string,"updated_at"?: string,"user_id"?: string,"weekdays"?: (number)[]
+                    "color"?: string | null,"completed_at"?: string | null,"created_at"?: string,"duration_minutes"?: number,"id"?: string,"is_completed"?: boolean,"is_edited"?: boolean,"link"?: string | null,"location"?: string | null,"notes"?: string | null,"repeat"?: string,"repeat_until"?: string | null,"source"?: string,"starts_at": string,"timezone"?: string | null,"title": string,"updated_at"?: string,"user_id"?: string,"weekdays"?: (number)[]
                   }
                   Update: {
-                    "color"?: string | null,"completed_at"?: string | null,"created_at"?: string,"duration_minutes"?: number,"id"?: string,"is_completed"?: boolean,"is_edited"?: boolean,"link"?: string | null,"location"?: string | null,"notes"?: string | null,"repeat"?: string,"repeat_until"?: string | null,"source"?: string,"starts_at"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string,"weekdays"?: (number)[]
+                    "color"?: string | null,"completed_at"?: string | null,"created_at"?: string,"duration_minutes"?: number,"id"?: string,"is_completed"?: boolean,"is_edited"?: boolean,"link"?: string | null,"location"?: string | null,"notes"?: string | null,"repeat"?: string,"repeat_until"?: string | null,"source"?: string,"starts_at"?: string,"timezone"?: string | null,"title"?: string,"updated_at"?: string,"user_id"?: string,"weekdays"?: (number)[]
                   }
                   Relationships: [
                     

@@ -1,4 +1,4 @@
-import { eventOccurrences } from '../../shared/recurrence.js';
+import { eventOccurrences, shownDate, weeklyIn } from '../../shared/recurrence.js';
 import { addDays, dateRange, todayIn, utcToZoned, weekdayOf } from '../../shared/time.js';
 import type { Db } from '../supabase.js';
 import type { learnDefaults } from './learned-defaults.js';
@@ -37,7 +37,7 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
     db.from('classes').select('id, name, color, start_date, end_date, class_patterns(kind, weekdays, start_time, end_time)').eq('user_id', userId).order('name'),
     db.from('coursework').select('id, title, kind, class_id, due_at, duration_minutes, is_completed, progress, source, is_edited').eq('user_id', userId)
       .gte('due_at', around(-181)).lt('due_at', around(366)).order('due_at'),
-    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, is_completed, location, color, source, is_edited').eq('user_id', userId)
+    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, is_completed, location, color, source, is_edited').eq('user_id', userId)
       .or(`repeat.eq.weekly,and(starts_at.gte."${around(-181)}",starts_at.lt."${around(366)}")`).order('starts_at'),
     db.from('occurrence_completions').select('id, class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId)
       .gte('occurrence_date', aroundDay(-61)).lte('occurrence_date', aroundDay(121)),
@@ -52,6 +52,7 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
   const allClasses: SnapClass[] = [...(classRows.data ?? [])]
     .sort((a, b) => Number(current(b)) - Number(current(a)))
     .map(({ class_patterns, ...c }, i) => ({ ...c, ref: `c${i + 1}`, patterns: class_patterns }));
+  const eventOf = new Map((events.data ?? []).map((e) => [e.id, e]));
   const semester = (semesters.data ?? []).find((s) => s.end_date >= today) ?? null;
   return {
     tz,
@@ -62,7 +63,10 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
     allClasses,
     coursework: (coursework.data ?? []).map((c, i) => ({ ...c, ref: `w${i + 1}` })),
     events: (events.data ?? []).map((e, i) => ({ ...e, ref: `e${i + 1}` })),
-    completions: completions.data ?? [],
+    completions: (completions.data ?? []).map((x) => {
+      const event = eventOf.get(x.event_id ?? '');
+      return event ? { ...x, occurrence_date: shownDate(event, x.occurrence_date, tz) } : x;
+    }),
     saved: saved.data ?? [],
     past: past.data ?? [],
   };
@@ -135,8 +139,9 @@ export function renderSnapshot(snap: Snapshot): string {
     if (e.repeat !== 'weekly') return `${e.ref} ${oneLine(e.title)} ${local(e.starts_at)} ${e.duration_minutes}min${place}${e.is_completed ? ', done' : ''}`;
     const first = utcToZoned(new Date(e.starts_at), tz);
     const starts = first.date > today ? ` from ${first.date}` : '';
-    const until = e.repeat_until ? ` until ${e.repeat_until}` : '';
-    return `${e.ref} ${oneLine(e.title)} weekly ${weekdayList(e.weekdays)} ${first.time} ${e.duration_minutes}min${starts}${until}${place}`;
+    const repeats = weeklyIn(e, tz);
+    const until = repeats.until ? ` until ${repeats.until}` : '';
+    return `${e.ref} ${oneLine(e.title)} weekly ${weekdayList(repeats.weekdays)} ${first.time} ${e.duration_minutes}min${starts}${until}${place}`;
   });
 
   return [

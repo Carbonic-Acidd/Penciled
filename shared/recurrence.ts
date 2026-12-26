@@ -1,4 +1,4 @@
-import { addDays, dateRange, utcToZoned, weekdayOf, zonedToUtc } from './time.js';
+import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from './time.js';
 
 // Expands recurring classes and events into concrete occurrences for a range of local dates.
 // Patterns are stored as local wall-clock times so 2pm stays 2pm across daylight-saving changes.
@@ -26,11 +26,11 @@ export type RecurringEvent = {
   repeat: string;
   weekdays: number[];
   repeat_until: string | null;
+  timezone?: string | null;
 };
 
 export type Occurrence = {
   itemId: string;
-  /** Local date the occurrence starts on; also the per-date completion key. */
   date: string;
   startsAt: Date;
   endsAt: Date;
@@ -65,6 +65,8 @@ export function classOccurrences(cls: RecurringClass, from: string, to: string, 
   return out.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 }
 
+const ZONES_APART = 2;
+
 /** Occurrences of an event that overlap the local dates [from, to] (multi-day events included). */
 export function eventOccurrences(event: RecurringEvent, from: string, to: string, tz: string): Occurrence[] {
   const first = new Date(event.starts_at);
@@ -78,20 +80,40 @@ export function eventOccurrences(event: RecurringEvent, from: string, to: string
     return overlaps(s) ? [{ itemId: event.id, date: utcToZoned(first, tz).date, startsAt: first, endsAt: new Date(s + durationMs) }] : [];
   }
 
-  const { date: firstDate, time } = utcToZoned(first, tz);
+  const own = event.timezone ?? tz;
+  const { date: firstDate, time } = utcToZoned(first, own);
   // Start early enough to catch long occurrences that began before the range and still overlap it.
   const lookback = Math.ceil(event.duration_minutes / 1440);
-  let start = addDays(from, -lookback);
+  let start = addDays(from, -lookback - ZONES_APART);
   if (start < firstDate) start = firstDate;
-  let end = to;
+  let end = addDays(to, ZONES_APART);
   if (event.repeat_until && event.repeat_until < end) end = event.repeat_until;
 
   const out: Occurrence[] = [];
   if (start > end) return out;
   for (const date of dateRange(start, end)) {
     if (!event.weekdays.includes(weekdayOf(date))) continue;
-    const s = zonedToUtc(date, time, tz);
-    if (overlaps(s.getTime())) out.push({ itemId: event.id, date, startsAt: s, endsAt: new Date(s.getTime() + durationMs) });
+    const s = zonedToUtc(date, time, own);
+    if (overlaps(s.getTime())) out.push({ itemId: event.id, date: utcToZoned(s, tz).date, startsAt: s, endsAt: new Date(s.getTime() + durationMs) });
   }
   return out;
+}
+
+export function completionDate(event: Pick<RecurringEvent, 'repeat' | 'timezone'>, o: Pick<Occurrence, 'date' | 'startsAt'>): string {
+  return event.repeat === 'weekly' && event.timezone ? utcToZoned(o.startsAt, event.timezone).date : o.date;
+}
+
+export function shownDate(event: Pick<RecurringEvent, 'starts_at' | 'timezone'>, completedOn: string, tz: string): string {
+  if (!event.timezone || event.timezone === tz) return completedOn;
+  const { time } = utcToZoned(new Date(event.starts_at), event.timezone);
+  return utcToZoned(zonedToUtc(completedOn, time, event.timezone), tz).date;
+}
+
+export function weeklyIn(event: Pick<RecurringEvent, 'starts_at' | 'weekdays' | 'repeat_until' | 'timezone'>, tz: string): { weekdays: number[]; until: string | null } {
+  const first = new Date(event.starts_at);
+  const days = daysBetween(utcToZoned(first, event.timezone ?? tz).date, utcToZoned(first, tz).date);
+  return {
+    weekdays: days ? event.weekdays.map((d) => (d + days + 7) % 7).sort((a, b) => a - b) : event.weekdays,
+    until: event.repeat_until && addDays(event.repeat_until, days),
+  };
 }

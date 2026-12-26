@@ -1,3 +1,4 @@
+import { completionDate } from '../../../shared/recurrence';
 import { supabase } from '../../lib/supabase';
 import type { CalendarItem } from './build-items';
 
@@ -11,9 +12,10 @@ export async function setCompleted(item: CalendarItem, completed: boolean): Prom
       : await supabase.from('occurrence_completions').delete().eq('class_id', item.itemId).eq('occurrence_date', item.date).eq('occurrence_time', item.time!);
     if (error) throw error;
   } else if (item.event?.repeat === 'weekly') {
+    const occurrence_date = completionDate(item.event, item);
     const { error } = completed
-      ? await supabase.from('occurrence_completions').insert({ event_id: item.itemId, occurrence_date: item.date })
-      : await supabase.from('occurrence_completions').delete().eq('event_id', item.itemId).eq('occurrence_date', item.date);
+      ? await supabase.from('occurrence_completions').insert({ event_id: item.itemId, occurrence_date })
+      : await supabase.from('occurrence_completions').delete().eq('event_id', item.itemId).eq('occurrence_date', occurrence_date);
     if (error) throw error;
   } else if (item.type === 'event') {
     const { error } = await supabase.from('events').update({ is_completed: completed, completed_at }).eq('id', item.itemId);

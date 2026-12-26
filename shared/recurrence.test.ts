@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classOccurrences, eventOccurrences, type RecurringClass, type RecurringEvent } from './recurrence.js';
+import { completionDate, classOccurrences, eventOccurrences, type RecurringClass, type RecurringEvent, shownDate, weeklyIn } from './recurrence.js';
 
 const NY = 'America/New_York';
 const iso = (d: Date) => d.toISOString();
@@ -164,5 +164,39 @@ describe('New York around the 2027 daylight-saving changes', () => {
     const late: RecurringEvent = { ...midnight, starts_at: '2027-01-15T04:00:00Z' };
     expect(eventOccurrences(late, '2027-01-14', '2027-01-14', NY).map((o) => o.date)).toEqual(['2027-01-14']);
     expect(eventOccurrences(late, '2027-01-15', '2027-01-15', NY)).toEqual([]);
+  });
+});
+
+describe('a weekly event seen from another timezone', () => {
+  const LONDON = 'Europe/London';
+  const show: RecurringEvent = { id: 'e9', starts_at: '2027-01-13T03:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [2], repeat_until: '2027-01-26', timezone: NY };
+
+  it('keeps its hour in its own timezone, so Tuesday 10pm in New York is Wednesday 3am in London, every week', () => {
+    const occ = eventOccurrences(show, '2027-01-01', '2027-02-28', LONDON);
+    expect(occ.map((o) => [o.date, o.startsAt.toISOString()])).toEqual([
+      ['2027-01-13', '2027-01-13T03:00:00.000Z'], ['2027-01-20', '2027-01-20T03:00:00.000Z'], ['2027-01-27', '2027-01-27T03:00:00.000Z'],
+    ]);
+    expect(eventOccurrences(show, '2027-01-20', '2027-01-20', LONDON)).toHaveLength(1);
+    expect(eventOccurrences(show, '2027-01-19', '2027-01-19', LONDON)).toEqual([]);
+  });
+
+  it('is found on its own day from the far side of the date line', () => {
+    expect(eventOccurrences(show, '2027-01-13', '2027-01-13', 'Pacific/Kiritimati').map((o) => o.date)).toEqual(['2027-01-13']);
+    const kiritimati = { ...show, starts_at: '2027-01-12T10:30:00Z', weekdays: [3], timezone: 'Pacific/Kiritimati', repeat_until: null };
+    expect(eventOccurrences(kiritimati, '2027-01-11', '2027-01-18', 'Pacific/Pago_Pago').map((o) => o.date)).toEqual(['2027-01-11', '2027-01-18']);
+  });
+
+  it('is marked done by the day in its own timezone, and shown on the day here', () => {
+    const [first] = eventOccurrences(show, '2027-01-13', '2027-01-13', LONDON);
+    expect(completionDate(show, first)).toBe('2027-01-12');
+    expect(shownDate(show, '2027-01-12', LONDON)).toBe('2027-01-13');
+    expect(shownDate(show, '2027-01-12', NY)).toBe('2027-01-12');
+    expect(completionDate({ ...show, repeat: 'once' }, first)).toBe('2027-01-13');
+  });
+
+  it('says its weekdays and last day as they are here', () => {
+    expect(weeklyIn({ ...show, weekdays: [2, 6] }, LONDON)).toEqual({ weekdays: [0, 3], until: '2027-01-27' });
+    expect(weeklyIn(show, NY)).toEqual({ weekdays: [2], until: '2027-01-26' });
+    expect(weeklyIn({ ...show, timezone: null }, LONDON)).toEqual({ weekdays: [2], until: '2027-01-26' });
   });
 });

@@ -16,7 +16,7 @@ const work = (w: Partial<Work> = {}): Work => ({
   id: 'w', class_id: 'math', kind: 'assignment', title: 'Homework', due_at: '2026-03-20T03:59:00Z', duration_minutes: null, details: null, is_completed: false, ...w,
 });
 const event = (e: Partial<EventRow> = {}): EventRow => ({
-  id: 'e', title: 'Dentist', starts_at: '2026-03-20T18:00:00Z', duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null, color: null, location: null, notes: null, is_completed: false, ...e,
+  id: 'e', title: 'Dentist', starts_at: '2026-03-20T18:00:00Z', duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null, timezone: null, color: null, location: null, notes: null, is_completed: false, ...e,
 });
 const practice = (e: Partial<EventRow> = {}) => event({ id: 'p', title: 'Practice', starts_at: '2026-02-04T01:00:00Z', duration_minutes: 90, repeat: 'weekly', weekdays: [2, 6], location: 'Marino', ...e });
 
@@ -147,5 +147,21 @@ describe('weekly events', () => {
     const done = (occurrence_date: string) => find('practice', { events: [practice()], completions: [{ event_id: 'p', occurrence_date }] })[0].done;
     expect(done('2026-03-14')).toBe(true);
     expect(done('2026-03-10')).toBe(false);
+  });
+});
+
+describe('a weekly event from another timezone', () => {
+  const show = practice({ starts_at: '2026-03-04T03:00:00Z', duration_minutes: 60, weekdays: [2], timezone: NY });
+
+  it('goes to the day it shows here, done when its own day is marked', () => {
+    const data = { classes: [], coursework: [], events: [show], completions: [{ event_id: 'p', occurrence_date: '2026-03-10' }] };
+    const [entry] = buildEntries(data, { tz: 'Europe/London', now: new Date('2026-03-09T12:00:00Z'), view: 'day' });
+    expect(entry).toMatchObject({ href: '/?view=day&date=2026-03-11&open=event:p:2026-03-11', done: true });
+  });
+
+  it('shows its last one once the series is over', () => {
+    const data = { classes: [], coursework: [], events: [{ ...show, repeat_until: '2026-03-17' }], completions: [] };
+    const [entry] = buildEntries(data, { tz: 'Europe/London', now: new Date('2026-04-09T12:00:00Z'), view: 'day' });
+    expect(entry).toMatchObject({ key: 'event:p:2026-03-18', past: true });
   });
 });

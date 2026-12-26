@@ -164,6 +164,19 @@ describe('loadSnapshot', () => {
     expect(loaded.events[0].ref).toBe('e1');
   });
 
+  it('reads a weekly event from another timezone in this one, its done days included', async () => {
+    const { db } = fakeDb({
+      profiles: { timezone: 'Europe/London' },
+      events: [{ id: 'e', title: 'Late show', starts_at: '2027-01-13T03:00:00Z', duration_minutes: 60, repeat: 'weekly', weekdays: [2], repeat_until: '2027-03-30', timezone: 'America/New_York' }],
+      occurrence_completions: [{ id: 'x', class_id: null, event_id: 'e', occurrence_date: '2027-01-19', occurrence_time: null }],
+    });
+    const loaded = await loadSnapshot(db, 'user-1', new Date('2027-01-21T12:00:00Z'));
+    expect(loaded.completions[0].occurrence_date).toBe('2027-01-20');
+    const text = renderSnapshot(loaded);
+    expect(text).toContain('Late show weekly Wed 03:00 60min until 2027-03-31');
+    expect(text).toContain('done: e1 2027-01-20');
+  });
+
   it('throws when the profile read fails instead of filing times in New York', async () => {
     const { db } = fakeDb({ profiles: null }, { profiles: new Error('profile read failed') });
     await expect(loadSnapshot(db, 'user-1', new Date('2027-03-10T06:00:00Z'))).rejects.toThrow('profile read failed');

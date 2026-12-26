@@ -1,6 +1,6 @@
 import type { Tables } from '../../../shared/database.types';
 import { completionSet, isOccurrenceCompleted } from '../../../shared/completion';
-import { classOccurrences, eventOccurrences, type Occurrence } from '../../../shared/recurrence';
+import { classOccurrences, completionDate, eventOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { replacedMeetings, slotSpan } from '../../../shared/replace-class';
 import { addDays, utcToZoned, zonedToUtc } from '../../../shared/time';
 
@@ -22,7 +22,6 @@ export type CalendarItem = {
   itemId: string;
   title: string;
   color: string;
-  /** Local date the item starts on (completion key for recurring items). */
   date: string;
   /** Class meetings: local start time "HH:MM" (with `date`, the meeting's completion key). */
   time?: string;
@@ -79,9 +78,13 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
   }
 
   for (const ev of data.events) {
+    const days = new Set<string>();
     for (const o of eventOccurrences(ev, from, to, tz)) {
+      const key = `event:${ev.id}:${o.date}`;
+      const again = days.has(o.date);
+      days.add(o.date);
       items.push({
-        key: `event:${ev.id}:${o.date}`,
+        key: again ? `${key}:${o.startsAt.toISOString()}` : key,
         type: 'event',
         itemId: ev.id,
         title: ev.title,
@@ -90,7 +93,7 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
         startsAt: o.startsAt,
         endsAt: o.endsAt,
         isMarker: false,
-        isCompleted: isOccurrenceCompleted({ source: 'event', repeat: ev.repeat, is_completed: ev.is_completed }, ev.id, o.date, done),
+        isCompleted: isOccurrenceCompleted({ source: 'event', repeat: ev.repeat, is_completed: ev.is_completed }, ev.id, completionDate(ev, o), done),
         location: ev.location,
         event: ev,
       });
