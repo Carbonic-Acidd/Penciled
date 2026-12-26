@@ -25,7 +25,7 @@ export function useUndo(tab: ScratchTab | undefined, field: RefObject<HTMLTextAr
       editTab(tab, { body: to.text });
     });
     const el = field.current;
-    if (!el) return;
+    if (!el || document.activeElement !== el) return;
     const caret = caretAfter(tab.body, to.text);
     el.setSelectionRange(caret, caret);
     showCaret(el);

@@ -192,6 +192,14 @@ test('scratch pad: Undo brings back deleted text, Redo takes it away again', asy
         await saved(LIST);
         await pad.press('ControlOrMeta+Shift+z');
         await saved(typed);
+        await undo.click();
+        await saved(LIST);
+        await pad.press('ControlOrMeta+Shift+z');
+        await saved(typed);
+        await undo.click();
+        await redo.click();
+        await pad.press('ControlOrMeta+z');
+        await saved(LIST);
       });
     }
 

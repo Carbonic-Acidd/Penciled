@@ -29,6 +29,16 @@ describe('undoing typing in a note', () => {
     expect(stepBack(history, 'Milk eggs')?.text).toBe('Milk');
   });
 
+  it('keeps typing that was selected and pasted over right away', () => {
+    const history = typed([['Milk', 0], ['Milk eggs', 200], ['A much longer pasted list', 400]]);
+    expect(stepBack(history, 'A much longer pasted list')?.text).toBe('Milk eggs');
+  });
+
+  it('splits typing that never pauses, so one undo can’t empty the note', () => {
+    const keys = Array.from({ length: 40 }, (_, i): [string, number] => ['x'.repeat(i + 1), i * 900]);
+    expect(stepBack(typed(keys), 'x'.repeat(40))!.text.length).toBeGreaterThan(20);
+  });
+
   it('redoes what was undone, until something new is typed', () => {
     const undone = stepBack(typed([['Milk', 0]]), 'Milk')!;
     expect(stepForward(undone, '')?.text).toBe('Milk');

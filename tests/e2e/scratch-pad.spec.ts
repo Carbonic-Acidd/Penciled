@@ -218,10 +218,10 @@ test('scratch pad tabs: delete with undo; the last tab can’t be deleted; an em
   await expect(tab(page, 'Groceries')).toHaveCount(0);
   await expect(tab(page, 'Lab')).toHaveAttribute('aria-selected', 'true');
   await expect(pad(page).getByRole('button', { name: 'Delete tab' })).toHaveCount(0);
-  await expect(pad(page).getByRole('button', { name: 'Undo' })).toBeFocused();
+  await expect(pad(page).getByRole('button', { name: 'Undo', exact: true })).toBeFocused();
   await expect.poll(rows).toEqual([{ name: 'Lab', color: null, body: '' }]);
   await proofShot(page, 'pad-deleted');
-  await pad(page).getByRole('button', { name: 'Undo' }).click();
+  await pad(page).getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
   await expect(note(page)).toHaveValue('Milk');
   await expect.poll(rows).toEqual([{ name: 'Groceries', color: '#f09a92', body: 'Milk' }, { name: 'Lab', color: null, body: '' }]);
