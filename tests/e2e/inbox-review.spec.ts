@@ -73,7 +73,9 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   await page.getByRole('button', { name: /Check Canvas now/ }).click();
   await expect(page.getByRole('button', { name: 'Nothing new' })).toBeVisible();
   await test.step('the check comes back as a plain sticker, with nothing drawn around it', async () => {
-    const outside = await page.locator('.inbox-check').locator('path, circle, line').evaluateAll((shapes) =>
+    const check = page.locator('.inbox-check');
+    await expect(check).toBeVisible();
+    const outside = await check.locator('path, circle, line').evaluateAll((shapes) =>
       (shapes as SVGGraphicsElement[]).filter((shape) => {
         const { x, y, width, height } = shape.getBBox();
         return Math.min(x, y) < 0 || Math.max(x + width, y + height) > 64;
