@@ -67,15 +67,18 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
     return () => ro.disconnect();
   }, [place]);
 
-  const moving = useRef({ readOnly, onMove });
+  const moving = useRef({ readOnly, onMove, selectedId: selected.id });
   useLayoutEffect(() => {
-    moving.current = { readOnly, onMove };
+    moving.current = { readOnly, onMove, selectedId: selected.id };
   });
   useEffect(() => dragTabs(
     { strip: strip.current!, list: list.current!, pencil: pencil.current! },
     () => !moving.current.readOnly,
-    (id, to) => flushSync(() => moving.current.onMove(id, to)),
-  ), []);
+    (id, to) => {
+      flushSync(() => moving.current.onMove(id, to));
+      if (id === moving.current.selectedId) place();
+    },
+  ), [place]);
 
   function arrows(e: KeyboardEvent<HTMLElement>) {
     const at = tabs.indexOf(selected);

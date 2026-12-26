@@ -4,6 +4,7 @@ const HOLD_MS = 300;
 const SLOP = 8;
 const EDGE = 40;
 const SCROLL_PX_PER_MS = 0.4;
+const LIFT = -4;
 const SETTLE = { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };
 
 type Parts = { strip: HTMLElement; list: HTMLElement; pencil: HTMLElement };
@@ -26,10 +27,16 @@ export function dragTabs({ strip, list, pencil }: Parts, canMove: () => boolean,
   let justDropped = false;
   const allTabs = () => [...list.querySelectorAll<HTMLElement>('[data-tab]')];
 
+  function settled(part: HTMLElement) {
+    part.getAnimations().forEach((a) => a.cancel());
+    part.removeAttribute('data-held');
+  }
+
   function lift(d: Drag) {
     const tabs = allTabs();
     const from = tabs.indexOf(d.tab);
     if (from < 0 || tabs.length < 2) return letGo(false);
+    for (const p of [...tabs, pencil]) settled(p);
     strip.setPointerCapture(d.pointer);
     list.toggleAttribute('data-dragging', true);
     d.tab.toggleAttribute('data-held', true);
@@ -65,8 +72,8 @@ export function dragTabs({ strip, list, pencil }: Parts, canMove: () => boolean,
     const room = held.right - held.left + l.boxes[1].left - l.boxes[0].right;
     const shifts = ways.map((way, i) => (i === l.from ? moved : way * room));
     l.to = l.from - ways.reduce<number>((sum, way) => sum + way, 0);
-    l.tabs.forEach((t, i) => (t.style.translate = `${shifts[i]}px var(--lift, 0px)`));
-    pencil.style.translate = `${shifts[l.selected]}px`;
+    l.tabs.forEach((t, i) => (t.style.translate = `${shifts[i]}px ${i === l.from ? LIFT : 0}px`));
+    pencil.style.translate = `${shifts[l.selected]}px ${l.selected === l.from ? LIFT : 0}px`;
     l.frame = requestAnimationFrame(() => follow(d, l));
   }
 
@@ -80,10 +87,7 @@ export function dragTabs({ strip, list, pencil }: Parts, canMove: () => boolean,
     const parts = [...l.tabs, pencil];
     const lefts = parts.map((p) => p.getBoundingClientRect().left);
     list.removeAttribute('data-dragging');
-    for (const p of parts) {
-      p.style.translate = '';
-      p.removeAttribute('data-held');
-    }
+    for (const p of parts) p.style.translate = '';
     const id = d.tab.dataset.tab;
     const now = allTabs();
     const sameTabs = now.length === l.tabs.length && now.every((t, i) => t === l.tabs[i]);
@@ -91,12 +95,11 @@ export function dragTabs({ strip, list, pencil }: Parts, canMove: () => boolean,
     justDropped = true;
     setTimeout(() => (justDropped = false));
     for (const p of parts) p.getAnimations().forEach((a) => a.cancel());
-    if (reducedMotion()) return;
-    const onTop = isSelected(d.tab) ? [d.tab, pencil] : [d.tab];
+    if (reducedMotion()) return parts.forEach(settled);
     parts.forEach((p, i) => {
       const by = lefts[i] - p.getBoundingClientRect().left;
-      const zIndex = onTop.includes(p) ? '4' : getComputedStyle(p).zIndex;
-      if (by) p.animate([{ translate: `${by}px`, zIndex }, { translate: '0px', zIndex }], SETTLE);
+      const lifted = p.hasAttribute('data-held') ? LIFT : 0;
+      if (by || lifted) p.animate([{ translate: `${by}px ${lifted}px` }, { translate: '0px 0px' }], SETTLE).onfinish = () => settled(p);
     });
   }
 

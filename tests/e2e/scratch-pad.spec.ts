@@ -53,6 +53,12 @@ async function dragTab(page: Page, name: string, onto: string, { hold = 500, toE
   await cdp.detach();
 }
 
+const heldTab = (page: Page) => pad(page).evaluate((el) => {
+  const held = el.querySelector('[role="tab"][data-held]')!;
+  const { borderTopWidth, borderBottomWidth } = getComputedStyle(held);
+  return { closed: borderBottomWidth === borderTopWidth, offThePage: held.getBoundingClientRect().bottom < el.querySelector('.pad-page')!.getBoundingClientRect().top };
+});
+
 test.beforeEach(clearPadTabs);
 test.afterEach(clearPadTabs);
 
@@ -370,13 +376,23 @@ test('scratch pad tabs: hold a tab and drag it to a new place, and the order is 
   await signIn(page);
   await openPad(page);
   await tab(page, 'Groceries').click();
-  await dragTab(page, 'Books', 'Groceries', { midway: () => proofShot(page, 'pad-drag-tab') });
+  await dragTab(page, 'Books', 'Groceries', {
+    midway: async () => {
+      expect(await heldTab(page)).toEqual({ closed: true, offThePage: true });
+      await proofShot(page, 'pad-drag-tab');
+    },
+  });
   await expect.poll(() => names(page)).toEqual(['Books', 'Groceries', 'Lab']);
   await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
   await expect(note(page)).toHaveValue('Milk');
   await proofShot(page, 'pad-dragged-tab');
 
-  await dragTab(page, 'Groceries', 'Lab');
+  await dragTab(page, 'Groceries', 'Lab', {
+    midway: async () => {
+      expect(await heldTab(page)).toEqual({ closed: true, offThePage: true });
+      await proofShot(page, 'pad-drag-open-tab');
+    },
+  });
   const settling = await pad(page).evaluate((el) => {
     const pencil = el.querySelector('[aria-label="Edit tab"]')!;
     const box = pencil.getBoundingClientRect();
@@ -387,6 +403,7 @@ test('scratch pad tabs: hold a tab and drag it to a new place, and the order is 
   await expect.poll(() => names(page)).toEqual(['Books', 'Lab', 'Groceries']);
   await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
   await atRest(page);
+  await expect(pad(page).locator('[data-held]')).toHaveCount(0);
   const right = async (part: ReturnType<typeof tab>) => part.evaluate((el) => el.getBoundingClientRect().right);
   expect(Math.abs((await right(pad(page).getByRole('button', { name: 'Edit tab' }))) - (await right(tab(page, 'Groceries'))))).toBeLessThanOrEqual(1);
 
@@ -410,6 +427,18 @@ test('scratch pad tabs: a tab dragged to the edge scrolls the rest into reach', 
     midway: () => expect.poll(() => strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThanOrEqual(1),
   });
   await expect.poll(async () => (await names(page)).at(-1)).toBe('Groceries');
+});
+
+test('scratch pad tabs: the open tab dropped at the end is all in view', async ({ page }) => {
+  test.skip(!phone(page), 'four tabs fit on a laptop');
+  await seedTabs({ name: 'Groceries' }, { name: 'Lab report' }, { name: 'Club ideas' }, { name: 'Books' });
+  await signIn(page);
+  await openPad(page);
+  await tab(page, 'Groceries').click();
+  await dragTab(page, 'Groceries', 'Books');
+  await expect.poll(async () => (await names(page)).at(-1)).toBe('Groceries');
+  await atRest(page);
+  await expect(tab(page, 'Groceries')).toBeInViewport({ ratio: 0.99 });
 });
 
 test('scratch pad tabs: a quick swipe scrolls the tabs, moves none, and leaves the calendar alone', async ({ page }) => {
