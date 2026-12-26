@@ -157,7 +157,7 @@ test('scratch pad: Undo brings back deleted text, Redo takes it away again', asy
       if (phone(page)) await page.locator('.phone-keys [data-k="del"]').tap();
       else await pad.press('Backspace');
       await saved('');
-      await proofShot(page, 'pad-deleted');
+      await proofShot(page, 'pad-text-deleted');
       if (phone(page)) await undo.tap();
       else await undo.click();
       await saved(LIST);
