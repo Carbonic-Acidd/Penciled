@@ -21,6 +21,7 @@
 @import '../features/calendar/list-view.css';
 @import '../features/calendar/calendar-loading.css';
 @import '../features/calendar/item-popup.css';
+@import '../features/calendar/plan-time.css';
 @import '../features/calendar/due-soon.css';
 @import '../features/calendar/hour-grid.css';
 @import '../features/quick-add/quick-add.css';

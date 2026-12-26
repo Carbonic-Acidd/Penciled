@@ -1,4 +1,5 @@
 import { useRef, useState, type CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
@@ -6,6 +7,7 @@ import { Modal } from '../../components/modal';
 import { ProgressControl } from '../../components/progress-control';
 import { eraseItem } from '../../lib/erase';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
+import { requestPlanTime } from '../../lib/plan-request';
 import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
 import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn } from '../../../shared/time';
@@ -14,6 +16,7 @@ import { supabase } from '../../lib/supabase';
 import { reducedMotion } from '../../lib/use-media-query';
 import { isAllDay, type CalendarItem } from './build-items';
 import { canUndoQuickAdd, undoQuickAdd } from './actions';
+import { canPlan } from './plan-inputs';
 
 const TYPE_LABEL: Record<string, string> = { class: 'Class', event: 'Event', ...COURSEWORK_LABELS };
 
@@ -82,6 +85,11 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
   const repeats = ev?.repeat === 'weekly' ? weeklyIn(ev, tz, item.startsAt) : null;
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
+  const planTime = () => {
+    flushSync(onClose);
+    requestPlanTime(cw!);
+  };
+
   const head = (
     <div ref={headRef} className={`item-head${item.isCompleted || striking ? ' done' : ''}${striking ? ' striking' : ''}`} style={{ '--c': item.color } as CSSProperties}>
       <span className="edge" />
@@ -141,6 +149,9 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
             <button type="button" className="btn" disabled={locked} onClick={() => navigate(`/coursework/new?class=${item.itemId}&date=${item.date}&time=${item.time}&kind=exam`)}>
               <Icon name="plus" size={18} />Exam or quiz
             </button>
+          )}
+          {cw && canPlan(cw) && (
+            <button type="button" className="btn" disabled={locked} onClick={planTime}><Icon name="calendar" size={18} />Plan time</button>
           )}
           <button type="button" className="btn" disabled={locked} onClick={() => navigate(editPath)}><Icon name="edit" size={18} />Edit</button>
           {cw?.canvas_url && <a className="btn" href={cw.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}

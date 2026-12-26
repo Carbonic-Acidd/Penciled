@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { Field } from '../../components/field';
@@ -8,6 +9,7 @@ import { ProgressControl } from '../../components/progress-control';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
+import { requestPlanTime } from '../../lib/plan-request';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 
@@ -32,6 +34,11 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
     notifyDataChanged();
     onClose();
   }
+
+  const planTime = () => {
+    flushSync(onClose);
+    requestPlanTime(work);
+  };
 
   const head = (
     <div className={`item-head${work.is_completed ? ' done' : ''}`} style={{ '--c': color } as CSSProperties}>
@@ -65,6 +72,9 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
           <Icon name="check" />{work.is_completed ? 'Mark not done' : 'Mark done'}
         </button>
         <div className="secondary">
+          {!work.is_completed && start > new Date() && (
+            <button type="button" className="btn" disabled={busy || offline} onClick={planTime}><Icon name="calendar" size={18} />Plan time</button>
+          )}
           <button type="button" className="btn" disabled={busy || offline} onClick={() => navigate(`/coursework/${work.id}`)}><Icon name="edit" size={18} />Edit</button>
           {work.canvas_url && <a className="btn" href={work.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}
         </div>

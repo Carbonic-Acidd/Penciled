@@ -7,27 +7,29 @@ import type { CalendarData } from './build-items';
 
 /** How many calendar ranges stay saved on the device for offline: the last few looked at. */
 const SAVED_RANGES = 3;
+const MULTIDAY_LOOKBACK_DAYS = 31;
+
+export async function loadCalendar(from: string, to: string, tz: string): Promise<CalendarData> {
+  const start = zonedToUtc(from, '00:00', tz).toISOString();
+  const end = zonedToUtc(addDays(to, 1), '00:00', tz).toISOString();
+  const lookback = zonedToUtc(addDays(from, -MULTIDAY_LOOKBACK_DAYS), '00:00', tz).toISOString();
+  const [classes, events, coursework, completions] = await Promise.all([
+    supabase.from('classes').select('*, class_patterns(*)').lte('start_date', to).gte('end_date', from),
+    supabase.from('events').select('*').lt('starts_at', end).or(`repeat.eq.weekly,starts_at.gte.${lookback}`),
+    supabase.from('coursework').select('*').gte('due_at', start).lt('due_at', end),
+    supabase.from('occurrence_completions').select('*').gte('occurrence_date', addDays(from, -31)).lte('occurrence_date', addDays(to, 2)),
+  ]);
+  const failed = [classes, events, coursework, completions].find((r) => r.error);
+  if (failed?.error) throw new Error(failed.error.message);
+  return { classes: classes.data!, events: events.data!, coursework: coursework.data!, completions: completions.data! };
+}
 
 /**
  * Loads everything that can appear between the local dates [from, to]. From the shared cache: a range seen before
  * draws at once and refreshes behind it; announced data changes refetch it.
  */
 export function useCalendarData(from: string, to: string, tz: string | undefined) {
-  const fetch = useCallback(async (): Promise<CalendarData> => {
-    const start = zonedToUtc(from, '00:00', tz!).toISOString();
-    const end = zonedToUtc(addDays(to, 1), '00:00', tz!).toISOString();
-    // shortcut: one-off events are fetched from 31 days before the range to catch long multi-day events; fine at student scale.
-    const lookback = zonedToUtc(addDays(from, -31), '00:00', tz!).toISOString();
-    const [classes, events, coursework, completions] = await Promise.all([
-      supabase.from('classes').select('*, class_patterns(*)').lte('start_date', to).gte('end_date', from),
-      supabase.from('events').select('*').lt('starts_at', end).or(`repeat.eq.weekly,starts_at.gte.${lookback}`),
-      supabase.from('coursework').select('*').gte('due_at', start).lt('due_at', end),
-      supabase.from('occurrence_completions').select('*').gte('occurrence_date', addDays(from, -31)).lte('occurrence_date', addDays(to, 2)),
-    ]);
-    const failed = [classes, events, coursework, completions].find((r) => r.error);
-    if (failed?.error) throw new Error(failed.error.message);
-    return { classes: classes.data!, events: events.data!, coursework: coursework.data!, completions: completions.data! };
-  }, [from, to, tz]);
+  const fetch = useCallback(() => loadCalendar(from, to, tz!), [from, to, tz]);
   const { data, error, reload } = useCached(tz ? `calendar:${tz}:${from}:${to}` : null, fetch, { keep: SAVED_RANGES });
   // Moving to a range not loaded yet keeps the last one on screen until it arrives, so the grid doesn't blank.
   const [last, setLast] = useState<CalendarData | null>(null);
