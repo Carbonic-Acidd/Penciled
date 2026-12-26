@@ -9,6 +9,7 @@
   transition: top 200ms var(--ease), height 200ms var(--ease), background-color 160ms ease-out;
 }
 @starting-style { .modal-backdrop { background-color: rgb(37 37 35 / 0); } }
+html:has(> body > .modal-backdrop) { overscroll-behavior-x: none; }
 /* The add sheet's dim clearing as its × carries it down (fab-morph.ts), in step with the status bar (.status-tint, which
    uses the same --undim). rgb(37 37 35 / 0), not transparent: same color, only its alpha fades, so the page under it is
    always exactly --paper-dimmed mixed back toward --paper, the strip's own fade. */
@@ -20,7 +21,7 @@
 }
 @keyframes gutter-dim { from { background-color: var(--paper); } }
 .modal {
-  width: 100%; max-width: 520px; max-height: 88dvh; overflow: auto; overscroll-behavior: contain;
+  width: 100%; max-width: 520px; max-height: 88dvh; overflow: auto; overscroll-behavior-y: contain;
   background: var(--sheet); color: var(--ink);
   border-radius: var(--r-sheet) var(--r-sheet) 0 0;
   padding: 6px 20px calc(20px + env(safe-area-inset-bottom));

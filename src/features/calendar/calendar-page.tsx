@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
@@ -13,6 +13,7 @@ import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
+import { useSwipe } from '../../lib/use-swipe';
 import { moveItem, setCompleted } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
 import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
@@ -101,16 +102,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const selected = everything.find((i) => i.key === selectedKey);
 
   const go = (v: View, d: string, replace = false) => navigate(`/?view=${v}&date=${d}`, replace);
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const onTouchStart = (e: TouchEvent) => (touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY });
-  const onTouchEnd = (e: TouchEvent) => {
-    if (!touchStart.current) return;
-    const dx = e.changedTouches[0].clientX - touchStart.current.x;
-    const dy = e.changedTouches[0].clientY - touchStart.current.y;
-    touchStart.current = null;
-    // Mostly sideways only: a slightly slanted scroll must not change the month.
-    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(view, step(view, anchor, dx < 0 ? 1 : -1));
-  };
+  const swipe = useSwipe((by) => go(view, step(view, anchor, by)));
   const showTypes = (hidden_types: string[]) => void updateProfile({ hidden_types }).catch((e: Error) => setToast({ text: isOnline() ? `Couldn’t save that. ${e.message}` : OFFLINE_EDIT }));
   const toggle = (type: string) => showTypes(hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type]);
   const open = (i: CalendarItem) => setSelectedKey(i.key);
@@ -136,7 +128,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       // defaultPrevented: the phone month grid already used the arrow to move the day.
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable], [role=dialog]')) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || document.querySelector('[aria-modal=true]')) return;
       const k = e.key.toLowerCase();
       const to = k === 'arrowleft' ? [view, step(view, anchor, -1)] : k === 'arrowright' ? [view, step(view, anchor, 1)]
         : k === 't' ? [view, today] : k === 'm' ? ['month', anchor] : k === 'w' ? ['week', anchor] : k === 'd' ? ['day', anchor] : null;
@@ -223,7 +215,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   );
 
   return (
-    <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} {...swipe}>
       <header className="cal-head">
         <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
         <div className="cal-nav">

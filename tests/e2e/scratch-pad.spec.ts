@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clearPadTabs, DEV_USER_ID, phone, proofShot, pullSheet, service, signIn } from './helpers';
+import { clearPadTabs, DEV_USER_ID, phone, proofShot, pullSheet, service, signIn, swipeAcross } from './helpers';
 
 const rows = async () => (await service.from('scratch_tabs').select('name, color, body').eq('user_id', DEV_USER_ID).order('created_at')).data ?? [];
 const pad = (page: Page) => page.getByRole('dialog', { name: 'Scratch pad' });
@@ -95,6 +95,72 @@ test('scratch pad tabs: on a phone, tapping the name brings up the keys and ever
   for (let i = 0; i < 4; i++) await keys.locator('[data-ch="s"]').tap();
   await expect(name).toHaveValue(`${'x'.repeat(39)}s`);
   await expect.poll(async () => (await rows())[0].name).toBe(`${'x'.repeat(39)}s`);
+});
+
+test('scratch pad tabs: swiping the note goes to the next or previous one, and never turns the calendar', async ({ page }) => {
+  test.skip(!phone(page), 'swiping is for touch');
+  await seedTabs({ name: 'Groceries', body: 'Milk\nEggs', color: '#f09a92' }, { name: 'Lab', body: 'Goggles', color: '#84b4dc' }, { name: 'Gifts', body: 'Socks' });
+  await signIn(page);
+  await page.evaluate(() => localStorage.removeItem('penciled.scratch-tab'));
+  const month = page.locator('.cal-h1');
+  const shown = await month.innerText();
+  await openPad(page);
+  const swipeTo = async (share: number, name: string, body: string) => {
+    await swipeAcross(page, note(page), share);
+    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
+    await expect(note(page)).toHaveValue(body);
+    await expect(month).toHaveText(shown);
+  };
+  await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
+  await proofShot(page, 'pad-swipe-1-first');
+  await swipeTo(-0.6, 'Lab', 'Goggles');
+  await proofShot(page, 'pad-swipe-2-next');
+  await swipeTo(-0.6, 'Gifts', 'Socks');
+
+  await test.step('it stops at the last and first notes', async () => {
+    await swipeTo(-0.6, 'Gifts', 'Socks');
+    await swipeTo(0.6, 'Lab', 'Goggles');
+    await swipeTo(0.6, 'Groceries', 'Milk\nEggs');
+    await swipeTo(0.6, 'Groceries', 'Milk\nEggs');
+  });
+  await test.step('a short swipe, or dragging to select text, stays on the note', async () => {
+    await swipeTo(-0.1, 'Groceries', 'Milk\nEggs');
+    await swipeAcross(page, note(page), -0.6, () => note(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 4)));
+    await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
+  });
+  await test.step('it opens again on the note you swiped to', async () => {
+    await swipeTo(-0.6, 'Lab', 'Goggles');
+    await closePad(page);
+    await openPad(page);
+    await expect(tab(page, 'Lab')).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+test('scratch pad tabs: swiping to another note puts the keys away on an iPhone too, where a removed field never says it lost focus', async ({ page }) => {
+  test.skip(!phone(page), 'the notebook keyboard is for phones');
+  await page.addInitScript(() => {
+    const removeChild = Node.prototype.removeChild;
+    const hush = (e: Event) => e.stopImmediatePropagation();
+    Node.prototype.removeChild = function <T extends Node>(child: T): T {
+      for (const type of ['blur', 'focusout']) window.addEventListener(type, hush, true);
+      try {
+        return removeChild.call(this, child) as T;
+      } finally {
+        for (const type of ['blur', 'focusout']) window.removeEventListener(type, hush, true);
+      }
+    };
+  });
+  await seedTabs({ name: 'Groceries', body: 'Milk' }, { name: 'Lab', body: 'Goggles' });
+  await signIn(page);
+  await openPad(page);
+  await note(page).tap();
+  await expect(page.locator('.phone-keys')).toBeVisible();
+  await swipeAcross(page, note(page), -0.6);
+  await expect(note(page)).toHaveValue('Goggles');
+  await expect(page.locator('.phone-keys')).toHaveCount(0);
+  await note(page).tap();
+  await page.locator('.phone-keys [data-ch="s"]').tap();
+  await expect(note(page)).toHaveValue('Goggless');
 });
 
 test('scratch pad tabs: delete with undo; the last tab can’t be deleted; an empty name keeps the old one', async ({ page }) => {
