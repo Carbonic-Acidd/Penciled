@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { formatDateTime, formatTime, keepLength, timeAgo } from './format';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatDate, formatDateTime, formatTime, keepLength, timeAgo } from './format';
 
 describe('time formatting', () => {
   it('reads like 2pm / 11:45am, matching class times', () => {
@@ -32,5 +32,25 @@ describe('timeAgo', () => {
     expect(timeAgo('2026-12-18T14:55:00Z', now)).toBe('5 min ago');
     expect(timeAgo('2026-12-18T12:00:00Z', now)).toBe('3 hr ago');
     expect(timeAgo('2026-12-14T12:00:00Z', now)).toBe('Dec 14');
+  });
+});
+
+describe('formatting many dates', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const days = Array.from({ length: 28 }, (_, n) => `2026-02-${String(n + 1).padStart(2, '0')}`);
+
+  it('builds one formatter for a month of days and one for its times', () => {
+    const built = vi.spyOn(Intl, 'DateTimeFormat');
+    for (const day of days) {
+      formatDate(day, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+      formatTime(new Date(`${day}T17:30:00Z`), 'America/Phoenix');
+      formatDateTime(new Date(`${day}T17:30:00Z`), 'America/Phoenix');
+    }
+    expect(built).toHaveBeenCalledTimes(3);
+  });
+
+  it('still says a half-typed date is invalid instead of throwing', () => {
+    expect(formatDate('')).toBe('Invalid Date');
+    expect(formatDateTime(new Date(NaN), 'America/New_York')).toBe('Invalid Date');
   });
 });

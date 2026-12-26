@@ -1,19 +1,19 @@
-import { pad } from '../../shared/time';
+import { formatInstant, pad } from '../../shared/time';
 
 // Display formatting in the user's timezone. Times read '11:45am' / '2pm' everywhere, like formatWallTime.
 
 const compact = (t: string) => t.replace(':00', '').replace(/\s?([AP]M)/, (_, x: string) => x.toLowerCase());
 
 export function formatTime(instant: Date, tz: string): string {
-  return compact(instant.toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }));
+  return compact(formatInstant(instant, { timeZone: tz, hour: 'numeric', minute: '2-digit' }));
 }
 
 export function formatDate(date: string, opts: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }): string {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
+  return formatInstant(new Date(`${date}T12:00:00Z`), { timeZone: 'UTC', ...opts });
 }
 
 export function formatDateTime(instant: Date, tz: string): string {
-  return compact(instant.toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+  return compact(formatInstant(instant, { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
 }
 
 export function formatDuration(minutes: number): string {
