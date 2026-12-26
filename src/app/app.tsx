@@ -7,6 +7,7 @@ import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
 import { DueSoon } from '../features/calendar/due-soon';
+import { PlanTimeHost } from '../features/calendar/plan-time';
 import { ArchivePage } from '../features/classes/archive-page';
 import { ClassFormPage } from '../features/classes/class-form-page';
 import { ClassPage } from '../features/classes/class-page';
@@ -179,6 +180,7 @@ export function App() {
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
       <PhoneKeyboard />
+      <PlanTimeHost />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
   );
