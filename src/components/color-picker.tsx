@@ -3,7 +3,6 @@ import { cleanHex, hexToHsv, hsvToHex, type Hsv } from '../lib/color';
 
 type Named = { id: string; name: string; hex: string };
 
-/** Saved colors, then "Choose a color", which opens the wheel; optionally save the chosen color with a name. */
 export function ColorPicker(props: {
   value: string | null;
   onChange: (hex: string | null) => void;
@@ -29,15 +28,15 @@ export function ColorPicker(props: {
             <span className="color-dot none" />None
           </button>
         )}
+        <button ref={toggle} type="button" className="swatch" aria-pressed={custom} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className={`color-dot${custom ? '' : ' rainbow'}`} style={custom ? ({ '--c': value } as CSSProperties) : undefined} />
+          {custom ? 'Custom' : 'Choose a color'}
+        </button>
         {saved.map((c) => (
           <button key={c.id} type="button" className="swatch" aria-pressed={value === c.hex} onClick={() => onChange(c.hex)}>
             <span className="color-dot" style={{ '--c': c.hex } as CSSProperties} />{c.name}
           </button>
         ))}
-        <button ref={toggle} type="button" className="swatch" aria-pressed={custom} aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className={`color-dot${custom ? '' : ' rainbow'}`} style={custom ? ({ '--c': value } as CSSProperties) : undefined} />
-          {custom ? 'Custom' : 'Choose a color'}
-        </button>
       </div>
       {open && (
         <ColorWheel

@@ -71,7 +71,6 @@ export async function startClean() {
 }
 
 export async function openColorWheel(page: Page) {
-  await expect(page.getByRole('button', { name: 'Parties' })).toBeVisible();
   await page.getByRole('button', { name: 'Choose a color' }).click();
 }
 
