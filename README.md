@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src/components/logo-dark.png">
-    <img src="src/components/logo.png" alt="Penciled logo" width="96">
+    <source media="(prefers-color-scheme: dark)" srcset="src/components/logo-dark.webp">
+    <img src="src/components/logo.webp" alt="Penciled logo" width="96">
   </picture>
 </p>
 
@@ -13,6 +13,10 @@
   <a href="https://penciledd.vercel.app"><b>Open the app</b></a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="docs/development.md">Run it locally</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshot.webp" alt="Penciled in month view on a laptop, with classes, coursework and events in October and a Due soon list on the left" width="800">
 </p>
 
 ## What it is
