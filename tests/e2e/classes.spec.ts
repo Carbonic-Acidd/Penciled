@@ -184,16 +184,17 @@ test('classes page: tally marks count the weeks of the semester, and only while 
   const term = (name: string, from: number, to: number) => ({ user_id: DEV_USER_ID, name: `E2E ${name}`, start_date: addDays(sunday, from), end_date: addDays(sunday, to) });
   const clean = () => service.from('semesters').delete().eq('user_id', DEV_USER_ID).like('name', 'E2E %');
   await clean();
-  const { data } = await service.from('semesters').insert([term('running', -13, 45), term('next', 60, 150), term('past', -200, -100)]).select('id, name').throwOnError();
+  const { data } = await service.from('semesters').insert([term('running', -13, 45), term('next', 60, 150), term('past', -200, -100), term('typo', -13, 9000)]).select('id, name').throwOnError();
   const open = (name: string) => page.goto(`/classes?semester=${data!.find((s) => s.name === `E2E ${name}`)!.id}`);
   try {
     await signIn(page);
     await open('running');
     await expect(page.getByText('Week 3 of 9', { exact: true })).toBeVisible();
-    const marks = page.locator('.semester-tally path');
+    const marks = page.locator('.semester-tally path:not(.edge)');
     await expect(marks).toHaveCount(9);
     await expect(page.locator('.semester-tally path.made')).toHaveCount(3);
     await expect(page.locator('.semester-tally path.now')).toHaveCount(1);
+    await expect(page.locator('.semester-tally path.edge')).toHaveCount(1);
     const drawing = () => marks.evaluateAll((all) => all.filter((el) => getComputedStyle(el).animationName !== 'none').length);
     expect(await drawing()).toBe(3);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -204,6 +205,9 @@ test('classes page: tally marks count the weeks of the semester, and only while 
       await expect(page.getByRole('heading', { level: 2, name: `E2E ${other}` })).toBeAttached();
       await expect(page.locator('.semester-tally')).toHaveCount(0);
     }
+    await open('typo');
+    await expect(page.getByText(/^Week 3 of \d+$/)).toBeVisible();
+    await expect(page.locator('.semester-tally path')).toHaveCount(0);
     await page.goto(`/classes?semester=${SEMESTER_ID}`);
     await expect(page.getByText(/^Week \d+ of \d+$/)).toBeVisible();
     await proofShot(page, 'semester-tally');
