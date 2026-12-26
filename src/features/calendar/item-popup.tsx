@@ -7,6 +7,7 @@ import { ProgressControl } from '../../components/progress-control';
 import { eraseItem } from '../../lib/erase';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
+import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn } from '../../../shared/time';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
@@ -78,6 +79,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
     : item.endsAt && isAllDay(item.startsAt, item.endsAt, tz)
       ? `${formatDateTime(item.startsAt, tz)} – ${formatDateTime(item.endsAt, tz)}`
       : `${formatDate(item.date)}, ${formatTime(item.startsAt, tz)}${item.endsAt ? ` – ${formatTime(item.endsAt, tz)}` : ''}`;
+  const repeats = ev?.repeat === 'weekly' ? weeklyIn(ev, tz, item.startsAt) : null;
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
   const head = (
@@ -94,10 +96,10 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
   return (
     <Modal title={item.title} head={head} onClose={onClose}>
       <div className={`item-fields${item.isCompleted ? ' done' : ''}`}>
-        {ev?.repeat === 'weekly' && (
+        {repeats && (
           <Field label="Repeats">
-            Weekly on {ev.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ')}
-            {ev.repeat_until && ` until ${formatDate(ev.repeat_until)}`}
+            Weekly on {repeats.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ')}
+            {repeats.until && ` until ${formatDate(repeats.until)}`}
           </Field>
         )}
         <Field label="Location">{item.location}</Field>

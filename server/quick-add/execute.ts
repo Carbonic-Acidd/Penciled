@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { QuickAddAddPlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddItem, QuickAddPlan, QuickAddUndo, QuickAddUndonePlan } from '../../shared/quick-add.js';
 import { EVERY_WEEK, chunks, groupSets, inParallel, undoChanges, updateRows, type ItemTable, type RowSet } from '../../shared/quick-add-undo.js';
 import { hhmm } from '../../shared/completion.js';
+import { completionDate } from '../../shared/recurrence.js';
 import type { Db } from '../supabase.js';
 import type { Snapshot } from './context.js';
 
@@ -16,9 +17,9 @@ const isToggle = (plan: QuickAddPlan): plan is Toggle => plan.action === 'done' 
 const meetingKey = (id: string | null, date: string) => `${id}:${date}`;
 const dateOf = (plans: Toggle[]) => new Map(plans.map((p) => [p.id, p.date]));
 
-function byDate<T extends { occurrence_date: string }>(rows: T[]): [string, T[]][] {
+function byDate<T extends { id: string }>(rows: T[], dateOf: Map<string, string>): [string, T[]][] {
   const days = new Map<string, T[]>();
-  for (const r of rows) days.set(r.occurrence_date, [...(days.get(r.occurrence_date) ?? []), r]);
+  for (const r of rows) days.set(dateOf.get(r.id)!, [...(days.get(dateOf.get(r.id)!) ?? []), r]);
   return [...days];
 }
 
@@ -54,7 +55,7 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
   }
 
   await insertAdded(db, userId, [...added.values()], undo);
-  const marked = await markDone(db, userId, toggles.done, snap.now.toISOString(), undo);
+  const marked = await markDone(db, userId, toggles.done, snap, undo);
   const unmarked = await markUndone(db, userId, toggles.undone, undo);
   const weekly = new Set(snap.events.filter((e) => e.repeat === 'weekly').map((e) => e.id));
   await applyEdits(db, userId, edits, weekly, undo);
@@ -106,13 +107,17 @@ async function insertAdded(db: Db, userId: string, plans: Added[], undo: QuickAd
   }
 }
 
-async function markDone(db: Db, userId: string, plans: Toggle[], now: string, undo: QuickAddUndo[]) {
+async function markDone(db: Db, userId: string, plans: Toggle[], snap: Snapshot, undo: QuickAddUndo[]) {
   const times = new Map<string, string[]>();
+  const planned = new Map<string, string>();
   const rows = plans.filter((p) => p.perOccurrence).flatMap((p): CompletionInsert[] => {
-    const row = { user_id: userId, occurrence_date: p.date };
-    return p.type === 'class'
+    const event = snap.events.find((e) => e.id === p.id);
+    const row = { user_id: userId, occurrence_date: event ? completionDate(event, { date: p.date, startsAt: new Date(p.startsAt) }) : p.date };
+    const marks = p.type === 'class'
       ? (p.times ?? []).map((t) => ({ ...row, id: randomUUID(), class_id: p.id, event_id: null, occurrence_time: t }))
       : [{ ...row, id: randomUUID(), class_id: null, event_id: p.id, occurrence_time: null }];
+    for (const { id } of marks) planned.set(id, p.date);
+    return marks;
   });
   if (rows.length) {
     const start = undo.length;
@@ -120,7 +125,7 @@ async function markDone(db: Db, userId: string, plans: Toggle[], now: string, un
     const inserted = check(await db.from('occurrence_completions')
       .upsert(rows, { onConflict: 'class_id,event_id,occurrence_date,occurrence_time', ignoreDuplicates: true })
       .select(COMPLETION_COLUMNS)) ?? [];
-    undo.splice(start, 1, ...byDate(inserted).map(([date, day]) => ({ undo: 'delete-completions' as const, ids: day.map((r) => r.id), date })));
+    undo.splice(start, 1, ...byDate(inserted, planned).map(([date, day]) => ({ undo: 'delete-completions' as const, ids: day.map((r) => r.id), date })));
     addTimes(times, inserted);
   }
 
@@ -131,7 +136,7 @@ async function markDone(db: Db, userId: string, plans: Toggle[], now: string, un
       const entries = chunk.map((id) => ({ undo: 'set' as const, table, id, values: { is_completed: false, completed_at: null }, date: dates.get(id) }));
       const start = undo.length;
       undo.push(...entries);
-      const changed = check(await db.from(table).update({ is_completed: true, completed_at: now })
+      const changed = check(await db.from(table).update({ is_completed: true, completed_at: snap.now.toISOString() })
         .eq('user_id', userId).in('id', chunk).eq('is_completed', false).select('id')) ?? [];
       const ours = new Set(changed.map((r) => r.id));
       undo.splice(start, entries.length, ...entries.filter((e) => ours.has(e.id)));
@@ -150,11 +155,14 @@ function addTimes(times: Map<string, string[]>, rows: Meeting[]) {
 
 async function markUndone(db: Db, userId: string, plans: Toggle[], undo: QuickAddUndo[]) {
   const times = new Map<string, string[]>();
+  const planned = new Map(plans.flatMap((p) => (p.action === 'undone' ? (p.completionIds ?? []).map((id): [string, string] => [id, p.date]) : [])));
   const completionIds = plans.flatMap((p) => (p.action === 'undone' && p.perOccurrence ? p.completionIds ?? [] : []));
   for (const chunk of chunks(completionIds)) {
     const found = check(await db.from('occurrence_completions').select(COMPLETION_COLUMNS).eq('user_id', userId).in('id', chunk)) ?? [];
-    const rows = found.map(({ class_id, event_id, occurrence_date, occurrence_time }) => ({ class_id, event_id, occurrence_date, occurrence_time }));
-    undo.push(...byDate(rows).map(([date, day]) => ({ undo: 'restore-completions' as const, rows: day, date })));
+    undo.push(...byDate(found, planned).map(([date, day]) => ({
+      undo: 'restore-completions' as const, date,
+      rows: day.map(({ class_id, event_id, occurrence_date, occurrence_time }) => ({ class_id, event_id, occurrence_date, occurrence_time })),
+    })));
     check(await db.from('occurrence_completions').delete().eq('user_id', userId).in('id', chunk));
     addTimes(times, found);
   }
