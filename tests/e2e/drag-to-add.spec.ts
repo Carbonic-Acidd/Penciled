@@ -28,10 +28,7 @@ async function press(page: Page, from: number, to: number, col = 0) {
   const end = await at(page, to, col);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  for (let i = 1; i <= 25; i++) {
-    await page.mouse.move(start.x, start.y + ((end.y - start.y) * i) / 25);
-    await page.waitForTimeout(16);
-  }
+  await page.mouse.move(start.x, end.y, { steps: 25 });
 }
 
 const nextWeek = addDays(todayIn(NY), 7 - weekdayOf(todayIn(NY)));

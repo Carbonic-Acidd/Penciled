@@ -37,10 +37,7 @@ async function finger(page: Page, title: string, letGoOf?: { lift: () => Promise
   return {
     async to(share: number) {
       const from = at;
-      for (let i = 1; i <= 12; i++) {
-        await send('touchMove', from + ((share - from) * i) / 12);
-        await page.waitForTimeout(16);
-      }
+      for (let i = 1; i <= 12; i++) await send('touchMove', from + ((share - from) * i) / 12);
       at = share;
     },
     lift: () => send('touchEnd'),
