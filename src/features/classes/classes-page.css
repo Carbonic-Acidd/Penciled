@@ -20,8 +20,7 @@
 .semester-tab:focus-visible { outline-offset: -3px; }
 .semester-tab[aria-current='page'] { color: var(--ink); font-weight: 800; border-bottom-color: var(--accent); }
 @media (hover: hover) { .semester-tab:hover { color: var(--ink); } }
-/* Phone: the tabs get their own row under the title and buttons, and scroll sideways. */
-@media (max-width: 759px) { .semester-tabs { order: 1; flex-basis: 100%; } }
+@media (max-width: 759px) { .classes-bar .classes-bar-title { flex-basis: 100%; margin-right: 0; } }
 .semester-row { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0 18px; }
 .semester-row-dates { flex: 1; min-width: 0; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 600; }
 .semester-row-dates > span { white-space: nowrap; }

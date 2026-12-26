@@ -41,7 +41,7 @@ test('classes page and class page: notebooks, then to-do and done work apart', a
   }
 });
 
-test('classes page: the semester menu is at the top right, over one compact row of dates and New class', async ({ page }) => {
+test('classes page: the semester menu is at the right, level with the semester tabs, over one compact row of dates and New class', async ({ page }) => {
   await signIn(page);
   await page.goto('/classes');
   await expect(page.getByRole('heading', { level: 2, name: 'Current semester' })).toBeAttached();
@@ -52,20 +52,20 @@ test('classes page: the semester menu is at the top right, over one compact row 
   const add = row.getByRole('link', { name: 'New class' });
   await expect(add).toBeVisible();
   const middle = async (l: typeof row) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };
-  const atTopRight = async () => {
-    expect(Math.abs((await middle(more)) - (await middle(bar.getByRole('heading', { level: 1 }))))).toBeLessThan(8);
+  const besideTabs = async () => {
+    expect(Math.abs((await middle(more)) - (await middle(bar.getByRole('link', { name: 'Current semester' }))))).toBeLessThan(4);
     const button = (await more.boundingBox())!;
     const edge = (await bar.boundingBox())!;
     const gap = edge.x + edge.width - (button.x + button.width);
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(32);
   };
-  await atTopRight();
+  await besideTabs();
   expect(Math.abs((await middle(dates)) - (await middle(add)))).toBeLessThan(8);
   expect((await row.boundingBox())!.height).toBeLessThanOrEqual(52);
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 320, height: 700 });
-  await atTopRight();
+  await besideTabs();
   for (const half of await dates.locator('span').all()) {
     const b = (await half.boundingBox())!;
     expect(b.x + b.width).toBeLessThanOrEqual((await add.boundingBox())!.x);
@@ -93,7 +93,7 @@ test('classes page: the semester menu is at the top right, over one compact row 
   await expect(page).toHaveURL(`/semesters/${SEMESTER_ID}`);
 });
 
-test('classes page: the semester menu stays at the top right when the tabs overflow', async ({ page }) => {
+test('classes page: too many semester tabs scroll beside the menu, with the selected one in view', async ({ page }) => {
   const NAME = 'E2E long semester';
   const cleanup = () => service.from('semesters').delete().eq('user_id', DEV_USER_ID).like('name', `${NAME}%`);
   await cleanup();
@@ -106,14 +106,27 @@ test('classes page: the semester menu stays at the top right when the tabs overf
     const bar = page.locator('.classes-bar');
     await expect(bar.getByRole('link', { name: `${NAME} 9` })).toBeAttached();
     const edge = (await bar.boundingBox())!;
-    const title = (await bar.getByRole('heading', { level: 1 }).boundingBox())!;
+    const tabs = bar.getByRole('navigation', { name: 'Semesters' });
+    const strip = (await tabs.boundingBox())!;
     const more = (await bar.getByRole('button', { name: 'Current semester options' }).boundingBox())!;
-    expect(Math.abs(more.y + more.height / 2 - (title.y + title.height / 2))).toBeLessThan(8);
+    expect(Math.abs(more.y + more.height / 2 - (strip.y + strip.height / 2))).toBeLessThan(4);
+    expect(strip.x + strip.width).toBeLessThanOrEqual(more.x);
+    expect(await tabs.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
     expect(edge.x + edge.width - (more.x + more.width)).toBeLessThanOrEqual(32);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await proofShot(page, 'many-semesters');
-    await bar.getByRole('link', { name: `${NAME} 9` }).click();
+    const last = bar.getByRole('link', { name: `${NAME} 9` });
+    await last.click();
     await expect(bar.getByRole('button', { name: `${NAME} 9 options` })).toBeInViewport();
+    await page.reload();
+    await expect(last).toBeInViewport({ ratio: 0.95 });
+    await proofShot(page, 'last-semester');
+    await page.setViewportSize({ width: 390, height: 300 });
+    await page.evaluate(() => scrollTo(0, 120));
+    const { id } = (await service.from('semesters').select('id').eq('user_id', DEV_USER_ID).eq('name', `${NAME} 1`).single().throwOnError()).data!;
+    await page.evaluate((url) => (history.pushState(null, '', url), dispatchEvent(new PopStateEvent('popstate'))), `/classes?semester=${id}`);
+    await expect(bar.getByRole('button', { name: `${NAME} 1 options` })).toBeAttached();
+    expect(await page.evaluate(() => scrollY)).toBe(120);
   } finally {
     await cleanup();
   }
