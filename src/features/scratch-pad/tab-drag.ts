@@ -72,8 +72,8 @@ export function dragTabs({ strip, list, pencil }: Parts, canMove: () => boolean,
     const room = held.right - held.left + l.boxes[1].left - l.boxes[0].right;
     const shifts = ways.map((way, i) => (i === l.from ? moved : way * room));
     l.to = l.from - ways.reduce<number>((sum, way) => sum + way, 0);
-    l.tabs.forEach((t, i) => (t.style.translate = `${shifts[i]}px ${i === l.from ? LIFT : 0}px`));
-    pencil.style.translate = `${shifts[l.selected]}px ${l.selected === l.from ? LIFT : 0}px`;
+    l.tabs.forEach((t, i) => (t.style.translate = `${shifts[i]}px ${i === l.from && i !== l.selected ? LIFT : 0}px`));
+    pencil.style.translate = `${shifts[l.selected]}px 0px`;
     l.frame = requestAnimationFrame(() => follow(d, l));
   }
 
@@ -98,8 +98,10 @@ export function dragTabs({ strip, list, pencil }: Parts, canMove: () => boolean,
     if (reducedMotion()) return parts.forEach(settled);
     parts.forEach((p, i) => {
       const by = lefts[i] - p.getBoundingClientRect().left;
-      const lifted = p.hasAttribute('data-held') ? LIFT : 0;
-      if (by || lifted) p.animate([{ translate: `${by}px ${lifted}px` }, { translate: '0px 0px' }], SETTLE).onfinish = () => settled(p);
+      const lifted = p === d.tab && l.from !== l.selected;
+      if (!by && !lifted) return settled(p);
+      const landed = { translate: '0px 0px', ...(lifted && { borderBottomLeftRadius: '0px', borderBottomRightRadius: '0px' }) };
+      p.animate([{ translate: `${by}px ${lifted ? LIFT : 0}px` }, landed], SETTLE).onfinish = () => settled(p);
     });
   }
 

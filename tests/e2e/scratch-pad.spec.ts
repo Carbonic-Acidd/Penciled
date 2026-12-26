@@ -55,8 +55,12 @@ async function dragTab(page: Page, name: string, onto: string, { hold = 500, toE
 
 const heldTab = (page: Page) => pad(page).evaluate((el) => {
   const held = el.querySelector('[role="tab"][data-held]')!;
-  const { borderTopWidth, borderBottomWidth } = getComputedStyle(held);
-  return { closed: borderBottomWidth === borderTopWidth, offThePage: held.getBoundingClientRect().bottom < el.querySelector('.pad-page')!.getBoundingClientRect().top };
+  const look = getComputedStyle(held);
+  const line = parseFloat(look.borderTopWidth);
+  const gap = el.querySelector('.pad-page')!.getBoundingClientRect().top - held.getBoundingClientRect().bottom;
+  const evenCorners = look.borderBottomLeftRadius === look.borderTopLeftRadius && look.borderBottomRightRadius === look.borderTopRightRadius;
+  if (look.borderBottomWidth === look.borderTopWidth && gap > 0) return evenCorners ? 'lifted, closed, even corners' : 'lifted, closed';
+  return look.borderBottomWidth === '0px' && gap <= -line ? 'joined to the page' : 'open, off the page';
 });
 
 test.beforeEach(clearPadTabs);
@@ -378,7 +382,7 @@ test('scratch pad tabs: hold a tab and drag it to a new place, and the order is 
   await tab(page, 'Groceries').click();
   await dragTab(page, 'Books', 'Groceries', {
     midway: async () => {
-      expect(await heldTab(page)).toEqual({ closed: true, offThePage: true });
+      expect(await heldTab(page)).toBe('lifted, closed, even corners');
       await proofShot(page, 'pad-drag-tab');
     },
   });
@@ -389,7 +393,7 @@ test('scratch pad tabs: hold a tab and drag it to a new place, and the order is 
 
   await dragTab(page, 'Groceries', 'Lab', {
     midway: async () => {
-      expect(await heldTab(page)).toEqual({ closed: true, offThePage: true });
+      expect(await heldTab(page)).toBe('joined to the page');
       await proofShot(page, 'pad-drag-open-tab');
     },
   });
