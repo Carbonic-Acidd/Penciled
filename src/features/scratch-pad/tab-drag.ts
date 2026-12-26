@@ -90,10 +90,12 @@ export function dragTabs({ strip, list, pencil }: Parts, canMove: () => boolean,
     if (keep && id && sameTabs && l.to !== l.from) onMove(id, l.to);
     justDropped = true;
     setTimeout(() => (justDropped = false));
+    for (const p of parts) p.getAnimations().forEach((a) => a.cancel());
     if (reducedMotion()) return;
+    const onTop = isSelected(d.tab) ? [d.tab, pencil] : [d.tab];
     parts.forEach((p, i) => {
       const by = lefts[i] - p.getBoundingClientRect().left;
-      const zIndex = p === d.tab ? '3' : getComputedStyle(p).zIndex;
+      const zIndex = onTop.includes(p) ? '4' : getComputedStyle(p).zIndex;
       if (by) p.animate([{ translate: `${by}px`, zIndex }, { translate: '0px', zIndex }], SETTLE);
     });
   }

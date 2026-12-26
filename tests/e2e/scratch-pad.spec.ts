@@ -377,6 +377,13 @@ test('scratch pad tabs: hold a tab and drag it to a new place, and the order is 
   await proofShot(page, 'pad-dragged-tab');
 
   await dragTab(page, 'Groceries', 'Lab');
+  const settling = await pad(page).evaluate((el) => {
+    const pencil = el.querySelector('[aria-label="Edit tab"]')!;
+    const box = pencil.getBoundingClientRect();
+    const moving = document.getAnimations().map((a) => (a instanceof CSSAnimation ? a.animationName : ''));
+    return { pencilOnTop: pencil.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), replayed: moving.includes('divider-forward') };
+  });
+  expect(settling).toEqual({ pencilOnTop: true, replayed: false });
   await expect.poll(() => names(page)).toEqual(['Books', 'Lab', 'Groceries']);
   await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
   await atRest(page);
