@@ -3,6 +3,7 @@
 @import '../components/buttons.css';
 @import '../components/tabs-and-badges.css';
 @import './motion.css';
+@import './shade-theme.css';
 @import './status-bar.css';
 @import './shell.css';
 @import '../components/page.css';

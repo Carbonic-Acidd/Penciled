@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { DEV_USER_ID, openAddSheet, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, openAddSheet, phone, proofShot, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -70,6 +70,78 @@ test('light and dark: light by default, the choice follows the account', async (
     await expect.poll(async () => (await service.from('profiles').select('theme').eq('user_id', DEV_USER_ID).single()).data?.theme).toBe('dark');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  } finally {
+    await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+  }
+});
+
+test('switching the theme shades the page dark and erases it back to light, at once with reduced motion', async ({ page, context }) => {
+  const root = page.locator('html');
+  const pick = (name: 'Light' | 'Dark') => page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name }).click();
+  const played = () => page.evaluate(() => (window as unknown as { played: string[] }).played);
+  await page.addInitScript(() => {
+    const names: string[] = [];
+    Object.assign(window, { played: names });
+    document.addEventListener('animationstart', (e) => e.pseudoElement === '::view-transition-new(root)' && names.push(e.animationName), true);
+  });
+  await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+  try {
+    await signIn(page);
+    await page.goto('/settings');
+    await pick('Light');
+    await pick('Dark');
+    await expect.poll(played).toEqual(['shade-in']);
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+    await expect(root).not.toHaveAttribute('data-shading');
+    await proofShot(page, 'theme-dark');
+    await pick('Light');
+    await expect.poll(played).toEqual(['shade-in', 'erase-in']);
+    await expect(root).toHaveAttribute('data-theme', 'light');
+    await expect(root).not.toHaveAttribute('data-shading');
+
+    await pick('Dark');
+    await pick('Light');
+    await pick('Dark');
+    await expect(root).not.toHaveAttribute('data-shading');
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+    await expect.poll(async () => (await service.from('profiles').select('theme').eq('user_id', DEV_USER_ID).single()).data?.theme).toBe('dark');
+
+    await page.getByRole('group', { name: 'Appearance' }).evaluate((group) => {
+      const [light, dark] = ['Light', 'Dark'].map((name) => [...group.querySelectorAll('button')].find((b) => b.textContent?.includes(name))!);
+      light.click();
+      dark.click();
+    });
+    await expect(root).not.toHaveAttribute('data-shading');
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+
+    const spot = async (name: 'Light' | 'Dark') => {
+      const box = (await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name }).boundingBox())!;
+      return [box.x + box.width / 2, box.y + box.height / 2] as const;
+    };
+    if (phone(page)) {
+      const [light, dark] = [await spot('Light'), await spot('Dark')];
+      await page.touchscreen.tap(...light);
+      await expect(root).toHaveAttribute('data-theme', 'light');
+      await expect(root).toHaveAttribute('data-shading', 'light');
+      await page.touchscreen.tap(...dark);
+      await expect(root).toHaveAttribute('data-theme', 'dark');
+      await expect(root).not.toHaveAttribute('data-shading');
+    }
+
+    await context.setOffline(true);
+    const online = await played();
+    await pick('Light');
+    await expect(page.getByRole('alert')).toContainText('offline');
+    expect(await played()).toEqual(online);
+    await context.setOffline(false);
+    await page.reload();
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const before = await played();
+    await pick('Light');
+    await expect(root).toHaveAttribute('data-theme', 'light');
+    expect(await played()).toEqual(before);
   } finally {
     await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
   }

@@ -1,0 +1,17 @@
+@property --shaded { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+[data-shading]::view-transition { background: var(--eraser); }
+[data-shading]::view-transition-image-pair(root) { isolation: auto; }
+[data-shading]::view-transition-old(root), [data-shading]::view-transition-new(root) { mix-blend-mode: normal; animation: none; }
+[data-shading='dark']::view-transition-new(root) {
+  animation: shade-in 480ms var(--ease-draw) both;
+  mask-image:
+    linear-gradient(118deg, #000 calc(var(--shaded) - 34%), transparent calc(var(--shaded) - 22%)),
+    repeating-linear-gradient(118deg, #000 0 5px, transparent 5px 9px),
+    linear-gradient(118deg, #000 calc(var(--shaded) - 8%), transparent var(--shaded));
+  mask-composite: add, intersect;
+}
+[data-shading='light']::view-transition-old(root) { animation: rub-out 440ms var(--ease-draw) both; mask-image: linear-gradient(100deg, transparent calc(var(--shaded) - 1%), #000 var(--shaded)); }
+[data-shading='light']::view-transition-new(root) { animation: erase-in 440ms var(--ease-draw) both; mask-image: linear-gradient(100deg, #000 calc(var(--shaded) - 14%), transparent calc(var(--shaded) - 6%)); }
+@keyframes shade-in { from { --shaded: 0%; } to { --shaded: 136%; } }
+@keyframes rub-out { from { --shaded: 0%; } to { --shaded: 116%; } }
+@keyframes erase-in { from { --shaded: 0%; } to { --shaded: 116%; } }

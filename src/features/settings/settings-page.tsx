@@ -10,6 +10,7 @@ import { api } from '../../lib/api';
 import { erase } from '../../lib/erase';
 import { isOnline } from '../../lib/online';
 import { signOut } from '../../lib/sign-out';
+import { shadeTheme } from '../../lib/shade-theme';
 import { supabase } from '../../lib/supabase';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
@@ -88,7 +89,7 @@ export function SettingsPage() {
   function setTheme(theme: 'light' | 'dark') {
     setThemeError('');
     // updateProfile applies it right away; a failed save (or offline) puts it back and says so.
-    updateProfile({ theme }).catch((e: Error) => setThemeError(failed(e)));
+    shadeTheme(theme, () => void updateProfile({ theme }).catch((e: Error) => setThemeError(failed(e))));
   }
   function setZone(timezone: string) {
     setZoneError('');
