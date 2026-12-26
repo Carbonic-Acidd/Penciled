@@ -23,6 +23,7 @@ const PATHS = {
   sync: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
   globe: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4.5 9.5h15M4.5 14.5h15M12 4c-4.2 4.6-4.2 11.4 0 16M12 4c4.2 4.6 4.2 11.4 0 16',
   archive: 'M4 5h16v4H4zM5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4',
+  camera: 'M4 8.5a1 1 0 0 1 1-1h2.8L9.5 5h5l1.7 2.5H19a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -24,6 +24,7 @@
 @import '../features/calendar/due-soon.css';
 @import '../features/calendar/hour-grid.css';
 @import '../features/quick-add/quick-add.css';
+@import '../features/quick-add/photo.css';
 @import '../components/sketch-keyboard/sketch-keyboard.css';
 @import '../features/quick-add/voice-line.css';
 @import '../features/scratch-pad/scratch-pad.css';

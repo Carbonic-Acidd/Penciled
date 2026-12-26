@@ -18,6 +18,7 @@ import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
+import { usePhotoAdd } from './photo-add';
 import { VoiceLine } from './voice-line';
 
 type Failed = { id: string; text: string; error: string; typedAt?: string };
@@ -159,6 +160,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     shut();
     setError('');
   }, [shut]);
+  const photo = usePhotoAdd(open, { onStart: () => voice.current?.cancel(), onAdded: shut });
   useLayoutEffect(() => {
     if (!open) return;
     if (fab.current) morphOpen(fab.current.getBoundingClientRect());
@@ -443,8 +445,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           </button>
         )}
       {open && (
-        <Modal title="Add" className={`add-sheet${ownKeys ? ' own-keys' : ''}`} swipeToClose={false} onClose={closeSheet}>
-          <form className={`add-form${error ? ' add-error' : listening ? ' voice' : focused ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))}>
+        <Modal title="Add" className={`add-sheet${ownKeys ? ' own-keys' : ''}${photo.active ? ' photo-mode' : ''}`} swipeToClose={false} onClose={closeSheet}>
+          <form className={`add-form${error ? ' add-error' : listening ? ' voice' : focused ? ' pencil-line' : ''}`} onSubmit={(e: FormEvent) => (e.preventDefault(), void add(text))} onPaste={photo.paste}>
             {/* A textarea so a long sentence wraps onto new lines (and the field grows) instead of scrolling out of sight; still one line of text: Enter adds, pasted newlines become spaces. */}
             <textarea
               ref={input}
@@ -516,9 +518,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           <div className="add-manual">
             <Link to={`/events/new${dateQuery}`} className="btn"><Icon name="calendar" size={18} />Event</Link>
             <Link to={`/coursework/new${dateQuery}`} className="btn"><Icon name="check" size={18} />Coursework</Link>
+            {photo.button}
           </div>
+          {photo.panel}
         </Modal>
       )}
+      {photo.toast}
       {queued && (
         <Toast onClose={() => setQueued(null)} undo={unqueue}>
           <span className="added">
