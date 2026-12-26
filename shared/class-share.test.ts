@@ -142,6 +142,18 @@ describe('a hostile or damaged link', () => {
   });
 });
 
+describe('dates a classmate could not open', () => {
+  it('leaves out a due date with a mistyped year, so the link still opens', async () => {
+    const source = input({ coursework: [work('Homework 1', '2027-01-22'), work('Typo', '0027-01-22')] });
+    expect(payloadOf(source).coursework.map((w) => w.title)).toEqual(['Homework 1']);
+    expect((await unpackClass(await packClass(source)))!.coursework.map((w) => w.title)).toEqual(['Homework 1']);
+  });
+
+  it('makes no link when the semester is longer than a link can carry', async () => {
+    await expect(packClass(input({ semester: { name: 'Typo', start_date: '2024-01-01', end_date: '2027-05-01' } }))).rejects.toThrow();
+  });
+});
+
 describe('where a shared class goes', () => {
   const sem = (id: string, start_date: string, end_date: string) => ({ id, start_date, end_date });
   const cls = { startDate: '2027-01-11', endDate: '2027-04-28' };

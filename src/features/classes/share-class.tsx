@@ -77,12 +77,12 @@ function ShareSheet({ cls, coursework, onClose, onCopied }: Props & { onClose: (
 
   return (
     <Modal title="Share class" onClose={onClose}>
-      {input && <p>Your classmate gets the {sharedThings(payloadOf(input))}. Not your notes, scores, progress or what’s done.</p>}
+      {input && <p>Your classmate gets the {sharedThings(payloadOf(input))}. Not your notes, progress or what’s done.</p>}
       <p className="muted">They get their own copy, so later changes on either side don’t carry over.</p>
       {failed === 'copy' && (
         <label className="share-link">Couldn’t copy it. Select the link and copy it.<input readOnly value={url} onFocus={(e) => e.target.select()} /></label>
       )}
-      {(failed === 'pack' || (loadError && !semester)) && <p className="error" role="alert">Couldn’t make the link. Close this and try again.</p>}
+      {(failed === 'pack' || (loadError && !semester)) && <p className="error" role="alert">Couldn’t make a link for this class. Check its dates and try again.</p>}
       <div className="sheet-actions">
         <button type="button" className="btn primary block" disabled={!url} onClick={() => void send()}>{canShare ? 'Share link' : 'Copy link'}</button>
       </div>

@@ -30,13 +30,16 @@ const date = z.iso.date().refine((d) => d >= '2000-01-01' && d <= '2100-12-31');
 const time = z.iso.time({ precision: -1 });
 const inOrder = (start: string, end: string) => end >= start && daysBetween(start, end) <= MAX_SPAN_DAYS;
 
+const minuteOf = (instant: string) => Math.floor(Date.parse(instant) / 60_000);
+const inRange = (minute: number) => minute >= FIRST_MINUTE && minute <= LAST_MINUTE;
+
 const wirePattern = z
   .tuple([z.enum(PATTERN_KINDS), z.array(z.number().int().min(0).max(6)).min(1).max(7), time, time, text.nullable()])
   .refine(([, days, start, end]) => new Set(days).size === days.length && end > start);
 const wireWork = z.tuple([
   text,
   z.enum(COURSEWORK_KINDS),
-  z.number().int().min(FIRST_MINUTE).max(LAST_MINUTE),
+  z.number().int().refine(inRange),
   z.number().int().positive().max(MAX_MINUTES).nullable(),
 ]);
 const wireSchema = z.strictObject({
@@ -75,13 +78,14 @@ function wireOf({ cls, semester, coursework }: ShareInput): Wire {
     p: cls.class_patterns.slice(0, MAX_PATTERNS).map((p) => [
       p.kind === 'office_hours' ? 'office_hours' : 'meeting', p.weekdays, p.start_time.slice(0, 5), p.end_time.slice(0, 5), clean(p.location),
     ]),
-    w: [...coursework]
+    w: coursework
+      .filter((w) => inRange(minuteOf(w.due_at)))
       .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
       .slice(-MAX_COURSEWORK)
       .map((w) => [
         clean(w.title) ?? 'Coursework',
         COURSEWORK_KINDS.find((k) => k === w.kind) ?? 'assignment',
-        Math.floor(Date.parse(w.due_at) / 60_000),
+        minuteOf(w.due_at),
         w.duration_minutes && w.duration_minutes <= MAX_MINUTES ? w.duration_minutes : null,
       ]),
   };
@@ -107,7 +111,7 @@ async function pipe(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream |
 }
 
 export async function packClass(input: ShareInput): Promise<string> {
-  const json = new TextEncoder().encode(JSON.stringify(wireOf(input)));
+  const json = new TextEncoder().encode(JSON.stringify(wireSchema.parse(wireOf(input))));
   const packed = await pipe(json, new CompressionStream('deflate-raw'), Infinity);
   return btoa(Array.from(packed!, (byte) => String.fromCharCode(byte)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

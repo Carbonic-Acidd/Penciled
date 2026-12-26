@@ -47,7 +47,7 @@ async function shareLink(page: Page, classId: string): Promise<string> {
   await page.goto(`/classes/${classId}`);
   await page.getByRole('button', { name: 'Share class' }).click();
   const sheet = page.getByRole('dialog', { name: 'Share class' });
-  await expect(sheet).toContainText('Your classmate gets the meeting times, room, professor, office hours and 3 due dates. Not your notes, scores, progress or what’s done.');
+  await expect(sheet).toContainText('Your classmate gets the meeting times, room, professor, office hours and 3 due dates. Not your notes, progress or what’s done.');
   const send = sheet.getByRole('button', { name: native ? 'Share link' : 'Copy link' });
   await expect(send).toBeEnabled();
   await proofShot(page, 'share-sheet');
@@ -91,6 +91,12 @@ test('a shared class takes a new account from the link to its own copy, once', a
     await expect(friend.getByRole('checkbox', { name: /long ago/ })).not.toBeChecked();
     await expect(friend.getByRole('checkbox', { name: /Homework 1/ })).toBeChecked();
     await expect(friend.getByRole('checkbox', { name: /Midterm/ })).toBeChecked();
+    await expect(friend.getByText('Assignment, Mon, Feb 3, 2020, 11:59pm')).toBeVisible();
+    await friend.getByRole('checkbox', { name: /long ago/ }).check();
+    await friend.getByRole('link', { name: 'Skip to content' }).press('Enter');
+    await expect(friend.locator('#main')).toBeFocused();
+    await expect(friend.getByRole('checkbox', { name: /long ago/ })).toBeChecked();
+    await friend.getByRole('checkbox', { name: /long ago/ }).uncheck();
     await expect(friend.locator('.shared-fields')).toContainText(`${TERM}, Jan 7 – Apr 26, 2041`);
     expect(await friend.getByText('my private notes').count()).toBe(0);
     await proofShot(friend, 'preview-new-account');
@@ -143,6 +149,12 @@ test('a shared class takes a new account from the link to its own copy, once', a
     await friend.setViewportSize({ width: 320, height: 700 });
     expect(await friend.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await friend.setViewportSize(size);
+    failing = true;
+    await friend.getByRole('button', { name: 'Add a second one' }).click();
+    await expect(friend.getByRole('alert')).toContainText('Couldn’t add the class');
+    expect((await classesOf(friendId)).map((c) => c.id)).toEqual([cls.id]);
+    expect((await semestersOf(friendId)).map((s) => s.id)).toEqual([semester.id]);
+    failing = false;
     await friend.getByRole('button', { name: 'Add a second one' }).click();
     await expect(friend).toHaveURL(/\/classes\/[0-9a-f-]{36}$/);
     const both = await classesOf(friendId);

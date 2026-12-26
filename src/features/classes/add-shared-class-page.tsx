@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { pickSemester, sameClassName, unpackClass, type SharedClass } from '../../../shared/class-share';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
+import { todayIn, utcToZoned } from '../../../shared/time';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { notifyDataChanged } from '../../lib/data-events';
-import { formatDateTime, formatTime } from '../../lib/format';
+import { formatDate, formatTime } from '../../lib/format';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { Link, navigate } from '../../lib/router';
 import { useProfile } from '../../lib/use-profile';
@@ -96,6 +97,13 @@ function Preview({ shared, semesters, openedAt }: Omit<Extract<Loaded, { kind: '
   const count = shared.coursework.length;
   const pastCount = shared.coursework.filter((w) => Date.parse(w.dueAt) < openedAt).length;
 
+  const thisYear = todayIn(tz, new Date(openedAt)).slice(0, 4);
+  const dueLabel = (start: Date) => {
+    const { date } = utcToZoned(start, tz);
+    const year = date.slice(0, 4) !== thisYear && { year: 'numeric' as const };
+    return `${formatDate(date, { weekday: 'short', month: 'short', day: 'numeric', ...year })}, ${formatTime(start, tz)}`;
+  };
+
   function toggle(index: number) {
     const next = new Set(picked);
     if (!next.delete(index)) next.add(index);
@@ -183,7 +191,7 @@ function Preview({ shared, semesters, openedAt }: Omit<Extract<Loaded, { kind: '
                     <input type="checkbox" checked={picked.has(i)} disabled={busy} onChange={() => toggle(i)} />
                     <span className="work-main">
                       <span className="work-title">{w.title}</span>
-                      <span className="work-meta">{COURSEWORK_LABELS[w.kind]}, {formatDateTime(start, tz)}{end}</span>
+                      <span className="work-meta">{COURSEWORK_LABELS[w.kind]}, {dueLabel(start)}{end}</span>
                     </span>
                   </label>
                 </li>
