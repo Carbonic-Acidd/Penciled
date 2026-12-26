@@ -497,3 +497,76 @@ test('scratch pad tabs: a drag is dropped when the tabs change under it', async 
   await atRest(page);
   expect(await names(page)).toEqual(['Groceries', 'Lab', 'Gifts']);
 });
+
+test('scratch pad: undo brings text back in a moved or restored tab, and leaves the tabs where they are', async ({ page }) => {
+  await seedTabs({ name: 'Groceries', body: 'Milk\nEggs', color: '#f09a92' }, { name: 'Lab', body: 'Goggles', color: '#84b4dc' }, { name: 'Books', color: '#93c08a' });
+  await signIn(page);
+  await openPad(page);
+  const undo = pad(page).getByRole('button', { name: 'Undo typing' });
+  const redo = pad(page).getByRole('button', { name: 'Redo typing' });
+  const moved = ['Lab', 'Groceries', 'Books'];
+  const stored = async () => Object.fromEntries((await service.from('scratch_tabs').select('name, body').eq('user_id', DEV_USER_ID)).data!.map((t) => [t.name, t.body]));
+  const deleteAll = async () => {
+    await note(page).press('ControlOrMeta+a');
+    if (phone(page)) await page.locator('.phone-keys [data-k="del"]').tap();
+    else await note(page).press('Backspace');
+    await expect(note(page)).toHaveValue('');
+  };
+
+  await test.step('delete the text, then drag the tab before it has saved', async () => {
+    await tab(page, 'Groceries').click();
+    await note(page).focus();
+    await proofShot(page, 'pad-tabs-1-before');
+    await deleteAll();
+    await dragTab(page, 'Groceries', 'Lab');
+    await expect.poll(() => names(page)).toEqual(moved);
+    await atRest(page);
+    await proofShot(page, 'pad-tabs-2-deleted-and-dragged');
+  });
+
+  await test.step('undo brings the text back where the tab is now', async () => {
+    await undo.click();
+    await expect(note(page)).toHaveValue('Milk\nEggs');
+    expect(await names(page)).toEqual(moved);
+    await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
+    await expect(pad(page).getByRole('status')).toHaveText('Saved');
+    await proofShot(page, 'pad-tabs-3-undone');
+    expect(await stored()).toEqual({ Groceries: 'Milk\nEggs', Lab: 'Goggles', Books: '' });
+  });
+
+  await test.step('another tab has its own undo, and a drag is never undone', async () => {
+    await tab(page, 'Lab').click();
+    await expect(undo).toHaveAttribute('aria-disabled', 'true');
+    await note(page).focus();
+    await deleteAll();
+    await dragTab(page, 'Books', 'Lab');
+    await expect.poll(() => names(page)).toEqual(['Books', 'Lab', 'Groceries']);
+    await undo.click();
+    await expect(note(page)).toHaveValue('Goggles');
+    await expect(undo).toHaveAttribute('aria-disabled', 'true');
+    expect(await names(page)).toEqual(['Books', 'Lab', 'Groceries']);
+  });
+
+  await test.step('a deleted tab comes back with its place, its text and its undo', async () => {
+    await tab(page, 'Lab').click();
+    await pad(page).getByRole('button', { name: 'Edit tab' }).click();
+    await pad(page).getByRole('button', { name: 'Delete tab' }).click();
+    await expect.poll(() => names(page)).toEqual(['Books', 'Groceries']);
+    await pad(page).getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => names(page)).toEqual(['Books', 'Lab', 'Groceries']);
+    await expect(note(page)).toHaveValue('Goggles');
+    await redo.click();
+    await expect(note(page)).toHaveValue('');
+    await undo.click();
+    await expect(note(page)).toHaveValue('Goggles');
+    await proofShot(page, 'pad-tabs-4-tab-restored');
+  });
+
+  await test.step('order and text are the same after a reload', async () => {
+    await expect(pad(page).getByRole('status')).toHaveText('Saved');
+    await page.reload();
+    await openPad(page);
+    await expect.poll(() => names(page)).toEqual(['Books', 'Lab', 'Groceries']);
+    expect(await stored()).toEqual({ Groceries: 'Milk\nEggs', Lab: 'Goggles', Books: '' });
+  });
+});
