@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { COURSEWORK_KINDS } from './coursework.js';
 
-const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
+const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'Choose a start and end time.');
 const title = z.string().trim().min(1, 'Give it a title.');
 const dueAt = z.iso.datetime({ offset: true, error: 'Choose a date and time.' });
 
@@ -15,8 +15,8 @@ export const reviewEditSchemas = {
     title, kind: z.enum(COURSEWORK_KINDS), due_at: dueAt,
   }).partial(),
   office_hours: z.object({
-    weekdays: z.array(z.number().int().min(0).max(6)).min(1), start_time: time, end_time: time, location: z.string().nullable(),
-  }).partial(),
+    weekdays: z.array(z.number().int().min(0).max(6)).min(1, 'Pick at least one day.'), start_time: time, end_time: time, location: z.string().nullable(),
+  }).partial().refine((p) => !p.start_time || !p.end_time || p.end_time.slice(0, 5) > p.start_time.slice(0, 5), 'The end time has to be after the start time.'),
   teacher_contact: z.object({
     teacher: z.string().nullable(), teacher_email: z.string().nullable(), teacher_phone: z.string().nullable(),
   }).partial(),

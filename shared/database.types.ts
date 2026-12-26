@@ -293,7 +293,18 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            "approve_review_item":
+{ Args: { "change": Json,"item_id": string,"new_payload": Json }; Returns: boolean
+                           },
+"change_coursework":
+{ Args: { "change": Json,"work_id": string }; Returns: undefined
+                           },
+"change_teacher":
+{ Args: { "change": Json,"of_class": string }; Returns: undefined
+                           },
+"undo_review_item":
+{ Args: { "item_id": string,"was": string }; Returns: boolean
+                           }
           }
           Enums: {
             [_ in never]: never

@@ -42,7 +42,7 @@ export function SyllabusUpload({ classId, current, onUploaded }: { classId: stri
       });
       if (current) await attach();
       const parts = [`${r.exams} exam${r.exams === 1 ? '' : 's'}`, `${r.coursework} other due date${r.coursework === 1 ? '' : 's'}`, `${r.officeHours} office-hours time${r.officeHours === 1 ? '' : 's'}`, r.contact ? 'teacher contact' : null].filter(Boolean);
-      setMessage(`Found ${parts.join(', ')}.${r.duplicates ? ` ${r.duplicates} look like Canvas duplicates.` : ''}${r.skipped ? ` ${r.skipped} were already in review.` : ''}`);
+      setMessage(`Found ${parts.join(', ')}.${r.duplicates ? ` ${r.duplicates} look${r.duplicates === 1 ? 's like a duplicate' : ' like duplicates'}.` : ''}${r.skipped ? ` ${r.skipped} were already in review.` : ''}`);
       notifyDataChanged();
     } catch (err) {
       setMessage((err as Error).message);

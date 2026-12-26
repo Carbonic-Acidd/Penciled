@@ -65,6 +65,8 @@ function Summary({ item, original, tz, classes, done, onDone }: { item: Item; or
         {prev && Date.parse(String(prev.due_at)) !== Date.parse(String(at)) && <s><span className="sr-only">was </span>{due(prev.due_at)}</s>}
       </>
     );
+  } else if (item.kind === 'office_hours' && !((p.weekdays as number[]).length && p.start_time && p.end_time)) {
+    when = <strong>{(p.weekdays as number[]).length ? 'No start or end time yet' : 'No day yet'}</strong>;
   } else if (item.kind === 'office_hours') {
     when = <strong>{(p.weekdays as number[]).map((d) => WEEKDAY_NAMES[d]).join(', ')} {formatWallTime(String(p.start_time))}–{formatWallTime(String(p.end_time))}{p.location ? `, ${String(p.location)}` : ''}</strong>;
   } else {

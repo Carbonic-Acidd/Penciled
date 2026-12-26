@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isTest } from '../../shared/coursework.js';
 import type { Json, Tables } from '../../shared/database.types.js';
@@ -33,73 +34,58 @@ async function placeInClass(
   if (slot) return slot;
   const wasSlot = old && snapToMeeting(old, cls, tz, true);
   if (old && wasSlot && Date.parse(wasSlot.due_at) === Date.parse(old.due_at) && wasSlot.duration_minutes === old.duration_minutes) {
-    return { due_at: p.due_at, duration_minutes: null };
+    return { due_at: p.due_at, duration_minutes: p.duration_minutes ?? null };
   }
   return null;
 }
 
-/** Write one approved review item to the calendar/class. Returns what undo needs to reverse it; throws on failure. */
-async function applyItem(db: Db, userId: string, item: Tables<'review_items'>, payload: Payload, editedDue?: unknown): Promise<Payload> {
+async function changeFor(db: Db, userId: string, item: Tables<'review_items'>, payload: Payload, editedDue?: unknown): Promise<{ change: Payload; undo: Payload }> {
   const p = payload as Record<string, never>;
   switch (item.kind) {
     case 'coursework_new': {
+      const id = randomUUID();
       const slot = await placeInClass(db, userId, item, p, editedDue);
-      const { data, error } = await db.from('coursework').insert({
-        user_id: userId, class_id: p.class_id ?? item.class_id, kind: p.kind, title: p.title, due_at: slot?.due_at ?? p.due_at,
-        duration_minutes: slot ? slot.duration_minutes : (p.duration_minutes ?? null), details: p.details ?? null, source: item.source,
-        is_completed: doneOnApprove(p), completed_at: doneOnApprove(p) ? new Date().toISOString() : null,
-        canvas_assignment_id: p.canvas_assignment_id ?? null, canvas_url: p.canvas_url ?? null,
-        canvas_fingerprint: item.source === 'canvas' ? item.fingerprint : null,
-      }).select('id').single();
-      if (error) throw error;
-      return { coursework_id: data.id };
+      return {
+        change: {
+          id, class_id: p.class_id ?? item.class_id, kind: p.kind, title: p.title, due_at: slot?.due_at ?? p.due_at,
+          duration_minutes: slot ? slot.duration_minutes : (p.duration_minutes ?? null), details: p.details ?? null,
+          is_completed: doneOnApprove(p), completed_at: doneOnApprove(p) ? new Date().toISOString() : null,
+          canvas_assignment_id: p.canvas_assignment_id ?? null, canvas_url: p.canvas_url ?? null,
+          canvas_fingerprint: item.source === 'canvas' ? item.fingerprint : null,
+        },
+        undo: { coursework_id: id },
+      };
     }
     case 'coursework_change': {
-      const { data: old, error: readError } = await db.from('coursework')
+      const { data: old, error } = await db.from('coursework')
         .select('title, due_at, duration_minutes, kind, canvas_url, canvas_fingerprint').eq('id', item.coursework_id!).eq('user_id', userId).single();
-      if (readError) throw readError;
-      const slot = await placeInClass(db, userId, item, p, editedDue, old);
-      const { error } = await db.from('coursework')
-        .update({
-          title: p.title, due_at: slot?.due_at ?? p.due_at, kind: p.kind, canvas_url: p.canvas_url ?? undefined, canvas_fingerprint: item.fingerprint,
-          ...(slot && { duration_minutes: slot.duration_minutes }),
-        })
-        .eq('id', item.coursework_id!).eq('user_id', userId);
       if (error) throw error;
-      return old;
+      const slot = await placeInClass(db, userId, item, p, editedDue, old);
+      const duration = slot ? slot.duration_minutes : (p.duration_minutes ?? undefined);
+      return {
+        change: {
+          title: p.title, due_at: slot?.due_at ?? p.due_at, kind: p.kind,
+          ...(duration !== undefined && { duration_minutes: duration }),
+          ...(payload.canvas_url ? { canvas_url: payload.canvas_url } : {}),
+          ...(item.source === 'canvas' && { canvas_fingerprint: item.fingerprint }),
+        },
+        undo: old,
+      };
     }
     case 'office_hours': {
-      const { data, error } = await db.from('class_patterns').insert({
-        user_id: userId, class_id: item.class_id!, kind: 'office_hours', weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location ?? null,
-      }).select('id').single();
-      if (error) throw error;
-      return { pattern_id: data.id };
+      const id = randomUUID();
+      return { change: { id, weekdays: p.weekdays, start_time: p.start_time, end_time: p.end_time, location: p.location ?? null }, undo: { pattern_id: id } };
     }
     case 'teacher_contact': {
       // Only fill what was found; never blank out something the user already entered.
-      const changes = Object.fromEntries(['teacher', 'teacher_email', 'teacher_phone'].filter((k) => p[k]).map((k) => [k, p[k]]));
-      if (!Object.keys(changes).length) return {};
-      const { data: old, error: readError } = await db.from('classes').select('teacher, teacher_email, teacher_phone').eq('id', item.class_id!).eq('user_id', userId).single();
-      if (readError) throw readError;
-      const { error } = await db.from('classes').update(changes).eq('id', item.class_id!).eq('user_id', userId);
+      const change = Object.fromEntries(['teacher', 'teacher_email', 'teacher_phone'].filter((k) => p[k]).map((k) => [k, p[k]]));
+      const { data: old, error } = await db.from('classes').select('teacher, teacher_email, teacher_phone').eq('id', item.class_id!).eq('user_id', userId).single();
       if (error) throw error;
-      return Object.fromEntries(Object.keys(changes).map((k) => [k, old[k as keyof typeof old]]));
+      return { change, undo: Object.fromEntries(Object.keys(change).map((k) => [k, old[k as keyof typeof old]])) };
     }
     default:
       throw new Error(`Unknown review kind ${item.kind}`);
   }
-}
-
-/** Reverse an approved item using the `undo` info saved when it was applied. */
-async function unapplyItem(db: Db, userId: string, item: Tables<'review_items'>, undo: Record<string, never>): Promise<void> {
-  const { error } =
-    item.kind === 'coursework_new' ? await db.from('coursework').delete().eq('id', undo.coursework_id).eq('user_id', userId)
-    : item.kind === 'coursework_change' ? await db.from('coursework').update(undo).eq('id', item.coursework_id!).eq('user_id', userId)
-    : item.kind === 'office_hours' ? await db.from('class_patterns').delete().eq('id', undo.pattern_id).eq('user_id', userId)
-    : item.kind === 'teacher_contact' && !Object.keys(undo).length ? { error: null }
-    : item.kind === 'teacher_contact' ? await db.from('classes').update(undo).eq('id', item.class_id!).eq('user_id', userId)
-    : { error: new Error(`Unknown review kind ${item.kind}`) };
-  if (error) throw error;
 }
 
 /** Approve (optionally with edits) or reject pending review items owned by `userId`, or undo a decision (back to pending). */
@@ -122,24 +108,10 @@ export async function decideReviews(
   if (action === 'undo') {
     for (const item of items) {
       try {
-        const { undo, ...payload } = item.payload as Payload;
-        if (item.status === 'approved' && !undo) throw new Error('This item was approved before undo existed');
-        const { data: claimed, error: e } = await db.from('review_items').update({ status: 'pending', decided_at: null, payload })
-          .eq('id', item.id).eq('user_id', userId).eq('status', item.status).select('id');
+        const { data: undone, error: e } = await db.rpc('undo_review_item', { item_id: item.id, was: item.status });
         if (e) throw e;
-        if (!claimed.length) {
-          skip(item.id);
-          continue;
-        }
-        if (item.status === 'approved') {
-          await unapplyItem(db, userId, item, undo as Record<string, never>).catch(async (err: unknown) => {
-            const { error: revertError } = await db.from('review_items').update({ status: item.status, decided_at: item.decided_at, payload: item.payload })
-              .eq('id', item.id).eq('user_id', userId);
-            if (revertError) throw new Error(`${(err as Error).message} (and it could not be put back as approved: ${revertError.message})`, { cause: err });
-            throw err;
-          });
-        }
-        result.undone++;
+        if (undone) result.undone++;
+        else skip(item.id);
       } catch (err) {
         result.failed.push({ id: item.id, error: (err as Error).message });
       }
@@ -163,25 +135,11 @@ export async function decideReviews(
     try {
       const edit = edits[item.id] ? reviewEditSchemas[item.kind as ReviewKind].parse(edits[item.id]) : {};
       const payload = { ...(item.payload as Payload), ...(edit as Payload) };
-      const { data: claimed, error: claimError } = await db.from('review_items').update({ status: 'approved', decided_at })
-        .eq('id', item.id).eq('user_id', userId).eq('status', 'pending').select('id');
-      if (claimError) throw claimError;
-      if (!claimed.length) {
-        skip(item.id);
-        continue;
-      }
-      let undo: Payload | undefined;
-      try {
-        undo = await applyItem(db, userId, item, payload, (edit as Payload).due_at);
-        const { error: e } = await db.from('review_items').update({ payload: { ...payload, undo } }).eq('id', item.id).eq('user_id', userId);
-        if (e) throw e;
-      } catch (err) {
-        if (undo) await unapplyItem(db, userId, item, undo as Record<string, never>);
-        const { error: revertError } = await db.from('review_items').update({ status: 'pending', decided_at: null }).eq('id', item.id).eq('user_id', userId);
-        if (revertError) throw new Error(`${(err as Error).message} (and it could not be put back in the Inbox: ${revertError.message})`, { cause: err });
-        throw err;
-      }
-      result.approved++;
+      const { change, undo } = await changeFor(db, userId, item, payload, (edit as Payload).due_at);
+      const { data: approved, error: e } = await db.rpc('approve_review_item', { item_id: item.id, new_payload: { ...payload, undo }, change });
+      if (e) throw e;
+      if (approved) result.approved++;
+      else skip(item.id);
     } catch (err) {
       result.failed.push({ id: item.id, error: err instanceof z.ZodError ? err.issues[0].message : (err as Error).message });
     }
