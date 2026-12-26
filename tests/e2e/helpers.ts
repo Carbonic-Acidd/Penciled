@@ -56,6 +56,20 @@ export async function openAddSheet(page: Page) {
   await expect(page.getByLabel('Quick add')).toBeFocused();
 }
 
+export const NY = 'America/New_York';
+// Core flows at phone (390px) and laptop (1280px) widths. Runs as the seeded dev user; every test cleans up after itself.
+export const TITLE = 'E2E study session';
+export const WORK = 'E2E due item';
+
+export const firstClassId = async () => (await service.from('classes').select('id').eq('user_id', DEV_USER_ID).order('name').limit(1).single()).data!.id;
+export const cleanWork = () => service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${WORK}%`);
+
+export async function startClean() {
+  // No auto Canvas sync on open, and nothing left over from an earlier failed run.
+  await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
+  await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+}
+
 export async function openColorWheel(page: Page) {
   await expect(page.getByRole('button', { name: 'Parties' })).toBeVisible();
   await page.getByRole('button', { name: 'Choose a color' }).click();

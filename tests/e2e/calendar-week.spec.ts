@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
+import { cleanWork, DEV_USER_ID, firstClassId, NY, phone, service, signIn, startClean, TITLE, WORK } from './helpers';
+
+test.beforeEach(startClean);
+
+test('week view: 11:59pm work stays on its day, overnight and multi-day events', async ({ page }) => {
+  test.skip(phone(page), 'the hour grid is the laptop week view');
+  await cleanWork();
+  await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  const today = todayIn(NY);
+  const ev = (title: string, date: string, time: string, duration_minutes: number) =>
+    ({ user_id: DEV_USER_ID, title, starts_at: zonedToUtc(date, time, NY).toISOString(), duration_minutes, repeat: 'once' as const, weekdays: [], source: 'manual' as const });
+  await service.from('events').insert([ev(`${TITLE} overnight`, today, '23:59', 60), ev(`${TITLE} trip`, today, '09:00', 3 * 1440)]);
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'exam', title: WORK, due_at: zonedToUtc(today, '23:59', NY).toISOString(), duration_minutes: 120, source: 'manual' });
+  try {
+    await signIn(page);
+    // The day after today may fall in next week; day view on each side keeps this independent of the weekday.
+    await page.goto(`/?view=day&date=${today}`);
+    await expect(page.locator('.hg-block', { hasText: WORK })).toHaveCount(1);
+    await expect(page.locator('.hg-block', { hasText: `${TITLE} overnight` })).toHaveCount(1);
+    await expect(page.locator('.hg-span', { hasText: `${TITLE} trip` })).toHaveCount(1);
+    // The exam ends with its day: its block's bottom is the grid's bottom, not past it.
+    const [block, body] = await Promise.all([page.locator('.hg-block', { hasText: WORK }).boundingBox(), page.locator('.hg-body').boundingBox()]);
+    expect(block!.y + block!.height).toBeLessThanOrEqual(body!.y + body!.height + 1);
+    await page.goto(`/?view=day&date=${addDays(today, 1)}`);
+    await expect(page.locator('.hg-block', { hasText: WORK })).toHaveCount(0);
+    await expect(page.locator('.hg-block.cont-before', { hasText: `${TITLE} overnight` })).toHaveCount(1);
+  } finally {
+    await cleanWork();
+    await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  }
+});
+
+test('week view: dragging 11:59pm work to another day keeps its time', async ({ page }) => {
+  test.skip(phone(page), 'dragging is on the laptop hour grid');
+  await cleanWork();
+  const today = todayIn(NY);
+  const other = weekdayOf(today) === 0 ? addDays(today, 1) : addDays(today, -1);
+  const { data: work } = await service.from('coursework')
+    .insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: zonedToUtc(today, '23:59', NY).toISOString(), source: 'manual' })
+    .select('id').single();
+  try {
+    await signIn(page);
+    await page.goto(`/?view=week&date=${today}`);
+    const block = page.locator('.hg-block', { hasText: WORK });
+    await expect(block).toBeVisible();
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+    await block.scrollIntoViewIfNeeded();
+    const [from, to] = await Promise.all([block.boundingBox(), page.locator('.hg-col').nth(weekdayOf(other)).boundingBox()]);
+    const y = from!.y + from!.height / 2;
+    await page.mouse.move(from!.x + from!.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(to!.x + to!.width / 2, y, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const { data } = await service.from('coursework').select('due_at').eq('id', work!.id).single();
+      return data && new Date(data.due_at).toISOString();
+    }).toBe(zonedToUtc(other, '23:59', NY).toISOString());
+  } finally {
+    await cleanWork();
+  }
+});

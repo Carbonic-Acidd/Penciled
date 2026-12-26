@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { CS_ID, DEV_USER_ID, item, openAddSheet, OTHER_EMAIL, OTHER_USER_ID, phone, proofShot, service, signIn, clearPadTabs, firstNote } from './helpers';
+import { clearPadTabs, CS_ID, DEV_USER_ID, firstNote, item, openAddSheet, OTHER_EMAIL, OTHER_USER_ID, phone, proofShot, service, signIn } from './helpers';
 
 const TITLE = 'E2E quick';
 const NOTE = 'E2E pad';
