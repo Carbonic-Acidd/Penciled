@@ -38,5 +38,6 @@
 @import '../features/classes/syllabus-upload.css';
 @import '../features/classes/syllabus-reading.css';
 @import '../features/classes/classes-page.css';
+@import '../features/classes/semester-week.css';
 @import '../features/classes/class-page.css';
 @import './overrides.css';

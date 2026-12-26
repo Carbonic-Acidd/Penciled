@@ -1,0 +1,10 @@
+.semester-row:has(+ .semester-tally) { margin-bottom: 10px; }
+.semester-tally { display: flex; align-items: center; gap: 14px; margin: 0 0 22px; }
+.tally-fives { display: flex; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.tally-fives svg { flex: none; height: 26px; overflow: visible; }
+.tally-fives path { fill: none; stroke: color-mix(in srgb, var(--graphite) 60%, var(--paper)); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 1 1; }
+.tally-fives .made { stroke: var(--ink); animation: tally-mark 160ms var(--ease-draw) calc(var(--when) * 400ms) both; }
+.tally-fives .now { stroke: var(--accent); stroke-width: 3.6; }
+@keyframes tally-mark { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .tally-fives .made { animation: none; } }
+.tally-week { flex: none; font-size: var(--text-sm); font-weight: 700; }

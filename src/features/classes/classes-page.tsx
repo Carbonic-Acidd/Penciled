@@ -11,6 +11,7 @@ import { Link, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { dayLabel, localDue, meetingLabel, nextMeeting, semesterWeek, splitName } from './class-info';
+import { SemesterWeek } from './semester-week';
 import { newClassFromSyllabus } from './class-form-page';
 
 /** Class columns for a notebook card; shared by the Classes, semester and archive pages. */
@@ -223,12 +224,7 @@ export function ClassesPage() {
           <Link to={`/classes/new?semester=${selected.id}`} className="btn primary small"><Icon name="plus" size={18} />New class</Link>
         </div>
       )}
-      {progress && (
-        <div className="semester-progress" style={{ '--weeks': progress.weeks, '--share': progress.share } as CSSProperties}>
-          <span className="semester-ruler" aria-hidden />
-          <span className="semester-week">Week {progress.week} of {progress.weeks}</span>
-        </div>
-      )}
+      {progress && <SemesterWeek {...progress} />}
       {error && !adding && <p className="error" role="alert">{error}</p>}
 
       {adding && (

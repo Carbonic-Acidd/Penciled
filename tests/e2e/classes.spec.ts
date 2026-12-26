@@ -178,7 +178,7 @@ test('class form: a failed save of the meeting times saves once on retry, and a 
   }
 });
 
-test('classes page: a ruler shows the week the semester is in, and only while it runs', async ({ page }) => {
+test('classes page: tally marks count the weeks of the semester, and only while it runs', async ({ page }) => {
   const today = todayIn(NY);
   const sunday = addDays(today, -weekdayOf(today));
   const term = (name: string, from: number, to: number) => ({ user_id: DEV_USER_ID, name: `E2E ${name}`, start_date: addDays(sunday, from), end_date: addDays(sunday, to) });
@@ -190,16 +190,23 @@ test('classes page: a ruler shows the week the semester is in, and only while it
     await signIn(page);
     await open('running');
     await expect(page.getByText('Week 3 of 9', { exact: true })).toBeVisible();
-    const ruler = await page.locator('.semester-ruler').evaluate((el) => ({ all: el.getBoundingClientRect().width, behind: parseFloat(getComputedStyle(el, '::before').width) }));
-    expect(ruler.behind / ruler.all).toBeCloseTo((14 + weekdayOf(today) + 1) / 63, 1);
+    const marks = page.locator('.semester-tally path');
+    await expect(marks).toHaveCount(9);
+    await expect(page.locator('.semester-tally path.made')).toHaveCount(3);
+    await expect(page.locator('.semester-tally path.now')).toHaveCount(1);
+    const drawing = () => marks.evaluateAll((all) => all.filter((el) => getComputedStyle(el).animationName !== 'none').length);
+    expect(await drawing()).toBe(3);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await drawing()).toBe(0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     for (const other of ['next', 'past']) {
       await open(other);
       await expect(page.getByRole('heading', { level: 2, name: `E2E ${other}` })).toBeAttached();
-      await expect(page.locator('.semester-ruler')).toHaveCount(0);
+      await expect(page.locator('.semester-tally')).toHaveCount(0);
     }
     await page.goto(`/classes?semester=${SEMESTER_ID}`);
     await expect(page.getByText(/^Week \d+ of \d+$/)).toBeVisible();
-    await proofShot(page, 'semester-ruler');
+    await proofShot(page, 'semester-tally');
   } finally {
     await clean();
   }

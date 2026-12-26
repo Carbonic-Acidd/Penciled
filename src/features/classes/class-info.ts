@@ -31,12 +31,11 @@ export function nextMeeting(
   return null;
 }
 
-export function semesterWeek({ start_date, end_date }: { start_date: string; end_date: string }, today: string): { week: number; weeks: number; share: number } | null {
+export function semesterWeek({ start_date, end_date }: { start_date: string; end_date: string }, today: string): { week: number; weeks: number } | null {
   if (today < start_date || today > end_date) return null;
   const firstSunday = addDays(start_date, -weekdayOf(start_date));
   const weekOf = (date: string) => Math.floor(daysBetween(firstSunday, date) / 7) + 1;
-  const weeks = weekOf(end_date);
-  return { week: weekOf(today), weeks, share: (daysBetween(firstSunday, today) + 1) / (weeks * 7) };
+  return { week: weekOf(today), weeks: weekOf(end_date) };
 }
 
 /** "Today", "Tomorrow", "Thu" within the week ahead, else "Feb 23". */
