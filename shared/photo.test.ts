@@ -95,6 +95,16 @@ describe('photoRows', () => {
     expect(only(item({ kind: 'assignment', date: null, classId: 'cs' }))).toMatchObject({ state: 'blocked', reason: 'No date found' });
   });
 
+  it('leaves an item whose title was cleared uncheckable, and trims one that was typed', () => {
+    expect(only(item({ title: '  ' }))).toMatchObject({ state: 'blocked', reason: 'No title' });
+    expect(written(item({ title: ' Club night ', location: ' ' })).row).toMatchObject({ title: 'Club night', location: null });
+  });
+
+  it('ignores an end left behind when the start is cleared', () => {
+    const row = only(item({ kind: 'exam', startTime: null, endTime: '17:00', classId: 'cs' }));
+    expect(row).toMatchObject({ endTime: null, write: { row: { due_at: '2027-03-13T04:59:00.000Z', duration_minutes: null } } });
+  });
+
   it('makes coursework with no time due at 11:59pm that day', () => {
     const i = item({ kind: 'assignment', title: 'HW 4', startTime: null, classId: 'cs', location: 'Gradescope' });
     expect(written(i)).toEqual({ table: 'coursework', row: { title: 'HW 4', class_id: 'cs', kind: 'assignment', due_at: '2027-03-13T04:59:00.000Z', duration_minutes: null, details: 'Gradescope' } });

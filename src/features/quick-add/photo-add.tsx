@@ -1,56 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type CSSProperties } from 'react';
-import { PHOTO_EMPTY, PHOTO_UNREADABLE, photoDraftSchema, photoRows, type PhotoRow } from '../../../shared/photo';
-import { daysBetween } from '../../../shared/time';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
+import { PHOTO_EMPTY, PHOTO_UNREADABLE, photoDraftSchema, photoRows, type PhotoContext, type PhotoItem } from '../../../shared/photo';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
-import { formatDate, formatWallTime } from '../../lib/format';
 import { useOnline } from '../../lib/online';
 import { loadPhotoContext, removePhotoDrafts, savePhotoDrafts, shrinkPhoto, type PhotoDraft } from './photo';
+import { PhotoListItem } from './photo-list-item';
 
-type Listed = { id: string; row: PhotoRow; checked: boolean };
+type Listed = { id: string; item: PhotoItem; checked: boolean };
 type State =
   | { kind: 'idle' }
   | { kind: 'failed'; message: string }
   | { kind: 'reading' }
-  | { kind: 'found'; today: string; list: Listed[]; saving: boolean; error: string };
+  | { kind: 'found'; context: PhotoContext; list: Listed[]; editing: string | null; saving: boolean; error: string };
 type Added = { kind: 'added'; drafts: PhotoDraft[] } | { kind: 'stuck'; message: string };
 
 const IDLE: State = { kind: 'idle' };
-const FAR_OFF_DAYS = 300;
-
-function dayLabel(date: string, today: string): string {
-  const away = daysBetween(today, date);
-  const needsYear = away > FAR_OFF_DAYS || (away < 0 && date.slice(0, 4) !== today.slice(0, 4));
-  return formatDate(date, { weekday: 'short', month: 'short', day: 'numeric', ...(needsYear && { year: 'numeric' }) });
-}
-
-function whenLabel({ date, startTime, endTime, due }: PhotoRow, today: string): string {
-  const time = startTime && `${formatWallTime(startTime)}${endTime ? `–${formatWallTime(endTime)}` : ''}`;
-  const when = [date && dayLabel(date, today), time].filter(Boolean).join(', ');
-  return due && date ? `Due ${when}` : when;
-}
-
-function Row({ listed: { row, checked }, today, onCheck }: { listed: Listed; today: string; onCheck: (checked: boolean) => void }) {
-  const when = whenLabel(row, today);
-  const note = row.state === 'blocked' ? row.reason : row.note;
-  return (
-    <li>
-      <label className={`photo-row${row.state === 'blocked' ? ' blocked' : ''}`}>
-        <input type="checkbox" checked={checked} disabled={row.state === 'blocked'} onChange={(e) => onCheck(e.target.checked)} />
-        <span className="photo-what">
-          <strong>{row.title}</strong>
-          {when && <span>{when}</span>}
-          {row.location && <span className="muted">{row.location}</span>}
-          {row.cls && <span className="class-tag" style={{ '--c': row.cls.color } as CSSProperties}><span className="color-dot" />{row.cls.name}</span>}
-          {note && <span className="photo-note">{note}</span>}
-        </span>
-      </label>
-    </li>
-  );
-}
 
 export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () => void; onAdded: () => void }) {
   const [state, setState] = useState<State>(IDLE);
@@ -75,9 +42,9 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     try {
       const { items } = photoDraftSchema.parse(await api('/api/quick-add?photo', { image: await shrinkPhoto(file) }));
       if (!items.length) return show({ kind: 'failed', message: PHOTO_EMPTY });
-      const context = await loadPhotoContext(items);
-      const list = photoRows(items, context).map((row) => ({ id: crypto.randomUUID(), row, checked: row.state === 'ready' && !row.note }));
-      show({ kind: 'found', today: context.today, list, saving: false, error: '' });
+      const context = await loadPhotoContext();
+      const list = photoRows(items, context).map((row, i) => ({ id: crypto.randomUUID(), item: items[i], checked: row.state === 'ready' && !row.note }));
+      show({ kind: 'found', context, list, editing: null, saving: false, error: '' });
     } catch {
       show({ kind: 'failed', message: PHOTO_UNREADABLE });
     }
@@ -90,8 +57,9 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     void read(file);
   }
 
-  async function save(found: Extract<State, { kind: 'found' }>, drafts: PhotoDraft[]) {
+  async function save(now: Extract<State, { kind: 'found' }>, drafts: PhotoDraft[]) {
     const mine = run.current;
+    const found = { ...now, editing: null };
     setState({ ...found, saving: true, error: '' });
     try {
       await savePhotoDrafts(drafts);
@@ -137,7 +105,11 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
   let panel = null;
   if (state.kind === 'failed') panel = <p className="add-hint error photo-failed" role="alert">{state.message}</p>;
   else if (state.kind !== 'idle') {
-    const drafts = state.kind === 'found' ? state.list.flatMap(({ id, row, checked }) => (checked && row.state === 'ready' ? [{ id, write: row.write }] : [])) : [];
+    const rows = state.kind === 'found' ? photoRows(state.list.map((l) => l.item), state.context) : [];
+    const drafts = state.kind === 'found' ? state.list.flatMap(({ id, checked }, i) => {
+      const row = rows[i];
+      return checked && row.state === 'ready' ? [{ id, write: row.write }] : [];
+    }) : [];
     panel = (
       <section className="photo-panel" aria-label="From your photo" tabIndex={-1} ref={takeFocus}>
         <div className="photo-head">
@@ -147,14 +119,23 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
         {state.kind === 'reading' ? <Squiggle label="Reading your photo" /> : (
           <>
             <ul className="photo-list">
-              {state.list.map((listed) => (
-                <Row
-                  key={listed.id}
-                  listed={listed}
-                  today={state.today}
-                  onCheck={(checked) => setState({ ...state, list: state.list.map((l) => (l === listed ? { ...l, checked } : l)) })}
-                />
-              ))}
+              {state.list.map((listed, i) => {
+                const change = (patch: Partial<Listed>) => setState({ ...state, list: state.list.map((l) => (l === listed ? { ...l, ...patch } : l)) });
+                return (
+                  <PhotoListItem
+                    key={listed.id}
+                    item={listed.item}
+                    row={rows[i]}
+                    context={state.context}
+                    checked={listed.checked}
+                    editing={state.editing === listed.id}
+                    saving={state.saving}
+                    onCheck={(checked) => change({ checked })}
+                    onChange={(item) => change({ item })}
+                    onEdit={(editing) => setState({ ...state, editing: editing ? listed.id : null })}
+                  />
+                );
+              })}
             </ul>
             {state.error && <p className="add-hint error" role="alert">{state.error}</p>}
             <button type="button" className="btn primary block" disabled={!drafts.length || state.saving || !online} onClick={() => void save(state, drafts)}>

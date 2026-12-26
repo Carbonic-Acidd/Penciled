@@ -7,7 +7,7 @@ import { addDays, utcToZoned, zonedToUtc } from './time.js';
 
 export const MAX_PHOTO_BYTES = 3_000_000;
 export const MAX_PHOTO_ITEMS = 20;
-const MAX_WORDS = 200;
+export const MAX_WORDS = 200;
 export const PHOTO_UNREADABLE = 'Couldn’t read that photo. Try again, or type it in.';
 export const PHOTO_EMPTY = 'Couldn’t find any dates in that photo.';
 export const PHOTO_TOO_BIG = 'That photo is too big.';
@@ -98,7 +98,7 @@ export type PhotoRow = {
   location: string | null;
   cls: { name: string; color: string } | null;
 } & (
-  | { state: 'blocked'; reason: 'No date found' | 'No time found' }
+  | { state: 'blocked'; reason: 'No title' | 'No date found' | 'No time found' }
   | { state: 'ready'; note: 'Past date' | 'Already on your calendar' | 'Listed twice' | null; write: PhotoWrite }
 );
 
@@ -126,20 +126,24 @@ function isOnCalendar(title: string, date: string, { events, coursework, tz }: P
 
 function photoRow(item: PhotoItem, context: PhotoContext): PhotoRow {
   const { tz } = context;
-  const { title, date, location, kind } = item;
+  const { date, kind } = item;
+  const title = item.title.trim();
+  const location = item.location?.trim() || null;
+  const givenEnd = item.startTime && item.endTime;
   const cls = kind === 'event' ? undefined : context.classes.find((c) => c.id === item.classId);
-  const shown = { title, date, startTime: item.startTime, endTime: item.endTime, due: false, location, cls: cls ? { name: cls.name, color: cls.color } : null };
+  const shown = { title, date, startTime: item.startTime, endTime: givenEnd, due: false, location, cls: cls ? { name: cls.name, color: cls.color } : null };
+  if (!title) return { ...shown, state: 'blocked', reason: 'No title' };
   if (!date) return { ...shown, state: 'blocked', reason: 'No date found' };
   if (kind === 'event' && !item.startTime) return { ...shown, state: 'blocked', reason: 'No time found' };
 
   const time = item.startTime ?? END_OF_DAY;
   const start = zonedToUtc(date, time, tz);
-  const given = givenMinutes(date, time, item.endTime, tz);
+  const given = givenMinutes(date, time, givenEnd, tz);
   const note = date < context.today ? 'Past date' : isOnCalendar(title, date, context) ? 'Already on your calendar' : null;
 
   if (kind === 'event' || !cls) {
     const minutes = given ?? (kind === 'event' ? HOUR : Math.min(HOUR, untilMidnight(date, start, tz)));
-    const endTime = item.endTime && given ? item.endTime : null;
+    const endTime = given ? givenEnd : null;
     return { ...shown, startTime: time, endTime, state: 'ready', note, write: { table: 'events', row: { title, starts_at: start.toISOString(), duration_minutes: minutes, location } } };
   }
 

@@ -1,4 +1,4 @@
-import type { PhotoContext, PhotoItem, PhotoWrite } from '../../../shared/photo';
+import type { PhotoContext, PhotoWrite } from '../../../shared/photo';
 import { undoChanges } from '../../../shared/quick-add-undo';
 import type { QuickAddUndo } from '../../../shared/quick-add';
 import { addDays, todayIn } from '../../../shared/time';
@@ -21,18 +21,16 @@ export async function shrinkPhoto(file: Blob): Promise<string> {
   return canvas.toDataURL('image/jpeg', QUALITY).split(',')[1];
 }
 
-export async function loadPhotoContext(items: PhotoItem[]): Promise<PhotoContext> {
+export async function loadPhotoContext(): Promise<PhotoContext> {
   const { data: profile } = await supabase.from('profiles').select('timezone').single().throwOnError();
   const tz = profile.timezone;
   const today = todayIn(tz);
-  const dates = items.flatMap((i) => i.date ?? []).sort();
-  const from = `${addDays(dates[0] ?? today, -2)}T00:00:00Z`;
-  const to = `${addDays(dates.at(-1) ?? today, 3)}T00:00:00Z`;
+  const from = `${addDays(today, -2)}T00:00:00Z`;
   const [classes, events, coursework] = await Promise.all([
-    supabase.from('classes').select('id, name, color, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)').gte('end_date', today).throwOnError(),
+    supabase.from('classes').select('id, name, color, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)').gte('end_date', today).order('name').throwOnError(),
     supabase.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone')
-      .or(`repeat.eq.weekly,and(starts_at.gte."${from}",starts_at.lt."${to}")`).throwOnError(),
-    supabase.from('coursework').select('title, due_at').gte('due_at', from).lt('due_at', to).throwOnError(),
+      .or(`repeat.eq.weekly,starts_at.gte."${from}"`).order('starts_at').throwOnError(),
+    supabase.from('coursework').select('title, due_at').gte('due_at', from).order('due_at').throwOnError(),
   ]);
   return {
     tz, today, events: events.data, coursework: coursework.data,
@@ -52,10 +50,9 @@ export async function removePhotoDrafts(drafts: PhotoDraft[]): Promise<void> {
 export async function savePhotoDrafts(drafts: PhotoDraft[]): Promise<void> {
   const events = drafts.flatMap(({ id, write }) => (write.table === 'events' ? [{ ...write.row, id, source: 'quick_add' }] : []));
   const coursework = drafts.flatMap(({ id, write }) => (write.table === 'coursework' ? [{ ...write.row, id, source: 'quick_add' }] : []));
-  const once = { onConflict: 'id', ignoreDuplicates: true };
   try {
-    if (events.length) await supabase.from('events').upsert(events, once).throwOnError();
-    if (coursework.length) await supabase.from('coursework').upsert(coursework, once).throwOnError();
+    if (events.length) await supabase.from('events').upsert(events).throwOnError();
+    if (coursework.length) await supabase.from('coursework').upsert(coursework).throwOnError();
   } catch (e) {
     await removePhotoDrafts(drafts).catch(() => {});
     throw e;

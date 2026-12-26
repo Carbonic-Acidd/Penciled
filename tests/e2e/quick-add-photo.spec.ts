@@ -261,6 +261,113 @@ test('add from a photo: if the coursework can’t be written, the events aren’
   await expect.poll(stored).toEqual({ events: [], work: [] });
 });
 
+const editor = (page: Page) => page.getByRole('group', { name: /^Edit E2E photo|^Edit item/ });
+const edit = (page: Page, title: string) => page.getByRole('button', { name: `Edit ${TITLE} ${title}`, exact: true });
+
+for (const theme of ['light', 'dark']) {
+  test(`add from a photo (${theme}): fix what was read wrong, check it, add it`, async ({ page }) => {
+    const shot = (name: string) => proofShot(page, `${name}-${theme}`);
+    await service.from('profiles').update({ theme }).eq('user_id', DEV_USER_ID);
+    await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} someday`, starts_at: zonedToUtc(soon(40), '19:00', NY).toISOString() }).throwOnError();
+    const before = await stored();
+    await answerWith(page, [
+      item({ endTime: '20:30' }),
+      item({ title: `${TITLE} poster`, date: soon(5) }),
+      item({ title: `${TITLE} someday`, date: null }),
+      item({ title: `${TITLE} sometime`, startTime: null }),
+    ]);
+    await signIn(page);
+    await openAddSheet(page);
+    await choose(page);
+    await expect(row(page, 'someday')).toBeDisabled();
+
+    await edit(page, 'someday').click();
+    await expect(editor(page)).toBeFocused();
+    for (const field of ['Title', 'Location']) await expect(editor(page).getByLabel(field)).toBeInViewport({ ratio: 1 });
+    await shot('photo-edit-no-date');
+    await editor(page).getByLabel('Date').fill(soon(40));
+    await expect(row(page, 'someday')).toHaveAccessibleName(/Already on your calendar/);
+    await editor(page).getByLabel('Date').fill(soon(8));
+    await expect(row(page, 'someday')).toBeEnabled();
+    await expect(row(page, 'someday')).not.toBeChecked();
+    await shot('photo-edit-date-filled');
+    await page.getByRole('button', { name: `Done editing ${TITLE} someday` }).click();
+    await expect(editor(page)).toHaveCount(0);
+    await expect(edit(page, 'someday')).toBeFocused();
+    await row(page, 'someday').check();
+
+    await page.getByText(`${TITLE} sometime`).click({ force: true });
+    await editor(page).getByLabel('Start').fill('12:15');
+    await row(page, 'sometime').check();
+
+    await edit(page, 'fair').click();
+    await expect(editor(page)).toHaveCount(1);
+    await editor(page).getByLabel('Title').fill('');
+    await expect(page.getByRole('checkbox', { name: /No title/ })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Add 3' })).toBeVisible();
+    await editor(page).getByLabel('Title').fill(`${TITLE} night`);
+    await editor(page).getByLabel('Start').fill('17:00');
+    await expect(editor(page).getByLabel('End')).toHaveValue('18:30');
+    await editor(page).getByLabel('Location').fill('Ell Hall');
+    await shot('photo-edit-title');
+    await editor(page).getByLabel('End').press('Escape');
+    await expect(editor(page)).toHaveCount(0);
+    await expect(edit(page, 'night')).toBeFocused();
+
+    await edit(page, 'poster').click();
+    await editor(page).getByLabel('Type').selectOption('Assignment');
+    await editor(page).getByLabel('Class').selectOption(CS_ID);
+    await editor(page).getByLabel('Due time').fill('');
+    await expect(row(page, 'poster')).toHaveAccessibleName(/Due .*11:59pm.*CS/);
+    await shot('photo-edit-coursework');
+    expect(await stored()).toEqual(before);
+
+    await page.getByRole('button', { name: 'Add 4' }).click();
+    const toast = page.locator('.toast').filter({ hasText: 'from your photo' });
+    await expect(toast).toContainText('Added 4 from your photo');
+    const event = (title: string, days: number, time: string, minutes: number, location: string | null) =>
+      ({ title: `${TITLE} ${title}`, starts_at: zonedToUtc(soon(days), time, NY).toISOString(), duration_minutes: minutes, location, source: 'quick_add' });
+    expect(await stored()).toEqual({
+      events: [event('sometime', 3, '12:15', 60, null), event('night', 3, '17:00', 90, 'Ell Hall'), event('someday', 8, '19:00', 60, null), ...before.events],
+      work: [{ title: `${TITLE} poster`, class_id: CS_ID, kind: 'assignment', due_at: zonedToUtc(soon(5), '23:59', NY).toISOString(), source: 'quick_add' }],
+    });
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(stored).toEqual(before);
+  });
+}
+
+test('add from a photo: an edit after a save that half worked is what gets saved', async ({ page }) => {
+  await answerWith(page, both);
+  await failCoursework(page);
+  await page.route('**/rest/v1/events?*', (route) => (route.request().method() === 'DELETE' ? route.abort() : route.fallback()));
+  await signIn(page);
+  await openAddSheet(page);
+  await choose(page);
+  await page.getByRole('button', { name: 'Add 2' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t add those. Try again.');
+  await page.unroute('**/rest/v1/coursework?*');
+  await edit(page, 'fair').click();
+  await editor(page).getByLabel('Start').fill('08:30');
+  await page.getByRole('button', { name: 'Add 2' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'from your photo' })).toContainText('Added 2');
+  expect((await stored()).events).toMatchObject([{ title: `${TITLE} fair`, starts_at: zonedToUtc(soon(3), '08:30', NY).toISOString() }]);
+});
+
+test('add from a photo: the edit fields fit a small phone, with the keys up too', async ({ page }) => {
+  test.skip(!phone(page), 'phone only');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await answerWith(page, [item({}), item({ title: `${TITLE} someday`, date: null })]);
+  await signIn(page);
+  await openAddSheet(page);
+  await choose(page);
+  await edit(page, 'someday').click();
+  await proofShot(page, 'photo-edit-320');
+  expect(await page.locator('.modal, .photo-list').evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
+  await editor(page).getByLabel('Location').click();
+  await proofShot(page, 'photo-edit-320-keys');
+  await expect(editor(page).getByLabel('Location')).toBeInViewport({ ratio: 1 });
+});
+
 for (const leave of ['Back', 'Close']) {
   test(`add from a photo: a save that fails after ${leave} is said in a toast`, async ({ page }) => {
     const { release, passed } = held();
