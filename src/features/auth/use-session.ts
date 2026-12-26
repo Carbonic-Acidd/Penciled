@@ -20,9 +20,11 @@ function savedSession(): Session | null {
 /** A null session that only means the server couldn't be asked: keep the saved one. */
 const orSaved = (s: Session | null, signedOut = false) => s ?? (!signedOut && !isOnline() ? savedSession() : null);
 
+const fromEmailLink = () => /[#&]access_token=/.test(location.hash);
+
 /** undefined while loading, null when signed out. */
 export function useSession(): Session | null | undefined {
-  const [session, setSession] = useState<Session | null | undefined>(() => savedSession() ?? undefined);
+  const [session, setSession] = useState<Session | null | undefined>(() => (fromEmailLink() ? undefined : savedSession() ?? undefined));
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(orSaved(data.session)));
     const { data } = supabase.auth.onAuthStateChange((event, s) => setSession(orSaved(s, event === 'SIGNED_OUT')));
