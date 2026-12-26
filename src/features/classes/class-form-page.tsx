@@ -36,9 +36,8 @@ type State = {
   color: string; autoColor: string; startDate: string; endDate: string; patterns: Pattern[];
 };
 
-async function unusedColor(semesterId: string | undefined, classId?: string) {
-  const { data } = semesterId ? await supabase.from('classes').select('id, color').eq('semester_id', semesterId) : { data: [] };
-  const used = new Set((data ?? []).filter((c) => c.id !== classId).map((c) => c.color.toLowerCase()));
+function unusedColor(classes: Pick<Tables<'classes'>, 'id' | 'color' | 'semester_id'>[] | null, semesterId: string | undefined, classId?: string) {
+  const used = new Set(classes?.filter((c) => c.semester_id === semesterId && c.id !== classId).map((c) => c.color.toLowerCase()));
   return PRESETS.find((p) => !used.has(p)) ?? PRESETS[0];
 }
 
@@ -178,26 +177,27 @@ function ClassForm({ id }: { id?: string }) {
   useEffect(() => {
     let live = true;
     (async () => {
-      const { data: sems } = await supabase.from('semesters').select('*').order('start_date', { ascending: false });
+      const [{ data: sems }, { data: classes }] = await Promise.all([
+        supabase.from('semesters').select('*').order('start_date', { ascending: false }),
+        supabase.from('classes').select('id, color, semester_id'),
+      ]);
       if (!live) return;
       setSemesters(sems ?? []);
       if (!id) {
         const sem = sems?.find((s) => s.id === presetSemester) ?? sems?.[0];
-        const autoColor = await unusedColor(sem?.id);
-        if (!live) return;
+        const autoColor = unusedColor(classes, sem?.id);
         return setState({
           semesterId: sem?.id ?? '', name: '', teacher: '', teacherEmail: '', teacherPhone: '', location: '', color: autoColor, autoColor,
           startDate: sem?.start_date ?? '', endDate: sem?.end_date ?? '', patterns: [emptyPattern('meeting')],
         });
       }
       const { data, error } = await supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single();
-      const autoColor = await unusedColor(data?.semester_id, id);
       if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       setKnownPatternIds(data.class_patterns.map((p) => p.id));
       const loaded: State = {
         semesterId: data.semester_id, name: data.name, teacher: data.teacher ?? '', teacherEmail: data.teacher_email ?? '',
-        teacherPhone: data.teacher_phone ?? '', location: data.location ?? '', color: data.color, autoColor, startDate: data.start_date, endDate: data.end_date,
+        teacherPhone: data.teacher_phone ?? '', location: data.location ?? '', color: data.color, autoColor: unusedColor(classes, data.semester_id, id), startDate: data.start_date, endDate: data.end_date,
         patterns: data.class_patterns.map((p) => ({
           id: p.id, kind: p.kind as Pattern['kind'], weekdays: p.weekdays, start_time: p.start_time.slice(0, 5), end_time: p.end_time.slice(0, 5), location: p.location ?? '',
         })),
@@ -477,7 +477,7 @@ function ClassForm({ id }: { id?: string }) {
       <label>Name<input required autoFocus={!id} placeholder="Biology 101" value={state.name} onChange={(e) => set({ name: e.target.value })} /></label>
       <div className="label">
         Color
-        <ColorPicker value={state.color} onChange={(color) => set({ color: color ?? state.autoColor })} saved={colors} onSave={saveColor} />
+        <ColorPicker value={state.color} automatic={state.autoColor} onChange={(color) => set({ color: color ?? state.autoColor })} saved={colors} onSave={saveColor} />
       </div>
       {semesters.length > 1 && (
         <label>

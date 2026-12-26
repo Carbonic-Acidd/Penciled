@@ -5,26 +5,36 @@ const YELLOW = '#fcd056';
 
 type Named = { id: string; name: string; hex: string };
 
-export function ColorPicker(props: {
-  value: string | null;
-  onChange: (hex: string | null) => void;
-  saved: Named[];
-  onSave?: (name: string, hex: string) => Promise<void>;
-  autoFocus?: boolean;
-}) {
-  const { value, onChange, saved, onSave, autoFocus } = props;
+export function useColorWheel() {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const isSaved = (hex: string) => saved.some((c) => c.hex === hex);
-  const [custom, setCustom] = useState(value);
-  if (value && value !== custom && !isSaved(value)) setCustom(value);
-  const swatches = [...(custom && !isSaved(custom) ? [{ id: 'custom', name: 'Custom', hex: custom }] : []), ...saved];
   const close = () => {
     const active = document.activeElement;
     if (active === document.body || panel.current?.contains(active)) toggle.current?.focus();
     setOpen(false);
   };
+  return { open, setOpen, toggle, panel, close };
+}
+
+export function ColorPicker(props: {
+  value: string | null;
+  automatic?: string;
+  onChange: (hex: string | null) => void;
+  saved: Named[];
+  onSave?: (name: string, hex: string) => Promise<void>;
+  autoFocus?: boolean;
+}) {
+  const { value, automatic, onChange, saved, onSave, autoFocus } = props;
+  const { open, setOpen, toggle, panel, close } = useColorWheel();
+  const isSaved = (hex: string) => saved.some((c) => c.hex === hex);
+  const [custom, setCustom] = useState<string | null>(null);
+  if (value && value !== custom && value !== automatic && !isSaved(value)) setCustom(value);
+  const swatches = [
+    ...(automatic && !isSaved(automatic) ? [{ id: 'automatic', name: 'Automatic', hex: automatic }] : []),
+    ...(custom && custom !== automatic && !isSaved(custom) ? [{ id: 'custom', name: 'Custom', hex: custom }] : []),
+    ...saved,
+  ];
   return (
     <>
       <div className="color-picker" role="group" aria-label="Color">

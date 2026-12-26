@@ -1,4 +1,5 @@
 import { expect, test, type Dialog, type Page, type Request } from '@playwright/test';
+import { PRESETS } from '../../shared/colors';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { CS_ID, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, openColorWheel, proofShot, service, signIn } from './helpers';
 import { controlTime, followRequests, letTimePass, requestsHandled } from './quiet';
@@ -268,7 +269,7 @@ test('class form: Cancel in a fresh tab goes to the calendar', async ({ page }) 
   await expect(fresh).toHaveURL(/\/$/);
 });
 
-for (const [form, label] of [['event', 'Choose a color'], ['class', 'Custom']]) {
+for (const [form, label] of [['event', 'Choose a color'], ['class', 'Automatic']]) {
   test(`${form} form: the "${label}" color button stays still while the saved colors load`, async ({ page }) => {
     await signIn(page);
     let release = () => {};
@@ -946,19 +947,32 @@ test('event form: color is an extra, and tapping the picked color again takes it
   }
 });
 
-test('class form: tapping the picked color again goes back to the class’s own color', async ({ page }) => {
-  await signIn(page);
-  await page.goto('/classes/new');
-  const picker = page.getByRole('group', { name: 'Color' });
-  const own = picker.getByRole('button', { name: 'Custom' });
-  const parties = picker.getByRole('button', { name: 'Parties' });
-  await expect(own).toHaveAttribute('aria-pressed', 'true');
-  await parties.click();
-  await expect(parties).toHaveAttribute('aria-pressed', 'true');
-  await expect(own).toHaveAttribute('aria-pressed', 'false');
-  await parties.click();
-  await expect(own).toHaveAttribute('aria-pressed', 'true');
-  await expect(parties).toHaveAttribute('aria-pressed', 'false');
+test('class form: tapping the picked color again goes back to the automatic one, and keeps the custom one to pick again', async ({ page }) => {
+  await cleanTagged();
+  try {
+    const id = await addClass('custom color', '2026-09-08', '2026-12-10', []);
+    await service.from('classes').update({ color: '#aa3377' }).eq('id', id);
+    const stored = async () => (await service.from('classes').select('color').eq('id', id).single()).data?.color;
+    await signIn(page);
+    await page.goto(`/classes/${id}/edit`);
+    const swatch = (name: string) => page.getByRole('group', { name: 'Color' }).getByRole('button', { name });
+    await expect(swatch('Custom')).toHaveAttribute('aria-pressed', 'true');
+    await proofShot(page, 'class-color-custom');
+    await swatch('Custom').click();
+    await expect(swatch('Custom')).toHaveAttribute('aria-pressed', 'false');
+    await expect(swatch('Automatic')).toHaveAttribute('aria-pressed', 'true');
+    await proofShot(page, 'class-color-automatic');
+    await swatch('Custom').click();
+    await expect(swatch('Automatic')).toHaveAttribute('aria-pressed', 'false');
+    await swatch('Parties').click();
+    await swatch('Parties').click();
+    await expect(swatch('Automatic')).toHaveAttribute('aria-pressed', 'true');
+    await save(page);
+    const others = (await service.from('classes').select('color').eq('user_id', DEV_USER_ID).neq('id', id)).data!.map((c) => c.color);
+    await expect.poll(async () => PRESETS.filter((p) => !others.includes(p))[0] === await stored()).toBe(true);
+  } finally {
+    await cleanTagged();
+  }
 });
 
 test('settings: a color saved there is ready to pick on an event', async ({ page }) => {
@@ -972,6 +986,10 @@ test('settings: a color saved there is ready to pick on an event', async ({ page
     await page.getByLabel('Name to save this color as').fill('parties');
     await page.getByRole('button', { name: 'Save color' }).click();
     await expect(page.getByRole('alert')).toHaveText('You already have a color named Parties.');
+    await page.route('**/rest/v1/saved_colors*', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { message: 'boom' } }) : route.fallback()));
+    await page.getByRole('button', { name: 'Save color' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Couldn’t save this color. Check your connection and try again.');
+    await page.unrouteAll();
     await page.getByLabel('Name to save this color as').fill(`${TAG} mint`);
     await page.getByRole('button', { name: 'Save color' }).scrollIntoViewIfNeeded();
     await proofShot(page, 'settings-add-color');
