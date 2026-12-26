@@ -7,6 +7,8 @@ test.beforeEach(startClean);
 test('sign in and move around the calendar', async ({ page }) => {
   await signInWithForm(page);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show or hide types' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reload calendar' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(page).toHaveURL(/view=week/);

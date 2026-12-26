@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
+import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, settled, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
 import { isOnline, trackedFetch } from './online';
 
 /** The device storage, as a Map. */
@@ -63,6 +63,21 @@ describe('cache', () => {
     show('semesters', fetch);
     expect(read('semesters').data).toEqual(['Fall 2026']);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles once every fetch on screen has finished, failed ones and ones started meanwhile included', async () => {
+    const [first, second] = [deferred<number>(), deferred<number>()];
+    const answers = [first, second];
+    show('class-count', () => answers.shift()!.promise);
+    let done = false;
+    const all = settled().then(() => (done = true));
+    invalidateAll();
+    first.resolve(1);
+    await tick();
+    expect(done).toBe(false);
+    second.reject(new Error('boom'));
+    await all;
+    expect(read('class-count').error).toBe('boom');
   });
 
   it('shares one fetch between screens showing the same key', async () => {

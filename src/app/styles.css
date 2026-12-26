@@ -16,6 +16,7 @@
 @import '../components/menu.css';
 @import '../components/toast.css';
 @import '../features/calendar/calendar-page.css';
+@import '../features/calendar/pull-to-refresh.css';
 @import '../features/calendar/item-chip.css';
 @import '../features/calendar/month-view.css';
 @import '../features/calendar/list-view.css';

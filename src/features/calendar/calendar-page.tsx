@@ -4,7 +4,7 @@ import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
-import { useCached } from '../../lib/cache';
+import { settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
@@ -22,6 +22,7 @@ import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
 import { MonthView } from './month-view';
+import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
@@ -69,7 +70,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const hidden = useMemo(() => profile?.hidden_types ?? [], [profile?.hidden_types]);
   // First run: no classes at all (any semester), so the calendar points to the Classes page.
   const classCount = useCached('class-count', countClasses, { keep: 1 }).data ?? null;
-  const [spinning, setSpinning] = useState(false);
 
   // First load: the empty grid is sketched in (.sketching), then the items ink in once (.inking). Data already in the
   // cache (coming back to the calendar) is just there.
@@ -140,11 +140,10 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [view, anchor, today]);
 
-  function reloadAll() {
+  usePullToRefresh(pageRef, !!profile && !wide, async () => {
     notifyDataChanged();
-    setSpinning(true);
-    window.setTimeout(() => setSpinning(false), 700);
-  }
+    if (isOnline()) await settled();
+  });
 
   const markFailed = (item: CalendarItem, done: boolean) => setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
   const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
@@ -216,6 +215,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
 
   return (
     <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} {...swipe}>
+      {!wide && <PullMark />}
       <header className="cal-head">
         <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
         <div className="cal-nav">
@@ -230,7 +230,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1, today))}><Icon name="right" /></button>
         </div>
         <div className="cal-tools">
-          <button type="button" className={`icon-button${spinning ? ' spinning' : ''}`} aria-label="Reload calendar" title="Reload calendar" onClick={reloadAll}><Icon name="sync" /></button>
           <Menu label="Show or hide types" button={<><Icon name="filter" />{hidden.length > 0 && <span className="menu-dot" />}</>}>
             {() => (
               <>
