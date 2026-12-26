@@ -56,6 +56,56 @@ test.beforeEach(async () => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
 });
 
+for (const theme of ['light', 'dark'] as const)
+  test(`login fetches only the ${theme} logo, and the other one when the theme changes`, async ({ page }) => {
+    const other = theme === 'light' ? 'dark' : 'light';
+    const file = { light: /\/logo(?!-dark)[^/]*\.webp/, dark: /\/logo-dark[^/]*\.webp/ };
+    const fetched: string[] = [];
+    page.on('request', (r) => {
+      if (r.resourceType() === 'image' && /\/logo[^/]*$/.test(r.url())) fetched.push(file.dark.test(r.url()) ? 'dark' : 'light');
+    });
+    await page.addInitScript((t) => localStorage.setItem('penciled-theme', t), theme);
+    await page.goto('/');
+    await expect(page.locator('.login .logo-mark')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(fetched).toEqual([theme]);
+    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', file[theme]);
+
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), other);
+    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', file[other]);
+    await expect.poll(() => fetched).toEqual([theme, other]);
+  });
+
+for (const theme of ['light', 'dark'])
+  test(`login: the ${theme} squiggle is drawn from under a paper-colored cover, which then goes away`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('penciled-theme', t), theme);
+    await page.addInitScript(() => document.addEventListener('animationstart', (e) => {
+      if (e.animationName !== 'logo-cover') return;
+      const cover = (e.target as Element).querySelector('rect')!;
+      const { fill, visibility } = getComputedStyle(cover);
+      document.documentElement.dataset.cover = `${visibility} ${fill === getComputedStyle(document.body).backgroundColor ? 'paper' : fill}`;
+    }));
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-cover', 'visible paper');
+    await expect(page.locator('.login .logo-mark svg')).toBeHidden();
+  });
+
+for (const media of [{ reducedMotion: 'reduce' }, { forcedColors: 'active' }, { media: 'print' }] as const)
+  test(`login: the squiggle has no cover with ${Object.values(media)[0]} ${Object.keys(media)[0]}`, async ({ page }) => {
+    await page.emulateMedia(media);
+    await page.goto('/');
+    await expect(page.locator('.login .logo-mark svg')).toHaveCSS('display', 'none');
+  });
+
+test('the logo prints', async ({ page }) => {
+  const images = async () => (await page.pdf()).toString('latin1').split('/Subtype /Image').length - 1;
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  const withLogo = await images();
+  await page.addStyleTag({ content: '.logo-mark { background: none !important; }' });
+  expect(withLogo).toBeGreaterThan(await images());
+});
+
 test('login: a wrong password is refused, a new account signs up, sign out returns to login', async ({ page }, info) => {
   const email = `e2e-${info.project.name}-${Date.now()}@penciled.local`;
   try {

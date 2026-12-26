@@ -74,6 +74,24 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   expect((await events()).map((e) => e.title)).toEqual([TITLE]);
 });
 
+test('offline: the logo shows in both themes', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await context.setOffline(true);
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => localStorage.setItem('penciled-theme', t), theme);
+    await page.reload();
+    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', theme === 'dark' ? /logo-dark/ : /logo-(?!dark)/);
+    const width = await page.locator('.login .logo-mark').evaluate(async (el) => {
+      const img = new Image();
+      img.src = getComputedStyle(el).backgroundImage.slice(5, -2);
+      await img.decode();
+      return img.naturalWidth;
+    });
+    expect(width).toBe(255);
+  }
+});
+
 test.describe('without the service worker, so the route sees the request', () => {
   test.use({ serviceWorkers: 'block' });
 
