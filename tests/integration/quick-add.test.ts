@@ -7,7 +7,7 @@ import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { UNCLEAR_MESSAGE } from '../../shared/quick-add';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { accessToken, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import { accessToken, CS_3500_ID, DEV_USER_ID, MATH_2331_ID, OTHER_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
 
 const call = (auth: string, text: string, preview?: boolean) =>
   POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, preview }) }));
@@ -22,7 +22,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     if (completions.length) await service.from('occurrence_completions').delete().in('id', completions);
     await service.from('quick_add_requests').delete().in('user_id', [DEV_USER_ID, OTHER_USER_ID]).gte('created_at', startedAt);
     // Also a CS 3500 completion a failed test wrote but never recorded.
-    await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).eq('class_id', 'c0000000-0000-0000-0000-000000000001').gte('created_at', startedAt);
+    await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).eq('class_id', CS_3500_ID).gte('created_at', startedAt);
   });
   const count = async (table: 'events' | 'coursework' | 'occurrence_completions') =>
     (await service.from(table).select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID)).count;
@@ -81,7 +81,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     expect(evening).toMatchObject({ kind: 'exam', time: '19:00' });
 
     const done = await (await call(token, 'cs 3500 class canceled thursday', true)).json();
-    expect(done).toMatchObject({ action: 'done', type: 'class', id: 'c0000000-0000-0000-0000-000000000001', perOccurrence: true });
+    expect(done).toMatchObject({ action: 'done', type: 'class', id: CS_3500_ID, perOccurrence: true });
 
     expect([await count('events'), await count('coursework'), await count('occurrence_completions')]).toEqual(before);
   });
@@ -89,7 +89,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   it('an exam with no time on a twice-a-day class starts at the first meeting, even with a length said', async () => {
     // MATH 2331 gets an extra 7–7:50am Thursday meeting for this test (it already meets 10:30–11:35).
     const { data: extra } = await service.from('class_patterns').insert({
-      user_id: DEV_USER_ID, class_id: 'c0000000-0000-0000-0000-000000000002', kind: 'meeting', weekdays: [4], start_time: '07:00', end_time: '07:50',
+      user_id: DEV_USER_ID, class_id: MATH_2331_ID, kind: 'meeting', weekdays: [4], start_time: '07:00', end_time: '07:50',
     }).select('id').single();
     try {
       const token = await resetToken(service, DEV_USER_ID, 'quick_add');
@@ -109,8 +109,8 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     const body = await res.json();
     expect(body).toMatchObject({ action: 'done', type: 'class', perOccurrence: true, summary: expect.stringMatching(/^Marked done: CS\s3500/) });
     expect(new Date(`${body.date}T00:00:00Z`).getUTCDay()).toBe(4);
-    expect(body.url).toMatch(new RegExp(`open=class:c0000000-0000-0000-0000-000000000001:${body.date}T\\d{2}:45:00\\.000Z`));
-    const { data } = await service.from('occurrence_completions').select('id, user_id, class_id, occurrence_date, occurrence_time').eq('class_id', 'c0000000-0000-0000-0000-000000000001').eq('occurrence_date', body.date).single();
+    expect(body.url).toMatch(new RegExp(`open=class:${CS_3500_ID}:${body.date}T\\d{2}:45:00\\.000Z`));
+    const { data } = await service.from('occurrence_completions').select('id, user_id, class_id, occurrence_date, occurrence_time').eq('class_id', CS_3500_ID).eq('occurrence_date', body.date).single();
     completions.push(data!.id);
     expect(data).toMatchObject({ user_id: DEV_USER_ID, occurrence_date: body.date, occurrence_time: '11:45:00' });
     expect(body.times).toEqual(['11:45']);
@@ -239,10 +239,6 @@ describe('typedNow', () => {
   });
 });
 
-/** Seed IDs: CS 3500 meets Mon/Wed/Thu, MATH 2331 Mon/Wed/Thu. */
-const CS = 'c0000000-0000-0000-0000-000000000001';
-const LIN_ALG = 'c0000000-0000-0000-0000-000000000002';
-const SEMESTER = 'a0000000-0000-0000-0000-000000000001';
 const TZ = 'America/New_York';
 
 // Fixtures get names nothing else on the dev user shares, so other data (other agents, a manual test) can't steal a match.
@@ -273,7 +269,7 @@ describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () 
     token = await resetToken(service, DEV_USER_ID, 'quick_add');
     const cls = async (name: string, weekdays: number[], start_time: string, end_time: string) => {
       const { data, error } = await service.from('classes')
-        .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER, name, start_date: addDays(today, -90), end_date: addDays(today, 40) })
+        .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name, start_date: addDays(today, -90), end_date: addDays(today, 40) })
         .select('id').single();
       if (error) throw error;
       const { error: patternError } = await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: data.id, weekdays, start_time, end_time });
@@ -300,7 +296,7 @@ describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () 
 
   // Undo whatever a test marked done, even when it failed halfway.
   afterEach(async () => {
-    await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).in('class_id', [ids.herp, ids.geo, CS, LIN_ALG].filter(Boolean));
+    await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).in('class_id', [ids.herp, ids.geo, CS_3500_ID, MATH_2331_ID].filter(Boolean));
     await service.from('coursework').update({ is_completed: false, completed_at: null }).in('id', [ids.designProblem, ids.fieldNotes].filter(Boolean));
     if (ids.ortho) await service.from('events').update({ is_completed: false, completed_at: null }).eq('id', ids.ortho);
   });
@@ -367,7 +363,7 @@ describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () 
   it('"no OOD lecture tomorrow" finds CS 3500 by its acronym, or says it doesn’t meet that day', async () => {
     const tuesday = onOrAfter(2, addDays(today, 1));
     const plan = await planQuickAdd(service, DEV_USER_ID, 'no OOD lecture tomorrow', { now: zonedToUtc(tuesday, '12:00', TZ), rulesOnly: true });
-    expect(plan).toMatchObject({ action: 'done', type: 'class', id: CS, date: addDays(tuesday, 1), perOccurrence: true });
+    expect(plan).toMatchObject({ action: 'done', type: 'class', id: CS_3500_ID, date: addDays(tuesday, 1), perOccurrence: true });
     const friday = onOrAfter(5, addDays(today, 1));
     const err = await planQuickAdd(service, DEV_USER_ID, 'no OOD lecture tomorrow', { now: zonedToUtc(friday, '12:00', TZ), rulesOnly: true }).catch((e: HttpError) => e);
     expect(err).toBeInstanceOf(HttpError);
@@ -376,7 +372,7 @@ describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () 
 
   it('reads misspelled class names', async () => {
     const lienar = await post('lienar algebra lecture canceled wednesday', true);
-    expect(lienar.body).toMatchObject({ action: 'done', type: 'class', id: LIN_ALG, date: onOrAfter(3) });
+    expect(lienar.body).toMatchObject({ action: 'done', type: 'class', id: MATH_2331_ID, date: onOrAfter(3) });
     const geo = await post('cancle my geomechanis calss friday', true);
     expect(geo.body).toMatchObject({ action: 'done', type: 'class', id: ids.geo, date: onOrAfter(5) });
   });

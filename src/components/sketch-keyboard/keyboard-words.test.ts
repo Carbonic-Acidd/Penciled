@@ -173,20 +173,25 @@ describe('nextLetterOdds', () => {
 });
 
 describe('performance', () => {
+  const cpuMs = (since: NodeJS.CpuUsage) => {
+    const { user, system } = process.cpuUsage(since);
+    return (user + system) / 1000;
+  };
+
   it('runs 200 suggest and autocorrect calls well under budget', () => {
     const inputs = ['t', 'to', 'tom', 'tomorow', 'teh', 'exma', 'homwork', 'wednesay', 'Mon', 'cs35', 'Tat', 'meetign', 'qzxj', 'assignmnet', 'lunc', 'dinn', 'fri', 'gym', 'thr', 'xylophon'];
-    const start = performance.now();
+    const start = process.cpuUsage();
     for (let i = 0; i < 200; i++) {
       const w = inputs[i % inputs.length];
       suggest(lex, w, 'with');
       autocorrect(lex, w, 'with');
     }
-    expect(performance.now() - start).toBeLessThan(200);
+    expect(cpuMs(start)).toBeLessThan(200);
   });
 
   it('builds a lexicon quickly', () => {
-    const start = performance.now();
+    const start = process.cpuUsage();
     makeLexicon(Array.from({ length: 200 }, (_, i) => `Event number ${i} at Curry Student Center`));
-    expect(performance.now() - start).toBeLessThan(50);
+    expect(cpuMs(start)).toBeLessThan(50);
   });
 });

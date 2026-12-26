@@ -4,7 +4,7 @@ import { syncCanvas } from '../../server/canvas/sync.js';
 import { decideReviews } from '../../server/review/apply.js';
 import { createServiceClient, createUserClient, type Db } from '../../server/supabase.js';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time.js';
-import { accessToken, DEV_USER_ID, signIn, supabaseUp } from './helpers.js';
+import { accessToken, DEV_USER_ID, MATH_2331_ID, signIn, supabaseUp } from './helpers.js';
 
 async function clean(service: Db) {
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('source', 'canvas');
@@ -40,13 +40,13 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   it('approve all (one edited) puts them on the calendar, typed by name, linked to Canvas', async () => {
     const items = await pending();
     const hw7 = items.find((i) => (i.payload as { title: string }).title.startsWith('Homework 7'))!;
-    const res = await decideReviews(user, DEV_USER_ID, 'approve', items.map((i) => i.id), { [hw7.id]: { title: 'HW7 MVC', class_id: 'c0000000-0000-0000-0000-000000000002' } });
+    const res = await decideReviews(user, DEV_USER_ID, 'approve', items.map((i) => i.id), { [hw7.id]: { title: 'HW7 MVC', class_id: MATH_2331_ID } });
     expect(res).toEqual({ approved: 8, rejected: 0, undone: 0, failed: [] });
     const cw = await canvasCoursework();
     expect(cw).toHaveLength(8);
     expect(cw.find((c) => c.canvas_assignment_id === 70005)!.is_completed).toBe(true); // already past due
     expect(cw.find((c) => c.canvas_assignment_id === 70002)!.is_completed).toBe(false);
-    expect(cw.find((c) => c.canvas_assignment_id === 70001)).toMatchObject({ title: 'HW7 MVC', class_id: 'c0000000-0000-0000-0000-000000000002' });
+    expect(cw.find((c) => c.canvas_assignment_id === 70001)).toMatchObject({ title: 'HW7 MVC', class_id: MATH_2331_ID });
     expect(cw.find((c) => c.canvas_assignment_id === 70002)!.canvas_url).toBe('https://northeastern.instructure.com/courses/9101/assignments/70002');
     expect(cw.find((c) => c.canvas_assignment_id === 70003)!.kind).toBe('quiz');
     expect(cw.find((c) => c.canvas_assignment_id === 70004)!.kind).toBe('exam');

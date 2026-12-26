@@ -1,10 +1,16 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
+const installedPackages = readFileSync(new URL('../.package-lock.json', import.meta.resolve('eslint/package.json')));
+
 export default tseslint.config(
   { ignores: ['dist', 'dev-dist', 'node_modules', 'shared/database.types.ts', 'playwright-report', 'test-results', 'supabase', '.claude', '.worktrees'] },
+  { settings: { installedPackages: createHash('sha256').update(installedPackages).digest('hex') } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

@@ -6,14 +6,13 @@ import { quickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient, type Db } from '../../server/supabase';
 import { undoChanges } from '../../shared/quick-add-undo';
 import { addDays, todayIn, weekdayOf } from '../../shared/time';
-import { DEV_USER_ID, signIn, supabaseUp } from './helpers';
+import { DEV_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
 
 vi.mock('../../server/gemini', () => ({ geminiEnabled: vi.fn(() => false), geminiJson: vi.fn(async () => null) }));
 const send = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../../server/push/sender', () => ({ getPushSender: () => ({ send }) }));
 
 const TZ = 'America/New_York';
-const SEMESTER = 'a0000000-0000-0000-0000-000000000001';
 const TITLE = 'Zylophone recital';
 
 describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => {
@@ -34,7 +33,7 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
 
   beforeAll(async () => {
     const { data, error } = await service.from('classes')
-      .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER, name: 'ZYLO 9341 Differential Equations', start_date: addDays(today, -60), end_date: addDays(today, 60) })
+      .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: 'ZYLO 9341 Differential Equations', start_date: addDays(today, -60), end_date: addDays(today, 60) })
       .select('id').single();
     if (error) throw error;
     deq = data.id;
