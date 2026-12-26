@@ -68,6 +68,40 @@ test('turning the calendar: the new period comes in from the way you went, and s
   expect(await turns()).toHaveLength(6);
 });
 
+test('coming back to the current month lands on today, and any other month on its 1st', async ({ page }) => {
+  const today = todayIn(NY);
+  const month = today.slice(0, 7);
+  const nextFirst = `${addDays(`${month}-28`, 7).slice(0, 7)}-01`;
+  const previousFirst = `${addDays(`${month}-01`, -1).slice(0, 7)}-01`;
+  const shows = async (date: string) => {
+    await expect(page).toHaveURL(new RegExp(`view=month&date=${date}$`));
+    if (phone(page)) await expect(page.locator('.month-cell.selected')).toHaveAttribute('data-date', date);
+  };
+  const forward = async () => {
+    if (!phone(page)) return page.keyboard.press('ArrowRight');
+    const box = (await page.locator('.month').boundingBox())!;
+    const y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] });
+    await send('touchStart', 300);
+    for (let x = 270; x >= 90; x -= 30) await send('touchMove', x);
+    await send('touchEnd');
+    await cdp.detach();
+  };
+
+  await signIn(page);
+  await page.getByRole('button', { name: 'Previous' }).click();
+  await shows(previousFirst);
+  await proofShot(page, 'month-1-previous');
+  await forward();
+  await shows(today);
+  await proofShot(page, 'month-2-back-on-today');
+  await forward();
+  await shows(nextFirst);
+  await page.getByRole('button', { name: 'Previous' }).click();
+  await shows(today);
+});
+
 test('laptop: the calendar fills the window without scrolling, and scrolls only when it can’t fit', async ({ page }) => {
   test.skip(phone(page), 'the phone calendar is a list that scrolls');
   const scrolls = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
