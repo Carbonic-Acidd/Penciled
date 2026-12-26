@@ -82,11 +82,11 @@ test('Inbox editor: office hours without a day or a time ask for one in plain wo
   await tuesday.click();
   await approve.click();
   await expect(message(page)).toHaveText('1 failed: Pick at least one day.');
-  await expect(editing(page).locator('.review-when')).toHaveText('No days or times yet');
+  await expect(editing(page).locator('.review-when')).toHaveText('No day yet');
   await proofShot(page, 'inbox-no-day');
   await tuesday.click();
   await editing(page).getByLabel('To').fill('');
-  await expect(editing(page).locator('.review-when')).toHaveText('No days or times yet');
+  await expect(editing(page).locator('.review-when')).toHaveText('No start or end time yet');
   await approve.click();
   await expect(message(page)).toHaveText('1 failed: Choose a start and end time.');
   await editing(page).getByLabel('To').fill('13:00');

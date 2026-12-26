@@ -66,7 +66,7 @@ function Summary({ item, original, tz, classes, done, onDone }: { item: Item; or
       </>
     );
   } else if (item.kind === 'office_hours' && !((p.weekdays as number[]).length && p.start_time && p.end_time)) {
-    when = <strong>No days or times yet</strong>;
+    when = <strong>{(p.weekdays as number[]).length ? 'No start or end time yet' : 'No day yet'}</strong>;
   } else if (item.kind === 'office_hours') {
     when = <strong>{(p.weekdays as number[]).map((d) => WEEKDAY_NAMES[d]).join(', ')} {formatWallTime(String(p.start_time))}–{formatWallTime(String(p.end_time))}{p.location ? `, ${String(p.location)}` : ''}</strong>;
   } else {
