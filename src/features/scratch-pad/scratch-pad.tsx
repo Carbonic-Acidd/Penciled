@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
+import { showCaret } from '../../components/sketch-keyboard/show-caret';
 import { Toast } from '../../components/toast';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
@@ -19,7 +20,6 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const { tabs, status, failure } = useScratchTabs(profile);
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState('');
-  const [switched, setSwitched] = useState(false);
   const [turn, setTurn] = useState<'next' | 'prev'>();
   const [removed, setRemoved] = useState<ScratchTab | null>(null);
   const [told, setTold] = useState<typeof failure>();
@@ -32,9 +32,18 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
 
   useEffect(() => (userId ? () => void flushTabs(userId) : undefined), [userId]);
 
+  useLayoutEffect(() => {
+    const el = text.current;
+    if (!el) return;
+    replayAnimation(el);
+    el.scrollTop = 0;
+    if (document.activeElement !== el) return;
+    caretToEnd(el);
+    showCaret(el);
+  }, [selected?.id]);
+
   function select(tab: ScratchTab, from?: 'next' | 'prev') {
     setSelectedId(tab.id);
-    setSwitched(true);
     if (tab.id !== selected?.id) setTurn(from);
     localStorage.setItem(LAST_TAB, tab.id);
   }
@@ -42,7 +51,6 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   function openPad() {
     if (userId) refreshTabs(userId);
     setSelectedId(localStorage.getItem(LAST_TAB) ?? '');
-    setSwitched(false);
     setTurn(undefined);
     setRemoved(null);
     setTold(failure);
@@ -63,8 +71,8 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const swipe = useSwipe((by) => {
     const tab = tabs[tabs.indexOf(selected) + by];
     if (!tab) return;
-    if (ownKeys && document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    openTab(tab, by === 1 ? 'next' : 'prev');
+    const typingNow = document.activeElement?.matches('input, textarea');
+    (typingNow ? selectAndType : openTab)(tab, by === 1 ? 'next' : 'prev');
   });
 
   function remove(tab: ScratchTab) {
@@ -98,16 +106,15 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
         </>}>
           <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} onMove={(id, to) => moveTab(tabs, id, to)}>
             <textarea
-              key={selected.id}
               ref={text}
               className="scratch"
               data-from={turn}
               {...swipe}
               aria-label="Scratch pad"
               placeholder="Anything to remember…"
-              autoFocus={!switched}
+              autoFocus
               inputMode={ownKeys ? 'none' : undefined}
-              onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+              onFocus={(e) => caretToEnd(e.currentTarget)}
               value={selected.body}
               readOnly={offline}
               onChange={(e) => typing.type(e.target.value)}
@@ -116,7 +123,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
           </PadTabs>
           <div className="pad-foot">
             <div className="pad-removed" aria-live="polite">
-              {removed && !offline && <>Deleted {removed.name}. <button ref={undoDelete} type="button" className="text-button" onClick={() => undoRemove(removed)}>Undo</button></>}
+              {removed && !offline && <>Deleted {removed.name}. <button ref={undoDelete} type="button" className="text-button" data-keeps-keys onClick={() => undoRemove(removed)}>Undo</button></>}
             </div>
             <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved. Check your connection.' : offline ? OFFLINE_EDIT : 'Saved'}</p>
           </div>
@@ -129,6 +136,16 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
       )}
     </>
   );
+}
+
+function caretToEnd(el: HTMLTextAreaElement) {
+  el.setSelectionRange(el.value.length, el.value.length);
+}
+
+function replayAnimation(el: HTMLElement) {
+  el.style.animation = 'none';
+  void el.offsetWidth;
+  el.style.animation = '';
 }
 
 function StepButton({ icon, label, onStep }: { icon: 'undo' | 'redo'; label: string; onStep?: () => void }) {

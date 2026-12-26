@@ -179,31 +179,125 @@ test('scratch pad tabs: swiping the note goes to the next or previous one, and n
   });
 });
 
-test('scratch pad tabs: swiping to another note puts the keys away on an iPhone too, where a removed field never says it lost focus', async ({ page }) => {
+test('scratch pad tabs: swiping between notes keeps the keys up and types in the note you land on', async ({ page }) => {
   test.skip(!phone(page), 'the notebook keyboard is for phones');
-  await page.addInitScript(() => {
-    const removeChild = Node.prototype.removeChild;
-    const hush = (e: Event) => e.stopImmediatePropagation();
-    Node.prototype.removeChild = function <T extends Node>(child: T): T {
-      for (const type of ['blur', 'focusout']) window.addEventListener(type, hush, true);
-      try {
-        return removeChild.call(this, child) as T;
-      } finally {
-        for (const type of ['blur', 'focusout']) window.removeEventListener(type, hush, true);
-      }
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1}`).join('\n');
+  await seedTabs({ name: 'Groceries', body: 'Milk', color: '#f09a92' }, { name: 'Lab', body: 'Goggles', color: '#84b4dc' }, { name: 'Lecture', body: long });
+  await signIn(page);
+  await page.evaluate(() => localStorage.removeItem('penciled.scratch-tab'));
+  await openPad(page);
+  const keys = page.locator('.phone-keys');
+  const swipeTo = async (share: number, name: string, body: string) => {
+    await swipeAcross(page, note(page), share);
+    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
+    await expect(note(page)).toHaveValue(body);
+  };
+  await expect(keys).toBeVisible();
+  await atRest(page);
+  await page.evaluate(() => {
+    const keysAtStart = document.querySelector('.sketch-keys')!;
+    const top = keysAtStart.getBoundingClientRect().top;
+    Object.assign(window, { keysMoved: false });
+    const tick = () => {
+      if (!keysAtStart.isConnected || Math.abs(keysAtStart.getBoundingClientRect().top - top) > 1) Object.assign(window, { keysMoved: true });
+      requestAnimationFrame(tick);
     };
+    tick();
   });
+  await proofShot(page, 'pad-swipe-keys-1-before');
+
+  await test.step('to the next note', async () => {
+    await swipeTo(-0.6, 'Lab', 'Goggles');
+    await expect(note(page)).toBeFocused();
+    await keys.locator('[data-ch="s"]').tap();
+    await expect(note(page)).toHaveValue('Goggless');
+    await proofShot(page, 'pad-swipe-keys-2-next');
+  });
+  await test.step('to a long note, with its end in view', async () => {
+    await swipeTo(-0.6, 'Lecture', long);
+    expect(await note(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+  });
+  await test.step('and back', async () => {
+    await swipeTo(0.6, 'Lab', 'Goggless');
+    await swipeTo(0.6, 'Groceries', 'Milk');
+    await keys.locator('[data-ch="s"]').tap();
+    await expect(note(page)).toHaveValue('Milks');
+  });
+  expect(await page.evaluate(() => (window as unknown as { keysMoved: boolean }).keysMoved)).toBe(false);
+  await expect.poll(async () => (await rows()).map((r) => r.body)).toEqual(['Milks', 'Goggless', long]);
+
+  await test.step('keys that are away stay away, and the note shows from its top', async () => {
+    await tab(page, 'Lab').tap();
+    await expect(keys).toHaveCount(0);
+    await swipeTo(-0.6, 'Lecture', long);
+    await expect(keys).toHaveCount(0);
+    expect(await note(page).evaluate((el) => el.scrollTop)).toBe(0);
+  });
+});
+
+test('scratch pad tabs: swiping keeps the phone’s own keyboard, and swiping while renaming a tab keeps the keys', async ({ page }) => {
+  test.skip(!phone(page), 'the notebook keyboard is for phones');
+  await seedTabs({ name: 'Groceries', body: 'Milk' }, { name: 'Lab', body: 'Goggles' });
+  await signIn(page);
+  await page.evaluate(() => localStorage.removeItem('penciled.scratch-tab'));
+  await openPad(page);
+  const keys = page.locator('.phone-keys');
+
+  await test.step('renaming', async () => {
+    await pad(page).getByRole('button', { name: 'Edit tab' }).tap();
+    await pad(page).getByRole('textbox', { name: 'Tab name' }).tap();
+    await expect(keys).toBeVisible();
+    await swipeAcross(page, note(page), -0.6);
+    await expect(note(page)).toBeFocused();
+    await keys.locator('[data-ch="s"]').tap();
+    await expect(note(page)).toHaveValue('Goggless');
+    await pad(page).getByRole('button', { name: 'Edit tab' }).tap();
+  });
+  await test.step('the phone’s own keyboard', async () => {
+    await note(page).tap();
+    await keys.getByRole('button', { name: 'Phone keyboard' }).tap();
+    await expect(keys).toHaveCount(0);
+    await page.evaluate(() => {
+      Object.assign(window, { lostFocus: 0 });
+      document.addEventListener('focusout', () => Object.assign(window, { lostFocus: 1 }));
+    });
+    await swipeAcross(page, note(page), 0.6);
+    await expect(note(page)).toHaveValue('Milk');
+    await expect(note(page)).toBeFocused();
+    await expect(note(page)).not.toHaveAttribute('inputmode', 'none');
+    await page.keyboard.insertText('é');
+    await expect(note(page)).toHaveValue('Milké');
+    await expect(keys).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { lostFocus: number }).lostFocus)).toBe(0);
+  });
+});
+
+test('scratch pad tabs: a new tab and an undone delete keep the keys up', async ({ page }) => {
+  test.skip(!phone(page), 'the notebook keyboard is for phones');
   await seedTabs({ name: 'Groceries', body: 'Milk' }, { name: 'Lab', body: 'Goggles' });
   await signIn(page);
   await openPad(page);
+  const keys = page.locator('.phone-keys');
+  const buttonsKeepFocusOffLikeIPhone = () => page.evaluate(() => document.addEventListener('mousedown', (e) => {
+    if (e.target instanceof Element && e.target.closest('button')) e.preventDefault();
+  }, true));
+  await buttonsKeepFocusOffLikeIPhone();
   await note(page).tap();
-  await expect(page.locator('.phone-keys')).toBeVisible();
-  await swipeAcross(page, note(page), -0.6);
-  await expect(note(page)).toHaveValue('Goggles');
-  await expect(page.locator('.phone-keys')).toHaveCount(0);
+  await pad(page).getByRole('button', { name: 'New tab' }).tap();
+  await expect(tab(page, 'Note 3')).toHaveAttribute('aria-selected', 'true');
+  await page.waitForTimeout(300);
+  await expect(keys).toBeVisible();
+  await expect(note(page)).toBeFocused();
+  await pad(page).getByRole('button', { name: 'Edit tab' }).tap();
+  await pad(page).getByRole('button', { name: 'Delete tab' }).tap();
+  await expect(tab(page, 'Note 3')).toHaveCount(0);
   await note(page).tap();
-  await page.locator('.phone-keys [data-ch="s"]').tap();
-  await expect(note(page)).toHaveValue('Goggless');
+  await expect(keys).toBeVisible();
+  await pad(page).getByRole('button', { name: 'Undo', exact: true }).tap();
+  await expect(tab(page, 'Note 3')).toHaveAttribute('aria-selected', 'true');
+  await page.waitForTimeout(300);
+  await expect(keys).toBeVisible();
+  await expect(note(page)).toBeFocused();
 });
 
 test('scratch pad tabs: delete with undo; the last tab can’t be deleted; an empty name keeps the old one', async ({ page }) => {
