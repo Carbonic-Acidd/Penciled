@@ -111,7 +111,6 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
     const heldOutsideClass = !!moved && isTest(moved.kind) && !replacedMeetings({ ...cls, patterns }, { ...moved, class_id: classId }, tz).length;
     const due = {
       class_id: classId, due_at: zonedToUtc(item.date, time, tz).toISOString(),
-      // Whether the syllabus gave a time: only then may an exam or quiz keep a time outside class when approved.
       duration_minutes: item.durationMinutes, time_stated: item.time != null || heldOutsideClass,
     };
     if (moved) {
