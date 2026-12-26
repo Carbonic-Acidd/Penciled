@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clearPadTabs, DEV_USER_ID, phone, proofShot, pullSheet, service, signIn, swipeAcross } from './helpers';
+import { atRest, clearPadTabs, DEV_USER_ID, phone, proofShot, pullSheet, service, signIn, swipeAcross } from './helpers';
 
 const rows = async () => (await service.from('scratch_tabs').select('name, color, body').eq('user_id', DEV_USER_ID).order('created_at')).data ?? [];
 const pad = (page: Page) => page.getByRole('dialog', { name: 'Scratch pad' });
@@ -19,6 +19,49 @@ async function seedTabs(...tabs: { name: string; color?: string; body?: string }
   })));
   expect(error).toBeNull();
 }
+
+const names = (page: Page) => pad(page).getByRole('tab').allTextContents();
+
+async function dragTab(page: Page, name: string, onto: string, { hold = 500, toEdge = false, midway = async () => {} } = {}) {
+  await atRest(page);
+  const from = (await tab(page, name).boundingBox())!;
+  const to = (await tab(page, onto).boundingBox())!;
+  const x = from.x + 20;
+  const y = from.y + from.height / 2;
+  const strip = (await pad(page).locator('.divider-strip').boundingBox())!;
+  const by = toEdge ? strip.x + strip.width - 15 - x : to.x > from.x ? to.x + to.width - (from.x + from.width) : to.x - from.x;
+  const steps = 12;
+  if (!phone(page)) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= steps; i++) await page.mouse.move(x + (by * i) / steps, y);
+    await midway();
+    await page.mouse.up();
+    return;
+  }
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [{ x: at, y }] });
+  await send('touchStart', x);
+  await page.waitForTimeout(hold);
+  for (let i = 1; i <= steps; i++) {
+    await send('touchMove', x + (by * i) / steps);
+    await page.waitForTimeout(16);
+  }
+  await midway();
+  await send('touchEnd');
+  await cdp.detach();
+}
+
+const heldTab = (page: Page) => pad(page).evaluate((el) => {
+  const held = el.querySelector('[role="tab"][data-held]')!;
+  const look = getComputedStyle(held);
+  const line = parseFloat(look.borderTopWidth);
+  const gap = el.querySelector('.pad-page')!.getBoundingClientRect().top - held.getBoundingClientRect().bottom;
+  const evenCorners = look.borderBottomLeftRadius === look.borderTopLeftRadius && look.borderBottomRightRadius === look.borderTopRightRadius;
+  if (look.borderBottomWidth === look.borderTopWidth && gap > 0) return evenCorners ? 'lifted, closed, even corners' : 'lifted, closed';
+  return look.borderBottomWidth === '0px' && gap <= -line ? 'joined to the page' : 'open, off the page';
+});
 
 test.beforeEach(clearPadTabs);
 test.afterEach(clearPadTabs);
@@ -288,4 +331,169 @@ test.describe('with reduced motion', () => {
       expect(gaps.left, key).toBeGreaterThanOrEqual(0);
     }
   });
+});
+
+test('scratch pad: the line being typed stays in view', async ({ page }) => {
+  const LINE = 28;
+  await seedTabs({ name: 'Lecture', body: Array.from({ length: 40 }, (_, i) => `Line ${i + 1}`).join('\n') });
+  await signIn(page);
+  await openPad(page);
+  const press = (key: 'Enter' | 'z') =>
+    phone(page) ? page.locator('.phone-keys').locator(key === 'Enter' ? '[data-k="add"]' : '[data-ch="z"]').tap() : page.keyboard.press(key);
+  const caretLineShows = () => note(page).evaluate((el: HTMLTextAreaElement, LINE) => {
+    const top = (el.value.slice(0, el.selectionStart).split('\n').length - 1) * LINE;
+    return top >= el.scrollTop - 6 && top + LINE - 6 <= el.scrollTop + el.clientHeight;
+  }, LINE);
+
+  await test.step('at the end, line after line', async () => {
+    for (let i = 0; i < 4; i++) {
+      await press('Enter');
+      await press('z');
+      await expect.poll(caretLineShows).toBe(true);
+    }
+    await proofShot(page, 'pad-typing-in-view');
+  });
+  await test.step('in the middle, after scrolling away from it', async () => {
+    for (const away of [0, 9999]) {
+      await note(page).evaluate((el: HTMLTextAreaElement, away) => {
+        const at = el.value.indexOf('Line 21');
+        el.setSelectionRange(at, at);
+        el.scrollTop = away;
+      }, away);
+      await press('Enter');
+      await expect.poll(caretLineShows).toBe(true);
+    }
+  });
+});
+
+test('scratch pad: a long wrapped line stays in view at its caret', async ({ page }) => {
+  test.skip(!phone(page), 'the notebook keyboard is for phones');
+  await seedTabs({ name: 'Lecture', body: 'Photosynthesis turns light into sugar and oxygen. '.repeat(60).trim() });
+  await signIn(page);
+  await openPad(page);
+  await page.locator('.phone-keys [data-ch="z"]').tap();
+  await expect.poll(() => note(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test('scratch pad tabs: hold a tab and drag it to a new place, and the order is kept', async ({ page }) => {
+  await seedTabs({ name: 'Groceries', body: 'Milk', color: '#f09a92' }, { name: 'Lab', color: '#84b4dc' }, { name: 'Books', color: '#93c08a' });
+  await signIn(page);
+  await openPad(page);
+  await tab(page, 'Groceries').click();
+  await dragTab(page, 'Books', 'Groceries', {
+    midway: async () => {
+      expect(await heldTab(page)).toBe('lifted, closed, even corners');
+      await proofShot(page, 'pad-drag-tab');
+    },
+  });
+  await expect.poll(() => names(page)).toEqual(['Books', 'Groceries', 'Lab']);
+  await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
+  await expect(note(page)).toHaveValue('Milk');
+  await proofShot(page, 'pad-dragged-tab');
+
+  await dragTab(page, 'Groceries', 'Lab', {
+    midway: async () => {
+      expect(await heldTab(page)).toBe('joined to the page');
+      await proofShot(page, 'pad-drag-open-tab');
+    },
+  });
+  const settling = await pad(page).evaluate((el) => {
+    const pencil = el.querySelector('[aria-label="Edit tab"]')!;
+    const box = pencil.getBoundingClientRect();
+    const moving = document.getAnimations().map((a) => (a instanceof CSSAnimation ? a.animationName : ''));
+    return { pencilOnTop: pencil.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), replayed: moving.includes('divider-forward') };
+  });
+  expect(settling).toEqual({ pencilOnTop: true, replayed: false });
+  await expect.poll(() => names(page)).toEqual(['Books', 'Lab', 'Groceries']);
+  await expect(tab(page, 'Groceries')).toHaveAttribute('aria-selected', 'true');
+  await atRest(page);
+  await expect(pad(page).locator('[data-held]')).toHaveCount(0);
+  const right = async (part: ReturnType<typeof tab>) => part.evaluate((el) => el.getBoundingClientRect().right);
+  expect(Math.abs((await right(pad(page).getByRole('button', { name: 'Edit tab' }))) - (await right(tab(page, 'Groceries'))))).toBeLessThanOrEqual(1);
+
+  await expect(pad(page).getByRole('status')).toHaveText('Saved');
+  await pad(page).getByRole('button', { name: 'New tab' }).click();
+  await expect.poll(() => names(page)).toEqual(['Books', 'Lab', 'Groceries', 'Note 4']);
+  await expect(pad(page).getByRole('status')).toHaveText('Saved');
+  await page.reload();
+  await openPad(page);
+  expect(await names(page)).toEqual(['Books', 'Lab', 'Groceries', 'Note 4']);
+});
+
+test('scratch pad tabs: a tab dragged to the edge scrolls the rest into reach', async ({ page }) => {
+  await seedTabs(...['Groceries', 'Lab report', 'Club ideas', 'Books', 'Apartment', 'Gifts', 'Summer', 'Recipes'].map((name) => ({ name })));
+  await signIn(page);
+  await openPad(page);
+  await tab(page, 'Groceries').click();
+  const strip = pad(page).locator('.divider-strip');
+  await dragTab(page, 'Groceries', 'Club ideas', {
+    toEdge: true,
+    midway: () => expect.poll(() => strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThanOrEqual(1),
+  });
+  await expect.poll(async () => (await names(page)).at(-1)).toBe('Groceries');
+});
+
+test('scratch pad tabs: the open tab dropped at the end is all in view', async ({ page }) => {
+  test.skip(!phone(page), 'four tabs fit on a laptop');
+  await seedTabs({ name: 'Groceries' }, { name: 'Lab report' }, { name: 'Club ideas' }, { name: 'Books' });
+  await signIn(page);
+  await openPad(page);
+  await tab(page, 'Groceries').click();
+  await dragTab(page, 'Groceries', 'Books');
+  await expect.poll(async () => (await names(page)).at(-1)).toBe('Groceries');
+  await atRest(page);
+  await expect(tab(page, 'Groceries')).toBeInViewport({ ratio: 0.99 });
+});
+
+test('scratch pad tabs: a quick swipe scrolls the tabs, moves none, and leaves the calendar alone', async ({ page }) => {
+  test.skip(!phone(page), 'swiping is on a phone');
+  const all = ['Groceries', 'Lab report', 'Club ideas', 'Books', 'Apartment', 'Gifts'];
+  await seedTabs(...all.map((name) => ({ name })));
+  await signIn(page);
+  const month = await page.locator('.cal-h1').textContent();
+  await openPad(page);
+  await dragTab(page, 'Club ideas', 'Groceries', { hold: 0 });
+  await expect.poll(() => pad(page).locator('.divider-strip').evaluate((el) => el.scrollLeft)).toBeGreaterThan(60);
+  expect(await names(page)).toEqual(all);
+  expect(await page.locator('.cal-h1').textContent()).toBe(month);
+});
+
+test('scratch pad tabs: Shift and an arrow key moves the tab', async ({ page }) => {
+  test.skip(phone(page), 'keyboard use is on a laptop');
+  await seedTabs({ name: 'Groceries' }, { name: 'Lab' }, { name: 'Books' });
+  await signIn(page);
+  await openPad(page);
+  await tab(page, 'Groceries').click();
+  await tab(page, 'Groceries').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => names(page)).toEqual(['Lab', 'Groceries', 'Books']);
+  await expect(tab(page, 'Groceries')).toBeFocused();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => names(page)).toEqual(['Lab', 'Books', 'Groceries']);
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(() => names(page)).toEqual(['Lab', 'Groceries', 'Books']);
+});
+
+test('scratch pad tabs: a drag is dropped when the tabs change under it', async ({ page }) => {
+  await seedTabs({ name: 'Groceries' }, { name: 'Lab' }, { name: 'Books' }, { name: 'Gifts' });
+  await signIn(page);
+  await expect(page.getByRole('button', { name: 'Scratch pad' }).filter({ visible: true })).toBeEnabled();
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route('**/rest/v1/scratch_tabs*', async (r) => {
+    if (r.request().method() === 'GET') await held;
+    await r.fallback();
+  });
+  await openPad(page);
+  await expect.poll(() => names(page)).toEqual(['Groceries', 'Lab', 'Books', 'Gifts']);
+  await service.from('scratch_tabs').delete().eq('user_id', DEV_USER_ID).eq('name', 'Books');
+  await dragTab(page, 'Groceries', 'Lab', {
+    midway: async () => {
+      answer();
+      await expect(tab(page, 'Books')).toHaveCount(0);
+    },
+  });
+  await atRest(page);
+  expect(await names(page)).toEqual(['Groceries', 'Lab', 'Gifts']);
 });

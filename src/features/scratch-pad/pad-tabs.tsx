@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../../components/icon';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { NAME_MAX, type ScratchTab, type TabEdit } from './scratch-tabs';
+import { dragTabs } from './tab-drag';
 
 export const TAB_COLORS = [
   { name: 'Yellow', hex: '#fcd056' },
@@ -22,6 +23,7 @@ export type PadTabsProps = {
   onAdd: () => void;
   onEdit: (tab: ScratchTab, changes: TabEdit) => void;
   onRemove: (tab: ScratchTab) => void;
+  onMove: (id: string, to: number) => void;
   children: ReactNode;
 };
 
@@ -29,7 +31,7 @@ const PEEK = 44;
 
 const paint = (color: string | null) => (color ? { '--c': color } as CSSProperties : undefined);
 
-export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onEdit, onRemove, children }: PadTabsProps) {
+export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onEdit, onRemove, onMove, children }: PadTabsProps) {
   const [editing, setEditing] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -38,18 +40,25 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
   const ownKeys = useMediaQuery(OWN_KEYS);
   const plain = tabs.length === 1 && !selected.color;
 
+  const selectedTab = () => list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+  const placePencil = useCallback(() => {
+    const on = selectedTab();
+    const edit = pencil.current;
+    if (on && edit) edit.style.transform = `translateX(${on.offsetLeft + on.offsetWidth - edit.offsetWidth}px)`;
+  }, []);
   const place = useCallback(() => {
     const box = strip.current;
-    const on = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    const edit = pencil.current;
-    if (!box || !on || !edit) return;
-    edit.style.transform = `translateX(${on.offsetLeft + on.offsetWidth - edit.offsetWidth}px)`;
+    const on = selectedTab();
+    if (!box || !on) return;
+    placePencil();
     const before = Math.max(0, on.offsetLeft - PEEK);
     const after = Math.min(before, on.offsetLeft + on.offsetWidth + PEEK - box.clientWidth);
     if (box.scrollLeft > before) box.scrollLeft = before;
     else if (box.scrollLeft < after) box.scrollLeft = after;
-  }, []);
+  }, [placePencil]);
 
+  const order = tabs.map((t) => t.id).join();
+  useLayoutEffect(placePencil, [placePencil, order]);
   useLayoutEffect(place, [place, selected.id, selected.name, tabs.length]);
   useLayoutEffect(() => {
     const ro = new ResizeObserver(place);
@@ -58,8 +67,28 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
     return () => ro.disconnect();
   }, [place]);
 
+  const moving = useRef({ readOnly, onMove, selectedId: selected.id });
+  useLayoutEffect(() => {
+    moving.current = { readOnly, onMove, selectedId: selected.id };
+  });
+  useEffect(() => dragTabs(
+    { strip: strip.current!, list: list.current!, pencil: pencil.current! },
+    () => !moving.current.readOnly,
+    (id, to) => {
+      flushSync(() => moving.current.onMove(id, to));
+      if (id === moving.current.selectedId) place();
+    },
+  ), [place]);
+
   function arrows(e: KeyboardEvent<HTMLElement>) {
     const at = tabs.indexOf(selected);
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (e.shiftKey && step) {
+      e.preventDefault();
+      if (readOnly) return;
+      flushSync(() => onMove(selected.id, at + step));
+      return place();
+    }
     const to = { ArrowRight: (at + 1) % tabs.length, ArrowLeft: (at - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
@@ -90,7 +119,7 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
         <div className="divider-strip" ref={strip}>
           <div className="divider-list" role="tablist" aria-label="Notes" ref={list}>
             {tabs.map((t) => (
-              <button key={t.id} type="button" className="divider" style={paint(t.color)} data-color={t.color ?? undefined} role="tab" aria-selected={t.id === selected.id} tabIndex={t.id === selected.id ? 0 : -1} onClick={() => onOpen(t)} onKeyDown={arrows}>
+              <button key={t.id} data-tab={t.id} type="button" className="divider" style={paint(t.color)} data-color={t.color ?? undefined} role="tab" aria-selected={t.id === selected.id} tabIndex={t.id === selected.id ? 0 : -1} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight" onClick={() => onOpen(t)} onKeyDown={arrows}>
                 <span>{t.name}</span>
               </button>
             ))}

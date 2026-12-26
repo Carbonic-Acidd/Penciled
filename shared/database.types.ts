@@ -247,14 +247,14 @@ isOneToOne: false
                   ]
                 },"scratch_tabs": {
                   Row: {
-                    "body": string,"color": string | null,"created_at": string,"id": string,"name": string,"updated_at": string,"user_id": string
+                    "body": string,"color": string | null,"created_at": string,"id": string,"name": string,"position": number | null,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "body"?: string,"color"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"updated_at"?: string,"user_id"?: string
+                    "body"?: string,"color"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"position"?: number | null,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "body"?: string,"color"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"updated_at"?: string,"user_id"?: string
+                    "body"?: string,"color"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"position"?: number | null,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     
