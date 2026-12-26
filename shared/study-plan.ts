@@ -40,6 +40,8 @@ export function planSessions({ now, due, minutes, busy, tz }: { now: Date; due: 
   const horizon = addDays(lastDay, -RANGE_DAYS);
   const days = dateRange(today > horizon ? today : horizon, lastDay);
   const sessions: Block[] = [];
+  const perDay = new Map<string, number>();
+  const planned = (date: string) => perDay.get(date) ?? 0;
 
   const slot = (date: string, length: number): Block | undefined => {
     const close = Math.min(zonedToUtc(date, clock(CLOSES), tz).getTime(), due.getTime());
@@ -56,14 +58,17 @@ export function planSessions({ now, due, minutes, busy, tz }: { now: Date; due: 
   while (remaining > 0) {
     const open = days.filter((d) => slot(d, Math.min(remaining, SHORTEST)));
     if (!open.length) break;
-    const wanted = split(remaining).slice(0, open.length);
-    spread(open, wanted.length).forEach((date, i) => {
+    const fewest = Math.min(...open.map(planned));
+    const next = open.filter((d) => planned(d) === fewest);
+    const wanted = split(remaining).slice(0, next.length);
+    spread(next, wanted.length).forEach((date, i) => {
       const length = Math.min(wanted[i], remaining);
       const shortest = Math.min(length, SHORTEST);
       const found = slot(date, length) ?? slot(date, shortest);
       if (!found) return;
       sessions.push(found);
       taken.push(found);
+      perDay.set(date, planned(date) + 1);
       remaining -= (found.endsAt.getTime() - found.startsAt.getTime()) / MINUTE;
     });
   }

@@ -10,6 +10,7 @@ import { Toast } from '../../components/toast';
 import { notifyDataChanged } from '../../lib/data-events';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { onPlanTimeRequest } from '../../lib/plan-request';
+import { usePath } from '../../lib/router';
 import { useProfile } from '../../lib/use-profile';
 import type { CalendarData } from './build-items';
 import { planInputs, sessionLabel, sessionTitle, startingMinutes } from './plan-inputs';
@@ -27,9 +28,11 @@ const hours = (minutes: number) => count(minutes / 60, 'hour');
 
 export function PlanTimeHost() {
   const tz = useProfile()?.timezone;
+  const path = usePath();
   const [work, setWork] = useState<Work | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   useEffect(() => onPlanTimeRequest(setWork), []);
+  useEffect(() => setWork(null), [path]);
   const closeNotice = useCallback(() => setNotice(null), []);
 
   const penciled = (ids: string[]) => {
@@ -60,24 +63,30 @@ export function PlanTimeHost() {
 }
 
 function PlanSheet({ work, tz, onClose, onPenciled }: { work: Work; tz: string; onClose: () => void; onPenciled: (ids: string[]) => void }) {
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
   const [data, setData] = useState<CalendarData | null>(null);
   const [minutes, setMinutes] = useState(() => startingMinutes(work.kind));
   const [removed, setRemoved] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const offline = !useOnline();
   const list = useRef<HTMLUListElement>(null);
   const more = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (offline) return;
     let live = true;
     loadCalendar(todayIn(tz, now), utcToZoned(new Date(work.due_at), tz).date, tz).then(
-      (loaded) => live && setData(loaded),
-      () => live && setError('Couldn’t load your calendar. Check your connection and try again.'),
+      (loaded) => {
+        if (!live) return;
+        setData(loaded);
+        setLoadFailed(false);
+      },
+      () => live && setLoadFailed(true),
     );
     return () => void (live = false);
-  }, [work.due_at, tz, now]);
+  }, [work.due_at, tz, now, offline]);
 
   const inputs = data && planInputs(data, work, now, tz);
   const plan = inputs && planSessions({ now, due: inputs.due, minutes, busy: inputs.busy, tz });
@@ -94,6 +103,11 @@ function PlanSheet({ work, tz, onClose, onPenciled }: { work: Work; tz: string; 
   };
 
   async function pencil() {
+    if (sessions.some((s) => s.startsAt.getTime() < Date.now())) {
+      setNow(new Date());
+      setError('Some of those times have passed. Check the new ones.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -125,7 +139,7 @@ function PlanSheet({ work, tz, onClose, onPenciled }: { work: Work; tz: string; 
         <output aria-live="polite">{hours(minutes)}</output>
         <button ref={more} type="button" className="btn" aria-label="More time" aria-disabled={minutes >= MOST} onClick={() => change(STEP)}><Icon name="plus" /></button>
       </div>
-      {!data && !error && <Squiggle />}
+      {!data && !loadFailed && !offline && <Squiggle />}
       {inputs && inputs.planned > 0 && <p className="plan-note">You already have {hours(inputs.planned)} planned.</p>}
       {plan && plan.missing > 0 && (
         <p className="plan-note" role="status">
@@ -143,6 +157,7 @@ function PlanSheet({ work, tz, onClose, onPenciled }: { work: Work; tz: string; 
           );
         })}
       </ul>
+      {!data && loadFailed && <p className="error" role="alert">Couldn’t load your calendar. Check your connection and try again.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">

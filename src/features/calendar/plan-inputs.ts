@@ -2,7 +2,7 @@ import { isTest } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { todayIn, utcToZoned } from '../../../shared/time';
 import { formatDate, formatTime } from '../../lib/format';
-import { buildItems, DEFAULT_COLOR, type CalendarData } from './build-items';
+import { buildItems, DEFAULT_COLOR, isAllDay, type CalendarData } from './build-items';
 
 type Work = Tables<'coursework'>;
 
@@ -27,7 +27,7 @@ export function planInputs(data: CalendarData, work: Work, now: Date, tz: string
   return {
     due: isTest(work.kind) && own ? own.startsAt : due,
     color: data.classes.find((c) => c.id === work.class_id)?.color ?? DEFAULT_COLOR,
-    busy: items.flatMap((i) => (i.endsAt && !i.isCompleted ? [{ startsAt: i.startsAt, endsAt: i.endsAt }] : [])),
+    busy: items.flatMap((i) => (i.endsAt && !i.isCompleted && !isAllDay(i.startsAt, i.endsAt, tz) ? [{ startsAt: i.startsAt, endsAt: i.endsAt }] : [])),
     planned: data.events
       .filter((e) => e.title === title && e.repeat === 'once' && new Date(e.starts_at) > now)
       .reduce((sum, e) => sum + e.duration_minutes, 0),

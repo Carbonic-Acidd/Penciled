@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../shared/time';
 import { cleanWork, CS_ID, DEV_USER_ID, NY, proofShot, service, signIn, startClean, TITLE, WORK } from './helpers';
 
@@ -7,6 +7,19 @@ const planned = async () =>
 const cleanPlanned = () => service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `%${WORK}`);
 const addWork = async (kind: string, date: string, time: string) =>
   (await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind, title: WORK, due_at: zonedToUtc(date, time, NY).toISOString(), source: 'manual' }).select('id').single()).data!.id;
+const block = (date: string, time: string, minutes: number) =>
+  ({ user_id: DEV_USER_ID, title: `${TITLE} block`, starts_at: zonedToUtc(date, time, NY).toISOString(), duration_minutes: minutes, source: 'manual' });
+const examTomorrow = async () => {
+  const today = todayIn(NY);
+  const tomorrow = addDays(today, 1);
+  await addWork('exam', tomorrow, '20:00');
+  await service.from('events').insert([block(today, '00:00', 1439), block(tomorrow, '00:00', 16 * 60 + 45), block(tomorrow, '18:45', 314)]);
+  return tomorrow;
+};
+const openPlan = async (page: Page) => {
+  await page.getByRole('region', { name: 'Coursework' }).getByRole('button', { name: new RegExp(WORK) }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Plan time' }).click();
+};
 const theme = (value: string) => service.from('profiles').update({ theme: value }).eq('user_id', DEV_USER_ID);
 
 test.beforeEach(async () => {
@@ -24,6 +37,7 @@ test.afterEach(async () => {
 test('plan time pencils sessions in before the due date, and Undo takes exactly those back', async ({ page }) => {
   const due = addDays(todayIn(NY), 6);
   const id = await addWork('assignment', due, '23:59');
+  await service.from('events').insert(block(todayIn(NY), '00:00', 1439));
   const { data: cls } = await service.from('classes').select('color').eq('id', CS_ID).single();
   await signIn(page);
   await page.goto(`/?view=month&date=${due}&open=coursework:${id}`);
@@ -72,26 +86,42 @@ test('plan time pencils sessions in before the due date, and Undo takes exactly 
 });
 
 test('plan time from the class page says when only part of it fits', async ({ page }) => {
-  const today = todayIn(NY);
-  const tomorrow = addDays(today, 1);
-  await addWork('exam', tomorrow, '20:00');
-  const block = (date: string, time: string, minutes: number) =>
-    ({ user_id: DEV_USER_ID, title: `${TITLE} block`, starts_at: zonedToUtc(date, time, NY).toISOString(), duration_minutes: minutes, source: 'manual' });
-  await service.from('events').insert([block(today, '00:00', 1439), block(tomorrow, '00:00', 885), block(tomorrow, '16:45', 434)]);
+  const tomorrow = await examTomorrow();
   await theme('dark');
   await signIn(page);
   await page.goto(`/classes/${CS_ID}`);
-  await page.getByRole('region', { name: 'Coursework' }).getByRole('button', { name: new RegExp(WORK) }).click();
+  await openPlan(page);
   const sheet = page.getByRole('dialog');
-  await sheet.getByRole('button', { name: 'Plan time' }).click();
   await expect(sheet.locator('output')).toHaveText('6 hours');
   await expect(sheet.getByText('Only 1.5 of 6 hours fit before it’s due.')).toBeVisible();
-  await expect(sheet.getByRole('listitem')).toHaveText([/, 3 to 4:30pm$/]);
+  await expect(sheet.getByRole('listitem')).toHaveText([/, 5 to 6:30pm$/]);
   await proofShot(page, 'plan-time-partial-dark');
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.querySelector('.modal')!.scrollWidth <= document.querySelector('.modal')!.clientWidth)).toBe(true);
   await page.setViewportSize(test.info().project.use.viewport!);
   await sheet.getByRole('button', { name: 'Pencil in 1 session' }).click();
   await expect(page.locator('.toast', { hasText: 'Penciled in 1 session' })).toBeVisible();
-  expect(await planned()).toMatchObject([{ title: `Study for ${WORK}`, starts_at: zonedToUtc(tomorrow, '15:00', NY).toISOString().replace('.000Z', '+00:00'), duration_minutes: 90 }]);
+  expect(await planned()).toMatchObject([{ title: `Study for ${WORK}`, starts_at: zonedToUtc(tomorrow, '17:00', NY).toISOString().replace('.000Z', '+00:00'), duration_minutes: 90 }]);
+});
+
+test('plan time never writes a time that has passed, and Back closes the sheet', async ({ page }) => {
+  const tomorrow = await examTomorrow();
+  await signIn(page);
+  await page.goto('/classes');
+  await page.locator(`a[href="/classes/${CS_ID}"]`).first().click();
+  await openPlan(page);
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('listitem')).toHaveCount(1);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/classes$/);
+  await expect(sheet).toHaveCount(0);
+
+  await page.goForward();
+  await openPlan(page);
+  await expect(sheet.getByRole('listitem')).toHaveCount(1);
+  await page.clock.setFixedTime(zonedToUtc(tomorrow, '17:30', NY));
+  await sheet.getByRole('button', { name: 'Pencil in 1 session' }).click();
+  await expect(sheet.getByText('Some of those times have passed. Check the new ones.')).toBeVisible();
+  await expect(sheet.getByText('No time fits before it’s due.')).toBeVisible();
+  expect(await planned()).toEqual([]);
 });

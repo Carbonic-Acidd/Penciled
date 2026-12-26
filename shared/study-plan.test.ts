@@ -74,6 +74,12 @@ describe('planSessions', () => {
     expect(missing).toBe(30);
   });
 
+  it('puts a leftover half hour on an empty day, not on one already used', () => {
+    const { sessions, missing } = plan({ due: at('2027-03-07', '23:59'), minutes: 360, busy: [block('2027-03-03', '09:00', '20:45')] });
+    expect(missing).toBe(0);
+    expect(local(sessions).map((s) => s.slice(0, 10))).toEqual(['2027-03-01', '2027-03-02', '2027-03-03', '2027-03-05', '2027-03-07']);
+  });
+
   it('says how much is missing when every day is full', () => {
     const busy = [block('2027-03-01', '08:00', '23:00'), block('2027-03-02', '08:00', '23:00')];
     expect(plan({ due: at('2027-03-02', '23:59'), minutes: 360, busy })).toEqual({ sessions: [], missing: 360 });

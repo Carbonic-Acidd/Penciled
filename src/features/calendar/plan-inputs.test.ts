@@ -41,10 +41,16 @@ describe('plan inputs', () => {
 
   it('blocks unfinished timed things, not markers or done ones', () => {
     const essay = work({});
-    const { busy, color } = planInputs(data({ classes: [cls], coursework: [essay], events: [event('a', 'Gym', '2027-03-02', '15:00', 60), event('b', 'Done', '2027-03-03', '15:00', 60, true)] }), essay, at('2027-03-05', '08:00'), NY);
-    expect(busy.map((b) => b.startsAt.toISOString())).toEqual([at('2027-03-05', '10:00').toISOString()]);
+    const events = [event('a', 'Gym', '2027-03-02', '15:00', 60), event('b', 'Done', '2027-03-03', '15:00', 60, true)];
+    const { busy, color } = planInputs(data({ classes: [cls], coursework: [essay], events }), essay, at('2027-03-01', '08:00'), NY);
+    expect(busy.map((b) => b.startsAt)).toEqual([at('2027-03-02', '15:00'), at('2027-03-05', '10:00')]);
     expect(color).toBe('#123456');
-    expect(planInputs(data({ events: [event('a', 'Gym', '2027-03-02', '15:00', 60)] }), essay, at('2027-03-01', '08:00'), NY).busy).toHaveLength(1);
+  });
+
+  it('leaves an all-day event free, even on the 23-hour day', () => {
+    const essay = work({ due_at: at('2027-03-15', '23:59').toISOString() });
+    const events = [event('a', 'Trip', '2027-03-14', '00:00', 23 * 60)];
+    expect(planInputs(data({ events }), essay, at('2027-03-13', '08:00'), NY).busy).toEqual([]);
   });
 
   it('is due when an in-class quiz takes its meeting', () => {
