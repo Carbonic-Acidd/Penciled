@@ -28,7 +28,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 
 ## Hard limits
 
-- **$0 to run.** Everything stays on free plans (Vercel, Supabase, Gemini). A feature that needs a paid tier needs a different design.
+- **$0 to run.** Everything stays on free plans (Vercel, Neon, Gemini). A feature that needs a paid tier needs a different design.
 - **A web app, installed to the Home Screen.** No App Store. It has to work in a laptop browser and as an iPhone Home Screen app, the only place iOS allows push.
 - **Each account sees only its own data.** A student seeing someone else's calendar is the worst bug this app can have.
 - **Canvas connects through the Calendar Feed link,** not a token: Northeastern's Canvas tokens expire every 30 days, and the feed link works at any school. The feed has no submission status, so work is marked done in the app.

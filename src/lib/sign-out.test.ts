@@ -2,16 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KEPT_KEY } from '../components/sketch-keyboard/keyboard-words';
 import { signOut } from './sign-out';
 
-const auth = vi.hoisted(() => ({ listener: (_event: string) => {} }));
+const session = vi.hoisted(() => ({ ended: () => {} }));
 const outbox = vi.hoisted(() => ({ notIn: [] as object[] }));
 const calls: string[] = [];
-const scopes: unknown[] = [];
 let deleteResult: () => Promise<{ error: Error | null }>;
 
 vi.mock('./cache', () => ({ clearCache: async () => void calls.push('clearCache') }));
 vi.mock('./outbox', () => ({ clearOutbox: async () => void calls.push('clearOutbox'), stopOutbox: () => void calls.push('stopOutbox'), notIn: () => outbox.notIn }));
-vi.mock('./supabase', () => ({
-  supabase: {
+vi.mock('./db', () => ({
+  db: {
     from: (table: string) => ({
       delete: () => ({
         eq: (col: string, value: string) => {
@@ -20,11 +19,11 @@ vi.mock('./supabase', () => ({
         },
       }),
     }),
-    auth: {
-      signOut: async (options?: { scope: string }) => (scopes.push(options?.scope), calls.push('auth.signOut'), { error: null }),
-      onAuthStateChange: (cb: (event: string) => void) => void (auth.listener = cb),
-    },
   },
+}));
+vi.mock('./session', () => ({
+  leave: async () => void calls.push('leave'),
+  onSignedOut: (listener: () => void) => void (session.ended = listener),
 }));
 
 const endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
@@ -53,7 +52,7 @@ describe('signOut', () => {
     await expect(signOut()).resolves.toBe(true);
     expect(calls).toContain('unsubscribe');
     expect(calls.indexOf(`delete push_subscriptions endpoint=${endpoint}`)).toBeGreaterThanOrEqual(0);
-    expect(calls.indexOf(`delete push_subscriptions endpoint=${endpoint}`)).toBeLessThan(calls.indexOf('auth.signOut'));
+    expect(calls.indexOf(`delete push_subscriptions endpoint=${endpoint}`)).toBeLessThan(calls.indexOf('leave'));
     expect(store.has(KEPT_KEY)).toBe(false);
   });
 
@@ -67,13 +66,6 @@ describe('signOut', () => {
     expect(calls).toEqual([]);
   });
 
-  it('leaves the other devices signed in', async () => {
-    device(undefined);
-    scopes.length = 0;
-    await expect(signOut()).resolves.toBe(true);
-    expect(scopes).toEqual(['local']);
-  });
-
   it('still unsubscribes and signs out when the delete never answers', async () => {
     vi.useFakeTimers();
     subscribed();
@@ -82,14 +74,14 @@ describe('signOut', () => {
     await vi.advanceTimersByTimeAsync(5000);
     await expect(done).resolves.toBe(true);
     expect(calls).toContain('unsubscribe');
-    expect(calls).toContain('auth.signOut');
+    expect(calls).toContain('leave');
   });
 
   it('still unsubscribes and signs out when the delete fails', async () => {
     subscribed();
     deleteResult = () => Promise.reject(new TypeError('Failed to fetch'));
     await expect(signOut()).resolves.toBe(true);
-    expect(calls).toEqual(expect.arrayContaining(['unsubscribe', 'auth.signOut']));
+    expect(calls).toEqual(expect.arrayContaining(['unsubscribe', 'leave']));
   });
 
   it.each([['no service worker registration', undefined], ['a registration without push', {}], ['no subscription', { pushManager: { getSubscription: async () => null } }]])(
@@ -97,14 +89,14 @@ describe('signOut', () => {
     async (_name, registration) => {
       device(registration);
       await expect(signOut()).resolves.toBe(true);
-      expect(calls).toEqual(expect.arrayContaining(['clearCache', 'clearOutbox', 'auth.signOut']));
+      expect(calls).toEqual(expect.arrayContaining(['clearCache', 'clearOutbox', 'leave']));
     },
   );
 
   it('forgets kept words and unsubscribes when signed out some other way', async () => {
     subscribed();
     localStorage.setItem(KEPT_KEY, '["Tatte"]');
-    auth.listener('SIGNED_OUT');
+    session.ended();
     await tick();
     expect(store.has(KEPT_KEY)).toBe(false);
     expect(calls).toContain('unsubscribe');
@@ -112,7 +104,7 @@ describe('signOut', () => {
 
   it('keeps quick adds waiting on the device when the session ends by itself, and forgets the saved copy', async () => {
     device(undefined);
-    auth.listener('SIGNED_OUT');
+    session.ended();
     await tick();
     expect(calls).toEqual(expect.arrayContaining(['clearCache', 'stopOutbox']));
     expect(calls).not.toContain('clearOutbox');

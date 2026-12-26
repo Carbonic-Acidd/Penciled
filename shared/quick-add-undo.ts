@@ -1,8 +1,6 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database } from './database.types.js';
+import type { Db } from './db.js';
 import type { CompletionRow, QuickAddResult, QuickAddUndo } from './quick-add.js';
 
-type Client = SupabaseClient<Database>;
 export type ItemTable = 'events' | 'coursework';
 export type RowValues = Extract<QuickAddUndo, { undo: 'set' }>['values'];
 export type RowSet = { table: ItemTable; id: string; values: RowValues };
@@ -37,14 +35,13 @@ export function groupSets(sets: RowSet[]): { table: ItemTable; ids: string[]; va
 
 const owned = <Q extends { eq: (column: 'user_id', value: string) => Q }>(query: Q, userId?: string): Q => (userId ? query.eq('user_id', userId) : query);
 
-export function updateRows(db: Client, table: ItemTable, ids: string[], values: RowValues, userId?: string) {
+export function updateRows(db: Db, table: ItemTable, ids: string[], values: RowValues, userId?: string) {
   const { title, is_edited, is_completed, completed_at } = values;
   const shared = { title, is_edited, is_completed, completed_at };
   const duration_minutes = values.duration_minutes;
-  const query = table === 'events'
-    ? db.from('events').update({ ...shared, starts_at: values.starts_at, duration_minutes: duration_minutes ?? undefined, location: values.location, color: values.color })
-    : db.from('coursework').update({ ...shared, due_at: values.due_at, duration_minutes, progress: values.progress });
-  return owned(query.in('id', ids), userId);
+  return table === 'events'
+    ? owned(db.from('events').update({ ...shared, starts_at: values.starts_at, duration_minutes: duration_minutes ?? undefined, location: values.location, color: values.color }).in('id', ids), userId)
+    : owned(db.from('coursework').update({ ...shared, due_at: values.due_at, duration_minutes, progress: values.progress }).in('id', ids), userId);
 }
 
 const undoesRow = (change: QuickAddUndo): change is Extract<QuickAddUndo, { table: ItemTable }> => change.undo === 'set' || change.undo === 'delete';
@@ -63,7 +60,7 @@ export function undoByDay(undo: QuickAddUndo[]): UndoDay[] {
   return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, changes]) => ({ date, undo: changes }));
 }
 
-export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: string): Promise<Failure> {
+export async function undoChanges(db: Db, undo: QuickAddUndo[], userId?: string): Promise<Failure> {
   const sets: RowSet[] = [];
   const completionIds: string[] = [];
   const restored: CompletionRow[] = [];
@@ -78,7 +75,7 @@ export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: str
   const unmarked = await inParallel(chunks(completionIds).map((ids) => () => owned(db.from('occurrence_completions').delete().in('id', ids), userId)));
   const remarked = await inParallel(chunks(restored).map((rows) => () => db.from('occurrence_completions').upsert(
     userId ? rows.map((row) => ({ ...row, user_id: userId })) : rows,
-    { onConflict: 'class_id,event_id,occurrence_date,occurrence_time', ignoreDuplicates: true },
+    { onConflict: ['class_id', 'event_id', 'occurrence_date', 'occurrence_time'], ignoreDuplicates: true },
   )));
   const removed = await inParallel((['events', 'coursework'] as const).flatMap((table) =>
     chunks(added[table]).map((ids) => () => owned(db.from(table).delete().in('id', ids).eq('source', 'quick_add').eq('is_edited', false), userId))));
@@ -87,7 +84,7 @@ export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: str
 
 const EDIT_SLACK_MS = 5_000;
 
-export async function unchangedSince(db: Client, undo: QuickAddUndo[], savedAt: string): Promise<{ undo: QuickAddUndo[]; changed: number; error: Failure }> {
+export async function unchangedSince(db: Db, undo: QuickAddUndo[], savedAt: string): Promise<{ undo: QuickAddUndo[]; changed: number; error: Failure }> {
   const after = new Date(new Date(savedAt).getTime() + EDIT_SLACK_MS).toISOString();
   const ids: Record<ItemTable, Set<string>> = { events: new Set(), coursework: new Set() };
   for (const change of undo) if (undoesRow(change)) ids[change.table].add(change.id);
@@ -116,7 +113,7 @@ function without(result: QuickAddResult, day: string, taken: QuickAddUndo[]): Qu
 }
 export type Erase = (ids: string[]) => Promise<() => void>;
 
-export async function undoBatch(db: Client, result: QuickAddResult, erase: Erase = async () => () => {}, day?: string): Promise<Undone> {
+export async function undoBatch(db: Db, result: QuickAddResult, erase: Erase = async () => () => {}, day?: string): Promise<Undone> {
   const { undoId, savedAt } = result;
   const taken = day ? undoByDay(result.undo).find((d) => d.date === day)?.undo ?? [] : result.undo;
   const left = day && taken.length < result.undo.length ? without(result, day, taken) : undefined;

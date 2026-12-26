@@ -5,7 +5,7 @@ import { useCached } from '../../lib/cache';
 import { useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { navigate } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 import { useProfile } from '../../lib/use-profile';
 import { DEFAULT_COLOR } from './build-items';
 import { useDoneMarks } from './done-marks';
@@ -23,7 +23,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const tz = useProfile()?.timezone;
   const today = tz && todayIn(tz);
   const load = useCallback(async () => {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('coursework')
       .select('*, classes(name, color)')
       .eq('is_completed', false)

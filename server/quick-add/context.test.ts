@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { zonedToUtc } from '../../shared/time.js';
-import type { Db } from '../supabase.js';
+import type { Db } from '../db.js';
 import { inView, loadSnapshot, renderSnapshot, type SnapClass, type SnapEvent, type Snapshot, type SnapWork } from './context.js';
 
 const tz = 'America/New_York';

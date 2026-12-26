@@ -1,35 +1,18 @@
 name: Set up Penciled
-description: Dependencies, the Playwright browser, local Supabase with the seed, and .env, ready for tests
-
-outputs:
-  database-hit:
-    description: Whether the ready-made database came from the cache
-    value: ${{ steps.database.outputs.cache-hit }}
-  modules-hit:
-    description: Whether the dependencies and browser came from the cache
-    value: ${{ steps.modules.outputs.cache-hit }}
+description: Dependencies, the Playwright browser, the local database with the seed, and .env, ready for tests
 
 runs:
   using: composite
   steps:
-    - id: keys
+    - id: key
       shell: bash
-      run: bash scripts/ci-setup.sh keys
-
-    - id: database
-      uses: actions/cache/restore@v6
-      with:
-        path: ~/supabase-snapshot
-        key: ${{ steps.keys.outputs.database }}
-
-    - shell: bash
-      run: bash scripts/ci-setup.sh restore
+      run: bash scripts/ci-setup.sh key
 
     - id: modules
       uses: actions/cache/restore@v6
       with:
         path: node_modules
-        key: ${{ steps.keys.outputs.modules }}
+        key: ${{ steps.key.outputs.modules }}
 
     - uses: actions/setup-node@v7
       with:

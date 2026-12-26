@@ -28,11 +28,6 @@ async function open(page: Page, view: 'day' | 'week' | 'month', date = today) {
 }
 async function signInAt(page: Page, time: string) {
   await signIn(page);
-  await page.evaluate(() => {
-    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!;
-    const session = JSON.parse(localStorage.getItem(key)!);
-    localStorage.setItem(key, JSON.stringify({ ...session, expires_at: session.expires_at + 86_400 }));
-  });
   await page.clock.setFixedTime(at(time));
 }
 async function setClock(page: Page, time: string) {

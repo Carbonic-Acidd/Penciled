@@ -1,18 +1,17 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { Db } from '../../server/db';
 import { loadSnapshot } from '../../server/quick-add/context';
 import { execute } from '../../server/quick-add/execute';
 import { weeklyIn } from '../../shared/recurrence';
 import { undoByDay, undoChanges } from '../../shared/quick-add-undo';
-import type { Database } from '../../shared/database.types';
-import { DEV_USER_ID, signIn, supabaseUp } from './helpers';
+import { databaseUp, DEV_USER_ID, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const LONDON = 'Europe/London';
 const TITLE = 'Timezone late show';
 
-describe.skipIf(!supabaseUp)('an event’s timezone', () => {
-  let user: SupabaseClient<Database>;
+describe.skipIf(!databaseUp)('an event’s timezone', () => {
+  let user: Db;
   const add = async (more: object = {}) =>
     (await user.from('events').insert({ title: TITLE, starts_at: '2027-01-13T03:00:00Z', repeat: 'weekly', weekdays: [2], ...more }).select('*').single().throwOnError()).data;
   const mark = (event_id: string, ...dates: string[]) => user.from('occurrence_completions').insert(dates.map((occurrence_date) => ({ event_id, occurrence_date }))).throwOnError();

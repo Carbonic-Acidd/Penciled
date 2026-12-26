@@ -2,8 +2,9 @@ import { useEffect } from 'react';
 import type { Tables, TablesUpdate } from '../../shared/database.types';
 import { read, revalidate, setCached, useCached } from './cache';
 import { isOnline, OFFLINE_EDIT } from './online';
+import { db } from './db';
+import { onSignedOut } from './session';
 import { nudgeStatusBar } from './status-bar';
-import { supabase } from './supabase';
 
 export type Profile = Tables<'profiles'>;
 
@@ -21,7 +22,7 @@ function applyTheme(theme: string) {
 }
 
 async function fetchProfile(): Promise<Profile> {
-  const { data, error } = await supabase.from('profiles').select('*').single();
+  const { data, error } = await db.from('profiles').select('*').single();
   if (error) throw error;
   return data;
 }
@@ -31,8 +32,7 @@ let calls = 0;
 const newest = new Map<keyof Profile, number>();
 const confirmed = new Map<keyof Profile, unknown>();
 
-supabase.auth.onAuthStateChange((event) => {
-  if (event !== 'SIGNED_OUT') return;
+onSignedOut(() => {
   applyTheme('light');
   // Saves still out belong to the user who left.
   newest.clear();
@@ -67,7 +67,7 @@ export async function updateProfile(changes: TablesUpdate<'profiles'>, userId?: 
     newest.set(k, id);
   }
   setCached<Profile>(KEY, (p) => ({ ...p!, ...changes }));
-  const { error } = await supabase.from('profiles').update(changes).eq('user_id', current.user_id);
+  const { error } = await db.from('profiles').update(changes).eq('user_id', current.user_id);
   // Only fields no later call has changed since are this call's to settle.
   const mine = keys.filter((k) => newest.get(k) === id);
   const settle = (values: Partial<Profile>) => {

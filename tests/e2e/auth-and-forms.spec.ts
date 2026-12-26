@@ -1,7 +1,9 @@
 import { expect, test, type Dialog, type Page, type Request } from '@playwright/test';
 import { PRESETS } from '../../shared/colors';
+import type { Query } from '../../shared/db';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { CS_ID, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, openColorWheel, proofShot, service, signIn } from './helpers';
+import { owner } from '../owner-db';
+import { CS_ID, deleteUser, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, openColorWheel, proofShot, queryUrl, service, signIn } from './helpers';
 import { controlTime, followRequests, letTimePass, requestsHandled } from './quiet';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
@@ -12,7 +14,7 @@ const NAMED = { events: 'title', coursework: 'title', classes: 'name', semesters
 const cleanWork = () => service.from('coursework').delete().eq('user_id', DEV_USER_ID).like('title', `${WORK}%`);
 
 const cleanTagged = async () => {
-  for (const [table, column] of Object.entries(NAMED)) await service.from(table).delete().eq('user_id', DEV_USER_ID).like(column, `${TAG}%`);
+  for (const [table, column] of Object.entries(NAMED)) await owner.query(`delete from ${table} where user_id = $1 and starts_with(${column}, $2)`, [DEV_USER_ID, TAG]);
 };
 const sameTime = (a: string, b: Date) => expect(new Date(a).toISOString()).toBe(b.toISOString());
 const NY = 'America/New_York';
@@ -25,22 +27,22 @@ async function addClass(name: string, from: string, to: string, meetings: [weekd
 }
 const meetingsOf = async (classId: string) => (await service.from('class_patterns').select('weekdays, start_time, end_time').eq('class_id', classId)).data!.map((p) => `${p.weekdays} ${p.start_time.slice(0, 5)}-${p.end_time.slice(0, 5)}`).sort();
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
-const tagged = async (table: keyof typeof NAMED, name: string) => (await service.from(table).select('id').eq('user_id', DEV_USER_ID).like(NAMED[table], `${TAG} ${name}%`)).data!.length;
+const tagged = async (table: keyof typeof NAMED, name: string) => (await owner.query(`select from ${table} where user_id = $1 and starts_with(${NAMED[table]}, $2)`, [DEV_USER_ID, `${TAG} ${name}`])).rowCount ?? 0;
 
-async function hold(page: Page, table: string, method: string) {
+async function hold(page: Page, table: string, op: Query['op']) {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route(`**/rest/v1/${table}*`, async (r) => {
-    if (r.request().method() === method) await held;
+  await page.route(queryUrl(op, table), async (r) => {
+    await held;
     await r.fallback();
   });
   return release;
 }
 
-async function loseFirstAnswer(page: Page, table: string) {
+async function loseFirstAnswer(page: Page, table: string, op: Query['op'] = 'insert') {
   let lost = false;
-  await page.route(`**/rest/v1/${table}*`, async (r) => {
-    if (r.request().method() !== 'POST' || lost) return r.fallback();
+  await page.route(queryUrl(op, table), async (r) => {
+    if (lost) return r.fallback();
     lost = true;
     await r.fetch();
     await r.abort('failed');
@@ -117,6 +119,7 @@ test('login: a wrong password is refused, a new account signs up, sign out retur
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.locator('.month')).toHaveCount(0);
+    await proofShot(page, 'login-wrong-password');
 
     await page.getByRole('button', { name: 'Create an account' }).click();
     // The words roll in instead of snapping (the old copy is aria-hidden, so the name is only the new words), and the
@@ -129,13 +132,19 @@ test('login: a wrong password is refused, a new account signs up, sign out retur
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page.locator('.month')).toBeVisible();
 
+    await page.reload();
+    await expect(page.locator('.month')).toBeVisible();
+    await proofShot(page, 'login-new-account');
+    await page.goto(`/classes/${CS_ID}`);
+    await expect(page.getByText('Couldn’t open this class')).toBeVisible();
+    await proofShot(page, 'login-someone-elses-class');
+    await page.goto('/');
+
     await page.getByRole('link', { name: 'Settings' }).first().click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   } finally {
-    const { data } = await service.auth.admin.listUsers({ perPage: 1000 });
-    const user = data?.users.find((u) => u.email === email);
-    if (user) await service.auth.admin.deleteUser(user.id);
+    await deleteUser(email);
   }
 });
 
@@ -175,7 +184,7 @@ test('coursework form: create, edit and delete an assignment', async ({ page }) 
       await page.getByRole('button', { name: 'Delete assignment' }).click();
       await expect(page).not.toHaveURL(/\/coursework\//);
       await expect(page.getByRole('button', { name: new RegExp(WORK) })).toHaveCount(0);
-      const { count } = await service.from('coursework').select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID).like('title', `${WORK}%`);
+      const { count } = await service.from('coursework').count().eq('user_id', DEV_USER_ID).like('title', `${WORK}%`);
       expect(count).toBe(0);
     });
   } finally {
@@ -213,7 +222,7 @@ test('forms: a load that finishes late never wipes what was typed', async ({ pag
   await cleanup();
   followRequests(page);
   const { data: ev } = await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: new Date().toISOString(), duration_minutes: 60 }).select('id').single();
-  const lateSecond = async (match: (url: string) => boolean) => {
+  const lateSecond = async (match: (r: Request) => boolean) => {
     let seen = 0;
     let done!: () => void;
     const late = new Promise<void>((resolve) => (done = resolve));
@@ -221,9 +230,9 @@ test('forms: a load that finishes late never wipes what was typed', async ({ pag
     let held: Request | undefined;
     const typed = new Promise<void>((resolve) => (release = resolve));
     await page.route(
-      (url) => match(url.href),
+      '**/api/data*',
       async (route) => {
-        if (route.request().method() !== 'GET' || ++seen !== 2) return route.fallback();
+        if (!match(route.request()) || ++seen !== 2) return route.fallback();
         held = route.request();
         const response = await route.fetch();
         await typed;
@@ -235,10 +244,10 @@ test('forms: a load that finishes late never wipes what was typed', async ({ pag
   };
   try {
     await signIn(page);
-    const forms: [string, (url: string) => boolean, string][] = [
-      ['/classes/new', (u) => u.includes('/rest/v1/semesters'), 'Name'],
-      ['/coursework/new', (u) => u.includes('/rest/v1/classes') && u.includes('end_date=gte'), 'Title'],
-      [`/events/${ev!.id}`, (u) => u.includes('/rest/v1/events') && u.includes(`id=eq.${ev!.id}`), 'Title'],
+    const forms: [string, (r: Request) => boolean, string][] = [
+      ['/classes/new', (r) => queryUrl('select', 'semesters').test(r.url()), 'Name'],
+      ['/coursework/new', (r) => queryUrl('select', 'classes').test(r.url()) && !!r.postData()?.includes('end_date","op":"gte'), 'Title'],
+      [`/events/${ev!.id}`, (r) => queryUrl('select', 'events').test(r.url()) && !!r.postData()?.includes(ev!.id), 'Title'],
     ];
     for (const [path, match, label] of forms) await test.step(path, async () => {
       const { late, release, held, seen } = await lateSecond(match);
@@ -274,7 +283,7 @@ for (const [form, label] of [['event', 'Choose a color'], ['class', 'Automatic']
     await signIn(page);
     let release = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
-    await page.route('**/rest/v1/saved_colors*', async (route) => {
+    await page.route(queryUrl('select', 'saved_colors'), async (route) => {
       await held;
       await route.continue();
     });
@@ -362,28 +371,28 @@ test('forms: a save or delete that lands after you left never touches the next f
     dispatchEvent(new PopStateEvent('popstate'));
   }, `/events/new${query}`);
   const save = () => page.getByRole('button', { name: 'Save', exact: true }).click();
-  const cases: [name: string, path: string, table: string, method: string, send: () => Promise<void>, stored: () => Promise<number>][] = [
-    ['event', '/events/new', 'events', 'POST', async () => {
+  const cases: [name: string, path: string, table: string, op: Query['op'], send: () => Promise<void>, stored: () => Promise<number>][] = [
+    ['event', '/events/new', 'events', 'insert', async () => {
       await page.getByLabel('Title', { exact: true }).fill(`${TAG} late event`);
       await save();
     }, () => tagged('events', 'late event')],
-    ['coursework', `/coursework/new?class=${CS_ID}`, 'coursework', 'POST', async () => {
+    ['coursework', `/coursework/new?class=${CS_ID}`, 'coursework', 'insert', async () => {
       await page.getByLabel('Title', { exact: true }).fill(`${TAG} late work`);
       await save();
     }, () => tagged('coursework', 'late work')],
-    ['class', '/classes/new', 'classes', 'POST', async () => {
+    ['class', '/classes/new', 'classes', 'insert', async () => {
       await page.getByLabel('Name', { exact: true }).fill(`${TAG} late class`);
       await page.getByRole('button', { name: 'Monday' }).click();
       await save();
-    }, async () => (await service.from('class_patterns').select('id, classes!inner(name)').eq('user_id', DEV_USER_ID).eq('classes.name', `${TAG} late class`)).data!.length],
-    ['event delete', `/events/${old!.id}`, 'events', 'DELETE', () => page.getByRole('button', { name: 'Delete event' }).click(), async () => 1 - (await tagged('events', 'old'))],
+    }, async () => (await service.from('classes').select('class_patterns(id)').eq('user_id', DEV_USER_ID).eq('name', `${TAG} late class`)).data!.flatMap((c) => c.class_patterns).length],
+    ['event delete', `/events/${old!.id}`, 'events', 'delete', () => page.getByRole('button', { name: 'Delete event' }).click(), async () => 1 - (await tagged('events', 'old'))],
   ];
   try {
     await signIn(page);
-    for (const [name, path, table, method, send, stored] of cases) await test.step(name, async () => {
+    for (const [name, path, table, op, send, stored] of cases) await test.step(name, async () => {
       const accept = (d: Dialog) => void d.accept();
       page.on('dialog', accept);
-      const release = await hold(page, table, method);
+      const release = await hold(page, table, op);
       await page.goto(path);
       await send();
       await toEventForm('?date=2027-02-02');
@@ -448,7 +457,7 @@ test('forms: saving an item that was deleted elsewhere says so and keeps the for
   const { data: work } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: `${TAG} gone`, due_at: new Date().toISOString() }).select('id').single();
   try {
     await signIn(page);
-    for (const [table, id] of [['events', event!.id], ['coursework', work!.id]]) await test.step(table, async () => {
+    for (const [table, id] of [['events', event!.id], ['coursework', work!.id]] as const) await test.step(table, async () => {
       await page.goto(`/${table}/${id}`);
       const title = page.getByLabel('Title', { exact: true });
       await expect(title).toHaveValue(`${TAG} gone`);
@@ -506,7 +515,7 @@ test('classes: a double click on "Add semester" adds one', async ({ page }) => {
   await controlTime(page);
   try {
     await signIn(page);
-    const release = await hold(page, 'semesters', 'POST');
+    const release = await hold(page, 'semesters', 'insert');
     await openSemesterForm(page);
     await page.getByRole('textbox', { name: 'Name' }).fill(`${TAG} twice`);
     await page.getByLabel('Starts').fill('2028-01-03');
@@ -538,7 +547,7 @@ test('class form: a class that moves takes its quizzes, exams and done marks alo
   const doneDays = [addDays(monday, -7), addDays(wednesday, -7)];
   await service.from('occurrence_completions').insert(doneDays.map((occurrence_date) => ({ user_id: DEV_USER_ID, class_id: id, occurrence_date, occurrence_time: '10:00' })));
   const due = async (title: string) => (await service.from('coursework').select('due_at, duration_minutes').eq('user_id', DEV_USER_ID).eq('title', `${TAG} ${title}`).single()).data!;
-  const marks = async () => (await service.from('occurrence_completions').select('occurrence_date, occurrence_time').eq('class_id', id).order('occurrence_date')).data!.map((r) => `${r.occurrence_date} ${r.occurrence_time.slice(0, 5)}`);
+  const marks = async () => (await service.from('occurrence_completions').select('occurrence_date, occurrence_time').eq('class_id', id).order('occurrence_date')).data!.map((r) => `${r.occurrence_date} ${r.occurrence_time!.slice(0, 5)}`);
   try {
     await signIn(page);
     await page.goto(`/classes/${id}/edit`);
@@ -591,12 +600,7 @@ test('class form: Save again after exams failed to move finishes the move once',
     };
     await move(nine, '10:00', '11:00');
     await move(ten, '11:00', '12:00');
-    let patches = 0;
-    await page.route('**/rest/v1/coursework*', async (r) => {
-      if (r.request().method() !== 'PATCH' || ++patches !== 1) return r.fallback();
-      await r.fetch();
-      await r.abort('failed');
-    });
+    await loseFirstAnswer(page, 'coursework', 'update');
     await save(page);
     await expect(page.getByRole('alert')).toContainText('Check your connection and try again');
     await move(ten, '11:30', '12:30');
@@ -617,15 +621,6 @@ test('class form: Save again after a lost answer goes by the class as it was bef
   const id = await addClass('first try', addDays(monday, -7), last, [[[1], '10:00', '11:00']]);
   await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: id, kind: 'office_hours', weekdays: [2], start_time: '10:00', end_time: '11:00' });
   await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: id, kind: 'quiz', title: `${TAG} late quiz`, due_at: zonedToUtc(last, '10:00', NY).toISOString() });
-  const lose = async (table: string, method: string) => {
-    let lost = false;
-    await page.route(`**/rest/v1/${table}*`, async (r) => {
-      if (r.request().method() !== method || lost) return r.fallback();
-      lost = true;
-      await r.fetch();
-      await r.abort('failed');
-    });
-  };
   try {
     await signIn(page);
     await page.goto(`/classes/${id}/edit`);
@@ -635,10 +630,10 @@ test('class form: Save again after a lost answer goes by the class as it was bef
     await meeting.getByLabel('From', { exact: true }).fill('13:00');
     await meeting.getByLabel('To', { exact: true }).fill('14:00');
     await tuesday.click();
-    await lose('classes', 'PATCH');
+    await loseFirstAnswer(page, 'classes', 'update');
     await save(page);
     await expect(page.getByRole('alert')).toContainText('Couldn’t save the class');
-    await lose('class_patterns', 'DELETE');
+    await loseFirstAnswer(page, 'class_patterns', 'delete');
     await save(page);
     await expect(page.getByRole('alert')).toContainText('Couldn’t save the meeting times');
     expect(await meetingsOf(id)).toEqual(['1 13:00-14:00']);
@@ -715,7 +710,7 @@ test('forms: the same item edited on two devices keeps both edits', async ({ pag
       }
     };
 
-    for (const [table, id, field, time] of [['events', event!.id, 'starts_at', 'Start'], ['coursework', work!.id, 'due_at', 'Due time']] as const) await test.step(table, async () => {
+    for (const [table, id, time] of [['events', event!.id, 'Start'], ['coursework', work!.id, 'Due time']] as const) await test.step(table, async () => {
       await open(`/${table}/${id}`, 'Title');
       await page.getByLabel(time, { exact: true }).fill('15:00');
       await other.getByLabel('Title', { exact: true }).fill(`${TAG} both, renamed`);
@@ -724,8 +719,8 @@ test('forms: the same item edited on two devices keeps both edits', async ({ pag
       await save(other);
       await expect(other).not.toHaveURL(new RegExp(id));
       const { data } = await service.from(table).select('*').eq('id', id).single();
-      expect(data.title).toBe(`${TAG} both, renamed`);
-      sameTime(data[field], zonedToUtc(day, '15:00', NY));
+      expect(data!.title).toBe(`${TAG} both, renamed`);
+      sameTime('due_at' in data! ? data.due_at : data!.starts_at, zonedToUtc(day, '15:00', NY));
     });
 
     await test.step('classes', async () => {
@@ -759,7 +754,10 @@ test('forms: the same item edited on two devices keeps both edits', async ({ pag
       await page.getByLabel('Ends').fill('2028-05-05');
       await save(page);
       await expect(page.getByRole('status')).toContainText('Saved.');
-      await expect(other.getByLabel('Ends')).toHaveValue('2028-05-05');
+      await expect(async () => {
+        await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(other.getByLabel('Ends')).toHaveValue('2028-05-05', { timeout: 1000 });
+      }, 'coming back to the other device brings the new date in').toPass({ timeout: 15_000 });
       await expect(other.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(`${TAG} both, renamed`);
       await save(other);
       await expect(other.getByRole('status')).toContainText('Saved.');
@@ -779,13 +777,7 @@ test('event form: undoing an edit whose answer was lost puts the old value back'
     await page.goto(`/events/${event!.id}`);
     const title = page.getByLabel('Title', { exact: true });
     await expect(title).toHaveValue(`${TAG} back`);
-    let lost = false;
-    await page.route('**/rest/v1/events*', async (r) => {
-      if (r.request().method() !== 'PATCH' || lost) return r.fallback();
-      lost = true;
-      await r.fetch();
-      await r.abort('failed');
-    });
+    await loseFirstAnswer(page, 'events', 'update');
     await title.fill(`${TAG} back, renamed`);
     await save(page);
     await expect(page.getByRole('alert')).toContainText('Check your connection and try again');
@@ -845,8 +837,7 @@ test('forms: a title or name of only spaces is refused', async ({ page }) => {
     ['/classes', 'Name', 'Add semester'],
   ];
   const writes: string[] = [];
-  await page.route('**/rest/v1/**', (r) => {
-    if (!['POST', 'PATCH'].includes(r.request().method())) return r.fallback();
+  await page.route(/\/api\/data\?(insert|update)=/, (r) => {
     writes.push(r.request().url());
     return r.abort();
   });
@@ -968,7 +959,7 @@ test('class form: tapping the picked color again goes back to the automatic one,
     await swatch('Parties').click();
     await expect(swatch('Automatic')).toHaveAttribute('aria-pressed', 'true');
     await save(page);
-    const others = (await service.from('classes').select('color').eq('user_id', DEV_USER_ID).neq('id', id)).data!.map((c) => c.color);
+    const others = (await service.from('classes').select('id, color').eq('user_id', DEV_USER_ID)).data!.filter((c) => c.id !== id).map((c) => c.color);
     await expect.poll(async () => PRESETS.filter((p) => !others.includes(p))[0] === await stored()).toBe(true);
   } finally {
     await cleanTagged();
@@ -986,7 +977,7 @@ test('settings: a color saved there is ready to pick on an event', async ({ page
     await page.getByLabel('Name to save this color as').fill('parties');
     await page.getByRole('button', { name: 'Save color' }).click();
     await expect(page.getByRole('alert')).toHaveText('You already have a color named Parties.');
-    await page.route('**/rest/v1/saved_colors*', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { message: 'boom' } }) : route.fallback()));
+    await page.route(queryUrl('insert', 'saved_colors'), (route) => route.fulfill({ status: 500, json: { error: 'boom' } }));
     await page.getByRole('button', { name: 'Save color' }).click();
     await expect(page.getByRole('alert')).toHaveText('Couldn’t save this color. Check your connection and try again.');
     await page.unrouteAll();

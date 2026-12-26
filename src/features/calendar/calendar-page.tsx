@@ -10,7 +10,7 @@ import { formatDate, formatTime } from '../../lib/format';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
 import { markRecent } from '../../lib/recent';
 import { Link, navigate, useSearchParams } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
@@ -32,7 +32,7 @@ const AGENDA_DAYS = 7;
 
 /** Classes in any semester: none at all means first run, and the calendar points to the Classes page. */
 async function countClasses(): Promise<number> {
-  const { count, error } = await supabase.from('classes').select('id', { count: 'exact', head: true });
+  const { count, error } = await db.from('classes').count();
   if (error) throw error;
   return count ?? 0;
 }

@@ -17,7 +17,7 @@ Get a conflicted branch to a buildable, tested state with minimal, correctness-f
    - If that choice drops a behavior one side added, list it under "Dropped behavior" in the output.
 4. Handle special files.
    - Lockfiles: take main's version, then run the package manager's install to regenerate it. Never hand-edit.
-   - Supabase migrations: never edit a migration that's already on main. If both sides added migrations, rename yours to a later timestamp so they run in order.
+   - Migrations: never edit a migration that's already on main. If both sides added migrations, rename yours to the next number so they run in order.
    - Generated types: regenerate after resolving. Don't merge them by hand.
    - Import lists and index files: keep the union, then remove unused imports.
 5. Validate.

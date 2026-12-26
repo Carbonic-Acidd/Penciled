@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { isTest } from '../../shared/coursework.js';
 import type { TablesInsert } from '../../shared/database.types.js';
 import { replacedMeetings } from '../../shared/replace-class.js';
-import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type SyllabusExtraction, type SyllabusResult } from '../../shared/syllabus.js';
+import type { SyllabusExtraction, SyllabusResult } from '../../shared/syllabus.js';
 import { utcToZoned, zonedToUtc } from '../../shared/time.js';
+import { readFile } from '../files.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
-import type { Db } from '../supabase.js';
+import type { Db } from '../db.js';
 import { itemFingerprint, itemKey, matchEarlier } from './earlier.js';
 import { extractGemini } from './extract-gemini.js';
 import { extractRule, mergeOfficeHours } from './extract-rule.js';
@@ -36,10 +37,8 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
   if (profileError) throw profileError;
   const tz = profile?.timezone ?? 'America/New_York';
 
-  const file = await db.storage.from('syllabi').download(path);
-  if (file.error) throw new HttpError(404, 'Syllabus file not found');
-  if (file.data.size > MAX_SYLLABUS_BYTES) throw new HttpError(413, SYLLABUS_TOO_BIG);
-  const bytes = new Uint8Array(await file.data.arrayBuffer());
+  const bytes = await readFile(userId, path);
+  if (!bytes) throw new HttpError(404, 'Syllabus file not found');
 
   let found: SyllabusExtraction | null = geminiEnabled() ? await extractGemini(bytes, cls.name, cls.start_date, cls.end_date, section) : null;
   if (!found) {
@@ -85,7 +84,6 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
   type Row = Pick<TablesInsert<'review_items'>, 'kind' | 'payload' | 'previous' | 'coursework_id' | 'is_likely_duplicate' | 'duplicate_of_coursework_id'>;
   const add = (key: string, row: Row, fingerprint = key, id: string = randomUUID()) => {
     seen.add(key);
-    // Bulk inserts need the same columns on every row (PostgREST sends null, not the default, for missing ones).
     rows.push({ is_likely_duplicate: false, duplicate_of_coursework_id: null, previous: null, coursework_id: null, ...row, id, created_at, user_id: userId, source: 'syllabus', class_id: classId, external_key: key, fingerprint });
   };
   const addOnce = (key: string, row: Row) => {

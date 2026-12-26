@@ -1,19 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { makePdf } from '../fixtures/make-pdf';
-import { DEV_USER_ID, firstClassId, phone, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, fileNames, firstClassId, phone, proofShot, removeFiles, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
 test('class page: a new syllabus replaces the old file, and deleting the class removes it', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   const NAME = 'ZZZZ 9996 E2E Files';
-  const files = async (id: string) => (await service.storage.from('syllabi').list(`${DEV_USER_ID}/${id}`)).data!.map((f) => f.name);
   const cleanup = async () => {
     const { data } = await service.from('classes').select('id').eq('user_id', DEV_USER_ID).eq('name', NAME);
-    for (const { id } of data ?? []) {
-      const names = await files(id);
-      if (names.length) await service.storage.from('syllabi').remove(names.map((n) => `${DEV_USER_ID}/${id}/${n}`));
-    }
+    for (const { id } of data ?? []) await removeFiles(id);
     await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   };
   await cleanup();
@@ -31,12 +27,16 @@ test('class page: a new syllabus replaces the old file, and deleting the class r
     await expect(page.getByRole('status').filter({ hasText: 'Found' })).toBeVisible();
     await upload.setInputFiles({ name: 'second.pdf', mimeType: 'application/pdf', buffer: pdf });
     await expect(page.getByRole('link', { name: 'second.pdf' })).toBeVisible();
-    await expect.poll(() => files(cls!.id)).toEqual(['second.pdf']);
+    await expect.poll(() => fileNames(cls!.id)).toEqual(['second.pdf']);
+    const opened = await page.request.get((await page.getByRole('link', { name: 'second.pdf' }).getAttribute('href'))!);
+    expect(opened.headers()['content-type']).toBe('application/pdf');
+    expect(await opened.body()).toEqual(pdf);
+    await proofShot(page, 'syllabus-stored');
 
     await page.goto(`/classes/${cls!.id}/edit`);
     await page.getByRole('button', { name: 'Delete class' }).click();
     await expect(page).toHaveURL(/\/classes$/);
-    await expect.poll(() => files(cls!.id)).toEqual([]);
+    await expect.poll(() => fileNames(cls!.id)).toEqual([]);
   } finally {
     await cleanup();
   }
@@ -45,7 +45,7 @@ test('class page: a new syllabus replaces the old file, and deleting the class r
 test('a syllabus over 10 MB is refused with the reason before it uploads, on Classes and on the class page', async ({ page }) => {
   await signIn(page);
   const uploads: string[] = [];
-  page.on('request', (r) => void (r.url().includes('/storage/v1/object/syllabi') && uploads.push(r.url())));
+  page.on('request', (r) => void (r.method() === 'PUT' && uploads.push(r.url())));
   const big = { name: 'e2e-big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) };
   await page.goto('/classes');
   await page.locator('.notebook-add input[type=file]').setInputFiles(big);

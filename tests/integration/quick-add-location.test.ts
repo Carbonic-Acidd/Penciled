@@ -1,8 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { planQuickAdd } from '../../server/quick-add/quick-add';
-import { createServiceClient } from '../../server/supabase';
 import { zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, supabaseUp } from './helpers';
+import { DEV_USER_ID, databaseUp, ownerDb } from './helpers';
 
 // Gemini's reply is set per test: it sometimes leaves the place in the title as well as in location.
 const gemini = vi.hoisted(() => ({ reply: null as unknown }));
@@ -13,8 +12,8 @@ const now = zonedToUtc('2026-12-15', '12:00', TZ); // a Tuesday
 const reply = (title: string, location: string | null) =>
   ({ reading: 'Add a party.', assumptions: [], actions: [{ op: 'add_event', said: 'Party at nathans house friday 8pm', title, date: '2026-12-18', time: '20:00', location }] });
 
-describe.skipIf(!supabaseUp)('quick add keeps the place out of the title', () => {
-  const service = supabaseUp ? createServiceClient() : null!;
+describe.skipIf(!databaseUp)('quick add keeps the place out of the title', () => {
+  const service = databaseUp ? ownerDb() : null!;
   const created: string[] = [];
   afterAll(async () => {
     if (created.length) await service.from('events').delete().in('id', created);

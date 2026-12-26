@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
-import { DEV_USER_ID, OTHER_EMAIL, OTHER_USER_ID, pullSheet, service, signIn } from './helpers';
+import { DEV_USER_ID, endSessions, proofShot, pullSheet, service, signIn } from './helpers';
 
 // The built app on the preview server (playwright.config.ts "offline" project): its service worker keeps the app,
 // IndexedDB keeps the last data, so with no connection the calendar still opens and quick adds wait.
@@ -65,12 +64,14 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   await page.getByLabel('Quick add').press('Enter');
   await expect(page.locator('.toast')).toContainText(`Waiting to add “${TITLE} tomorrow at noon”`);
   await expect(page.locator('.offline-tag.float')).toHaveText('Offline · 1 waiting');
+  await proofShot(page, 'offline-waiting');
   expect(await events()).toEqual([]);
 
   // Back online: it's sent, and the usual "Added" toast follows.
   await context.setOffline(false);
   await expect(page.locator('.toast')).toContainText(`Added ${TITLE}`, { timeout: 15_000 });
   await expect(page.locator('.offline-tag')).toHaveCount(0);
+  await proofShot(page, 'offline-sent');
   expect((await events()).map((e) => e.title)).toEqual([TITLE]);
 });
 
@@ -95,64 +96,33 @@ test('offline: the logo shows in both themes', async ({ page, context }) => {
 test.describe('without the service worker, so the route sees the request', () => {
   test.use({ serviceWorkers: 'block' });
 
-  const expire = (page: Page, change: object = {}) => page.evaluate((c) => {
-    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!;
-    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), expires_at: 1, ...c }));
-  }, change);
-  const RENEWAL = '**/auth/v1/token?grant_type=refresh_token';
-
-  test('the saved calendar opens while an expired session is still being renewed', async ({ page }) => {
+  test('the saved calendar opens while the sign-in is still being checked', async ({ page }) => {
     await signIn(page);
     await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);
-    await expire(page);
-    let renew = () => {};
-    const held = new Promise<void>((resolve) => (renew = resolve));
-    await page.route(RENEWAL, async (route) => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/{auth,data?*}', async (route) => {
       await held;
       await route.continue();
     });
-    const asked = page.waitForRequest(RENEWAL);
+    const asked = page.waitForRequest('**/api/auth');
     await page.reload({ waitUntil: 'commit' });
     await asked;
     await expect(page.locator('.month .bar').first()).toBeVisible({ timeout: 2000 });
 
-    const renewed = page.waitForResponse(RENEWAL);
-    renew();
-    expect((await renewed).status()).toBe(200);
+    const checked = page.waitForResponse('**/api/auth');
+    answer();
+    expect((await (await checked).json()).user.id).toBe(DEV_USER_ID);
     await expect(page.locator('.month .bar').first()).toBeVisible();
   });
 
   test('a session ended somewhere else goes back to sign in and clears the saved copy', async ({ page }) => {
     await signIn(page);
     await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);
-    await expire(page, { refresh_token: 'gone' });
+    await endSessions();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
     await expect.poll(() => saved(page)).toEqual([]);
-  });
-
-  test('an email sign-in link never shows the last user’s saved calendar', async ({ page }) => {
-    await signIn(page);
-    await expect.poll(async () => (await saved(page)).some((k) => k.startsWith('calendar:'))).toBe(true);
-    const { auth } = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
-    const { data } = await auth.signInWithPassword({ email: OTHER_EMAIL, password: 'password123' });
-    const { access_token, refresh_token } = data.session!;
-    let answer = () => {};
-    const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/auth/v1/user', async (route) => {
-      await held;
-      await route.continue();
-    });
-    const asked = page.waitForRequest('**/auth/v1/user');
-    await page.goto('about:blank');
-    await page.goto(`/#${new URLSearchParams({ access_token, refresh_token, expires_in: '3600', token_type: 'bearer', type: 'signup' })}`);
-    await asked;
-    await page.waitForTimeout(1000);
-    await expect(page.locator('.month')).toHaveCount(0);
-
-    answer();
-    await expect(page.locator('.month')).toBeVisible();
-    expect(await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.endsWith('-auth-token'))![1])).toContain(OTHER_USER_ID);
   });
 
   test('a quick add whose answer was lost on the way goes in once when it is sent again', async ({ page, context }) => {

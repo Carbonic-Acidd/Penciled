@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { turnOffPush } from './push';
 
-vi.mock('./supabase', () => ({
-  supabase: { from: () => ({ delete: () => ({ eq: async () => ({ error: new Error('permission denied') }) }) }) },
+vi.mock('./db', () => ({
+  db: { from: () => ({ delete: () => ({ eq: async () => ({ error: new Error('permission denied') }) }) }) },
 }));
 
 it('reports a failed delete, and still unsubscribes the browser', async () => {

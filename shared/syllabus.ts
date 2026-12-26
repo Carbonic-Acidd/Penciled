@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
 export const MAX_SYLLABUS_BYTES = 10 * 1024 * 1024;
+export const MAX_PART_BYTES = 3 * 1024 * 1024;
+export const MAX_PARTS = Math.ceil(MAX_SYLLABUS_BYTES / MAX_PART_BYTES);
+export const filePathSchema = z.string().min(3).max(500);
 export const SYLLABUS_TOO_BIG = 'That PDF is over 10 MB. Try a smaller copy of the syllabus.';
 
 const hhmm = z.iso.time({ precision: -1 });
@@ -52,7 +55,7 @@ export const classDraftSchema = z.object({
   color: z.string(), // one of shared/colors PRESETS
 });
 export type ClassDraft = z.infer<typeof classDraftSchema>;
-export const classDraftRequestSchema = z.object({ path: z.string().min(3).max(500), semesterId: z.guid() });
+export const classDraftRequestSchema = z.object({ path: filePathSchema, semesterId: z.guid() });
 
 /**
  * `section`: the sections the student picked on the New class form, as one short line ("Lecture Sec 02, Recitation R05"),
@@ -60,7 +63,7 @@ export const classDraftRequestSchema = z.object({ path: z.string().min(3).max(50
  */
 export const syllabusRequestSchema = z.object({
   classId: z.guid(),
-  path: z.string().min(3).max(500),
+  path: filePathSchema,
   section: z.string().trim().max(200).optional().transform((s) => s || undefined),
 });
 

@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFile, removeFiles, savePart } from '../../server/files';
 import { zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { atRest, CS_ID, DEV_USER_ID, item, MATH_ID, phone, proofShot, service, signIn } from './helpers';
+import { atRest, CS_ID, DEV_USER_ID, fileNames, item, MATH_ID, phone, proofShot, service, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const TITLES = ['E2E Inbox One', 'E2E Inbox Two', 'E2E Inbox Copy'];
@@ -97,11 +98,10 @@ test('Inbox editor: office hours without a day or a time ask for one in plain wo
 
 test('class page: a replaced syllabus offers a moved exam as a date change, and approving moves it', async ({ page }) => {
   const NAME = 'ZZZZ 9994 E2E Moved Exam';
-  const bucket = service.storage.from('syllabi');
   const cleanup = async () => {
     const { data } = await service.from('classes').select('syllabus_path').eq('user_id', DEV_USER_ID).eq('name', NAME);
     const paths = data!.flatMap((c) => c.syllabus_path ?? []);
-    if (paths.length) await bucket.remove(paths);
+    if (paths.length) await removeFiles(DEV_USER_ID, paths);
     await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   };
   await clearInbox();
@@ -191,11 +191,10 @@ test('a weekly overnight event marked done shows as done on the day after it sta
 
 test('class page: a syllabus that can’t be read leaves the old one in place, even under the same name', async ({ page }) => {
   const NAME = 'ZZZZ 9995 E2E Bad Syllabus';
-  const bucket = service.storage.from('syllabi');
   const cleanup = async () => {
     const { data } = await service.from('classes').select('syllabus_path').eq('user_id', DEV_USER_ID).eq('name', NAME);
     const paths = data!.flatMap((c) => c.syllabus_path ?? []);
-    if (paths.length) await bucket.remove(paths);
+    if (paths.length) await removeFiles(DEV_USER_ID, paths);
     await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   };
   await cleanup();
@@ -204,9 +203,9 @@ test('class page: a syllabus that can’t be read leaves the old one in place, e
   const folder = `${DEV_USER_ID}/${cls!.id}`;
   const good = Buffer.from(makePdf([NAME]));
   const pathNow = async () => (await service.from('classes').select('syllabus_path').eq('id', cls!.id).single()).data!.syllabus_path as string;
-  const contents = async () => Buffer.from(await (await bucket.download(await pathNow())).data!.arrayBuffer()).toString();
+  const contents = async () => Buffer.from((await readFile(DEV_USER_ID, await pathNow()))!).toString();
   try {
-    await bucket.upload(`${folder}/good.pdf`, good, { contentType: 'application/pdf' });
+    await savePart(DEV_USER_ID, { path: `${folder}/good.pdf`, part: 0, parts: 1, bytes: good });
     await service.from('classes').update({ syllabus_path: `${folder}/good.pdf` }).eq('id', cls!.id);
     await signIn(page);
     await page.goto(`/classes/${cls!.id}`);
@@ -218,7 +217,7 @@ test('class page: a syllabus that can’t be read leaves the old one in place, e
       await expect(status).toHaveText('Could not read that PDF');
       expect(await pathNow()).toBe(`${folder}/good.pdf`);
       expect(await contents()).toBe(good.toString());
-      expect((await bucket.list(folder)).data!.map((f) => f.name)).toEqual(['good.pdf']);
+      expect(await fileNames(cls!.id)).toEqual(['good.pdf']);
       await page.reload();
       if (phone(page)) await page.getByRole('button', { name: /Details/ }).click();
     }
@@ -228,7 +227,8 @@ test('class page: a syllabus that can’t be read leaves the old one in place, e
     await expect(status).toContainText('Found');
     await expect(page.getByRole('link', { name: 'good.pdf' })).toBeVisible();
     expect(await contents()).toBe(next.toString());
-    expect((await bucket.list(folder)).data!.map((f) => f.name)).not.toContain('good.pdf');
+    expect(await pathNow()).not.toBe(`${folder}/good.pdf`);
+    expect(await fileNames(cls!.id)).toEqual(['good.pdf']);
   } finally {
     await cleanup();
   }
@@ -236,7 +236,7 @@ test('class page: a syllabus that can’t be read leaves the old one in place, e
 
 test('Canvas settings: a course set to Don’t import stays that way after the next sync', async ({ page }) => {
   await clearInbox();
-  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null);
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).isNotNull('canvas_assignment_id');
   await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
   await service.from('canvas_courses').insert({ user_id: DEV_USER_ID, canvas_course_id: 990102, name: 'ENGW1111FirstYearWriting' });
   try {

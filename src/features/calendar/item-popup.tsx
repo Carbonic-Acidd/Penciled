@@ -10,7 +10,7 @@ import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES }
 import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn } from '../../../shared/time';
 import { Link, navigate } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 import { reducedMotion } from '../../lib/use-media-query';
 import { isAllDay, type CalendarItem } from './build-items';
 import { canUndoQuickAdd, undoQuickAdd } from './actions';
@@ -121,7 +121,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
       {cw?.kind === 'project' && !item.isCompleted && (
         // Set right here, without opening the form; like Mark done it isn't an edit, so quick-add Undo stays.
         <ProgressControl value={cw.progress} color={item.color} disabled={locked} onSave={async (progress) => {
-          const { error } = await supabase.from('coursework').update({ progress }).eq('id', cw.id);
+          const { error } = await db.from('coursework').update({ progress }).eq('id', cw.id);
           if (error) throw error;
           onChanged();
         }} onError={onUndoFailed} />

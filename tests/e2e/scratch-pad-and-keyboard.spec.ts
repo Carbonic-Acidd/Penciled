@@ -1,17 +1,17 @@
 import { expect, test, type Request } from '@playwright/test';
-import { clearPadTabs, DEV_EMAIL, firstNote, phone, proofShot, pullSheet, signIn, startClean } from './helpers';
+import { clearPadTabs, DEV_EMAIL, firstNote, phone, proofShot, pullSheet, SAVES_TAB, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
 test('scratch pad: closed while newer text waits to save, the newest text is the one kept', async ({ page }) => {
   test.skip(phone(page), 'one width is enough');
   await clearPadTabs();
-  const saving = (text: string) => (q: Request) => q.method() !== 'GET' && !!q.postData()?.includes(JSON.stringify(text));
+  const saving = (text: string) => (q: Request) => SAVES_TAB.test(q.url()) && !!q.postData()?.includes(JSON.stringify(text));
   let releaseFirst = () => {};
   let releaseNewest = () => {};
   const first = new Promise<void>((r) => (releaseFirst = r));
   const newest = new Promise<void>((r) => (releaseNewest = r));
-  await page.route('**/rest/v1/scratch_tabs*', async (r) => {
+  await page.route(SAVES_TAB, async (r) => {
     if (saving('E2E buy')(r.request())) await first;
     if (saving('E2E buy milk')(r.request())) await newest;
     await r.fallback();

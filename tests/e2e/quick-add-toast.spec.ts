@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resetToken } from '../../server/tokens';
+import { where } from '../../shared/db';
 import { DEV_USER_ID, openAddSheet, proofShot, service, signIn, startClean, TITLE } from './helpers';
 
 const quickAddEvents = async () => (await service.from('events').select('id').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`)).data;
@@ -13,7 +14,7 @@ test.beforeEach(startClean);
 
 test('quick-add toast: names fields copied from past events, but never the color', async ({ page }) => {
   const PARTY = 'E2E toast party';
-  const clean = () => service.from('events').delete().eq('user_id', DEV_USER_ID).eq('source', 'quick_add').or(`title.like.${PARTY}%,title.eq.Generate club meeting`);
+  const clean = () => service.from('events').delete().eq('user_id', DEV_USER_ID).eq('source', 'quick_add').anyOf(where.like('title', `${PARTY}%`), where.eq('title', 'Generate club meeting'));
   await clean();
   try {
     await signIn(page);
@@ -44,7 +45,7 @@ test('quick-add toast: names fields copied from past events, but never the color
 });
 
 test('a quick add from the Shortcut is undone from its notification', async ({ page }) => {
-  const key = await resetToken(service, DEV_USER_ID, 'quick_add');
+  const key = await resetToken(DEV_USER_ID, 'quick_add');
   try {
     await signIn(page);
     const send = async () => {

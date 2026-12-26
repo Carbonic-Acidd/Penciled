@@ -1,9 +1,10 @@
 import { PRESET_NAMES, PRESETS } from '../../shared/colors.js';
-import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../shared/syllabus.js';
+import { type ClassDraft, type ClassSection } from '../../shared/syllabus.js';
 import { fitDates } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
-import type { Db } from '../supabase.js';
+import type { Db } from '../db.js';
+import { readFile } from '../files.js';
 import { extractClassGemini } from './extract-gemini.js';
 import { extractClassRule } from './extract-rule.js';
 import { pdfText } from './extract-text.js';
@@ -94,10 +95,8 @@ export async function draftClass(db: Db, userId: string, path: string, semesterI
   if (!semester) throw new HttpError(404, 'Semester not found');
   const used = (classes ?? []).map((c) => c.color);
 
-  const file = await db.storage.from('syllabi').download(path);
-  if (file.error) throw new HttpError(404, 'Syllabus file not found');
-  if (file.data.size > MAX_SYLLABUS_BYTES) throw new HttpError(413, SYLLABUS_TOO_BIG);
-  const bytes = new Uint8Array(await file.data.arrayBuffer());
+  const bytes = await readFile(userId, path);
+  if (!bytes) throw new HttpError(404, 'Syllabus file not found');
 
   const usedNames = used.map((c) => PRESET_NAMES[PRESETS.indexOf(c.toLowerCase())]).filter(Boolean);
   let found: Omit<ClassDraft, 'datesFitted'> | null = geminiEnabled() ? await extractClassGemini(bytes, semester.start_date, semester.end_date, usedNames) : null;

@@ -27,7 +27,7 @@ Bro:
 
 The database blocked the save because it didn't know who you were yet.
 
-- Supabase only lets you add an event if it belongs to you.
+- The database only lets you add an event if it belongs to you.
 - The app tried to save before your login finished loading, so it looked like nobody was signed in.
 
 So: wait for the session to load before saving.

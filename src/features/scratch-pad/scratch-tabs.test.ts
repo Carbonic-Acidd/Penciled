@@ -24,7 +24,7 @@ vi.mock('../../lib/online', () => ({ isOnline: () => db.online, onBackOnline: ()
 vi.mock('../../lib/use-profile', () => ({
   updateProfile: async ({ scratch_pad }: { scratch_pad: string }, userId: string) => void (db.oldNotes[userId] = scratch_pad),
 }));
-vi.mock('../../lib/supabase', () => {
+vi.mock('../../lib/db', () => {
   const same = (a: Row, b: Row) => a.user_id === b.user_id && a.id === b.id;
   const answer = async (request: Row, run: () => Row[]) => {
     const hold = db.hold;
@@ -35,32 +35,29 @@ vi.mock('../../lib/supabase', () => {
     if (data.length) db.sent.push(request);
     return { data, error: null };
   };
+  const byKey = <T>(run: (key: Row) => T) => ({ eq: (_user: 'user_id', user_id: string) => ({ eq: (_id: 'id', id: string) => run({ user_id, id }) }) });
   return {
-    supabase: {
+    db: {
       from: () => ({
-        update: (changes: Partial<ScratchTab>) => ({
-          match: (key: Row) => ({
-            select: () => answer({ ...key, ...changes }, () => {
-              db.rows = db.rows.map((r) => (same(r, key) ? { ...r, ...changes } : r));
-              return db.rows.filter((r) => same(r, key));
-            }),
+        update: (changes: Partial<ScratchTab>) => byKey((key) => ({
+          select: () => answer({ ...key, ...changes }, () => {
+            db.rows = db.rows.map((r) => (same(r, key) ? { ...r, ...changes } : r));
+            return db.rows.filter((r) => same(r, key));
           }),
-        }),
-        upsert: (row: Row, { ignoreDuplicates }: { ignoreDuplicates: boolean }) => ({
+        })),
+        upsert: (row: Row, { onConflict, ignoreDuplicates }: { onConflict: string[]; ignoreDuplicates: boolean }) => ({
           select: () => answer(row, () => {
-            if (!ignoreDuplicates) throw new Error('would overwrite a row this device has not seen');
+            if (!ignoreDuplicates || onConflict.join() !== 'user_id,id') throw new Error('would overwrite a row this device has not seen');
             db.beforeUpsert();
             if (db.rows.some((r) => same(r, row))) return [];
             db.rows = [...db.rows, row];
             return [row];
           }),
         }),
-        delete: () => ({
-          match: (key: Row) => answer(key, () => {
-            db.rows = db.rows.filter((r) => !same(r, key));
-            return [key];
-          }),
-        }),
+        delete: () => byKey((key) => answer(key, () => {
+          db.rows = db.rows.filter((r) => !same(r, key));
+          return [key];
+        })),
       }),
     },
   };

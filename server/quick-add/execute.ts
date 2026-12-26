@@ -3,7 +3,7 @@ import type { QuickAddAddPlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddItem,
 import { EVERY_WEEK, chunks, groupSets, inParallel, undoChanges, updateRows, type ItemTable, type RowSet } from '../../shared/quick-add-undo.js';
 import { hhmm } from '../../shared/completion.js';
 import { completionDate } from '../../shared/recurrence.js';
-import type { Db } from '../supabase.js';
+import type { Db } from '../db.js';
 import type { Snapshot } from './context.js';
 
 type Toggle = QuickAddDonePlan | QuickAddUndonePlan;
@@ -123,7 +123,7 @@ async function markDone(db: Db, userId: string, plans: Toggle[], snap: Snapshot,
     const start = undo.length;
     undo.push({ undo: 'delete-completions', ids: rows.map((r) => r.id) });
     const inserted = check(await db.from('occurrence_completions')
-      .upsert(rows, { onConflict: 'class_id,event_id,occurrence_date,occurrence_time', ignoreDuplicates: true })
+      .upsert(rows, { onConflict: ['class_id', 'event_id', 'occurrence_date', 'occurrence_time'], ignoreDuplicates: true })
       .select(COMPLETION_COLUMNS)) ?? [];
     undo.splice(start, 1, ...byDate(inserted, planned).map(([date, day]) => ({ undo: 'delete-completions' as const, ids: day.map((r) => r.id), date })));
     addTimes(times, inserted);

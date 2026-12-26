@@ -1,8 +1,9 @@
+import { DUPLICATE } from '../../shared/db.js';
 import { MAX_CHANGES, MAX_REQUESTS, TEST_SUMMARY, UNCLEAR_MESSAGE, type GeminiPlan, type QuickAddItem, type QuickAddPlan, type QuickAddPlans, type QuickAddResult, type QuickAddTestResult } from '../../shared/quick-add.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
-import type { Db } from '../supabase.js';
+import type { Db } from '../db.js';
 import { saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
@@ -124,13 +125,13 @@ async function claim(db: Db, userId: string, id: string): Promise<QuickAddResult
   const requests = () => db.from('quick_add_requests');
   const { error } = await requests().insert({ user_id: userId, id });
   if (!error) return null;
-  if (error.code !== '23505') throw error;
+  if (error.code !== DUPLICATE) throw error;
   const { data, error: readError } = await requests().select('result, created_at').eq('user_id', userId).eq('id', id).maybeSingle();
   if (readError) throw readError;
   if (data?.result) return data.result as unknown as QuickAddResult;
   if (!data || Date.now() - Date.parse(data.created_at) < STALE_CLAIM_MS) throw busy();
   const { data: taken, error: takeError } = await requests().update({ created_at: new Date().toISOString() })
-    .eq('user_id', userId).eq('id', id).eq('created_at', data.created_at).is('result', null).select('id');
+    .eq('user_id', userId).eq('id', id).eq('created_at', data.created_at).isNull('result').select('id');
   if (takeError) throw takeError;
   if (!taken.length) throw busy();
   return null;
