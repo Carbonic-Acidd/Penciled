@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Tables } from '../../shared/database.types';
+import { isOnline, OFFLINE_EDIT } from './online';
 import { supabase } from './supabase';
 
 export type SavedColor = Tables<'saved_colors'>;
@@ -8,7 +9,7 @@ export function useSavedColors() {
   const [colors, setColors] = useState<SavedColor[]>([]);
   const load = useCallback(async () => {
     const { data } = await supabase.from('saved_colors').select('*').order('created_at');
-    setColors(data ?? []);
+    if (data) setColors(data);
   }, []);
   useEffect(() => void load(), [load]);
 
@@ -21,7 +22,7 @@ export function useSavedColors() {
       const same = data?.find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
       if (!same) throw error;
       if (same.hex.toLowerCase() !== hex.toLowerCase()) throw new Error(`You already have a color named ${same.name}.`);
-    } else if (error) throw error;
+    } else if (error) throw new Error(isOnline() ? 'Couldn’t save this color. Check your connection and try again.' : OFFLINE_EDIT);
     await load();
   };
   const remove = async (id: string) => {

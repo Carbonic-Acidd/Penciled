@@ -30,8 +30,8 @@ type State = {
   notes: string;
   link: string;
 };
-type Optional = 'location' | 'notes' | 'link';
-const OPTIONAL: [Optional, string][] = [['location', 'Location'], ['notes', 'Notes'], ['link', 'Link']];
+type Optional = 'location' | 'notes' | 'link' | 'color';
+const OPTIONAL: [Optional, string][] = [['location', 'Location'], ['notes', 'Notes'], ['link', 'Link'], ['color', 'Color']];
 
 const weekdaysOf = (s: State) => (s.weekdays.length || !s.startDate ? s.weekdays : [weekdayOf(s.startDate)]);
 const REPEATS = ['starts_at', 'repeat', 'weekdays', 'repeat_until', 'timezone'] as const;
@@ -98,6 +98,10 @@ function EventForm({ id }: { id?: string }) {
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
+  const setColor = (color: string | null) => {
+    setShown((fields) => [...fields, 'color']);
+    set({ color });
+  };
 
   const endDate = state.multiDay ? state.endDate : state.startDate;
   const startsAt = state.startDate && state.startTime ? zonedToUtc(state.startDate, state.startTime, tz) : null;
@@ -163,13 +167,15 @@ function EventForm({ id }: { id?: string }) {
           <label>Until (optional)<input type="date" value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
         </>
       )}
-      <div className="label">
-        Color
-        <ColorPicker value={state.color} onChange={(color) => set({ color })} saved={colors} onSave={saveColor} allowNone />
-      </div>
       {visible('location') && <label>Location<input autoFocus={shown.includes('location')} value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>}
       {visible('notes') && <label>Notes<textarea autoFocus={shown.includes('notes')} rows={3} value={state.notes} onChange={(e) => set({ notes: e.target.value })} /></label>}
       {visible('link') && <label>Link<input autoFocus={shown.includes('link')} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} value={state.link} onChange={(e) => set({ link: e.target.value })} /></label>}
+      {visible('color') && (
+        <div className="label">
+          <span>Color{!state.color && <span className="muted">, yellow until you pick one</span>}</span>
+          <ColorPicker autoFocus={shown.includes('color')} value={state.color} onChange={setColor} saved={colors} onSave={saveColor} />
+        </div>
+      )}
       {OPTIONAL.some(([f]) => !visible(f)) && (
         <div className="add-chips">
           {OPTIONAL.filter(([f]) => !visible(f)).map(([f, label]) => (

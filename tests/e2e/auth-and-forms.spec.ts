@@ -1,4 +1,5 @@
 import { expect, test, type Dialog, type Page, type Request } from '@playwright/test';
+import { PRESETS } from '../../shared/colors';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { CS_ID, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, openColorWheel, proofShot, service, signIn } from './helpers';
 import { controlTime, followRequests, letTimePass, requestsHandled } from './quiet';
@@ -268,7 +269,7 @@ test('class form: Cancel in a fresh tab goes to the calendar', async ({ page }) 
   await expect(fresh).toHaveURL(/\/$/);
 });
 
-for (const [form, label] of [['event', 'Choose a color'], ['class', 'Custom']]) {
+for (const [form, label] of [['event', 'Choose a color'], ['class', 'Automatic']]) {
   test(`${form} form: the "${label}" color button stays still while the saved colors load`, async ({ page }) => {
     await signIn(page);
     let release = () => {};
@@ -278,6 +279,7 @@ for (const [form, label] of [['event', 'Choose a color'], ['class', 'Custom']]) 
       await route.continue();
     });
     await page.goto(form === 'event' ? '/events/new' : '/classes/new');
+    if (form === 'event') await page.getByRole('button', { name: 'Add Color' }).click();
     const picker = page.getByRole('group', { name: 'Color' });
     const wheelButton = picker.getByRole('button', { name: label });
     const saved = picker.getByRole('button', { name: 'Parties' });
@@ -886,17 +888,124 @@ test('color wheel: Enter in its fields uses the color and stays on the form', as
     await expect(hex).toHaveCount(0);
     await expect(picker.getByRole('button', { name: 'Custom' })).toHaveAttribute('aria-pressed', 'true');
 
-    await picker.getByRole('button', { name: 'Custom' }).click();
+    await picker.getByRole('button', { name: 'Choose a color' }).click();
     await page.getByLabel('Brightness').press('Enter');
     await expect(hex).toHaveCount(0);
 
-    await picker.getByRole('button', { name: 'Custom' }).click();
+    await picker.getByRole('button', { name: 'Choose a color' }).click();
     await page.getByLabel('Name to save this color as').fill(`${TAG} green`);
     await page.getByLabel('Name to save this color as').press('Enter');
     await expect(picker.getByRole('button', { name: `${TAG} green` })).toHaveAttribute('aria-pressed', 'true');
     await expect(page).toHaveURL(/\/events\/new$/);
     expect(await tagged('events', 'color')).toBe(0);
     expect(await tagged('saved_colors', 'green')).toBe(1);
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('event form: color is an extra, and tapping the picked color again takes it off', async ({ page }) => {
+  const color = async () => (await service.from('events').select('color').eq('user_id', DEV_USER_ID).eq('title', `${TAG} extra color`).single()).data?.color;
+  await cleanTagged();
+  try {
+    await signIn(page);
+    await page.goto('/events/new?date=2026-12-10&view=day');
+    await page.getByLabel('Title', { exact: true }).fill(`${TAG} extra color`);
+    const picker = page.getByRole('group', { name: 'Color' });
+    const swatch = (name: string) => picker.getByRole('button', { name });
+    await expect(picker).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add Color' }).scrollIntoViewIfNeeded();
+    await proofShot(page, 'event-color-extra');
+    await page.getByRole('button', { name: 'Add Color' }).click();
+    await expect(page.getByText('yellow until you pick one')).toBeVisible();
+    await expect(swatch('None')).toHaveCount(0);
+    await proofShot(page, 'event-color-open');
+
+    await swatch('Parties').click();
+    await expect(swatch('Parties')).toHaveAttribute('aria-pressed', 'true');
+    await proofShot(page, 'event-color-picked');
+    await swatch('Parties').click();
+    await expect(swatch('Parties')).toHaveAttribute('aria-pressed', 'false');
+
+    await swatch('Choose a color').click();
+    await page.getByLabel('Hex').fill('#22aa55');
+    await page.getByRole('button', { name: 'Use this color' }).click();
+    await expect(swatch('Custom')).toHaveAttribute('aria-pressed', 'true');
+    await proofShot(page, 'event-color-custom');
+    await save(page);
+    await expect.poll(color).toBe('#22aa55');
+
+    const { data } = await service.from('events').select('id').eq('user_id', DEV_USER_ID).eq('title', `${TAG} extra color`).single();
+    await page.goto(`/events/${data!.id}`);
+    await swatch('Custom').click();
+    await expect(swatch('Custom')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByText('yellow until you pick one')).toBeVisible();
+    await save(page);
+    await expect.poll(color).toBeNull();
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('class form: tapping the picked color again goes back to the automatic one, and keeps the custom one to pick again', async ({ page }) => {
+  await cleanTagged();
+  try {
+    const id = await addClass('custom color', '2026-09-08', '2026-12-10', []);
+    await service.from('classes').update({ color: '#aa3377' }).eq('id', id);
+    const stored = async () => (await service.from('classes').select('color').eq('id', id).single()).data?.color;
+    await signIn(page);
+    await page.goto(`/classes/${id}/edit`);
+    const swatch = (name: string) => page.getByRole('group', { name: 'Color' }).getByRole('button', { name });
+    await expect(swatch('Custom')).toHaveAttribute('aria-pressed', 'true');
+    await proofShot(page, 'class-color-custom');
+    await swatch('Custom').click();
+    await expect(swatch('Custom')).toHaveAttribute('aria-pressed', 'false');
+    await expect(swatch('Automatic')).toHaveAttribute('aria-pressed', 'true');
+    await proofShot(page, 'class-color-automatic');
+    await swatch('Custom').click();
+    await expect(swatch('Automatic')).toHaveAttribute('aria-pressed', 'false');
+    await swatch('Parties').click();
+    await swatch('Parties').click();
+    await expect(swatch('Automatic')).toHaveAttribute('aria-pressed', 'true');
+    await save(page);
+    const others = (await service.from('classes').select('color').eq('user_id', DEV_USER_ID).neq('id', id)).data!.map((c) => c.color);
+    await expect.poll(async () => PRESETS.filter((p) => !others.includes(p))[0] === await stored()).toBe(true);
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('settings: a color saved there is ready to pick on an event', async ({ page }) => {
+  await cleanTagged();
+  try {
+    await signIn(page);
+    await page.goto('/settings');
+    const add = page.getByRole('button', { name: 'Add a color' });
+    await add.click();
+    await page.getByLabel('Hex').fill('#22aa55');
+    await page.getByLabel('Name to save this color as').fill('parties');
+    await page.getByRole('button', { name: 'Save color' }).click();
+    await expect(page.getByRole('alert')).toHaveText('You already have a color named Parties.');
+    await page.route('**/rest/v1/saved_colors*', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { message: 'boom' } }) : route.fallback()));
+    await page.getByRole('button', { name: 'Save color' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Couldn’t save this color. Check your connection and try again.');
+    await page.unrouteAll();
+    await page.getByLabel('Name to save this color as').fill(`${TAG} mint`);
+    await page.getByRole('button', { name: 'Save color' }).scrollIntoViewIfNeeded();
+    await proofShot(page, 'settings-add-color');
+    await page.getByRole('button', { name: 'Save color' }).click();
+    await expect(page.getByLabel('Hex')).toHaveCount(0);
+    await expect(add).toBeFocused();
+    await expect(page.getByRole('button', { name: `Remove ${TAG} mint` })).toBeVisible();
+    await proofShot(page, 'settings-color-added');
+    const { data } = await service.from('saved_colors').select('hex').eq('user_id', DEV_USER_ID).eq('name', `${TAG} mint`);
+    expect(data).toEqual([{ hex: '#22aa55' }]);
+
+    await page.goto('/events/new');
+    await page.getByRole('button', { name: 'Add Color' }).click();
+    const mint = page.getByRole('group', { name: 'Color' }).getByRole('button', { name: `${TAG} mint` });
+    await mint.click();
+    await expect(mint).toHaveAttribute('aria-pressed', 'true');
   } finally {
     await cleanTagged();
   }
@@ -911,7 +1020,9 @@ test('forms: focus stays in place when the pressed button disappears', async ({ 
     await expect(page.getByRole('group', { name: 'Office hours 1' }).getByRole('button', { name: 'Sunday' })).toBeFocused();
 
     await page.goto('/events/new');
+    await page.getByRole('button', { name: 'Add Color' }).press('Enter');
     const toggle = page.getByRole('group', { name: 'Color' }).getByRole('button', { expanded: false });
+    await expect(toggle).toBeFocused();
     for (const name of ['Cancel', 'Use this color']) {
       await toggle.press('Enter');
       await page.locator('.color-wheel-panel').getByRole('button', { name, exact: true }).press('Enter');

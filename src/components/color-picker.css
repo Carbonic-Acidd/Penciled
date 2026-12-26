@@ -9,7 +9,6 @@
 .swatch .color-dot { width: 20px; height: 20px; transition: box-shadow var(--dur-fast) var(--ease); }
 .swatch[aria-pressed='true'] { border-color: var(--ink); font-weight: 800; }
 .swatch[aria-pressed='true'] .color-dot { box-shadow: 0 0 0 2.5px var(--sheet), 0 0 0 4.5px var(--ink); }
-.color-dot.none { background: none; border: 1.5px dashed var(--ink-faint); }
 .color-dot.rainbow { background: conic-gradient(#e5484d, #f5a524, #46a758, #0090ff, #8e4ec6, #e5484d); }
 /* The wheel: hue around, white at the center (saturation), darkened by the brightness slider. */
 .color-wheel-panel { display: grid; gap: 14px; max-width: 460px; margin: -4px 0 18px; padding: 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-card); box-shadow: var(--shadow); animation: pop var(--dur-fast) var(--ease); }
@@ -34,6 +33,8 @@
 .color-wheel-actions { display: flex; gap: 8px; }
 .save-color { display: flex; gap: 8px; }
 .save-color input { flex: 1; min-height: 40px; padding: 7px 10px; }
+.save-color.alone { flex-wrap: wrap; }
+.save-color.alone input { flex-basis: 100%; }
 .form label.check-line { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: -6px; color: var(--ink); font-size: var(--text-md); }
 .form label.check-line > input { margin: 0; }
 .label > .copy-block, .label > .weekdays, .label > .color-picker { margin-top: 6px; }

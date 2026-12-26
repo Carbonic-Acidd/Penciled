@@ -1,39 +1,48 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { cleanHex, hexToHsv, hsvToHex, type Hsv } from '../lib/color';
 
+const YELLOW = '#fcd056';
+
 type Named = { id: string; name: string; hex: string };
 
-export function ColorPicker(props: {
-  value: string | null;
-  onChange: (hex: string | null) => void;
-  saved: Named[];
-  onSave?: (name: string, hex: string) => Promise<void>;
-  allowNone?: boolean;
-}) {
-  const { value, onChange, saved, onSave, allowNone } = props;
+export function useColorWheel() {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const custom = !!value && !saved.some((c) => c.hex === value);
   const close = () => {
     const active = document.activeElement;
     if (active === document.body || panel.current?.contains(active)) toggle.current?.focus();
     setOpen(false);
   };
+  return { open, setOpen, toggle, panel, close };
+}
+
+export function ColorPicker(props: {
+  value: string | null;
+  automatic?: string;
+  onChange: (hex: string | null) => void;
+  saved: Named[];
+  onSave?: (name: string, hex: string) => Promise<void>;
+  autoFocus?: boolean;
+}) {
+  const { value, automatic, onChange, saved, onSave, autoFocus } = props;
+  const { open, setOpen, toggle, panel, close } = useColorWheel();
+  const isSaved = (hex: string) => saved.some((c) => c.hex === hex);
+  const [custom, setCustom] = useState<string | null>(null);
+  if (value && value !== custom && value !== automatic && !isSaved(value)) setCustom(value);
+  const swatches = [
+    ...(automatic && !isSaved(automatic) ? [{ id: 'automatic', name: 'Automatic', hex: automatic }] : []),
+    ...(custom && custom !== automatic && !isSaved(custom) ? [{ id: 'custom', name: 'Custom', hex: custom }] : []),
+    ...saved,
+  ];
   return (
     <>
       <div className="color-picker" role="group" aria-label="Color">
-        {allowNone && (
-          <button type="button" className="swatch" aria-pressed={!value} onClick={() => onChange(null)}>
-            <span className="color-dot none" />None
-          </button>
-        )}
-        <button ref={toggle} type="button" className="swatch" aria-pressed={custom} aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className={`color-dot${custom ? '' : ' rainbow'}`} style={custom ? ({ '--c': value } as CSSProperties) : undefined} />
-          {custom ? 'Custom' : 'Choose a color'}
+        <button ref={toggle} type="button" className="swatch" autoFocus={autoFocus} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="color-dot rainbow" />Choose a color
         </button>
-        {saved.map((c) => (
-          <button key={c.id} type="button" className="swatch" aria-pressed={value === c.hex} onClick={() => onChange(c.hex)}>
+        {swatches.map((c) => (
+          <button key={c.id} type="button" className="swatch" aria-pressed={value === c.hex} onClick={() => onChange(value === c.hex ? null : c.hex)}>
             <span className="color-dot" style={{ '--c': c.hex } as CSSProperties} />{c.name}
           </button>
         ))}
@@ -41,7 +50,7 @@ export function ColorPicker(props: {
       {open && (
         <ColorWheel
           panel={panel}
-          initial={value ?? '#fcd056'}
+          initial={value ?? custom ?? YELLOW}
           onUse={(hex) => (onChange(hex), close())}
           onCancel={close}
           onSave={onSave && ((name, hex) => onSave(name, hex).then(() => (onChange(hex), close())))}
@@ -54,10 +63,10 @@ export function ColorPicker(props: {
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 /** Hue around the wheel, saturation out from the white center, brightness on the slider; a live preview of the result. */
-function ColorWheel({ panel, initial, onUse, onCancel, onSave }: {
-  panel: RefObject<HTMLDivElement | null>;
-  initial: string;
-  onUse: (hex: string) => void;
+export function ColorWheel({ panel, initial = YELLOW, onUse, onCancel, onSave }: {
+  panel?: RefObject<HTMLDivElement | null>;
+  initial?: string;
+  onUse?: (hex: string) => void;
   onCancel: () => void;
   onSave?: (name: string, hex: string) => Promise<void>;
 }) {
@@ -140,7 +149,7 @@ function ColorWheel({ panel, initial, onUse, onCancel, onSave }: {
           <span className="chip color-preview-chip">How it looks on the calendar</span>
           <label className="color-hex">
             Hex
-            <input value={hexText} spellCheck={false} maxLength={7} onKeyDown={(e) => onEnter(e, () => { if (cleanHex(hexText)) onUse(hex); })} onChange={(e) => {
+            <input value={hexText} spellCheck={false} maxLength={7} onKeyDown={(e) => onEnter(e, () => { if (cleanHex(hexText)) onUse?.(hex); })} onChange={(e) => {
               setHexText(e.target.value);
               const clean = cleanHex(e.target.value);
               if (clean) setHsv(hexToHsv(clean));
@@ -151,16 +160,19 @@ function ColorWheel({ panel, initial, onUse, onCancel, onSave }: {
       <label className="color-brightness">
         Brightness
         <input type="range" min={0} max={100} value={Math.round(hsv.v * 100)} style={{ '--full': hsvToHex({ ...hsv, v: 1 }) } as CSSProperties}
-          onKeyDown={(e) => onEnter(e, () => onUse(hex))} onChange={(e) => set({ ...hsv, v: Number(e.target.value) / 100 })} />
+          onKeyDown={(e) => onEnter(e, () => onUse?.(hex))} onChange={(e) => set({ ...hsv, v: Number(e.target.value) / 100 })} />
       </label>
-      <div className="color-wheel-actions">
-        <button type="button" className="btn primary small" onClick={() => onUse(hex)}>Use this color</button>
-        <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
-      </div>
+      {onUse && (
+        <div className="color-wheel-actions">
+          <button type="button" className="btn primary small" onClick={() => onUse(hex)}>Use this color</button>
+          <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
+        </div>
+      )}
       {onSave && (
-        <div className="save-color">
+        <div className={`save-color${onUse ? '' : ' alone'}`}>
           <input aria-label="Name to save this color as" placeholder="Name it to save, e.g. Clubs" value={name} onKeyDown={(e) => onEnter(e, () => void save())} onChange={(e) => (setName(e.target.value), setError(''))} />
-          <button type="button" className="btn small" disabled={!name.trim() || busy} onClick={() => void save()}>Save and use</button>
+          <button type="button" className={`btn small${onUse ? '' : ' primary'}`} disabled={!name.trim() || busy} onClick={() => void save()}>{onUse ? 'Save and use' : 'Save color'}</button>
+          {!onUse && <button type="button" className="btn small" onClick={onCancel}>Cancel</button>}
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}

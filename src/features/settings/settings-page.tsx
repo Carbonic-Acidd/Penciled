@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
 import { CopyBlock } from './copy-block';
 import { NotificationSettings } from './notification-settings';
+import { ColorWheel, useColorWheel } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
@@ -78,7 +79,8 @@ function QuickAddRow() {
 
 export function SettingsPage() {
   const profile = useProfile();
-  const { colors, remove } = useSavedColors();
+  const { colors, save, remove } = useSavedColors();
+  const { open: addingColor, setOpen: setAddingColor, toggle: addColor, panel: wheelPanel, close: closeWheel } = useColorWheel();
   const [email, setEmail] = useState('');
   const [themeError, setThemeError] = useState('');
   const [zoneError, setZoneError] = useState('');
@@ -144,7 +146,9 @@ export function SettingsPage() {
             <div className="pref-item">
               <div className="pref-row">
                 <span className="pref-label">Saved colors</span>
+                <button ref={addColor} type="button" className="btn small" aria-expanded={addingColor} onClick={() => setAddingColor(!addingColor)}>Add a color</button>
               </div>
+              {addingColor && <ColorWheel panel={wheelPanel} onCancel={closeWheel} onSave={(name, hex) => save(name, hex).then(closeWheel)} />}
               {colors.length ? (
                 <ul className="saved-colors">
                   {colors.map((c) => (
@@ -156,7 +160,7 @@ export function SettingsPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="setting-text">Colors you save while choosing a class or event color show up here and in every color picker.</p>
+                <p className="setting-text">Colors you save show up here and whenever you pick a color for a class or event.</p>
               )}
             </div>
           </section>
