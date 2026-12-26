@@ -5,6 +5,9 @@ describe('calendar ranges', () => {
   it('month view covers whole Sunday-start weeks', () => {
     expect(visibleRange('month', '2026-12-15')).toEqual({ from: '2026-11-29', to: '2027-01-02' });
   });
+  it('semester view can open anything in the month around its date', () => {
+    expect(visibleRange('semester', '2026-12-15')).toEqual(visibleRange('month', '2026-12-15'));
+  });
   it('week view runs Sunday to Saturday', () => {
     expect(visibleRange('week', '2026-12-15')).toEqual({ from: '2026-12-13', to: '2026-12-19' });
   });

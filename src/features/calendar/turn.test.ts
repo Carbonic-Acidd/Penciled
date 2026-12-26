@@ -10,6 +10,9 @@ describe('turnKey', () => {
     expect(turnKey('week', '2026-12-13')).toBe(turnKey('week', '2026-12-19'));
     expect(turnKey('week', '2026-12-19')).not.toBe(turnKey('week', '2026-12-20'));
   });
+  it('semester view changes with the semester’s first day', () => {
+    expect(turnKey('semester', '2026-09-09')).toBe('semester|2026-09-09');
+  });
   it('day view changes every day', () => {
     expect(turnKey('day', '2026-12-19')).toBe('day|2026-12-19');
   });
@@ -25,6 +28,11 @@ describe('turnDirection', () => {
     expect(turnDirection(turnKey('month', '2027-01-19'), turnKey('month', '2026-12-19'))).toBe('prev');
     expect(turnDirection(turnKey('week', '2026-12-31'), turnKey('week', '2027-01-07'))).toBe('next');
     expect(turnDirection(turnKey('day', '2027-01-01'), turnKey('day', '2026-12-31'))).toBe('prev');
+  });
+  it('pages between semesters and zooms from a semester into its weeks', () => {
+    expect(turnDirection(turnKey('semester', '2026-01-07'), turnKey('semester', '2026-09-09'))).toBe('next');
+    expect(turnDirection(turnKey('semester', '2026-09-09'), turnKey('week', '2026-10-04'))).toBe('in');
+    expect(turnDirection(turnKey('month', '2026-10-04'), turnKey('semester', '2026-09-09'))).toBe('out');
   });
   it('zooms in toward day and out toward month', () => {
     expect(turnDirection(turnKey('month', '2026-12-19'), turnKey('day', '2026-12-19'))).toBe('in');

@@ -1,7 +1,8 @@
 import { addDays, weekdayOf } from '../../../shared/time';
 import { formatDate } from '../../lib/format';
 
-export type View = 'month' | 'week' | 'day';
+export type View = 'semester' | 'month' | 'week' | 'day';
+export type DatedView = Exclude<View, 'semester'>;
 
 /** Visible local-date range for a view around `anchor` (weeks start Sunday). */
 export function visibleRange(view: View, anchor: string): { from: string; to: string } {
@@ -21,7 +22,7 @@ function shiftMonth(date: string, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function step(view: View, anchor: string, dir: 1 | -1, today: string): string {
+export function step(view: DatedView, anchor: string, dir: 1 | -1, today: string): string {
   if (view === 'month') {
     const first = shiftMonth(anchor, dir);
     return first.slice(0, 7) === today.slice(0, 7) ? today : first;
@@ -29,7 +30,7 @@ export function step(view: View, anchor: string, dir: 1 | -1, today: string): st
   return addDays(anchor, view === 'week' ? 7 * dir : dir);
 }
 
-export function rangeTitle(view: View, anchor: string): string {
+export function rangeTitle(view: DatedView, anchor: string): string {
   if (view === 'month') return formatDate(`${anchor.slice(0, 7)}-01`, { month: 'long', year: 'numeric' });
   if (view === 'day') return formatDate(anchor, { weekday: 'short', month: 'short', day: 'numeric' });
   // Short enough for one line on a phone: "Dec 13 – 19", or "Nov 29 – Dec 5" across months.

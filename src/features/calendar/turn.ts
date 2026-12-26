@@ -3,16 +3,16 @@ import { visibleRange, type View } from './range';
 import { reducedMotion } from '../../lib/use-media-query';
 
 /**
- * Turning the calendar: when the period changes (←/→, swipe, Today) or the view does (Month/Week/Day), the new grid
+ * Turning the calendar: when the period changes (←/→, swipe, Today) or the view does (Semester/Month/Week/Day), the new grid
  * and title slide in from the way you went, so it's clear you moved forward, back, in or out. Only the incoming content
  * moves, on the compositor for 240ms; nothing waits for it and taps go through at once.
  */
 export type TurnDirection = 'next' | 'prev' | 'in' | 'out';
 
-const DEPTH: Record<View, number> = { month: 0, week: 1, day: 2 };
+const DEPTH: Record<View, number> = { semester: -1, month: 0, week: 1, day: 2 };
 
-/** What has to change for the calendar to turn: the month shown, or the first day of a week or day view. */
 export function turnKey(view: View, anchor: string): string {
+  if (view === 'semester') return `semester|${anchor}`;
   return view === 'month' ? `month|${anchor.slice(0, 7)}` : `${view}|${visibleRange(view, anchor).from}`;
 }
 
@@ -74,7 +74,7 @@ export function clipWhileTurning(page: Element, turns: Animation[]): void {
 
 /**
  * Turns the calendar page whenever the period or view changes after the first draw. Put pageRef on the page (its
- * direct .month/.hg/.agenda/.week/.day-view children move; Due soon and the header stay still) and titleRef on the title.
+ * direct .month/.hg/.agenda/.week/.day-view/.sem children move; Due soon and the header stay still) and titleRef on the title.
  * `ready`: the page is on screen (false while the profile loads).
  */
 export function useTurn(view: View, anchor: string, ready: boolean) {
@@ -88,7 +88,7 @@ export function useTurn(view: View, anchor: string, ready: boolean) {
     const dir = turnDirection(shown.current, key);
     shown.current = key;
     if (!dir) return;
-    const body = [...page.querySelectorAll(':scope > .month, :scope > .hg, :scope > .agenda, :scope > .week, :scope > .day-view')];
+    const body = [...page.querySelectorAll(':scope > .month, :scope > .hg, :scope > .agenda, :scope > .week, :scope > .day-view, :scope > .sem')];
     clipWhileTurning(page, playTurn(body, titleRef.current, dir));
   }, [key, ready]);
   return { pageRef, titleRef };

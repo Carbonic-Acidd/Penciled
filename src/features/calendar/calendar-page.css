@@ -19,12 +19,20 @@
 @media (max-width: 759px) {
   .cal-h1 { font-size: min(var(--text-2xl), 6.9vw); }
   .cal-h1 .year { font-size: 0.62em; }
+  .cal-h1.term { flex: 1 1 0; font-size: min(var(--text-xl), 5.4vw); overflow-wrap: anywhere; }
   .cal-tools { gap: 0; }
   .cal-tools .icon-button { width: clamp(38px, 11vw, 44px); }
   .cal-nav { gap: 2px; }
-  .cal-nav .seg button { min-height: 44px; padding: 0 clamp(8px, 3vw, 14px); }
+  .cal-nav .seg { padding: 3px 2px; gap: 0; }
+  .cal-nav .seg button { min-height: 44px; padding: 0 clamp(4px, 1.8vw, 12px); font-size: clamp(0.75rem, 3.4vw, 0.875rem); }
   .cal-nav .icon-button { width: clamp(38px, 11vw, 44px); }
-  .today-pill { padding: 0 clamp(6px, 2.4vw, 14px); }
+  .today-pill { padding: 0 clamp(4px, 2vw, 14px); margin-right: 0; }
+}
+@media (max-width: 359px) {
+  .cal-nav:has(.today-pill) { flex-wrap: wrap; justify-content: flex-end; }
+  .cal-nav:has(.today-pill) .seg { width: 100%; }
+  .cal-nav:has(.today-pill) .seg button { flex: 1; }
+  .cal-nav:has(.today-pill) .spacer { display: none; }
 }
 @media (min-width: 760px) {
   .cal-head { flex-wrap: nowrap; gap: 12px; margin-bottom: 16px; }
