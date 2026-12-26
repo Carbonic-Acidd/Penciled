@@ -56,24 +56,24 @@ test.beforeEach(async () => {
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
 });
 
-for (const theme of ['light', 'dark'])
+for (const theme of ['light', 'dark'] as const)
   test(`login fetches only the ${theme} logo, and the other one when the theme changes`, async ({ page }) => {
-    const [first, second] = theme === 'light' ? ['logo.webp', 'logo-dark.webp'] : ['logo-dark.webp', 'logo.webp'];
+    const other = theme === 'light' ? 'dark' : 'light';
+    const file = { light: /\/logo(?!-dark)[^/]*\.webp/, dark: /\/logo-dark[^/]*\.webp/ };
     const fetched: string[] = [];
     page.on('request', (r) => {
-      const file = new URL(r.url()).pathname.split('/').pop()!;
-      if (r.resourceType() === 'image' && file.startsWith('logo')) fetched.push(file);
+      if (r.resourceType() === 'image' && /\/logo[^/]*$/.test(r.url())) fetched.push(file.dark.test(r.url()) ? 'dark' : 'light');
     });
     await page.addInitScript((t) => localStorage.setItem('penciled-theme', t), theme);
     await page.goto('/');
     await expect(page.locator('.login .logo-mark')).toBeVisible();
     await page.waitForLoadState('networkidle');
-    expect(fetched).toEqual([first]);
-    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', new RegExp(`/${first}"`));
+    expect(fetched).toEqual([theme]);
+    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', file[theme]);
 
-    await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme === 'light' ? 'dark' : 'light');
-    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', new RegExp(`/${second}"`));
-    await expect.poll(() => fetched).toEqual([first, second]);
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), other);
+    await expect(page.locator('.login .logo-mark')).toHaveCSS('background-image', file[other]);
+    await expect.poll(() => fetched).toEqual([theme, other]);
   });
 
 for (const theme of ['light', 'dark'])
