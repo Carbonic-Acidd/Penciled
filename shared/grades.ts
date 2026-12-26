@@ -5,20 +5,23 @@ export type Weights = Record<CourseworkKind, number>;
 export type Scored = { kind: string; score?: number | null };
 export type Need =
   | { kind: 'final'; grade: number }
+  | { kind: 'complete' }
   | { kind: 'secured' }
   | { kind: 'needs'; percent: number }
   | { kind: 'beyond'; percent: number };
 
 export const MAX_SCORE = 200;
-export const SCORE_ERROR = 'Use a score from 0 to 200, with one decimal at most.';
+export const SCORE_ERROR = 'Use a score from 0 to 200, with two decimals at most.';
 const SLACK = 1e-6;
+const TOTAL_SLACK = 0.05 + SLACK;
 
 const percent = z.number().min(0).max(100).default(0);
 const weightsSchema = z
   .object({ assignment: percent, quiz: percent, exam: percent, project: percent } satisfies Record<CourseworkKind, typeof percent>)
-  .refine((weights) => Math.abs(total(weights) - 100) < SLACK);
+  .refine((weights) => reaches100(total(weights)));
 
 const total = (weights: Weights) => COURSEWORK_KINDS.reduce((sum, kind) => sum + weights[kind], 0);
+const reaches100 = (sum: number) => Math.abs(sum - 100) < TOTAL_SLACK;
 
 export function readWeights(stored: unknown): Weights | null {
   const parsed = weightsSchema.safeParse(stored);
@@ -30,8 +33,9 @@ export function gradeSummary(weights: Weights, items: Scored[]): { soFar: number
   let left = 0;
   let scoredWeight = 0;
   let scoredPoints = 0;
+  const scale = 100 / total(weights);
   for (const kind of COURSEWORK_KINDS) {
-    const weight = weights[kind];
+    const weight = weights[kind] * scale;
     if (!weight) continue;
     const ofKind = items.filter((i) => i.kind === kind);
     if (!ofKind.length) {
@@ -50,9 +54,9 @@ export function gradeSummary(weights: Weights, items: Scored[]): { soFar: number
   return { soFar: scoredWeight ? scoredPoints / scoredWeight : null, earned, left };
 }
 
-export function needed(items: Scored[], weights: Weights, goal: number): Need {
+export function needed(items: Scored[], weights: Weights, goal: number, ended: boolean): Need {
   const { earned, left } = gradeSummary(weights, items);
-  if (left < SLACK) return { kind: 'final', grade: earned };
+  if (left < SLACK) return ended ? { kind: 'final', grade: earned } : { kind: 'complete' };
   const short = goal - earned;
   if (short < SLACK) return { kind: 'secured' };
   const raw = (short / left) * 100;
@@ -70,7 +74,7 @@ const decimal = (text: string) => text.trim().replace(/%$/, '').trim().replace('
 export function parseScore(text: string): { ok: true; score: number | null } | { ok: false } {
   const value = decimal(text);
   if (!value) return { ok: true, score: null };
-  if (!/^(\d+(\.\d)?|\.\d)$/.test(value) || Number(value) > MAX_SCORE) return { ok: false };
+  if (!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(value) || Number(value) > MAX_SCORE) return { ok: false };
   return { ok: true, score: Number(value) };
 }
 
@@ -84,6 +88,6 @@ export function weightsFrom(fields: Record<CourseworkKind, string>): { ok: true;
   const sum = total(weights);
   if (Number.isNaN(sum)) return { ok: false, error: 'Use numbers from 0 to 100.' };
   if (!sum) return { ok: true, weights: null };
-  if (Math.abs(sum - 100) >= SLACK) return { ok: false, error: `These add up to ${Math.round(sum * 100) / 100}. They need to reach 100.` };
+  if (!reaches100(sum)) return { ok: false, error: `These add up to ${Math.round(sum * 100) / 100}. They need to reach 100.` };
   return { ok: true, weights };
 }

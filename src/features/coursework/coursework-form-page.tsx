@@ -137,7 +137,7 @@ function CourseworkForm({ id }: { id?: string }) {
     e.preventDefault();
     if (!state || !tz) return;
     if (!state.title.trim()) return fail('Give it a title.');
-    if (!parseScore(state.score).ok) return fail(SCORE_ERROR);
+    if (graded && !parseScore(state.score).ok) return fail(SCORE_ERROR);
     if (!state.classId) return fail(classes.length ? 'Choose a class.' : 'Add a class first: coursework belongs to a class.');
     // An exam or quiz in a class meeting takes its place: store the meeting's start (and an exam its length), as the
     // calendar draws it. A time outside class (an evening midterm, a final) stays as typed.
@@ -147,7 +147,7 @@ function CourseworkForm({ id }: { id?: string }) {
     const from = loaded.current?.state;
     const placed = !from || PLACE.some((field) => state[field] !== from[field]);
     const slot = placed && owner && snapToMeeting({ kind: state.kind, due_at: dueAt, duration_minutes: length }, asClass(owner), tz, timeTouched);
-    const row = { ...rowOf(state, dueAt), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
+    const row = { ...rowOf(graded ? state : { ...state, score: from?.score ?? '' }, dueAt), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
     setBusy(true);
     const { data: saved, error } = id
       ? await supabase.from('coursework').update({ ...loaded.current?.edits(row, slot ? ['due_at', 'duration_minutes'] : []), is_edited: true }).eq('id', id).select('id').maybeSingle()

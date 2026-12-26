@@ -32,7 +32,7 @@ describe.skipIf(!supabaseUp)('grades: weights and scores', () => {
     const semester = await service.from('semesters').select('id').eq('user_id', DEV_USER_ID).limit(1).single().throwOnError();
     const cls = await service.from('classes').insert({ user_id: DEV_USER_ID, semester_id: semester.data.id, name: 'GRAD 1000 Grades', start_date: '2027-01-04', end_date: '2027-04-30' }).select('id').single().throwOnError();
     classId = cls.data.id;
-    const work = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: classId, kind: 'assignment', title: 'Graded hw', due_at: '2027-02-02T04:59:00Z', canvas_assignment_id: 424242 }).select('id').single().throwOnError();
+    const work = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: classId, kind: 'assignment', title: 'Graded hw', due_at: '2027-02-02T04:59:00Z', canvas_assignment_id: 70001 }).select('id').single().throwOnError();
     workId = work.data.id;
     await owner.from('classes').update({ grade_weights: WEIGHTS }).eq('id', classId).throwOnError();
     await owner.from('coursework').update({ score: 87.5 }).eq('id', workId).throwOnError();
@@ -41,6 +41,7 @@ describe.skipIf(!supabaseUp)('grades: weights and scores', () => {
   afterAll(async () => {
     if (!classId) return;
     await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('source', 'canvas');
+    await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
     await service.from('classes').delete().eq('id', classId).throwOnError();
   });
 
@@ -75,7 +76,11 @@ describe.skipIf(!supabaseUp)('grades: weights and scores', () => {
   });
 
   it('a Canvas sync, a quick add change and a class edit leave them alone', async () => {
+    await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('source', 'canvas').throwOnError();
     await syncCanvas(service, DEV_USER_ID, fixtureFeed());
+    const queued = await service.from('review_items').select('kind, status').eq('coursework_id', workId).throwOnError();
+    expect(queued.data).toEqual([{ kind: 'coursework_change', status: 'pending' }]);
+    expect((await stored()).score).toBe(87.5);
     expect(await undoChanges(owner, [{ undo: 'set', table: 'coursework', id: workId, values: { title: 'Renamed by quick add', is_completed: true, completed_at: '2027-02-01T00:00:00Z' } }])).toBeNull();
     await owner.from('classes').update({ name: 'GRAD 1000 Grades renamed', teacher: 'Dr. Ada' }).eq('id', classId).throwOnError();
     expect(await stored()).toEqual({ weights: WEIGHTS, score: 87.5, title: 'Renamed by quick add', is_completed: true });

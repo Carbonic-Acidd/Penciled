@@ -33,27 +33,40 @@ describe('needed', () => {
   const half = [item('assignment', 90), item('quiz', 90), item('exam')];
 
   it('says what the unscored work has to average', () => {
-    expect(needed(half, weights, 90)).toEqual({ kind: 'needs', percent: 90 });
+    expect(needed(half, weights, 90, false)).toEqual({ kind: 'needs', percent: 90 });
   });
 
   it('allows for float error at exactly 100', () => {
     const thirds = { assignment: 33.3, quiz: 33.3, exam: 33.4, project: 0 };
     const items = [item('assignment', 100), item('quiz', 100), item('exam')];
-    expect(needed(items, thirds, 100)).toEqual({ kind: 'needs', percent: 100 });
+    expect(needed(items, thirds, 100, false)).toEqual({ kind: 'needs', percent: 100 });
   });
 
   it('is out of reach above 100', () => {
     const low = [item('assignment', 70), item('quiz', 70), item('exam')];
-    expect(needed(low, weights, 90)).toEqual({ kind: 'beyond', percent: 110 });
+    expect(needed(low, weights, 90, false)).toEqual({ kind: 'beyond', percent: 110 });
   });
 
   it('is secured when zeros would still reach the goal', () => {
-    expect(needed([item('assignment', 100), item('quiz', 100), item('exam')], weights, 50)).toEqual({ kind: 'secured' });
+    expect(needed([item('assignment', 100), item('quiz', 100), item('exam')], weights, 50, false)).toEqual({ kind: 'secured' });
+  });
+
+  it('treats weights a rounding short of 100 as the whole grade', () => {
+    const thirds = { assignment: 33.333, quiz: 33.333, exam: 33.333, project: 0 };
+    const full = [item('assignment', 100), item('quiz', 100), item('exam', 100)];
+    expect(needed(full, thirds, 90, true)).toEqual({ kind: 'final', grade: expect.closeTo(100, 9) });
+    expect(needed([...full.slice(0, 2), item('exam')], thirds, 100, false)).toEqual({ kind: 'needs', percent: 100 });
+  });
+
+  it('calls nothing left a final grade only once the class has ended', () => {
+    const done = [item('assignment', 90), item('quiz', 90), item('exam', 90)];
+    expect(needed(done, weights, 90, false)).toEqual({ kind: 'complete' });
+    expect(needed(done, weights, 90, true)).toEqual({ kind: 'final', grade: 90 });
   });
 
   it('gives the final grade when nothing is left, extra credit included', () => {
     const done = [item('assignment', 110), item('quiz', 100), item('exam', 100)];
-    expect(needed(done, weights, 90)).toEqual({ kind: 'final', grade: 104 });
+    expect(needed(done, weights, 90, true)).toEqual({ kind: 'final', grade: 104 });
   });
 });
 
@@ -71,11 +84,11 @@ describe('formatPercent', () => {
 });
 
 describe('parseScore', () => {
-  it.each([['', null], ['  ', null], ['92', 92], ['88.5', 88.5], ['88,5', 88.5], ['104%', 104], ['0', 0], ['200', 200], ['.5', 0.5]])('reads %j', (text, score) => {
+  it.each([['', null], ['  ', null], ['92', 92], ['88.5', 88.5], ['88,5', 88.5], ['104%', 104], ['0', 0], ['200', 200], ['.5', 0.5], ['91.67', 91.67], ['91,67', 91.67], ['91.', 91], ['91,', 91], ['.25', 0.25]])('reads %j', (text, score) => {
     expect(parseScore(text)).toEqual({ ok: true, score });
   });
 
-  it.each(['201', '-1', '88.55', 'A', '1e2', '.'])('refuses %j', (text) => {
+  it.each(['201', '-1', '88.555', '200.01', '18/20', 'A', '1e2', '.'])('refuses %j', (text) => {
     expect(parseScore(text)).toEqual({ ok: false });
   });
 });
@@ -88,6 +101,12 @@ describe('weightsFrom', () => {
     expect(weightsFrom(fields('33.3', '33.3', '33.4'))).toMatchObject({ ok: true });
   });
 
+  it.each([['33.333', '33.333', '33.333'], ['33.33', '33.33', '33.33'], ['50', '50.05', '']])('takes a total within rounding of 100: %j %j %j', (a, b, c) => {
+    const read = weightsFrom(fields(a, b, c));
+    expect(read).toMatchObject({ ok: true });
+    expect(read.ok && readWeights(read.weights)).not.toBeNull();
+  });
+
   it('turns tracking off when everything is cleared', () => {
     expect(weightsFrom(fields())).toEqual({ ok: true, weights: null });
     expect(weightsFrom(fields('0', '0'))).toEqual({ ok: true, weights: null });
@@ -95,7 +114,8 @@ describe('weightsFrom', () => {
 
   it('asks for a total of 100', () => {
     expect(weightsFrom(fields('40', '50'))).toEqual({ ok: false, error: 'These add up to 90. They need to reach 100.' });
-    expect(weightsFrom(fields('33.33', '33.33', '33.33'))).toEqual({ ok: false, error: 'These add up to 99.99. They need to reach 100.' });
+    expect(weightsFrom(fields('33.3', '33.3', '33.3'))).toEqual({ ok: false, error: 'These add up to 99.9. They need to reach 100.' });
+    expect(weightsFrom(fields('40', '60.06'))).toEqual({ ok: false, error: 'These add up to 100.06. They need to reach 100.' });
   });
 
   it('refuses what isn’t a percent', () => {

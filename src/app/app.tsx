@@ -12,6 +12,7 @@ import { ClassFormPage } from '../features/classes/class-form-page';
 import { ClassPage } from '../features/classes/class-page';
 import { ClassesPage } from '../features/classes/classes-page';
 import { SemesterPage } from '../features/classes/semester-page';
+import { LostScoreNotice } from '../features/classes/grade-section';
 import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
 import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAdd } from '../features/quick-add/quick-add';
@@ -179,6 +180,7 @@ export function App() {
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
       <PhoneKeyboard />
+      <LostScoreNotice />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
   );

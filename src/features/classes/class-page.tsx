@@ -156,7 +156,7 @@ export function ClassPage({ id }: { id: string }) {
               </span>
             </div>
           </div>
-          <GradeSection key={cls.id} classId={cls.id} weights={weights} items={coursework} />
+          <GradeSection key={cls.id} classId={cls.id} weights={weights} items={coursework} ended={today > cls.end_date} reload={reload} />
         </aside>
 
         <section className="class-work" aria-label="Coursework">
