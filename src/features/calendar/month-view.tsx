@@ -1,5 +1,5 @@
 import type { CSSProperties, KeyboardEvent } from 'react';
-import { dateRange } from '../../../shared/time';
+import { addDays, dateRange } from '../../../shared/time';
 import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
 import type { CalendarItem } from './build-items';
 import { ItemChip } from './item-chip';
@@ -54,7 +54,8 @@ export function MonthView(props: {
       ))}
       {dates.map((date) => {
         const items = [...(byDate.get(date) ?? [])].sort(dueFirst);
-        const cls = `month-cell${date.slice(0, 7) !== month ? ' other-month' : ''}${date === today ? ' today' : ''}${date === selected ? ' selected' : ''}`;
+        const passed = date < today && date.slice(0, 7) === month && month === today.slice(0, 7);
+        const cls = `month-cell${date.slice(0, 7) !== month ? ' other-month' : ''}${passed ? ' passed' : ''}${passed && date === addDays(today, -1) ? ' latest' : ''}${date === today ? ' today' : ''}${date === selected ? ' selected' : ''}`;
         if (compact) {
           const { rows, bars, more } = packMarks(items);
           const label = `${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ', today' : ''}${countLabel(items)}`;
