@@ -1,3 +1,4 @@
+.page:has(> .pull-mark) { display: flow-root; min-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - var(--tabbar-h) - 100px - env(safe-area-inset-bottom)); }
 .page[data-pull] { position: relative; transform: translateY(calc(var(--pulled) * 1px)); }
 .page:is([data-pull='refreshing'], [data-pull='closing']) { transition: transform 260ms var(--ease); }
 .pull-mark { position: absolute; left: 0; right: 0; top: -40px; display: none; justify-content: center; pointer-events: none; }

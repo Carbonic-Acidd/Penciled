@@ -12,9 +12,9 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(startClean);
 
-async function finger(page: Page) {
+async function finger(page: Page, y = 160, x = 195) {
   const cdp = await page.context().newCDPSession(page);
-  let at = { x: 195, y: 160 };
+  let at = { x, y };
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: { x: number; y: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
   await send('touchStart', [at]);
   return {
@@ -88,6 +88,24 @@ test('pull to refresh: letting go still works when the item under the finger has
   await page.evaluate(() => document.getElementById('leaving')!.remove());
   await touch.lift();
   await expect(calendar(page)).not.toHaveAttribute('data-pull');
+});
+
+test('pull to refresh: a pull from low on an empty day works, and one inside the filter menu does not', async ({ page }) => {
+  await page.goto('/?view=day&date=2031-03-01');
+  await expect(page.getByText('Nothing planned')).toBeVisible();
+  const low = await finger(page, 480);
+  await low.by(0, 100);
+  await expect(calendar(page)).toHaveAttribute('data-pull', 'pulling');
+  await low.lift();
+  await expect(calendar(page)).not.toHaveAttribute('data-pull');
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+
+  await page.getByRole('button', { name: 'Show or hide types' }).click();
+  const box = (await page.getByText('Show on calendar').boundingBox())!;
+  const inMenu = await finger(page, box.y + 60, box.x + 20);
+  await inMenu.by(0, 100);
+  await expect(calendar(page)).not.toHaveAttribute('data-pull');
+  await inMenu.lift();
 });
 
 test('pull to refresh: a short pull, a sideways swipe, an interrupted pull and a scrolled page reload nothing', async ({ page }) => {

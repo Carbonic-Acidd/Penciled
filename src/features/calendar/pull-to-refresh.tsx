@@ -43,7 +43,7 @@ export function usePullToRefresh(pageRef: RefObject<HTMLElement | null>, enabled
     const start = (e: TouchEvent) => {
       if (page.dataset.pull === 'refreshing') return;
       if (e.touches.length > 1) return void cancel();
-      if (window.scrollY > 0 || !e.target) return;
+      if (window.scrollY > 0 || !(e.target instanceof Element) || e.target.closest('.menu-panel')) return;
       from = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       touched?.abort();
       touched = new AbortController();
