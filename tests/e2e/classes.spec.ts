@@ -177,3 +177,30 @@ test('class form: a failed save of the meeting times saves once on retry, and a 
     await cleanup();
   }
 });
+
+test('classes page: a ruler shows the week the semester is in, and only while it runs', async ({ page }) => {
+  const today = todayIn(NY);
+  const sunday = addDays(today, -weekdayOf(today));
+  const term = (name: string, from: number, to: number) => ({ user_id: DEV_USER_ID, name: `E2E ${name}`, start_date: addDays(sunday, from), end_date: addDays(sunday, to) });
+  const clean = () => service.from('semesters').delete().eq('user_id', DEV_USER_ID).like('name', 'E2E %');
+  await clean();
+  const { data } = await service.from('semesters').insert([term('running', -13, 45), term('next', 60, 150), term('past', -200, -100)]).select('id, name').throwOnError();
+  const open = (name: string) => page.goto(`/classes?semester=${data!.find((s) => s.name === `E2E ${name}`)!.id}`);
+  try {
+    await signIn(page);
+    await open('running');
+    await expect(page.getByText('Week 3 of 9', { exact: true })).toBeVisible();
+    const ruler = await page.locator('.semester-ruler').evaluate((el) => ({ all: el.getBoundingClientRect().width, behind: parseFloat(getComputedStyle(el, '::before').width) }));
+    expect(ruler.behind / ruler.all).toBeCloseTo((14 + weekdayOf(today) + 1) / 63, 1);
+    for (const other of ['next', 'past']) {
+      await open(other);
+      await expect(page.getByRole('heading', { level: 2, name: `E2E ${other}` })).toBeAttached();
+      await expect(page.locator('.semester-ruler')).toHaveCount(0);
+    }
+    await page.goto(`/classes?semester=${SEMESTER_ID}`);
+    await expect(page.getByText(/^Week \d+ of \d+$/)).toBeVisible();
+    await proofShot(page, 'semester-ruler');
+  } finally {
+    await clean();
+  }
+});
