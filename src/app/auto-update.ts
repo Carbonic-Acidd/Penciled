@@ -6,27 +6,25 @@ const HOUR = 60 * 60 * 1000;
 /** Something the user is in the middle of: a reload would lose it. */
 function busy(): boolean {
   return hasUnsavedChanges()
-    || !!document.querySelector('.modal-backdrop, .toast, .fly-stroke, [aria-busy="true"]')
+    || !!document.querySelector('.modal-backdrop, .toast, .fly-stroke, [aria-busy="true"], input[type="file"]:disabled, [data-unsaved]')
+    || [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type="checkbox"]), textarea')].some((field) => field.value)
     || !!document.activeElement?.closest('input, textarea, select, [contenteditable]');
 }
 
-/**
- * A new deploy reloads the app by itself: at once if nothing is in progress, otherwise as soon as it's out of sight
- * (unless a form has unsaved changes) or the user is done (a sheet closed, a form saved, the notifications gone). New
- * versions are looked for when the app comes back into view and every hour while it stays open.
- */
 export function startAutoUpdate(): void {
-  let waiting = false;
-  const apply = () => {
-    if (waiting && !hasUnsavedChanges() && (document.visibilityState === 'hidden' || !busy())) void update(true);
+  let nextStep: (() => void) | null = null;
+  const continueOutOfSight = () => {
+    if (document.visibilityState === 'hidden' && !busy()) nextStep?.();
   };
-  const update = registerSW({
+  const activate = registerSW({
     immediate: true,
     onNeedRefresh() {
-      waiting = true;
-      apply();
-      // Busy now: try again every few seconds until the moment is right.
-      const retry = setInterval(() => (waiting ? apply() : clearInterval(retry)), 5000);
+      nextStep = () => void activate();
+      continueOutOfSight();
+    },
+    onNeedReload() {
+      nextStep = () => location.reload();
+      continueOutOfSight();
     },
     onRegisteredSW(_url, reg) {
       if (!reg) return;
@@ -34,5 +32,5 @@ export function startAutoUpdate(): void {
       document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void reg.update());
     },
   });
-  document.addEventListener('visibilitychange', apply);
+  document.addEventListener('visibilitychange', continueOutOfSight);
 }
