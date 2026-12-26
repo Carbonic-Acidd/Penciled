@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { NY, phone, proofShot, signIn, signInWithForm, startClean } from './helpers';
+import { keepSignedIn, NY, phone, proofShot, signIn, signInWithForm, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -152,4 +152,29 @@ test('today moves to the new day at midnight while the calendar stays open', asy
   await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
   await page.clock.fastForward(90_000);
   await expect(current).toHaveAttribute('aria-label', named(today));
+});
+
+test('month: this month’s past days are crossed off, yesterday’s last, and no other month is', async ({ page }) => {
+  const day = (n: number) => `${todayIn(NY).slice(0, 8)}${String(n).padStart(2, '0')}`;
+  const crossed = () => page.locator('.month-cell.passed .day-num').evaluateAll((days) => days.map((el) => {
+    const slash = getComputedStyle(el, '::after');
+    return { day: Number(el.textContent), drawn: slash.maskImage.startsWith('url('), animation: slash.animationName };
+  }));
+  await signIn(page);
+  await keepSignedIn(page);
+  await page.clock.setFixedTime(zonedToUtc(day(15), '12:00', NY));
+  await page.goto('/');
+  await expect(page.locator('.month-cell.passed')).toHaveCount(14);
+  expect(await crossed()).toEqual(Array.from({ length: 14 }, (_, i) => ({ day: i + 1, drawn: true, animation: i === 13 ? 'cross-off' : 'none' })));
+  await proofShot(page, 'crossed-off');
+
+  for (const [way, days] of [['Next', 0], ['Previous', 14], ['Previous', 0]] as const) {
+    await page.getByRole('button', { name: way, exact: true }).click();
+    await expect(page.locator('.month-cell.passed')).toHaveCount(days);
+  }
+
+  await page.clock.setFixedTime(zonedToUtc(day(1), '12:00', NY));
+  await page.goto('/');
+  await expect(page.locator('.month-cell.today')).toBeVisible();
+  await expect(page.locator('.month-cell.passed')).toHaveCount(0);
 });

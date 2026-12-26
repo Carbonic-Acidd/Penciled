@@ -38,6 +38,12 @@ export async function signIn(page: Page) {
   await expect(page.locator('.month')).toBeVisible();
 }
 
+export const keepSignedIn = (page: Page) => page.evaluate(() => {
+  const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!;
+  const session = JSON.parse(localStorage.getItem(key)!);
+  localStorage.setItem(key, JSON.stringify({ ...session, expires_at: session.expires_at + 40 * 86_400 }));
+});
+
 export async function signInWithForm(page: Page) {
   await page.goto('/');
   await page.getByLabel('Email').fill(DEV_EMAIL);
