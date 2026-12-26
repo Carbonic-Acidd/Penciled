@@ -11,10 +11,37 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
 
 const twoFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-function settleBack(dialog: HTMLElement, from: number) {
+const down = (y: number) => `translate3d(0, ${y}px, 0)`;
+
+const dockedKeys = () => document.querySelector<HTMLElement>('.phone-keys');
+
+function settleBack(sliding: HTMLElement[], from: number) {
   if (!from || reducedMotion()) return;
   const { easing, ms } = spring(0.4);
-  dialog.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration: ms, easing });
+  for (const el of sliding) {
+    el.animate([{ transform: down(from) }, { transform: 'none' }], { duration: ms, easing });
+    el.dispatchEvent(new AnimationEvent('animationstart', { bubbles: true }));
+  }
+}
+
+function holdAboveKeyboard(dialog: HTMLElement, backdrop: HTMLElement) {
+  const field = dialog.querySelector<HTMLTextAreaElement>('textarea:focus');
+  const fieldHeight = field?.offsetHeight;
+  const { height, paddingBottom } = getComputedStyle(dialog);
+  const keyboard = window.innerHeight - backdrop.offsetTop - backdrop.offsetHeight;
+  Object.assign(dialog.style, { height, paddingBottom });
+  Object.assign(backdrop.style, { top: '0', bottom: '0', height: 'auto', paddingBottom: `${keyboard}px` });
+  if (field) field.style.minHeight = `${fieldHeight}px`;
+  return () => {
+    Object.assign(dialog.style, { height: '', paddingBottom: '' });
+    Object.assign(backdrop.style, { top: '', bottom: '', height: '', paddingBottom: '' });
+    if (field) field.style.minHeight = '';
+  };
+}
+
+function blurInside(dialog: HTMLElement) {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && dialog.contains(el)) el.blur();
 }
 
 /**
@@ -32,7 +59,7 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ from: number; y: number; t: number; v: number } | null>(null);
+  const drag = useRef<{ sliding: HTMLElement[]; from: number; y: number; t: number; v: number } | null>(null);
   // Read during the first render: by the time effects run, a field inside may already have focus.
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   // Also before any autoFocus field inside can make iOS scroll the page to it.
@@ -77,10 +104,14 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
     if (!swipeToClose || e.button !== 0 || !matchMedia(PHONE).matches || dialog.parentElement!.classList.contains('leaving')) return;
     if (e.clientY > headRef.current!.getBoundingClientRect().bottom || (e.target as Element).closest('button, a, input, textarea, select')) return;
     const onScreenY = new DOMMatrix(getComputedStyle(dialog).transform).m42;
-    dialog.getAnimations().forEach((a) => a.cancel());
-    dialog.style.transform = `translateY(${onScreenY}px)`;
+    const keys = dockedKeys();
+    const sliding = keys ? [dialog, keys] : [dialog];
+    for (const el of sliding) {
+      el.getAnimations().forEach((a) => a.cancel());
+      el.style.transform = down(onScreenY);
+    }
     dialog.setPointerCapture(e.pointerId);
-    drag.current = { from: e.clientY - onScreenY, y: e.clientY, t: e.timeStamp, v: 0 };
+    drag.current = { sliding, from: e.clientY - onScreenY, y: e.clientY, t: e.timeStamp, v: 0 };
   };
 
   const pull = (e: PointerEvent<HTMLDivElement>) => {
@@ -89,7 +120,8 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
     if (e.timeStamp > d.t) d.v = (e.clientY - d.y) / (e.timeStamp - d.t);
     d.y = e.clientY;
     d.t = e.timeStamp;
-    e.currentTarget.style.transform = `translateY(${Math.max(0, e.clientY - d.from)}px)`;
+    const y = Math.max(0, e.clientY - d.from);
+    d.sliding.forEach((el) => (el.style.transform = down(y)));
   };
 
   const letGo = async (e: PointerEvent<HTMLDivElement>) => {
@@ -101,22 +133,27 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
     const dy = Math.max(0, e.clientY - d.from);
     const heldStill = e.timeStamp - d.t > 100;
     const v = heldStill ? 0 : d.v;
-    dialog.style.transform = '';
-    if (e.type !== 'pointerup' || (dy <= dialog.offsetHeight / 3 && (v <= 0.5 || dy <= 10))) return settleBack(dialog, dy);
-    const gone = dialog.offsetHeight + 24;
+    d.sliding.forEach((el) => (el.style.transform = ''));
+    if (e.type !== 'pointerup' || (dy <= dialog.offsetHeight / 3 && (v <= 0.5 || dy <= 10))) return settleBack(d.sliding, dy);
+    const gone = window.innerHeight - dialog.getBoundingClientRect().top + 24;
+    const letLayoutGo = document.documentElement.hasAttribute('data-keyboard') ? holdAboveKeyboard(dialog, backdrop) : undefined;
+    if (letLayoutGo) blurInside(dialog);
     backdrop.classList.add('leaving');
     nudgeStatusBar();
     if (!reducedMotion()) {
-      dialog.animate([{ transform: `translateY(${dy}px)` }, { transform: `translateY(${gone}px)` }], { duration: UNDIM_MS, easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)', fill: 'forwards' });
+      d.sliding.forEach((el) => el.animate([{ transform: down(dy) }, { transform: down(gone) }], { duration: UNDIM_MS, easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)', fill: 'forwards' }));
       await new Promise((r) => setTimeout(r, UNDIM_MS));
     }
+    if (dockedKeys()) blurInside(dialog);
     await onClose();
     await twoFrames();
     if (!dialog.isConnected) return;
     backdrop.classList.remove('leaving');
     nudgeStatusBar();
     dialog.getAnimations().forEach((a) => a.cancel());
-    settleBack(dialog, gone);
+    letLayoutGo?.();
+    if (document.activeElement === document.body) dialog.focus({ preventScroll: true });
+    settleBack([dialog], gone);
   };
 
   return createPortal(
