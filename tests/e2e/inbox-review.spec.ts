@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { CS_ID, DEV_USER_ID, MATH_ID, phone, service, signIn, startClean } from './helpers';
+import { CS_ID, DEV_USER_ID, MATH_ID, phone, proofShot, service, signIn, startClean } from './helpers';
 import { animationsDone, controlTime, letTimePass } from './quiet';
 
 test.beforeEach(startClean);
@@ -72,6 +72,17 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   // Rejected Canvas items stay rejected, so checking again finds nothing new.
   await page.getByRole('button', { name: /Check Canvas now/ }).click();
   await expect(page.getByRole('button', { name: 'Nothing new' })).toBeVisible();
+  await test.step('the check comes back as a plain sticker, with nothing drawn around it', async () => {
+    const check = page.locator('.inbox-check');
+    await expect(check).toBeVisible();
+    const outside = await check.locator('path, circle, line').evaluateAll((shapes) =>
+      (shapes as SVGGraphicsElement[]).filter((shape) => {
+        const { x, y, width, height } = shape.getBBox();
+        return Math.min(x, y) < 0 || Math.max(x + width, y + height) > 64;
+      }).map((shape) => shape.outerHTML));
+    expect(outside).toEqual([]);
+  });
+  await proofShot(page, 'inbox-nothing-new');
   await page.clock.runFor(2_000);
   await expect(page.getByRole('button', { name: /Check Canvas now/ })).toBeVisible();
 });
