@@ -105,7 +105,7 @@ export function PhoneKeyboard() {
     // A tap on anything but a field or the keys (a button, the page) puts the keys away once its own click is done.
     const onClick = (e: MouseEvent) => {
       const el = document.activeElement;
-      if (!typable(el) || el === pressed || fieldFor(e.target) || (e.target as Element).closest?.('.phone-keys')) return;
+      if (!typable(el) || el === pressed || fieldFor(e.target) || (e.target as Element).closest?.('.phone-keys, [data-keeps-keys]')) return;
       setTimeout(() => {
         if (document.activeElement === el) el.blur();
         else if (!el.isConnected && !typable(document.activeElement)) {
