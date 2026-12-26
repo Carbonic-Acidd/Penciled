@@ -37,9 +37,6 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     if (!el) return;
     replayAnimation(el);
     el.scrollTop = 0;
-    if (document.activeElement !== el) return;
-    caretToEnd(el);
-    showCaret(el);
   }, [selected?.id]);
 
   function select(tab: ScratchTab, from?: 'next' | 'prev') {
@@ -64,15 +61,25 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
 
   function selectAndType(tab: ScratchTab, from?: 'next' | 'prev') {
     flushSync(() => select(tab, from));
-    text.current?.focus();
+    const el = text.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    caretToEnd(el);
   }
 
   const openTab = ownKeys ? select : selectAndType;
   const swipe = useSwipe((by) => {
     const tab = tabs[tabs.indexOf(selected) + by];
     if (!tab) return;
-    const typingNow = document.activeElement?.matches('input, textarea');
-    (typingNow ? selectAndType : openTab)(tab, by === 1 ? 'next' : 'prev');
+    const from = by === 1 ? 'next' : 'prev';
+    const active = document.activeElement;
+    if (!offline && active?.matches('input, textarea')) {
+      selectAndType(tab, from);
+      if (text.current) showCaret(text.current);
+      return;
+    }
+    if (ownKeys && active instanceof HTMLElement) active.blur();
+    openTab(tab, from);
   });
 
   function remove(tab: ScratchTab) {
