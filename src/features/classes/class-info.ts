@@ -7,6 +7,9 @@ export function splitName(name: string): { code: string | null; title: string } 
   return m && m[2] ? { code: m[1], title: m[2] } : { code: null, title: name };
 }
 
+export const patternLabel = ({ weekdays, startTime, endTime }: { weekdays: number[]; startTime: string; endTime: string }) =>
+  `${weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ')} ${formatWallTime(startTime)} – ${formatWallTime(endTime)}`;
+
 type Meeting = { kind: string; weekdays: number[]; start_time: string; location: string | null };
 
 /**

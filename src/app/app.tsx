@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
@@ -7,6 +7,7 @@ import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
 import { DueSoon } from '../features/calendar/due-soon';
+import { AddSharedClassPage } from '../features/classes/add-shared-class-page';
 import { ArchivePage } from '../features/classes/archive-page';
 import { ClassFormPage } from '../features/classes/class-form-page';
 import { ClassPage } from '../features/classes/class-page';
@@ -40,6 +41,7 @@ const routes: Route[] = [
   ['/', () => <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />],
   ['/classes', () => <ClassesPage />],
   ['/classes/new', () => <ClassFormPage />],
+  ['/classes/add', () => <AddSharedClassPage />],
   ['/classes/:id', (p) => <ClassPage key={p.id} id={p.id} />],
   ['/classes/:id/edit', (p) => <ClassFormPage key={p.id} id={p.id} />],
   ['/archive', () => <ArchivePage />],
@@ -100,6 +102,11 @@ function OfflineTag({ className }: { className: string }) {
   );
 }
 
+function skipToContent(e: MouseEvent) {
+  e.preventDefault();
+  document.getElementById('main')?.focus();
+}
+
 export function App() {
   const session = useSession();
   const userId = session?.user.id;
@@ -144,7 +151,7 @@ export function App() {
   return (
     <div className={`app${focus ? ' focus' : ''}${showFab ? ' has-fab' : ''}`}>
       <ProfileTheme />
-      <a className="skip-link" href="#main">Skip to content</a>
+      <a className="skip-link" href="#main" onClick={skipToContent}>Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={36} /><span className="wordmark display">penciled</span></div>
         <OfflineTag className="side" />
