@@ -6,13 +6,14 @@ import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { goneError, useCached } from '../../lib/cache';
-import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
+import { formatDate, formatTime } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { splitName } from './class-info';
+import { patternLabel, splitName } from './class-info';
 import { semesterDates } from './classes-page';
 import { CourseworkSheet } from './coursework-sheet';
+import { ShareClass } from './share-class';
 import { SyllabusUpload } from './syllabus-upload';
 
 type ClassRow = Tables<'classes'> & { class_patterns: Tables<'class_patterns'>[] };
@@ -20,9 +21,7 @@ type Work = Tables<'coursework'>;
 type ClassData = { cls: ClassRow; coursework: Work[] };
 /** Class pages saved on the device for offline: plenty for a semester or two. */
 const SAVED_CLASSES = 20;
-
-const days = (p: Tables<'class_patterns'>) => p.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ');
-const hours = (p: Tables<'class_patterns'>) => `${formatWallTime(p.start_time)} – ${formatWallTime(p.end_time)}`;
+const NO_WORK: Work[] = [];
 
 /** To do in time order under Overdue / This week / Next week / Later (weeks start Sunday); done work most recent first. */
 function groupWork(work: Work[], showDone: boolean, tz: string, now: number): { title: string; items: Work[] }[] {
@@ -77,7 +76,7 @@ export function ClassPage({ id }: { id: string }) {
   // Shared cache, saved on the device for offline. `now`: when it was loaded, for "Overdue" and the week groups.
   const { data, error, at: now, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
   const cls = data?.cls;
-  const coursework = data?.coursework ?? [];
+  const coursework = data?.coursework ?? NO_WORK;
   // The syllabus link is signed for an hour, so it's asked for each visit rather than cached.
   const syllabusPath = cls?.syllabus_path;
   const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);
@@ -104,6 +103,7 @@ export function ClassPage({ id }: { id: string }) {
     <div className="page wide class-page" style={{ '--c': cls.color } as CSSProperties}>
       <div className="class-bar">
         <Link to={`/classes?semester=${cls.semester_id}`} className="back-link"><Icon name="left" size={18} />Classes</Link>
+        <ShareClass cls={cls} coursework={coursework} />
       </div>
 
       <div className="class-layout">
@@ -120,13 +120,13 @@ export function ClassPage({ id }: { id: string }) {
           <button type="button" className="about-toggle" aria-expanded={aboutOpen} aria-controls="class-details" onClick={() => setAboutOpen(!aboutOpen)}>
             {/* Folded, the meeting times (or the room) stand in for the details. With neither, or open, the label moves left. */}
             {!aboutOpen && (meetings.length > 0 || cls.location) && (
-              <span className="about-summary">{meetings.length ? meetings.map((p) => `${days(p)} ${hours(p)}`).join('; ') : cls.location}</span>
+              <span className="about-summary">{meetings.length ? meetings.map((p) => patternLabel({ weekdays: p.weekdays, startTime: p.start_time, endTime: p.end_time })).join('; ') : cls.location}</span>
             )}
             <span className="about-toggle-label">{aboutOpen ? 'Hide details' : 'Details'}<Icon name="right" size={18} /></span>
           </button>
           <div id="class-details" className="class-details">
             <Field label="Meets">
-              {meetings.length > 0 && meetings.map((p) => <span key={p.id} className="line">{days(p)} {hours(p)}</span>)}
+              {meetings.length > 0 && meetings.map((p) => <span key={p.id} className="line">{patternLabel({ weekdays: p.weekdays, startTime: p.start_time, endTime: p.end_time })}</span>)}
             </Field>
             <Field label="Location">{cls.location}</Field>
             <Field label="Professor">
@@ -139,7 +139,7 @@ export function ClassPage({ id }: { id: string }) {
             </Field>
             <Field label="Office hours">
               {officeHours.length > 0 && officeHours.map((p) => (
-                <span key={p.id} className="line">{days(p)} {hours(p)}{p.location && <span className="muted">, {p.location}</span>}</span>
+                <span key={p.id} className="line">{patternLabel({ weekdays: p.weekdays, startTime: p.start_time, endTime: p.end_time })}{p.location && <span className="muted">, {p.location}</span>}</span>
               ))}
             </Field>
             <Field label="Runs">{semesterDates(cls)}</Field>

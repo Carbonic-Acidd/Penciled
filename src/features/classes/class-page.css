@@ -1,6 +1,8 @@
 /* Class page: details on the left (on top on phones), coursework on the right. */
 .class-bar { gap: 4px; }
 .class-bar .back-link { margin: 0 0 0 -6px; }
+.class-bar .share-class { min-height: 44px; margin-left: auto; color: var(--ink); }
+.share-link { display: block; font-size: var(--text-sm); }
 /* Edit sits right after the class name's last word and never wraps onto a line of its own. */
 .class-title-end { display: inline-block; max-width: 100%; } /* one unit; a single over-long word can still break inside */
 .class-title .icon-button { margin: -6px 0 -6px 2px; vertical-align: middle; color: var(--ink-soft); }
@@ -79,3 +81,16 @@
 @media (hover: hover) { .file-button:hover:not(:has(input:disabled)) { border-style: solid; border-color: var(--ink); background: var(--sheet-2); } }
 .file-button:has(input:focus-visible) { outline: 2.5px solid var(--focus); outline-offset: 2px; }
 .file-button:has(input:disabled) { opacity: 0.45; cursor: default; }
+
+.shared-class { margin-inline: auto; }
+.shared-eyebrow { margin: 8px 0 4px; font-size: var(--text-sm); color: var(--ink-soft); }
+.shared-fields { margin: 14px 0 18px; }
+.shared-fields .line { display: block; }
+.shared-class .class-code::before { content: none; }
+.shared-add { max-width: none; margin-bottom: 28px; }
+.shared-add .btn + .btn { margin-top: 10px; }
+.shared-note { margin: 4px 0 0; font-size: var(--text-sm); color: var(--ink-soft); }
+.shared-work { list-style: none; margin: 10px 0 0; padding: 0; }
+.shared-work label { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 6px; border-top: 1px solid var(--rule); cursor: pointer; }
+.shared-work input { flex: none; }
+.shared-work input:not(:checked) + .work-main .work-title { color: var(--ink-faint); }

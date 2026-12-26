@@ -36,7 +36,7 @@ type State = {
   color: string; autoColor: string; startDate: string; endDate: string; patterns: Pattern[];
 };
 
-function unusedColor(classes: Pick<Tables<'classes'>, 'id' | 'color' | 'semester_id'>[] | null, semesterId: string | undefined, classId?: string) {
+export function unusedColor(classes: Pick<Tables<'classes'>, 'id' | 'color' | 'semester_id'>[] | null, semesterId: string | undefined, classId?: string) {
   const used = new Set(classes?.filter((c) => c.semester_id === semesterId && c.id !== classId).map((c) => c.color.toLowerCase()));
   return PRESETS.find((p) => !used.has(p)) ?? PRESETS[0];
 }
