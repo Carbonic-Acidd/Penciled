@@ -25,7 +25,7 @@ const fromEmailLink = () => /[#&]access_token=/.test(location.hash);
 
 /** undefined while loading, null when signed out. */
 export function useSession(loadApp: () => Promise<unknown>): Session | null | undefined {
-  const [session, setSession] = useState<Session | null | undefined>(() => savedSession() ?? (fromEmailLink() ? undefined : null));
+  const [session, setSession] = useState<Session | null | undefined>(() => (fromEmailLink() ? undefined : savedSession()));
   useEffect(() => {
     let live = true;
     let stop = () => {};
