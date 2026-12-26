@@ -21,8 +21,11 @@ function shiftMonth(date: string, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function step(view: View, anchor: string, dir: 1 | -1): string {
-  if (view === 'month') return shiftMonth(anchor, dir);
+export function step(view: View, anchor: string, dir: 1 | -1, today: string): string {
+  if (view === 'month') {
+    const first = shiftMonth(anchor, dir);
+    return first.slice(0, 7) === today.slice(0, 7) ? today : first;
+  }
   return addDays(anchor, view === 'week' ? 7 * dir : dir);
 }
 

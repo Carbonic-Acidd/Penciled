@@ -9,8 +9,17 @@ describe('calendar ranges', () => {
     expect(visibleRange('week', '2026-12-15')).toEqual({ from: '2026-12-13', to: '2026-12-19' });
   });
   it('steps months across the year boundary', () => {
-    expect(step('month', '2026-12-31', 1)).toBe('2027-01-01');
-    expect(step('month', '2026-01-15', -1)).toBe('2025-12-01');
-    expect(step('week', '2026-12-15', -1)).toBe('2026-12-08');
+    expect(step('month', '2026-12-31', 1, '2026-06-10')).toBe('2027-01-01');
+    expect(step('month', '2026-01-15', -1, '2026-06-10')).toBe('2025-12-01');
+    expect(step('week', '2026-12-15', -1, '2026-06-10')).toBe('2026-12-08');
+  });
+  it('lands on today when stepping into the current month, from either side', () => {
+    expect(step('month', '2026-11-01', 1, '2026-12-26')).toBe('2026-12-26');
+    expect(step('month', '2027-01-31', -1, '2026-12-26')).toBe('2026-12-26');
+    expect(step('month', '2025-11-01', 1, '2026-12-26')).toBe('2025-12-01');
+  });
+  it('steps weeks and days by their own length, even next to today', () => {
+    expect(step('week', '2026-12-15', 1, '2026-12-26')).toBe('2026-12-22');
+    expect(step('day', '2026-12-24', 1, '2026-12-26')).toBe('2026-12-25');
   });
 });

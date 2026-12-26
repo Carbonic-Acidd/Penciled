@@ -177,15 +177,7 @@ export function ClassesPage() {
             {archivedCount > 0 && <Link to="/archive" className="semester-tab">Archived</Link>}
           </nav>
         )}
-      </div>
-
-      {selected && (
-        // The selected semester's header, one compact row: its dates on the left, its "…" options and New class on the right.
-        // The tab already shows the name, so the heading is for screen readers only.
-        <div className="semester-row">
-          <h2 className="sr-only">{selected.name}</h2>
-          {/* Each date stays whole, so a long range breaks after the dash. */}
-          <span className="semester-row-dates"><span>{start} –</span> <span>{end}</span></span>
+        {selected && (
           <Menu label={`${selected.name} options`} button={<Icon name="more" />}>
             {(close) => (
               <>
@@ -205,6 +197,14 @@ export function ClassesPage() {
               </>
             )}
           </Menu>
+        )}
+      </div>
+
+      {selected && (
+        <div className="semester-row">
+          <h2 className="sr-only">{selected.name}</h2>
+          {/* Each date stays whole, so a long range breaks after the dash. */}
+          <span className="semester-row-dates"><span>{start} –</span> <span>{end}</span></span>
           <Link to={`/classes/new?semester=${selected.id}`} className="btn primary small"><Icon name="plus" size={18} />New class</Link>
         </div>
       )}
