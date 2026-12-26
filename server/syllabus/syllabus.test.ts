@@ -41,7 +41,7 @@ describe('a syllabus upload whose read of earlier items fails', () => {
     const from = (table: string) => {
       const answer = table === broken ? { data: null, error: new Error('read failed') } : { data: rows[table] ?? [], error: null };
       const query: object = new Proxy({}, {
-        get: (_, key) => key === 'then' ? (done: (r: object) => void) => done(answer) : key === 'insert' ? (r: unknown) => (written.push(r), Promise.resolve({ error: null })) : () => query,
+        get: (_, key) => key === 'then' ? (done: (r: object) => void) => done(answer) : key === 'insert' || key === 'upsert' ? (r: unknown) => (written.push(r), Promise.resolve({ error: null })) : () => query,
       });
       return query;
     };

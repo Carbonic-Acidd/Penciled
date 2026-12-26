@@ -56,6 +56,7 @@ end $$;
 
 create function public.change_coursework(work_id uuid, change jsonb) returns void
 language sql set search_path = '' as $$
+  select 1 from public.coursework where id = work_id and user_id = (select auth.uid()) for update;
   update public.coursework w set title = n.title, due_at = n.due_at, duration_minutes = n.duration_minutes, kind = n.kind,
       canvas_url = n.canvas_url, canvas_fingerprint = n.canvas_fingerprint
     from public.coursework old, jsonb_populate_record(old, change) n
@@ -64,6 +65,7 @@ $$;
 
 create function public.change_teacher(of_class uuid, change jsonb) returns void
 language sql set search_path = '' as $$
+  select 1 from public.classes where id = of_class and user_id = (select auth.uid()) for update;
   update public.classes c set teacher = n.teacher, teacher_email = n.teacher_email, teacher_phone = n.teacher_phone
     from public.classes old, jsonb_populate_record(old, change) n
     where old.id = of_class and old.user_id = (select auth.uid()) and c.id = old.id;

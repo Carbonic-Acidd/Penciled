@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { isTest } from '../../shared/coursework.js';
 import type { TablesInsert } from '../../shared/database.types.js';
+import { replacedMeetings } from '../../shared/replace-class.js';
 import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type SyllabusExtraction, type SyllabusResult } from '../../shared/syllabus.js';
 import { utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
@@ -12,9 +15,9 @@ import { pdfText } from './extract-text.js';
 
 export type CourseworkCandidate = { date: string; kind: string; title: string; courseworkId: string | null };
 
-/** What's already there wins: a syllabus item on the same local date and of the same kind as earlier coursework (stored or still in review) is a likely duplicate. */
-export function findDuplicate(item: { date: string; kind: string }, earlier: CourseworkCandidate[]): CourseworkCandidate | undefined {
-  return earlier.find((c) => c.date === item.date && c.kind === item.kind);
+/** Canvas wins: a syllabus item on the same local date and of the same kind as Canvas coursework (stored or still in review) is a likely duplicate. */
+export function findDuplicate(item: { date: string; kind: string }, canvas: CourseworkCandidate[]): CourseworkCandidate | undefined {
+  return canvas.find((c) => c.date === item.date && c.kind === item.kind);
 }
 
 const DEFAULT_TIME = { exam: '09:00', quiz: '09:00', assignment: '23:59', project: '23:59' } as const;
@@ -51,14 +54,15 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
 
   const [reviewRead, courseworkRead, canvasRead, patternRead] = await Promise.all([
     db.from('review_items').select('id, kind, external_key, fingerprint, status, created_at, coursework_id, payload').eq('user_id', userId).eq('source', 'syllabus').eq('class_id', classId),
-    db.from('coursework').select('id, kind, title, due_at, source').eq('user_id', userId).eq('class_id', classId),
+    db.from('coursework').select('id, kind, title, due_at, duration_minutes, source').eq('user_id', userId).eq('class_id', classId),
     db.from('review_items').select('payload').eq('user_id', userId).eq('class_id', classId).eq('source', 'canvas').eq('status', 'pending'),
-    db.from('class_patterns').select('weekdays, start_time').eq('user_id', userId).eq('class_id', classId).eq('kind', 'office_hours'),
+    db.from('class_patterns').select('id, kind, weekdays, start_time, end_time, location').eq('user_id', userId).eq('class_id', classId),
   ]);
   const readError = reviewRead.error ?? courseworkRead.error ?? canvasRead.error ?? patternRead.error;
   if (readError) throw readError;
   const reviews = reviewRead.data ?? [];
   const coursework = courseworkRead.data ?? [];
+  const patterns = patternRead.data ?? [];
 
   const items = [
     ...found.exams.map((e) => ({ ...e, kind: 'exam' as const })),
@@ -66,23 +70,23 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
   ];
   const earlier = matchEarlier(classId, items, reviews, coursework, tz);
   const seen = new Set(reviews.map((r) => r.external_key));
-  const already: CourseworkCandidate[] = [
+  const canvas: CourseworkCandidate[] = [
     ...coursework.filter((c) => c.source === 'canvas').map((c) => ({ date: utcToZoned(new Date(c.due_at), tz).date, kind: c.kind, title: c.title, courseworkId: c.id })),
     ...(canvasRead.data ?? [])
       .map((r) => r.payload as { kind?: string; due_at?: string; title?: string })
       .filter((p) => p.kind && p.due_at)
       .map((p) => ({ date: utcToZoned(new Date(p.due_at!), tz).date, kind: p.kind!, title: p.title ?? '', courseworkId: null })),
-    ...earlier.unnamed,
   ];
 
   const rows: TablesInsert<'review_items'>[] = [];
-  const stale: string[] = [];
+  const outdated: string[] = [];
+  const created_at = new Date().toISOString();
   const result: SyllabusResult = { exams: 0, coursework: 0, officeHours: 0, contact: false, duplicates: 0, skipped: 0 };
   type Row = Pick<TablesInsert<'review_items'>, 'kind' | 'payload' | 'previous' | 'coursework_id' | 'is_likely_duplicate' | 'duplicate_of_coursework_id'>;
-  const add = (key: string, row: Row, fingerprint = key) => {
+  const add = (key: string, row: Row, fingerprint = key, id: string = randomUUID()) => {
     seen.add(key);
     // Bulk inserts need the same columns on every row (PostgREST sends null, not the default, for missing ones).
-    rows.push({ is_likely_duplicate: false, duplicate_of_coursework_id: null, previous: null, coursework_id: null, ...row, user_id: userId, source: 'syllabus', class_id: classId, external_key: key, fingerprint });
+    rows.push({ is_likely_duplicate: false, duplicate_of_coursework_id: null, previous: null, coursework_id: null, ...row, id, created_at, user_id: userId, source: 'syllabus', class_id: classId, external_key: key, fingerprint });
   };
   const addOnce = (key: string, row: Row) => {
     if (seen.has(key)) result.skipped++;
@@ -96,35 +100,35 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
     const key = itemKey(classId, item);
     const match = earlier.match(item);
     if (read.has(key) || match.type === 'seen' || (match.type === 'repeats' && seen.has(key))) {
-      if (!read.has(key)) stale.push(...match.stale);
+      if (!read.has(key) && match.waiting) outdated.push(match.waiting);
       read.add(key);
       result.skipped++;
       continue;
     }
     read.add(key);
-    stale.push(...match.stale);
     const moved = match.type === 'moved' ? match.stored : null;
     const time = item.time ?? (moved ? utcToZoned(new Date(moved.due_at), tz).time : DEFAULT_TIME[item.kind]);
+    const heldOutsideClass = !!moved && isTest(moved.kind) && !replacedMeetings({ ...cls, patterns }, { ...moved, class_id: classId }, tz).length;
     const due = {
-      kind: item.kind, class_id: classId, due_at: zonedToUtc(item.date, time, tz).toISOString(),
+      class_id: classId, due_at: zonedToUtc(item.date, time, tz).toISOString(),
       // Whether the syllabus gave a time: only then may an exam or quiz keep a time outside class when approved.
-      duration_minutes: item.durationMinutes, time_stated: item.time != null,
+      duration_minutes: item.durationMinutes, time_stated: item.time != null || heldOutsideClass,
     };
     if (moved) {
       add(key, {
-        kind: 'coursework_change', coursework_id: moved.id, payload: { ...due, title: moved.title },
+        kind: 'coursework_change', coursework_id: moved.id, payload: { ...due, title: moved.title, kind: moved.kind },
         previous: { title: moved.title, due_at: moved.due_at, kind: moved.kind },
-      }, itemFingerprint(key, item));
+      }, itemFingerprint(key, item), match.waiting);
       continue;
     }
-    const dup = findDuplicate(item, already);
+    const dup = findDuplicate(item, canvas) ?? earlier.reworded(item);
     add(key, {
-      kind: 'coursework_new', payload: { ...due, title: item.title, ...(dup && { duplicate_title: dup.title }) },
+      kind: 'coursework_new', payload: { ...due, title: item.title, kind: item.kind, ...(dup && { duplicate_title: dup.title }) },
       is_likely_duplicate: !!dup, duplicate_of_coursework_id: dup?.courseworkId ?? null,
-    }, itemFingerprint(key, item));
+    }, itemFingerprint(key, item), match.waiting);
     if (dup) result.duplicates++;
   }
-  for (const oh of mergeOfficeHours(found.officeHours, patternRead.data ?? [])) {
+  for (const oh of mergeOfficeHours(found.officeHours, patterns.filter((p) => p.kind === 'office_hours'))) {
     addOnce(`syllabus:${classId}:office_hours:${oh.weekdays.join('')}:${oh.startTime}`, {
       kind: 'office_hours',
       payload: { weekdays: oh.weekdays, start_time: oh.startTime, end_time: oh.endTime, location: oh.location },
@@ -142,11 +146,11 @@ export async function processSyllabus(db: Db, userId: string, classId: string, p
   }
 
   if (rows.length) {
-    const { error } = await db.from('review_items').insert(rows);
+    const { error } = await db.from('review_items').upsert(rows);
     if (error) throw error;
   }
-  if (stale.length) {
-    const { error } = await db.from('review_items').delete().in('id', stale).eq('user_id', userId).eq('status', 'pending');
+  if (outdated.length) {
+    const { error } = await db.from('review_items').delete().in('id', outdated).eq('user_id', userId).eq('status', 'pending');
     if (error) throw error;
   }
   if (rows.length) {

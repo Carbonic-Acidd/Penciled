@@ -208,6 +208,39 @@ describe.skipIf(!supabaseUp)('a server that stops partway through a decision', (
     expect(await state(id, 'Approved since')).toEqual({ status: 'approved', onCalendar: 1 });
   });
 
+  it('office hours and teacher contact go in and come back out, leaving the rest of the class alone', async () => {
+    const contact = async () => (await service.from('classes').select('teacher, teacher_email, teacher_phone').eq('id', CLASS).single().throwOnError()).data;
+    const hours = async () => (await service.from('class_patterns').select('user_id, kind, weekdays, start_time, end_time, location').eq('class_id', CLASS).throwOnError()).data;
+    await service.from('classes').update({ teacher: 'Dr. Rivera', teacher_phone: '555' }).eq('id', CLASS).throwOnError();
+    const { data } = await service.from('review_items').insert([
+      { user_id: DEV_USER_ID, source: 'syllabus', class_id: CLASS, kind: 'office_hours', payload: { weekdays: [2, 4], start_time: '14:00', end_time: '15:00', location: 'Room 12' } },
+      { user_id: DEV_USER_ID, source: 'syllabus', class_id: CLASS, kind: 'teacher_contact', payload: { teacher: null, teacher_email: 'r@example.edu', teacher_phone: null } },
+    ]).select('id').throwOnError();
+    const ids = data.map((r) => r.id);
+    expect(await decideReviews(createUserClient(jwt), DEV_USER_ID, 'approve', ids)).toMatchObject({ approved: 2, failed: [] });
+    expect(await hours()).toEqual([{ user_id: DEV_USER_ID, kind: 'office_hours', weekdays: [2, 4], start_time: '14:00:00', end_time: '15:00:00', location: 'Room 12' }]);
+    expect(await contact()).toEqual({ teacher: 'Dr. Rivera', teacher_email: 'r@example.edu', teacher_phone: '555' });
+    expect(await decideReviews(createUserClient(jwt), DEV_USER_ID, 'undo', ids)).toMatchObject({ undone: 2, failed: [] });
+    expect(await hours()).toEqual([]);
+    expect(await contact()).toEqual({ teacher: 'Dr. Rivera', teacher_email: null, teacher_phone: '555' });
+  });
+
+  it('another user can neither change its coursework or class directly, nor file their own item under it', async () => {
+    const other = await signIn('other@penciled.local');
+    const id = await queue('Direct change');
+    await decideReviews(createUserClient(jwt), DEV_USER_ID, 'approve', [id]);
+    const { id: work } = (await service.from('coursework').select('id').eq('title', 'Direct change').eq('class_id', CLASS).single().throwOnError()).data;
+    await other.rpc('change_coursework', { work_id: work, change: { title: 'stolen' } });
+    await other.rpc('change_teacher', { of_class: CLASS, change: { teacher: 'stolen' } });
+    expect((await service.from('coursework').select('title').eq('id', work).single().throwOnError()).data.title).toBe('Direct change');
+    expect((await service.from('classes').select('teacher').eq('id', CLASS).single().throwOnError()).data.teacher).not.toBe('stolen');
+    const theirs = (await other.from('review_items').insert({ source: 'syllabus', kind: 'coursework_new', payload: {} }).select('id').single().throwOnError()).data.id;
+    const { error } = await other.rpc('approve_review_item', { item_id: theirs, new_payload: {}, change: { id: crypto.randomUUID(), class_id: CLASS, kind: 'exam', title: 'planted', due_at: '2027-04-01T03:59:00Z', is_completed: false } });
+    expect(error).not.toBeNull();
+    expect((await service.from('coursework').select('id').eq('title', 'planted').throwOnError()).data).toEqual([]);
+    await other.from('review_items').delete().eq('id', theirs);
+  });
+
   it('another user can neither approve nor undo it', async () => {
     const other = await signIn('other@penciled.local');
     const id = await queue('Not yours');
@@ -288,6 +321,17 @@ describe.skipIf(!supabaseUp)('a replacement syllabus', () => {
     await read('Midterm 1: February 18 at 6:00pm');
     await read('Midterm 1: February 25 at 6:00pm');
     expect((await pending()).map((i) => [i.kind, (i.payload as { due_at: string }).due_at])).toEqual([['coursework_new', '2027-02-25T23:00:00.000Z']]);
+  });
+
+  it('keeps a type the student corrected, and an evening time the new syllabus leaves out', async () => {
+    await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: CLASS, kind: 'meeting', weekdays: [4], start_time: '14:00', end_time: '15:00' }).throwOnError();
+    await read('Midterm 1: February 18 at 6:00pm');
+    await approveAll();
+    await service.from('coursework').update({ kind: 'quiz' }).eq('class_id', CLASS).throwOnError();
+    await read('Midterm 1: February 25');
+    await approveAll();
+    expect(await onCalendar()).toEqual([['Midterm 1', '2027-02-25T23:00:00.000Z', null]]);
+    expect((await service.from('coursework').select('kind').eq('class_id', CLASS).single().throwOnError()).data.kind).toBe('quiz');
   });
 
   it('asks nothing when the calendar already has the new date', async () => {
