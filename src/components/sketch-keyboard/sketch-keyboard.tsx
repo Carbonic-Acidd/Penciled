@@ -4,6 +4,7 @@ import { Icon } from '../icon';
 import { PAGES, type Page } from './keyboard-pages';
 import { backspace, currentWord, deleteWord, doubleSpacePeriod, insert, moveCaret, punctuate, replaceWord, wantsCaps, type Field } from './keyboard-text';
 import type { Lexicon } from './keyboard-words';
+import { showCaret } from './show-caret';
 
 type Words = typeof import('./keyboard-words');
 
@@ -233,6 +234,7 @@ function keyboardEngine({ box, bubble, input, props, setPage, store, page: start
   let written = '';
   let lastPointer = -Infinity;
   let frame = 0;
+  let follow = false;
   let shown = { caps: false, lock: false, add: false, caret: false };
   let odds = { prefix: '\0', map: new Map<string, number>() };
   const timers: number[] = [];
@@ -366,6 +368,7 @@ function keyboardEngine({ box, bubble, input, props, setPage, store, page: start
     written = f.value;
     autoSpace = null;
     if (changed) props.current.onText(f.value);
+    follow = true;
     show(f);
     schedule();
   }
@@ -397,6 +400,8 @@ function keyboardEngine({ box, bubble, input, props, setPage, store, page: start
       autoSpace = null;
       written = f.value;
     }
+    if (follow && input.current) showCaret(input.current);
+    follow = false;
     show(f);
     store.set(f ? suggestions(f) : NO_SLOTS);
   }
@@ -593,6 +598,8 @@ function keyboardEngine({ box, bubble, input, props, setPage, store, page: start
       if (f) {
         const n = moveCaret(f, steps - p.caret.steps);
         input.current!.setSelectionRange(n.start, n.end);
+        follow = true;
+        schedule();
       }
       p.caret.steps = steps;
       return;

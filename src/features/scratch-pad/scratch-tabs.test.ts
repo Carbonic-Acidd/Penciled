@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ScratchTab } from './scratch-tabs';
-import { addTab, editTab, flushTabs, removeTab, tabsFor } from './scratch-tabs';
+import { addTab, editTab, flushTabs, moveTab, removeTab, tabsFor } from './scratch-tabs';
 
 type Row = Partial<ScratchTab> & { user_id: string; id: string };
 const db = vi.hoisted(() => ({
@@ -67,7 +67,7 @@ vi.mock('../../lib/supabase', () => {
 });
 
 const tab = (id: string, more: Partial<ScratchTab> = {}): ScratchTab => ({
-  user_id: 'user-a', id, name: id, color: null, body: '', created_at: '2026-01-01T00:00:00+00:00', ...more,
+  user_id: 'user-a', id, name: id, color: null, body: '', created_at: '2026-01-01T00:00:00+00:00', position: null, ...more,
 });
 const profile = (user_id: string, scratch_pad = '') => ({ user_id, scratch_pad, created_at: '2025-01-01T00:00:00+00:00' });
 const onServer = (...tabs: ScratchTab[]) => void (db.rows = tabs);
@@ -305,4 +305,40 @@ it('an edit that lost a race with another device’s first save stays unsaved un
   await flushTabs('user-a');
   expect(view().status).toBe('saved');
   expect(db.rows).toMatchObject([{ body: 'Newer text', color: '#fcd056' }]);
+});
+
+const day = (n: number) => `2026-01-0${n}T00:00:00+00:00`;
+const three = () => [tab('a', { created_at: day(1) }), tab('b', { created_at: day(2) }), tab('c', { created_at: day(3) })];
+const order = () => view().tabs.map((t) => t.id).join('');
+
+it.each([['a', 1, 'bac'], ['a', 2, 'bca'], ['c', 0, 'cab'], ['c', 1, 'acb'], ['b', 1, 'abc'], ['c', 9, 'abc']])('moving tab %s to place %i gives %s, saving only that tab', async (id, to, expected) => {
+  both('user-a', ...three());
+  moveTab(view().tabs, id, to);
+  expect(order()).toBe(expected);
+  await flushTabs('user-a');
+  expect(order()).toBe(expected);
+  expect(db.sent.map((s) => (s as Row).id)).toEqual(expected === 'abc' ? [] : [id]);
+});
+
+it('tabs can swap places any number of times', async () => {
+  both('user-a', ...three());
+  for (let i = 0; i < 200; i++) {
+    const was = order();
+    moveTab(view().tabs, was[2], 1);
+    expect(order()).toBe(was[0] + was[2] + was[1]);
+    await flushTabs('user-a');
+  }
+});
+
+it('a new tab still goes last after another was moved to the end', () => {
+  both('user-a', ...three().map((t) => ({ ...t, created_at: `2999${t.created_at.slice(4)}` })));
+  moveTab(view().tabs, 'a', 2);
+  const added = addTab(view().tabs);
+  expect(view().tabs.map((t) => t.id)).toEqual(['b', 'c', 'a', added.id]);
+});
+
+it('two tabs given the same place on two devices don’t swap when one is typed in', () => {
+  both('user-a', ...three().map((t) => ({ ...t, position: t.id === 'c' ? 2 : 1 })));
+  editTab(view().tabs[0], { body: 'milk' });
+  expect(order()).toBe('abc');
 });

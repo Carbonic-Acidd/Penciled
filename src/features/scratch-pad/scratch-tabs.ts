@@ -6,13 +6,13 @@ import { supabase } from '../../lib/supabase';
 import { updateProfile } from '../../lib/use-profile';
 
 export type ScratchTab = Omit<Tables<'scratch_tabs'>, 'updated_at'>;
-export type TabEdit = Partial<Pick<ScratchTab, 'name' | 'color' | 'body'>>;
+export type TabEdit = Partial<Pick<ScratchTab, 'name' | 'color' | 'body' | 'position'>>;
 type Owner = Pick<Tables<'profiles'>, 'user_id' | 'scratch_pad' | 'created_at'>;
 type Pending = { kind: 'save' | 'remove'; tab: ScratchTab; changes: TabEdit; failed: boolean };
 
 export const NAME_MAX = 40;
 const SAVE_AFTER_MS = 600;
-const COLUMNS = 'user_id, id, name, color, body, created_at';
+const COLUMNS = 'user_id, id, name, color, body, created_at, position';
 
 let pending: ReadonlyMap<string, Pending> = new Map();
 let last: Promise<void> = Promise.resolve();
@@ -41,10 +41,23 @@ export function addTab(tabs: ScratchTab[]): ScratchTab {
   for (const t of tabs) if (!savedTabs(user_id)?.some((s) => s.id === t.id)) editTab(t, {});
   let n = tabs.length + 1;
   while (tabs.some((t) => t.name === `Note ${n}`)) n++;
-  const newest = Math.max(...tabs.map((t) => Date.parse(t.created_at)));
-  const tab = { user_id, id: crypto.randomUUID(), name: `Note ${n}`, color: null, body: '', created_at: new Date(Math.max(Date.now(), newest + 1)).toISOString() };
+  const newest = Math.max(...tabs.map(place));
+  const tab = { user_id, id: crypto.randomUUID(), name: `Note ${n}`, color: null, body: '', created_at: new Date(Math.max(Date.now(), newest + 1)).toISOString(), position: null };
   editTab(tab, {});
   return tab;
+}
+
+export function moveTab(tabs: ScratchTab[], id: string, to: number) {
+  const tab = tabs.find((t) => t.id === id);
+  const others = withoutTab(tabs, id);
+  to = Math.max(0, Math.min(to, others.length));
+  if (!tab || tabs.indexOf(tab) === to) return;
+  const before = to > 0 ? place(others[to - 1]) : place(others[0]) - 2000;
+  const after = to < others.length ? place(others[to]) : before + 2000;
+  const position = (before + after) / 2;
+  if (before < position && position < after) return editTab(tab, { position });
+  others.splice(to, 0, tab);
+  others.forEach((t, i) => editTab(t, { position: i }));
 }
 
 export function removeTab(tab: ScratchTab) {
@@ -109,9 +122,12 @@ function keep(userId: string, update: (tabs: ScratchTab[]) => ScratchTab[]): tru
 }
 
 const isOldNote = (tab: ScratchTab) => tab.id === tab.user_id;
+const place = (tab: ScratchTab) => tab.position ?? Date.parse(tab.created_at);
+const inOrder = (tabs: ScratchTab[]) =>
+  tabs.sort((a, b) => place(a) - place(b) || Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
 const withoutTab = (tabs: ScratchTab[], id: string) => tabs.filter((t) => t.id !== id);
 const withTab = (tabs: ScratchTab[], tab: ScratchTab) =>
-  [...withoutTab(tabs, tab.id), tab].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  inOrder([...withoutTab(tabs, tab.id), tab]);
 
 function apply(tabs: ScratchTab[], p: Pending): ScratchTab[] {
   if (p.kind === 'remove') return withoutTab(tabs, p.tab.id);
@@ -124,14 +140,14 @@ export function tabsFor(owner: Owner | null, saved: ScratchTab[] | undefined) {
   const status = mine.some((p) => !p.failed) ? 'saving' as const : failure ? 'failed' as const : 'saved' as const;
   if (!owner || !saved) return { tabs: [], status, failure };
   const tabs = mine.reduce(apply, saved);
-  const oldNote: ScratchTab = { user_id: owner.user_id, id: owner.user_id, name: 'Notes', color: null, body: owner.scratch_pad, created_at: owner.created_at };
+  const oldNote: ScratchTab = { user_id: owner.user_id, id: owner.user_id, name: 'Notes', color: null, body: owner.scratch_pad, created_at: owner.created_at, position: null };
   return { tabs: tabs.length ? tabs : [oldNote], status, failure };
 }
 
 async function fetchTabs(): Promise<ScratchTab[]> {
   const { data, error } = await supabase.from('scratch_tabs').select(COLUMNS).order('created_at');
   if (error) throw error;
-  return data;
+  return inOrder(data);
 }
 
 export const refreshTabs = (userId: string) => void revalidate(cacheKey(userId));

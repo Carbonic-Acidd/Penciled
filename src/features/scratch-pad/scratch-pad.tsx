@@ -8,7 +8,7 @@ import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
 import { PadTabs } from './pad-tabs';
-import { addTab, editTab, flushTabs, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
+import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 
 const LAST_TAB = 'penciled.scratch-tab';
 
@@ -88,7 +88,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
       )}
       {open && selected && (
         <Modal title="Scratch pad" onClose={close}>
-          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove}>
+          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} onMove={(id, to) => moveTab(tabs, id, to)}>
             <textarea
               key={selected.id}
               ref={text}
