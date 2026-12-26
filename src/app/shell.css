@@ -1,0 +1,103 @@
+.app { min-height: 100dvh; }
+.main {
+  padding: 0 16px calc(var(--tabbar-h) + 28px + env(safe-area-inset-bottom));
+  padding-top: max(12px, env(safe-area-inset-top));
+  max-width: 1180px; margin: 0 auto;
+}
+.app.focus .main { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+.main:focus { outline: none; } /* skip-link target, not a control */
+.skip-link {
+  position: absolute; z-index: 60; left: 12px; top: -60px; padding: 10px 14px;
+  border: var(--line) solid var(--outline); border-radius: var(--r-control);
+  background: var(--accent); color: var(--on-accent); font-weight: 800; text-decoration: none;
+}
+.skip-link:focus { top: max(12px, env(safe-area-inset-top)); }
+@media (max-width: 759px) { .app.has-fab .main { padding-bottom: calc(var(--tabbar-h) + 100px + env(safe-area-inset-bottom)); } }
+
+.tabbar {
+  position: fixed; inset: auto 0 0 0; z-index: 15;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  padding: 0 max(8px, env(safe-area-inset-left)) env(safe-area-inset-bottom);
+  background: color-mix(in srgb, var(--sheet) 92%, transparent);
+  backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px);
+  border-top: 1px solid var(--rule);
+}
+.tab {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: var(--ink-soft); text-decoration: none; font-size: var(--text-xs); font-weight: 600;
+}
+.tab .icon-wrap { position: relative; display: grid; place-items: center; width: 48px; height: 28px; }
+/* Active tab: ink, weight and a pencil stroke under the label (yellow alone is too faint on cream). */
+.tab[aria-current='page'] { color: var(--ink); font-weight: 800; }
+.tab .pencil-line::after { left: -4px; right: -4px; bottom: -6px; }
+.tab .badge { position: absolute; top: -5px; right: 0; min-width: 17px; height: 17px; font-size: 0.6875rem; background: var(--ink); color: var(--sheet); box-shadow: none; }
+
+/* The pencil button: yellow, the logo's charcoal outline, a drop that presses flat on tap. */
+.fab {
+  position: fixed; z-index: 16;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom));
+  width: 58px; height: 58px; border-radius: 21px 18px 20px 17px;
+  border: var(--line) solid var(--outline);
+  display: grid; place-items: center;
+  background: var(--accent); color: var(--on-accent);
+  box-shadow: 0 3px 0 var(--outline), var(--shadow);
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.fab:active { transform: translateY(3px); box-shadow: 0 0 0 var(--outline), var(--shadow); }
+
+.sidebar { display: none; }
+
+@media (min-width: 760px) {
+  .app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+  .tabbar, .fab { display: none; }
+  .main { padding: 24px max(32px, env(safe-area-inset-right)) 40px 32px; width: 100%; }
+  .page:has(> .month, > .hg) { display: flex; flex-direction: column; min-height: calc(100dvh - 64px); }
+  .sidebar {
+    display: flex; flex-direction: column; gap: 4px;
+    position: sticky; top: 0; height: 100dvh;
+    padding: 22px 14px 22px max(14px, env(safe-area-inset-left)); border-right: 1px solid var(--rule); background: var(--sheet);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 20px; }
+  .brand .wordmark { font-size: 1.625rem; line-height: 1; color: var(--ink); }
+  /* Same pencil as the phone's add button. */
+  .add-anything {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    min-height: 46px; padding: 0 10px 0 12px; margin-bottom: 18px;
+    border: var(--line) solid var(--outline); border-radius: var(--r-control);
+    background: var(--accent); color: var(--on-accent); box-shadow: var(--drop);
+    font-size: var(--text-md); font-weight: 800; text-align: left;
+    transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+  }
+  .add-anything:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
+  .add-anything:active { transform: translateY(2px); box-shadow: 0 0 0 var(--outline); }
+  .add-anything .plus { display: grid; place-items: center; }
+  .add-anything kbd { margin-left: auto; font: inherit; font-size: var(--text-xs); font-weight: 700; border: 1.5px solid color-mix(in srgb, var(--on-accent) 45%, transparent); border-radius: 5px; padding: 0 6px; }
+  .side-link {
+    display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 10px; border-radius: var(--r-control);
+    color: var(--ink-soft); text-decoration: none; font-weight: 600; font-size: var(--text-md);
+    border: none; background: none; width: 100%; text-align: left;
+  }
+  .side-link:hover { background: var(--sheet-2); color: var(--ink); }
+  .side-link[aria-current='page'] { color: var(--ink); font-weight: 800; }
+  .side-link .pencil-line::after { left: -3px; right: -3px; bottom: -5px; }
+  .side-link .badge { margin-left: auto; }
+  .side-foot { margin-top: auto; }
+}
+
+/* Offline: a small penciled tag, pinned on the tab bar's top edge on phones (clear of every page's header buttons and
+   the +), under the logo on laptops. Quiet: no color, no motion. */
+.offline-tag {
+  display: inline-flex; align-items: center; gap: 2px; width: fit-content;
+  padding: 2px 9px; border: 1.5px dashed var(--graphite); border-radius: 999px;
+  background: var(--sheet); color: var(--ink-soft);
+  font-size: var(--text-xs); font-weight: 700; line-height: 1.4; white-space: nowrap;
+}
+.offline-tag.float { position: fixed; z-index: 16; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) - 11px); }
+.app.focus .offline-tag.float { bottom: calc(env(safe-area-inset-bottom) + 12px); }
+.offline-tag.side { margin: -12px 0 14px 8px; }
+.offline-waiting { font-weight: 600; }
+@media (min-width: 760px) { .offline-tag.float { display: none; } }
+/* What can't be done offline, said where it would be done (the item sheet). */
+.offline-note { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-sm); }

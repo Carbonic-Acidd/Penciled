@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, NY, service, signIn, startClean, WORK } from './helpers';
+import { cleanWork, DEV_USER_ID, firstClassId, NY, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -76,7 +76,7 @@ test('classes page: the semester header is one compact row, and its menu opens o
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await panel.getByRole('link', { name: /Edit semester/ }).click();
-  await expect(page).toHaveURL(/\/semesters\/a0000000-0000-0000-0000-000000000001$/);
+  await expect(page).toHaveURL(`/semesters/${SEMESTER_ID}`);
 });
 
 test('class form: a failed save of the meeting times saves once on retry, and a moved meeting stays done', async ({ page }) => {

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, todayIn, utcToZoned, weekdayOf, zonedToUtc } from './time.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { addDays, daysBetween, formatInstant, MAX_FORMATTERS, todayIn, utcToZoned, weekdayOf, zonedToUtc } from './time.js';
 
 const NY = 'America/New_York';
 
@@ -99,5 +99,30 @@ describe('zones east of UTC', () => {
 
   it('resolves a repeated fall-back time to the first occurrence', () => {
     expect(zonedToUtc('2027-10-31', '02:30', BERLIN).toISOString()).toBe('2027-10-31T00:30:00.000Z');
+  });
+});
+
+describe('reusing formatters', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('builds one formatter per zone and option set', () => {
+    const built = vi.spyOn(Intl, 'DateTimeFormat');
+    const at = Date.parse('2026-12-01T17:00:00Z');
+    for (let day = 0; day < 100; day++) {
+      for (const timeZone of ['America/Boise', 'America/Juneau']) {
+        formatInstant(new Date(at + day * 86_400_000), { timeZone, month: 'long' });
+        formatInstant(new Date(at + day * 86_400_000), { timeZone, weekday: 'long' });
+      }
+    }
+    expect(built).toHaveBeenCalledTimes(4);
+  });
+
+  it('starts over once it holds the most formatters, and still answers right', () => {
+    const december = () => formatInstant(new Date('2026-12-16T12:00:00Z'), { timeZone: 'UTC', month: 'long' });
+    expect(december()).toBe('December');
+    for (const timeZone of Intl.supportedValuesOf('timeZone').slice(0, MAX_FORMATTERS)) formatInstant(new Date(0), { timeZone, day: 'numeric' });
+    const built = vi.spyOn(Intl, 'DateTimeFormat');
+    expect(december()).toBe('December');
+    expect(built).toHaveBeenCalledTimes(1);
   });
 });

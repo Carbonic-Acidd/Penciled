@@ -1,0 +1,39 @@
+/* Colors: the chosen swatch gets a charcoal ring around its dot and an inked edge. */
+.color-picker { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 16px; }
+.swatch {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; padding: 0 14px 0 10px;
+  border: 1.5px solid var(--rule); border-radius: 22px; background: var(--sheet); font-weight: 600; font-size: var(--text-md); color: var(--ink);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+@media (hover: hover) { .swatch:hover { border-color: var(--graphite); } }
+.swatch .color-dot { width: 20px; height: 20px; transition: box-shadow var(--dur-fast) var(--ease); }
+.swatch[aria-pressed='true'] { border-color: var(--ink); font-weight: 800; }
+.swatch[aria-pressed='true'] .color-dot { box-shadow: 0 0 0 2.5px var(--sheet), 0 0 0 4.5px var(--ink); }
+.color-dot.none { background: none; border: 1.5px dashed var(--ink-faint); }
+.color-dot.rainbow { background: conic-gradient(#e5484d, #f5a524, #46a758, #0090ff, #8e4ec6, #e5484d); }
+/* The wheel: hue around, white at the center (saturation), darkened by the brightness slider. */
+.color-wheel-panel { display: grid; gap: 14px; max-width: 460px; margin: -4px 0 18px; padding: 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-card); box-shadow: var(--shadow); animation: pop var(--dur-fast) var(--ease); }
+.color-wheel-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+.color-wheel {
+  position: relative; flex: none; width: 180px; height: 180px; border-radius: 50%; cursor: crosshair; touch-action: none;
+  background: radial-gradient(closest-side, #fff, rgb(255 255 255 / 0)), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+.color-wheel::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #000; opacity: var(--dim); pointer-events: none; }
+.color-wheel:focus-visible { outline: 2.5px solid var(--focus); outline-offset: 3px; }
+.color-wheel-thumb { position: absolute; z-index: 1; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 1.5px var(--ink), 0 2px 6px rgb(0 0 0 / 0.25); pointer-events: none; }
+.color-preview { flex: 1; min-width: 170px; display: grid; gap: 10px; }
+.color-preview-swatch { height: 56px; border-radius: var(--r-control); background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1); }
+.color-preview-chip { cursor: default; margin: 0; padding: 6px 8px 6px 10px; }
+.form .color-hex, .color-hex { margin: 0; }
+.color-hex input { min-height: 40px; padding: 7px 10px; font-variant-numeric: tabular-nums; }
+.form .color-brightness, .color-brightness { margin: 0; }
+.color-brightness input { width: 100%; height: 14px; margin-top: 8px; border-radius: 7px; -webkit-appearance: none; appearance: none; background: linear-gradient(to right, #000, var(--full)); cursor: pointer; }
+.color-brightness input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 1.5px var(--ink); }
+.color-brightness input::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 1.5px var(--ink); }
+.color-wheel-actions { display: flex; gap: 8px; }
+.save-color { display: flex; gap: 8px; }
+.save-color input { flex: 1; min-height: 40px; padding: 7px 10px; }
+.form label.check-line { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: -6px; color: var(--ink); font-size: var(--text-md); }
+.form label.check-line > input { margin: 0; }
+.label > .copy-block, .label > .weekdays, .label > .color-picker { margin-top: 6px; }

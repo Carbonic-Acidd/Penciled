@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf } from '../../shared/time';
-import { DEV_USER_ID, NY, openAddSheet, proofShot, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, NY, openAddSheet, proofShot, SEMESTER_ID, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -19,7 +19,7 @@ test('quick add: one messy sentence cancels a class for a whole week and adds an
   };
   await clean();
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(today, -30), end_date: addDays(today, 60) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(today, -30), end_date: addDays(today, 60) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert({ user_id: DEV_USER_ID, class_id: cls.id, weekdays: [1, 3, 4], start_time: '09:00', end_time: '10:00' });

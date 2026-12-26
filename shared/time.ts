@@ -2,23 +2,33 @@
 // instants are JS Dates (UTC). Weekdays: 0 = Sunday … 6 = Saturday.
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
+export const MAX_FORMATTERS = 200;
 
-function partsFormatter(tz: string): Intl.DateTimeFormat {
-  let f = formatters.get(tz);
+function reuseFormatter(key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let f = formatters.get(key);
   if (!f) {
-    f = new Intl.DateTimeFormat('en-US', {
-      timeZone: tz,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-    formatters.set(tz, f);
+    f = new Intl.DateTimeFormat('en-US', options);
+    if (formatters.size >= MAX_FORMATTERS) formatters.clear();
+    formatters.set(key, f);
   }
   return f;
+}
+
+function partsFormatter(tz: string): Intl.DateTimeFormat {
+  return reuseFormatter(tz, {
+    timeZone: tz,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+export function formatInstant(instant: Date, options: Intl.DateTimeFormatOptions): string {
+  return Number.isNaN(instant.getTime()) ? String(instant) : reuseFormatter(JSON.stringify(options), options).format(instant);
 }
 
 function zonedParts(instant: Date, tz: string) {

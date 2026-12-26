@@ -157,8 +157,8 @@ export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, ac
   const guardWhatIsUnder = (e: MouseEvent<HTMLDivElement>) => {
     const toast = e.currentTarget;
     const box = toast.getBoundingClientRect();
-    const pressed = (e.target as HTMLElement).closest('.toast-action');
-    setTimeout(() => (pressed || !toast.isConnected) && catchSecondTap(box));
+    if ((e.target as HTMLElement).closest('.toast-action')) return catchSecondTap(box);
+    setTimeout(() => !toast.isConnected && catchSecondTap(box));
   };
   return createPortal(
     <div className="toast" ref={ref} data-undo={undo ? '' : undefined} style={{ '--toast-ms': `${ms}ms` } as CSSProperties} onClick={guardWhatIsUnder}>

@@ -1,0 +1,43 @@
+/* A quiet disclosure with a pencil-drawn chevron (Canvas course matches, the shortcut page). */
+.how-to { margin: 0 0 12px; }
+.how-to summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; color: var(--ink); font-weight: 600; font-size: var(--text-md); }
+.how-to summary::-webkit-details-marker { display: none; }
+.how-to summary::before {
+  content: ''; width: 7px; height: 7px; margin: 0 2px;
+  border: solid var(--ink-soft); border-width: 0 2px 2px 0; border-radius: 1px;
+  transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease);
+}
+.how-to[open] summary::before { transform: rotate(45deg) translate(-2px, -1px); }
+@media (hover: hover) { .how-to summary:hover { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px; } }
+.how-to p { margin-top: 2px; padding-left: 19px; }
+
+/* Secrets sit on a quiet inset slip: dashed like a tear-off stub, so it reads as "copy this", not as an input. */
+code, .secret {
+  display: block; word-break: break-all; margin: 6px 0;
+  padding: 10px 12px; border-radius: var(--r-control);
+  background: var(--sheet-2); border: 1.5px dashed color-mix(in srgb, var(--graphite) 60%, transparent);
+  color: var(--ink); font-size: var(--text-sm); line-height: 1.4; user-select: all;
+}
+.copy-block { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; }
+.copy-block .secret { flex: 1; min-width: 0; margin: 0; display: flex; align-items: center; }
+.copy-button { min-width: 92px; min-height: 44px; }
+.copy-button.copied { border-color: var(--ink); }
+.copy-tick {
+  width: 18px; height: 18px; margin-left: -2px; overflow: visible;
+  stroke: var(--ink); stroke-width: 3.2; fill: none; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 30; animation: draw-tick var(--dur) var(--ease-draw) both;
+}
+@keyframes draw-tick { from { stroke-dashoffset: 30; } }
+
+/* Quick add from your iPhone: numbered step cards, the pencil-yellow number in a circle. */
+.setup-steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.setup-step { margin: 0; }
+.setup-step-title { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0 0 6px; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.01em; }
+.setup-step-n { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: var(--text-sm); }
+.setup-list { margin: 0 0 8px; padding-left: 22px; color: var(--ink); font-size: var(--text-sm); line-height: 1.5; }
+.setup-list > li { margin-bottom: 8px; }
+.setup-list code { margin: 6px 0 4px; }
+.setup-step .how-to { margin: 8px 0 0; }
+.setup-step > .btn { margin-bottom: 4px; }
+.setup-fields { margin: 6px 0 0; padding-left: 18px; list-style: disc; }
+.setup-fields > li { margin-bottom: 4px; }

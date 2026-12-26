@@ -1,14 +1,21 @@
 import { expect, test, type Page } from '@playwright/test';
 import { zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { CS_ID, DEV_USER_ID, item, MATH_ID, phone, proofShot, service, signIn } from './helpers';
+import { atRest, CS_ID, DEV_USER_ID, item, MATH_ID, phone, proofShot, service, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const TITLES = ['E2E Inbox One', 'E2E Inbox Two', 'E2E Inbox Copy'];
 const keyOf = (title: string) => `syllabus:${title}`;
-const card = (page: Page, title: string) => page.locator('.review-item', { hasText: title });
+const card = (page: Page, title: string) => page.locator('.review-item[data-item-id]', { hasText: title });
 const editing = (page: Page) => page.locator('.review-item', { has: page.locator('.review-editor') });
 const message = (page: Page) => page.locator('.inbox-message').first();
+
+async function approveAs(page: Page, title: string) {
+  await editing(page).getByLabel('Title').fill(title);
+  if (phone(page)) await expect(page.locator('.phone-keys')).toBeVisible();
+  await atRest(page);
+  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+}
 
 async function clearInbox() {
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID);
@@ -56,17 +63,15 @@ test('Inbox editor: a typed date is kept as typed, and a cleared time stops the 
 test('Inbox editor: a blank title is asked for in plain words, and the toast names the new one', async ({ page }) => {
   await openInbox(page, [TITLES[0]]);
   await card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();
-  await editing(page).getByLabel('Title').fill('   ');
-  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+  await approveAs(page, '   ');
   await expect(message(page)).toHaveText('1 failed: Give it a title.');
-  await editing(page).getByLabel('Title').fill('E2E Inbox Renamed');
-  await editing(page).getByRole('button', { name: 'Approve with changes' }).click();
+  await approveAs(page, 'E2E Inbox Renamed');
   await expect(page.locator('.toast')).toContainText('Approved: E2E Inbox Renamed');
 });
 
 test('Inbox: Approve all that fails says so and leaves the likely duplicates waiting', async ({ page }) => {
   await openInbox(page, TITLES, [TITLES[2]]);
-  const one = (await service.from('review_items').select('id').eq('external_key', keyOf(TITLES[0])).single()).data!.id;
+  const one = (await service.from('review_items').select('id').eq('user_id', DEV_USER_ID).eq('external_key', keyOf(TITLES[0])).single()).data!.id;
   for (const answer of [{ status: 500, json: { error: 'boom' } }, { json: { approved: 0, rejected: 0, undone: 0, failed: [{ id: one, error: 'boom' }] } }]) {
     await page.route('**/api/review', (r) => (r.request().postDataJSON().action === 'approve' ? r.fulfill(answer) : r.fallback()));
     await page.getByRole('button', { name: /Approve all/ }).click();
@@ -82,7 +87,7 @@ test('Inbox: Approve all that fails says so and leaves the likely duplicates wai
 test('Inbox: an item already decided in another tab is reported and stays out of Undo', async ({ page }) => {
   await openInbox(page, TITLES.slice(0, 2));
   await page.route('**/api/review', async (r) => {
-    if (r.request().postDataJSON().action === 'approve') await service.from('review_items').update({ status: 'rejected' }).eq('external_key', keyOf(TITLES[0]));
+    if (r.request().postDataJSON().action === 'approve') await service.from('review_items').update({ status: 'rejected' }).eq('user_id', DEV_USER_ID).eq('external_key', keyOf(TITLES[0]));
     await r.fallback();
   });
   await page.getByRole('button', { name: /Approve all/ }).click();
@@ -93,7 +98,7 @@ test('Inbox: an item already decided in another tab is reported and stays out of
   await expect(card(page, TITLES[1])).toBeVisible();
   expect(await statuses()).toEqual({ [keyOf(TITLES[0])]: 'rejected', [keyOf(TITLES[1])]: 'pending' });
 
-  await service.from('review_items').update({ status: 'pending' }).eq('external_key', keyOf(TITLES[0]));
+  await service.from('review_items').update({ status: 'pending' }).eq('user_id', DEV_USER_ID).eq('external_key', keyOf(TITLES[0]));
   await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
   await expect(card(page, TITLES[0])).toBeVisible();
 });

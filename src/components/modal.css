@@ -1,0 +1,44 @@
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 40;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: rgb(37 37 35 / 0.44);
+  /* background-color: the dim fading in (from @starting-style below), and back when the add sheet comes back mid-close
+     (.leaving goes). A color transition, not an opacity fade, so it runs on the main thread in the same frames as the
+     status bar's strip (.status-tint). top and height: the phone's add sheet following the keyboard (below). Every rule
+     that sets a transition here lists all three, so none drops the others. */
+  transition: top 200ms var(--ease), height 200ms var(--ease), background-color 160ms ease-out;
+}
+@starting-style { .modal-backdrop { background-color: rgb(37 37 35 / 0); } }
+/* The add sheet's dim clearing as its × carries it down (fab-morph.ts), in step with the status bar (.status-tint, which
+   uses the same --undim). rgb(37 37 35 / 0), not transparent: same color, only its alpha fades, so the page under it is
+   always exactly --paper-dimmed mixed back toward --paper, the strip's own fade. */
+.modal-backdrop.leaving { background-color: rgb(37 37 35 / 0); transition: top 200ms var(--ease), height 200ms var(--ease), background-color var(--undim); }
+/* The scrollbar's reserved strip (html's scrollbar-gutter) is outside the backdrop: dim it the same way, so the page
+   reads as one dimmed sheet. Only mice have classic scrollbars; phones never show the strip. */
+@media (pointer: fine) {
+  html:has(> body > .modal-backdrop:not(.leaving)) { background: var(--paper-dimmed); animation: gutter-dim 160ms ease-out; }
+}
+@keyframes gutter-dim { from { background-color: var(--paper); } }
+.modal {
+  width: 100%; max-width: 520px; max-height: 88dvh; overflow: auto; overscroll-behavior: contain;
+  background: var(--sheet); color: var(--ink);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  padding: 6px 20px calc(20px + env(safe-area-inset-bottom));
+  box-shadow: var(--shadow);
+  animation: rise var(--dur-slow) var(--ease);
+}
+.modal:focus { outline: none; } /* the sheet itself takes focus on open; it is not a control */
+.modal-grip { width: 38px; height: 5px; border-radius: 3px; background: var(--rule); margin: 4px auto 6px; }
+.modal-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.modal-head > :first-child:not(.close) { flex: 1; min-width: 0; }
+.modal-head h2 { flex: 1; font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; padding-top: 8px; letter-spacing: -0.01em; }
+.modal .close { margin: 2px -8px 0 auto; background: var(--sheet-2); border-radius: 50%; width: 42px; height: 42px; }
+@media (max-width: 759px) {
+  .modal.swipe .close:not(:focus-visible) { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); }
+  .modal.swipe > .modal-grip, .modal.swipe > .modal-head { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+}
+@media (min-width: 760px) {
+  .modal-backdrop { align-items: center; padding: 24px; }
+  .modal { border-radius: 18px; padding-bottom: 22px; animation-name: pop; }
+  .modal-grip { visibility: hidden; height: 0; margin: 4px 0 0; }
+}

@@ -1,0 +1,64 @@
+/* Toast: every in-app notification (Undo, the Inbox notice, plain messages), one look and one countdown. */
+/* Low on the screen, centered (beside the + button on the phone calendar). Several stack upward, newest on top, so
+   the ones already there never move out from under the pointer. */
+.toasts {
+  position: fixed; z-index: 50; left: 12px; right: 12px;
+  bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column-reverse; align-items: center; gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  position: relative; overflow: hidden; pointer-events: auto;
+  width: max-content; max-width: min(560px, 100%);
+  display: flex; gap: 10px; align-items: center;
+  padding: 10px 8px 10px 16px; border-radius: 14px;
+  background: var(--ink); color: var(--paper); box-shadow: var(--shadow);
+  animation: pop var(--dur) var(--ease);
+}
+.tap-shield { position: fixed; z-index: 1000; }
+/* A message with no button: room for the countdown bar under it. */
+.toast:not(:has(.toast-action)) { padding: 12px 16px 14px; }
+body:has(.app.focus) .toasts { bottom: calc(16px + env(safe-area-inset-bottom)); }
+/* Beside the + button on the calendar, never over it. */
+body:has(.app.has-fab) .toasts { right: calc(max(16px, env(safe-area-inset-right)) + 70px); align-items: flex-start; bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); }
+/* A sheet is a focused task: no toast over the field being typed in (they wait underneath, full). */
+body:has(.modal-backdrop) .toasts { visibility: hidden; }
+@media (min-width: 760px) { .toasts, body:has(.app.has-fab) .toasts { bottom: 24px; left: var(--sidebar-w); right: 0; padding: 0 12px; align-items: center; } }
+.toast .link { border: none; background: none; padding: 0; color: inherit; text-align: left; font-weight: 600; text-decoration: none; }
+/* Phone: the toast sits beside the + button, so its message stops at two lines (screen readers still hear all of it). */
+@media (max-width: 759px) { .toast .link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .toast .link.several { display: block; overflow: visible; } }
+.toast .muted { color: color-mix(in srgb, var(--sheet) 70%, transparent); font-size: 0.875rem; }
+.added-text { display: block; min-width: 0; overflow-wrap: anywhere; }
+.toast .toast-note { display: block; margin-top: 4px; font-size: var(--text-sm); line-height: 1.35; }
+@media (max-width: 759px) { .toast:has(.link.several) .added-check { display: none; } }
+.undo-ask { display: block; font-weight: 600; }
+.undo-days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.undo-day {
+  min-height: 40px; padding: 0 12px; border: var(--line) solid color-mix(in srgb, var(--sheet) 55%, transparent); border-radius: 999px;
+  background: none; color: inherit; font: inherit; font-size: var(--text-sm); font-weight: 600;
+}
+.undo-day:active { transform: scale(0.94); }
+.undo-day[aria-disabled='true'] { opacity: 0.5; text-decoration: line-through; text-decoration-thickness: 2px; }
+@media (max-width: 759px) { .toast:has(.undo-days) { flex-direction: column; align-items: stretch; padding: 12px; } }
+/* The action (Undo, View) is the countdown: its fill runs out over the toast's time (--toast-ms, set with the JS
+   timer). Yellow, or the new item's color for a quick add (.item-color), on a light base in both themes so the charcoal
+   label always reads. Held (data-held: pointer, focus or a sheet over it) it shows full, and starts over after. */
+.toast .toast-action {
+  --fill: var(--accent); --base: color-mix(in srgb, var(--accent) 28%, #fffdf7);
+  flex: none; position: relative; isolation: isolate; overflow: hidden; min-width: 76px; min-height: 44px; padding: 0 14px;
+  border: var(--line) solid var(--outline); border-radius: 9px; background: var(--base); color: var(--charcoal); font-weight: 800;
+}
+.toast .toast-action.item-color { --fill: color-mix(in srgb, var(--c) 65%, #fffdf7); --base: color-mix(in srgb, var(--c) 22%, #fffdf7); }
+.toast .toast-action::before, .toast::after {
+  content: ''; position: absolute; z-index: -1; transform-origin: left center;
+  animation: toast-run var(--toast-ms, 6s) linear forwards;
+}
+.toast .toast-action::before { inset: 0; background: var(--fill); }
+/* No button: the same countdown as a thin yellow bar along the bottom edge. */
+.toast::after { z-index: 0; left: 0; right: 0; bottom: 0; height: 4px; background: var(--accent); }
+.toast:has(.toast-action)::after { display: none; }
+.toast[data-held] .toast-action::before, .toast[data-held]::after { animation: none; }
+@keyframes toast-run { to { transform: scaleX(0); } }
+/* Reduced motion: the countdown would empty at once, so it stays full instead (the notification still closes on time).
+   After the rules above so it wins over them. */
+@media (prefers-reduced-motion: reduce) { .toast .toast-action::before, .toast::after { animation: none; } }

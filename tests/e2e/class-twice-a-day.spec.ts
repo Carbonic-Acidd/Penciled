@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf } from '../../shared/time';
-import { DEV_USER_ID, NY, openAddSheet, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, NY, openAddSheet, SEMESTER_ID, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -9,7 +9,7 @@ test('a class that meets twice a day: a quiz in the 3pm meeting takes only that 
   const day = addDays(todayIn(NY), 1);
   await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert([
@@ -53,7 +53,7 @@ test('a class that meets twice a day: Mark done (the main button) marks only the
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
   await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   const { data: cls, error } = await service.from('classes')
-    .insert({ user_id: DEV_USER_ID, semester_id: 'a0000000-0000-0000-0000-000000000001', name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: addDays(day, -30), end_date: addDays(day, 30) })
     .select('id').single();
   if (error) throw error;
   await service.from('class_patterns').insert([

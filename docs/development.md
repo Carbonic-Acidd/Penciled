@@ -19,10 +19,12 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
 ## Checks
 
 - `npm run check` (`scripts/check.sh`): typecheck, lint, unit and integration tests, and the build. It starts local Supabase (Docker) if it isn't running and writes `.env` if there is none, runs every check, then lists what failed. Run it before every commit.
-- `npm run e2e:install` once, then `npm run test:e2e`: the Playwright flows at phone and laptop widths, plus an offline test against the built app (`vite preview` on the e2e port + 1).
+- `npm run e2e:install` once, then `npm run test:e2e`: the Playwright flows on the built app (`vite preview` on the e2e port + 1, with its `/api` calls going to a dev server) at phone and laptop widths, plus an offline test. Each worker signs in as its own copy of the seeded users.
 - `npm run screenshots`: one shot of each main screen into `screenshots/`, to check UI changes.
-- Tests write to the dev user's data. Run `npm run db:reset` to get the clean seed back.
-- CI (`.github/workflows/ci.yml`) runs `scripts/check.sh` and the e2e tests on every PR and push to `main`. Working rules: [CLAUDE.md](../CLAUDE.md).
+- Tests write to the dev user's data and its copies. Run `npm run db:reset` to get the clean seed back.
+- CI (`.github/workflows/ci.yml`) runs `scripts/check.sh` and, split across jobs, the e2e tests on every PR and push to `main`. The job named `check` passes only if all of them did. `scripts/e2e-shard.mjs` splits them evenly by the average seconds in `tests/e2e/seconds.json`; a new file counts as the median one. When the jobs' times drift apart, download their logs and run `node scripts/e2e-shard.mjs record <logs>`. Working rules: [CLAUDE.md](../CLAUDE.md).
+- GitHub's runners unpack Docker images slowly: about 35 of the 48 seconds local Supabase takes to start there go on fetching and unpacking them, whichever registry they come from. So `scripts/ci-setup.sh` keeps Docker's files in memory and restores a cached database that was already started, then seeds it, because the seed's dates are relative to today. Without a cache, or if the restore fails, it starts Supabase the normal way.
+- The `ubuntu-24.04` runner already has Chromium's system libraries, so CI skips Playwright's `install-deps`, whose apt mirror is sometimes very slow: that step usually took 25 seconds, but 216, 291, 358 and 450 in the four worst of 132 runs. It runs only if a library goes missing.
 
 ## Production
 

@@ -1,5 +1,5 @@
 import { expect, test, type Request } from '@playwright/test';
-import { clearPadTabs, firstNote, phone, pullSheet, signIn, startClean } from './helpers';
+import { clearPadTabs, DEV_EMAIL, firstNote, phone, pullSheet, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -120,7 +120,7 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     }
     await expect(page.locator('.settings-bar').getByRole('button')).toHaveCount(0);
     const account = page.locator('.setting-card', { has: page.getByRole('heading', { name: 'Account', exact: true }) });
-    const email = account.getByText('dev@penciled.local');
+    const email = account.getByText(DEV_EMAIL);
     const signOut = account.getByRole('button', { name: 'Sign out' });
     await expect(email).toBeVisible();
     await expect(signOut).toBeVisible();

@@ -1,0 +1,118 @@
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/atkinson-hyperlegible-next.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  /* Logo palette */
+  --cream: #fcf8ec;
+  --pencil: #fcd056;
+  --eraser-pink: #f09a92;
+  --graphite-gray: #919191;
+  --charcoal: #343434;
+
+  /* Roles */
+  --paper: var(--cream);
+  /* The page under a popup's dim (.modal-backdrop: rgb(37 37 35 / 0.44) over --paper), worked out by hand: a color-mix()
+     is not a legacy rgb() color, so the status bar's fade to it (.status-tint) would run through Oklab instead of plain
+     sRGB, the way the dim blends, and drift from the page mid-fade. Dark paper is the dim's own color, so it stays. */
+  --paper-dimmed: rgb(157.4 155.16 147.56);
+  --undim: 340ms ease-in; /* the add sheet's dim clearing as it falls: LET_GO_MS + FALL_MS in fab-morph.ts */
+  /* The status bar strip runs one 60Hz frame ahead of the dim: WebKit's bar fades from the color it read last frame
+     (WKColorExtensionView), so it shows the strip one frame late, and this lead puts it on the page's color (WebKit paints
+     pages at 60fps by default, ProMotion phones included). */
+  --bar-lead: -17ms;
+  --sheet: #fffdf7;
+  --sheet-2: #f5efdf;
+  --ink: var(--charcoal);
+  --ink-soft: #5e5d58;
+  --ink-faint: #6f6d66;
+  --rule: #e9e2cf;
+  --graphite: var(--graphite-gray);
+  --accent: var(--pencil);
+  --accent-soft: #fdeaa8;
+  --marker: color-mix(in srgb, var(--accent) 55%, var(--paper));
+  --marker-done: color-mix(in srgb, var(--accent) 20%, var(--paper));
+  --marker-strip: color-mix(in srgb, var(--accent) 75%, var(--paper));
+  --marker-blend: darken;
+  --on-accent: var(--charcoal);
+  --outline: var(--charcoal);
+  --action: #7a5800;
+  --eraser: var(--eraser-pink);
+  --eraser-soft: #fbe1dc;
+  --danger: #b3261e;
+  --warn-bg: #fff0c2;
+  --warn-ink: #6b4a00;
+  --ok: #2f7d4f;
+  --focus: var(--charcoal);
+  --tint: 16%;
+  --shadow: 0 1px 2px rgb(52 52 52 / 0.06), 0 10px 28px rgb(52 52 52 / 0.1);
+
+  /* Type */
+  --font: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --font-display: ui-rounded, 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --text-xs: 0.75rem;     /* 12 */
+  --text-sm: 0.8125rem;   /* 13 */
+  --text-md: 0.9375rem;   /* 15 */
+  --text-base: 1rem;      /* 16 */
+  --text-lg: 1.0625rem;   /* 17 */
+  --text-xl: 1.375rem;    /* 22 */
+  --text-2xl: 1.875rem;   /* 30 */
+
+  /* Shape */
+  --r-chip: 6px;
+  --r-control: 10px;
+  --r-card: 14px;
+  --r-sheet: 22px;
+  --line: 2px;            /* the logo's outline weight, for yellow things */
+  --drop: 0 2px 0 var(--outline);
+
+  /* Motion: everything answers a tap and finishes under 300ms */
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --dur-slow: 260ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-draw: cubic-bezier(0.45, 0, 0.2, 1);
+
+  --tabbar-h: 60px;
+  --sidebar-w: 240px;
+  color-scheme: light;
+}
+
+/* The logo is two images (src/components/logo-mark.tsx); the theme shows one. */
+.logo-mark { display: flex; }
+.logo-dark, :root[data-theme='dark'] .logo-light { display: none; }
+:root[data-theme='dark'] .logo-dark { display: inline; }
+
+/* Dark: graphite paper, cream ink, the same pencil. Chosen in Settings (saved to the account); use-profile.ts sets data-theme. */
+:root[data-theme='dark'] {
+  --paper: #252523;
+  --paper-dimmed: #252523;
+  --sheet: #2e2e2b;
+  --sheet-2: #373733;
+  --ink: #f3eee1;
+  --ink-soft: #bdb8ab;
+  --ink-faint: #aba699; /* 4.6:1 on dark paper */
+  --rule: #42413d;
+  --graphite: #8a8a86;
+  --accent-soft: #4a4230;
+  --marker: color-mix(in srgb, var(--accent) 24%, var(--paper));
+  --marker-done: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  --marker-strip: color-mix(in srgb, var(--accent) 50%, var(--paper));
+  --marker-blend: lighten;
+  --on-accent: #2b2b2a;
+  --outline: #1d1d1c;
+  --action: var(--pencil);
+  --eraser: #e98c84;
+  --eraser-soft: #4a3532;
+  --danger: #ff8f86;
+  --warn-bg: #433a20;
+  --warn-ink: #f5d98a;
+  --ok: #7fd19b;
+  --focus: var(--pencil);
+  --tint: 26%;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px rgb(0 0 0 / 0.38);
+  color-scheme: dark;
+}

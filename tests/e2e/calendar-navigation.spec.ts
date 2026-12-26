@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { NY, phone, proofShot, signIn, startClean } from './helpers';
+import { NY, phone, proofShot, signIn, signInWithForm, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
 test('sign in and move around the calendar', async ({ page }) => {
-  await signIn(page);
+  await signInWithForm(page);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   await page.getByRole('button', { name: 'Week', exact: true }).click();

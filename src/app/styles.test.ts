@@ -1,8 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TAB_COLORS } from '../features/scratch-pad/pad-tabs';
 
-const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const index = read('./styles.css');
+const files = [...index.matchAll(/^@import '(\.[^']+\.css)';$/gm)].map(([, path]) => path);
+const css = files.map(read).join('\n');
 const num = (re: RegExp) => Number(css.match(re)?.[1]);
 const dashes = (selector: string) => css.match(new RegExp(`${selector} \\{[^}]*stroke-dasharray: ([\\d.]+) ([\\d.]+)`))!.slice(1).map(Number);
 
@@ -12,6 +15,31 @@ function expectHidden([dash, gap]: number[], offset: number, length: number) {
   expect(Math.abs(offset)).toBeGreaterThan(dash);
   expect(Math.abs(offset) + length).toBeLessThan(dash + gap);
 }
+
+const MAX_BYTES = 12_000;
+
+describe('styles stay split by feature', () => {
+  it('styles.css holds only the imports, whose order is the cascade', () => {
+    expect(index).toBe(files.map((path) => `@import '${path}';\n`).join(''));
+  });
+  const src = new URL('../', import.meta.url);
+  const inSrc = (type: RegExp) => readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((path) => type.test(path)).map((path) => new URL(path.replaceAll('\\', '/'), src).href);
+  it('every stylesheet in src is imported exactly once', () => {
+    const onDisk = inSrc(/\.css$/);
+    const imported = [new URL('./styles.css', import.meta.url), ...files.map((path) => new URL(path, import.meta.url))].map((url) => url.href);
+    expect(imported.sort()).toEqual(onDisk.sort());
+    expect(css).not.toMatch(/@import\b/);
+  });
+  it('styles.css is the only stylesheet the code imports, and only main.tsx imports it', () => {
+    const imports = inSrc(/\.tsx?$/).flatMap((url) =>
+      [...readFileSync(new URL(url), 'utf8').matchAll(/\b(?:import|from|glob)\b[\s([]*['"`]([^'"`]*\.css\b[^'"`]*)['"`]/g)].map(([, path]) => [url.slice(src.href.length), path]),
+    );
+    expect(imports).toEqual([['app/main.tsx', './styles.css']]);
+  });
+  it.each(files)(`%s is at most ${MAX_BYTES} bytes, small enough to read whole`, (path) => {
+    expect(Buffer.byteLength(read(path))).toBeLessThanOrEqual(MAX_BYTES);
+  });
+});
 
 describe('hidden pencil strokes leave no dot on iOS', () => {
   it('inbox check mark', () => {

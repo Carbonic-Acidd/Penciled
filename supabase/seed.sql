@@ -1,4 +1,4 @@
--- Local dev seed. Two users (password: password123). Dates are relative to "now" so the calendar always has content.
+-- Local dev seed. Two users (password: password123), copied for the browser tests at the end. Dates are relative to "now" so the calendar always has content.
 -- dev@penciled.local   11111111-1111-1111-1111-111111111111
 -- other@penciled.local 22222222-2222-2222-2222-222222222222
 
@@ -69,3 +69,36 @@ insert into public.semesters (id, user_id, name, start_date, end_date) values
   ('b0000000-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', 'Other semester', current_date - 30, current_date + 60);
 insert into public.events (user_id, title, starts_at) values
   ('22222222-2222-2222-2222-222222222222', 'Other user private event', now() + interval '1 day');
+
+-- Copies of both users for the browser tests, one pair per Playwright worker ---------------------
+-- dev1@…dev7@ and other1@…other7@. Copy n keeps every id, with its third group set to n (copyId in tests/e2e/helpers.ts).
+do $$
+declare
+  originals constant uuid[] := array['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222'];
+  seeded text;
+begin
+  for n in 1..7 loop
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+      raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, email_change, email_change_token_new, recovery_token)
+    select instance_id, overlay(id::text placing lpad(n::text, 4, '0') from 15)::uuid, aud, role, replace(email, '@', n || '@'), encrypted_password, email_confirmed_at,
+      raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, email_change, email_change_token_new, recovery_token
+    from auth.users where id = any (originals);
+
+    insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+    select gen_random_uuid(), u.id, u.id::text, jsonb_build_object('sub', u.id::text, 'email', u.email, 'email_verified', true), 'email', now(), now(), now()
+    from auth.users u where u.email in ('dev' || n || '@penciled.local', 'other' || n || '@penciled.local');
+
+    foreach seeded in array array['semesters', 'classes', 'class_patterns', 'coursework', 'events', 'saved_colors'] loop
+      execute format(
+        $copy$insert into public.%1$I select copied.* from public.%1$I original,
+          jsonb_populate_record(null::public.%1$I, regexp_replace(to_jsonb(original)::text,
+            '([0-9a-f]{8}-[0-9a-f]{4})-[0-9a-f]{4}-([0-9a-f]{4}-[0-9a-f]{12})', $2, 'g')::jsonb) copied
+          where original.user_id = any ($1)$copy$, seeded)
+      using originals, '\1-' || lpad(n::text, 4, '0') || '-\2';
+    end loop;
+
+    update public.profiles copied set scratch_pad = original.scratch_pad
+    from public.profiles original
+    where original.user_id = any (originals) and copied.user_id = overlay(original.user_id::text placing lpad(n::text, 4, '0') from 15)::uuid;
+  end loop;
+end $$;

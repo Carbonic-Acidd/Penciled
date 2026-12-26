@@ -1,0 +1,88 @@
+/* Hour grid (laptop week/day, >= 1000px) */
+.hg {
+  --gutter: 52px; /* --hour is set by HourGrid */
+  flex: 1 1 0; min-height: 420px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-card);
+}
+.hg-head, .hg-body { display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); }
+.hg-head { position: sticky; top: 0; z-index: 4; grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr)); background: var(--sheet); border-bottom: 1px solid var(--rule); }
+.hg-day { min-width: 0; padding: 11px 6px 6px; border-left: 1px solid var(--rule); }
+.hg-day .agenda-date { flex-direction: column; align-items: flex-start; gap: 0; margin: 0 4px 4px; font-size: var(--text-md); }
+.hg-day .agenda-date .when { font-size: var(--text-sm); }
+/* All day row (spans of 24 h or more): one bar across the days it covers, under the day headings. */
+.hg-allday-label { grid-column: 1; align-self: center; padding: 0 8px; text-align: right; font-size: 0.6875rem; font-weight: 600; color: var(--ink-faint); }
+.hg-span {
+  min-width: 0; margin: 0 3px 4px; padding: 3px 8px 3px 10px; border: none; border-radius: var(--r-chip); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font: inherit; font-size: 0.8125rem; font-weight: 600; color: var(--ink);
+  background: color-mix(in srgb, var(--c) calc(var(--tint) + 6%), var(--sheet)); box-shadow: inset 4px 0 0 var(--c);
+}
+.hg-span:first-of-type { margin-top: 2px; }
+.hg-span.cont-before { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 0; }
+.hg-span.cont-after { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: 0; }
+@media (hover: hover) { .hg-span:hover { background: color-mix(in srgb, var(--c) calc(var(--tint) + 14%), var(--sheet)); } }
+.hg-gutter { position: relative; }
+.hg-gutter span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 0.6875rem; font-weight: 600; color: var(--ink-faint); white-space: nowrap; }
+.hg-cols { display: grid; grid-template-columns: repeat(var(--days), minmax(0, 1fr)); }
+.hg-col {
+  position: relative; min-width: 0; border-left: 1px solid var(--rule);
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px); background-size: 100% var(--hour);
+  cursor: crosshair; user-select: none; -webkit-user-select: none;
+}
+.hg-col.is-today:not(:only-child) { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
+/* Blocks: a tinted card with a thick edge in its color, the name in bold, then the time on its own line. */
+.hg-block {
+  position: absolute; display: flex; flex-direction: column; align-items: stretch; gap: 1px; overflow: hidden;
+  padding: 5px 7px 4px 11px; border: none; border-radius: var(--r-control); text-align: left; font: inherit; color: var(--ink);
+  font-size: 0.8125rem; line-height: 1.25; cursor: pointer;
+  background: color-mix(in srgb, var(--c) calc(var(--tint) + 6%), var(--sheet));
+  box-shadow: inset 4px 0 0 var(--c), 0 0 0 1px var(--sheet);
+}
+@media (hover: hover) { .hg-block:hover { background: color-mix(in srgb, var(--c) calc(var(--tint) + 14%), var(--sheet)); } }
+/* An overnight event continues into the next day: flat where it crosses midnight. */
+.hg-block.cont-after { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.hg-block.cont-before { border-top-left-radius: 0; border-top-right-radius: 0; }
+.hg-title { font-weight: 700; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Lines keep their height (the block clips at its bottom) instead of squeezing into each other; short blocks get a one-line name. */
+.hg-block > * { flex: none; }
+.hg-block.short .hg-title { -webkit-line-clamp: 1; }
+/* Focus scrolls a block clear of the sticky day headings and All day row. */
+.hg-block { scroll-margin-top: 140px; }
+.hg-time { color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hg-meta { color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hg-block.done .hg-time, .hg-block.done .hg-meta { color: var(--ink-soft); }
+.hg-block.draggable { cursor: grab; }
+.hg-block.moving { opacity: 0.35; }
+.hg-ghost {
+  z-index: 3; left: 2px; right: 2px; pointer-events: none; cursor: grabbing;
+  outline: 2px dashed var(--c); outline-offset: -1px; box-shadow: var(--shadow);
+}
+.hg-block.is-now { isolation: isolate; background: var(--sheet); }
+.hg-block.is-now::before {
+  content: ''; position: absolute; z-index: -1; inset: 0 0 0 6px; background: var(--marker);
+  clip-path: polygon(2px 7px, 8px 2px, 38% 4px, 72% 1px, calc(100% - 2px) 4px, 100% 12px, calc(100% - 2px) calc(100% - 3px), 64% calc(100% - 5px), 30% calc(100% - 1px), 4px calc(100% - 4px), 0 60%);
+  transform-origin: left center; animation: draw-line var(--dur-slow) var(--ease-draw) both;
+}
+.hg-block.is-now:not(.done) :is(.hg-time, .hg-meta) { color: var(--ink); }
+@media (hover: hover) { .hg-block.is-now:not(.done):hover::before { background: color-mix(in srgb, var(--accent) 12%, var(--marker)); } }
+.hg-now {
+  position: absolute; z-index: 2; left: 2px; right: 2px; height: 10px; margin-top: -5px; background: var(--marker-strip); mix-blend-mode: var(--marker-blend); pointer-events: none;
+  clip-path: polygon(0.6% 14%, 3% 4%, 34% 9%, 70% 0, 99.4% 7%, 100% 30%, 99% 94%, 62% 90%, 28% 100%, 1% 93%, 0 62%);
+  transform-origin: left center; animation: draw-line var(--dur-slow) var(--ease-draw) both;
+}
+.hg:has(.hg-ghost), .hg:has(.hg-ghost) .hg-cols * { cursor: grabbing; user-select: none; }
+.hg-pencil {
+  overflow: visible; outline: none; border: var(--line) solid var(--ink); border-radius: 11px 8px 13px 7px / 8px 13px 7px 12px;
+  padding: 3px 4px 3px 8px; box-shadow: none; transition: top 90ms var(--ease), height 90ms var(--ease);
+  --wash: color-mix(in srgb, var(--accent) 24%, var(--sheet));
+  background: linear-gradient(var(--wash) 20px, transparent 34px), repeating-linear-gradient(-58deg, color-mix(in srgb, var(--accent) 55%, var(--sheet)) 0 3px, var(--wash) 3px 8px);
+}
+.hg-pencil::before {
+  content: ''; position: absolute; inset: -3px -2px -4px -3px; border: 1px solid var(--ink); opacity: 0.45;
+  border-radius: 8px 14px 7px 12px / 12px 7px 14px 8px; transform: rotate(0.25deg);
+}
+.hg-pencil .hg-time { font-weight: 700; color: var(--ink); overflow: visible; white-space: normal; }
+.hg-pencil.short { padding: 1px 0 1px 2px; }
+.hg-pencil.short .hg-time { font-size: 0.6875rem; line-height: 12px; letter-spacing: -0.05em; }
+.hg-pencil.tiny { padding-block: 0; }
+.hg-pencil.tiny .hg-time { line-height: 9px; white-space: nowrap; }
+.hg:has(.hg-pencil), .hg:has(.hg-pencil) .hg-cols * { cursor: crosshair; }

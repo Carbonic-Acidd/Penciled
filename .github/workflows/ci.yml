@@ -14,11 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  # The ruleset on main requires this job by its name: "check".
-  check:
+  checks:
     # Pinned: on the ubuntu-26.04 image, something already holds Supabase's database port (54322).
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       # Integration tests fail instead of skipping if local Supabase didn't start.
       REQUIRE_SUPABASE: '1'
@@ -28,40 +27,96 @@ jobs:
       - name: No new code comments
         run: node scripts/new-comments.mjs
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
+      - name: Set up dependencies, browser and database
+        uses: ./.github/actions/setup
 
-      - name: Install dependencies
-        run: npm ci
-
-      # Typecheck, lint, local Supabase (only the services the app and tests use), .env, unit + integration tests, build.
       - name: Checks
         run: bash scripts/check.sh
 
-      - name: Install Playwright Chromium
-        run: npm run e2e:install && npx playwright install-deps chromium
+  e2e:
+    name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up dependencies, browser and database
+        uses: ./.github/actions/setup
 
       - name: E2E tests (with screenshots)
-        run: npm run test:e2e
+        run: node scripts/e2e-shard.mjs ${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Upload Playwright report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (failure() || hashFiles('test-results/**/error-context.md') != '') }}
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 14
           if-no-files-found: ignore
 
       - name: Upload screenshots and failure shots
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (failure() || github.event_name == 'pull_request' || hashFiles('test-results/**/error-context.md') != '') }}
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.shard }}
           path: |
             screenshots/
             test-results/
-          retention-days: 14
+          retention-days: ${{ (job.status == 'failure' || hashFiles('test-results/**/error-context.md') != '') && 14 || 3 }}
           if-no-files-found: ignore
+
+  # The ruleset on main requires this job by its name: "check". GitHub counts a skipped required job as passed, so it
+  # always runs, and passes only when every job above succeeded.
+  check:
+    needs: [checks, e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job above succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success" ]
+
+  save-setup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: keys
+        run: bash scripts/ci-setup.sh keys
+
+      - id: modules
+        uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: ${{ steps.keys.outputs.modules }}
+          lookup-only: true
+
+      - id: database
+        uses: actions/cache@v6
+        with:
+          path: ~/supabase-snapshot
+          key: ${{ steps.keys.outputs.database }}
+          lookup-only: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Install dependencies and browser
+        if: ${{ steps.modules.outputs.cache-hit != 'true' || steps.database.outputs.cache-hit != 'true' }}
+        run: bash scripts/ci-setup.sh modules
+
+      - name: Save a started database
+        if: ${{ steps.database.outputs.cache-hit != 'true' }}
+        run: bash scripts/ci-setup.sh snapshot
