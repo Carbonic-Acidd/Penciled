@@ -1,6 +1,6 @@
 .find-sheet { display: flex; flex-direction: column; overflow: hidden; }
 .find-sheet > :not(.find-list) { flex: none; }
-.find-list { min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.find-list { min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow-y: auto; overscroll-behavior-y: contain; list-style: none; }
 .find-list .agenda-item { cursor: pointer; }
 .find-list .agenda-item:first-child { border-top: none; }
 .find-list .agenda-item:last-child { border-bottom: none; }
