@@ -295,9 +295,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       const added = changed.find((i) => i.action === 'add');
       if (onCalendar && location.pathname === '/') {
         // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.
-        const view = new URLSearchParams(location.search).get('view') ?? 'month';
+        const shown = new URLSearchParams(location.search).get('view') ?? 'month';
+        const view = shown === 'semester' && added && added.type !== 'coursework' ? 'month' : shown;
         const day = (added ?? changed[0]).date;
-        if (new URLSearchParams(location.search).get('date') !== day) navigate(`/?view=${view}&date=${day}`);
+        if (view !== shown || new URLSearchParams(location.search).get('date') !== day) navigate(`/?view=${view}&date=${day}`);
         if (added) await landItem(added.id, addButton, () => setPending(''));
       }
       setPending('');

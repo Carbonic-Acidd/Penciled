@@ -6,7 +6,7 @@ export type MarkShape = 'bar' | 'diamond' | 'dot';
 // Classes and events are bars; exams and quizzes (in a class's slot too) are diamonds; assignments and projects are dots.
 const SHAPE: Record<ItemType, MarkShape> = { class: 'bar', event: 'bar', exam: 'diamond', quiz: 'diamond', assignment: 'dot', project: 'dot' };
 
-export const markShape = (i: CalendarItem): MarkShape => SHAPE[i.type];
+export const markShape = (i: Pick<CalendarItem, 'type'>): MarkShape => SHAPE[i.type];
 
 /** Small marks side by side in one line: 4 diamonds (8px, 2px apart) fit a 375px-wide phone's cell. */
 export const MARKS_PER_ROW = 4;
