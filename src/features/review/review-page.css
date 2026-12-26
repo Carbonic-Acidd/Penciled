@@ -11,18 +11,17 @@
 @keyframes inbox-nudge { 40% { transform: scale(1.06); } }
 
 /* Empty: a yellow sticker with a drawn check (drawn only when the list was just cleared). Checking Canvas turns it into
-   a spinning pencil ring; nothing new closes the ring and the sticker pops back with its check and a few pencil rays.
+   a spinning pencil ring; nothing new closes the ring and the sticker pops back with its check.
    Hidden strokes sit inside a gap longer than the path and are transparent: iOS still painted a dot for a dashed-out mark. */
 .inbox-empty { display: grid; justify-items: center; gap: 4px; margin: 0 auto; padding: 72px 16px 24px; text-align: center; }
 .inbox-empty strong { margin-top: 14px; font-size: var(--text-xl); color: var(--ink); }
 .inbox-empty .text-button { margin-top: 6px; }
 .inbox-empty .inbox-message { max-width: 34ch; margin: 0; font-size: var(--text-sm); }
 .inbox-check { width: 80px; height: 80px; overflow: visible; }
-.inbox-check :is(.blob, .spin, .ring, .mark, line) { transform-box: view-box; transform-origin: 32px 32px; }
+.inbox-check :is(.blob, .spin, .ring, .mark) { transform-box: view-box; transform-origin: 32px 32px; }
 .inbox-check .blob { fill: var(--accent); stroke: var(--outline); stroke-width: 2.5; }
 .inbox-check .mark { fill: none; stroke: var(--on-accent); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40 42; }
 .inbox-check .ring { fill: none; stroke: var(--ink); stroke-width: 3.6; stroke-linecap: round; stroke-dasharray: 30 100; opacity: 0; }
-.inbox-check .rays line { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; opacity: 0; }
 .inbox-check.drawn .mark { animation: inbox-tick var(--dur-slow) var(--ease-draw) both; }
 .inbox-check.checking .mark { animation: inbox-untick 160ms ease-in forwards; }
 .inbox-check.checking .blob { animation: inbox-shrink 260ms 90ms cubic-bezier(0.5, 0, 0.75, 0) forwards; }
@@ -31,7 +30,6 @@
 .inbox-check.popped .ring { animation: inbox-ring-close 300ms ease-in both; }
 .inbox-check.popped .blob { animation: inbox-pop 560ms 180ms ease-out both; }
 .inbox-check.popped .mark { animation: inbox-tick 300ms 400ms var(--ease-draw) both; }
-.inbox-check.popped .rays line { animation: inbox-ray 520ms 440ms ease-out both; }
 @keyframes inbox-tick { from { stroke-dashoffset: 41; opacity: 0; } 1% { opacity: 1; } }
 @keyframes inbox-untick { to { stroke-dashoffset: 41; opacity: 0; } }
 @keyframes inbox-shrink { to { transform: scale(0.62) rotate(-20deg); opacity: 0; } }
@@ -39,4 +37,3 @@
 @keyframes inbox-breathe { 50% { stroke-dasharray: 62 100; } }
 @keyframes inbox-ring-close { 0% { stroke-dasharray: 45 100; opacity: 1; } 60% { stroke-dasharray: 100 0; opacity: 1; transform: none; } 100% { stroke-dasharray: 100 0; opacity: 0; transform: scale(1.15); } }
 @keyframes inbox-pop { 0% { transform: scale(0.6) rotate(-14deg); opacity: 0; } 55% { transform: scale(1.16) rotate(5deg); opacity: 1; } 80% { transform: scale(0.96) rotate(-1deg); } 100% { transform: none; opacity: 1; } }
-@keyframes inbox-ray { 0% { opacity: 0; transform: scale(0.8); } 30% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.25); } }

@@ -426,12 +426,6 @@ export function ReviewPage() {
       {!visible.length && (
         <div className="inbox-empty">
           <svg className={`inbox-check${cleared ? ' drawn' : ''}${check === 'checking' ? ' checking' : ''}${check === 'none' ? ' popped' : ''}`} viewBox="0 0 64 64" aria-hidden>
-            <g className="rays">
-              {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
-                const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
-                return <line key={a} x1={32 + 35 * c} y1={32 + 35 * s} x2={32 + 41 * c} y2={32 + 41 * s} />;
-              })}
-            </g>
             <path className="blob" d="M32 6c14 0 25 9.5 25 25.5S46.5 58 31 58 7 48 7 32.5 18 6 32 6z" />
             <g className="spin"><circle className="ring" cx="32" cy="32" r="24" pathLength={100} /></g>
             <path className="mark" d="M20 33.5l8.5 8.5L45 23" pathLength={40} />
