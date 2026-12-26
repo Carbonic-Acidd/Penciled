@@ -32,10 +32,15 @@ function Editor({ item, classes, onChange }: { item: PhotoItem; classes: PhotoCo
   const isEvent = item.kind === 'event';
   const cls = isEvent ? undefined : classes.find((c) => c.id === item.classId);
   const isDue = !!cls && item.kind !== 'exam';
-  const setStart = (start: string) => set({
-    startTime: start || null,
-    endTime: item.startTime && item.endTime ? keepLength(item.startTime, item.endTime, start) : item.endTime,
-  });
+  const chosen = useRef({ start: item.startTime, end: item.endTime });
+  const setStart = (typed: string) => {
+    const { start, end } = chosen.current;
+    set({ startTime: typed || null, endTime: start && end ? keepLength(start, end, typed) : end });
+  };
+  const setEnd = (typed: string) => {
+    chosen.current = { start: item.startTime, end: typed || null };
+    set({ endTime: typed || null });
+  };
   const takeFocus = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
     el.focus({ preventScroll: true });
@@ -58,9 +63,9 @@ function Editor({ item, classes, onChange }: { item: PhotoItem; classes: PhotoCo
             </select>
           </label>
         )}
-        <label>Date<input type="date" max="9999-12-31" value={item.date ?? ''} onChange={(e) => set({ date: e.target.value || null })} /></label>
+        <label>Date<input type="date" max="2099-12-31" value={item.date ?? ''} onChange={(e) => set({ date: e.target.value || null })} /></label>
         <label>{isDue ? 'Due time' : 'Start'}<input type="time" value={item.startTime ?? ''} onChange={(e) => setStart(e.target.value)} /></label>
-        {!isDue && <label>End<input type="time" disabled={!item.startTime} value={item.endTime ?? ''} onChange={(e) => set({ endTime: e.target.value || null })} /></label>}
+        {!isDue && <label>End<input type="time" disabled={!item.startTime} value={item.endTime ?? ''} onChange={(e) => setEnd(e.target.value)} /></label>}
       </div>
       <label>Location<input value={item.location ?? ''} maxLength={MAX_WORDS} onChange={(e) => set({ location: e.target.value || null })} /></label>
     </div>

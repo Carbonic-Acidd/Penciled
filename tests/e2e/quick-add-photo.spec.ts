@@ -306,7 +306,7 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('checkbox', { name: /No title/ })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Add 3' })).toBeVisible();
     await editor(page).getByLabel('Title').fill(`${TITLE} night`);
-    await editor(page).getByLabel('Start').fill('17:00');
+    for (const time of ['', '23:00', '17:00']) await editor(page).getByLabel('Start').fill(time);
     await expect(editor(page).getByLabel('End')).toHaveValue('18:30');
     await editor(page).getByLabel('Location').fill('Ell Hall');
     await shot('photo-edit-title');
@@ -345,12 +345,17 @@ test('add from a photo: an edit after a save that half worked is what gets saved
   await choose(page);
   await page.getByRole('button', { name: 'Add 2' }).click();
   await expect(page.getByRole('alert')).toHaveText('Couldn’t add those. Try again.');
-  await page.unroute('**/rest/v1/coursework?*');
+  await page.unrouteAll();
   await edit(page, 'fair').click();
-  await editor(page).getByLabel('Start').fill('08:30');
+  await editor(page).getByLabel('Type').selectOption('Assignment');
+  await editor(page).getByLabel('Class').selectOption(CS_ID);
+  await editor(page).getByLabel('Due time').fill('08:30');
   await page.getByRole('button', { name: 'Add 2' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'from your photo' })).toContainText('Added 2');
-  expect((await stored()).events).toMatchObject([{ title: `${TITLE} fair`, starts_at: zonedToUtc(soon(3), '08:30', NY).toISOString() }]);
+  const { events, work } = await stored();
+  expect(events).toEqual([]);
+  expect(work).toHaveLength(2);
+  expect(work).toContainEqual(expect.objectContaining({ title: `${TITLE} fair`, due_at: zonedToUtc(soon(3), '08:30', NY).toISOString() }));
 });
 
 test('add from a photo: the edit fields fit a small phone, with the keys up too', async ({ page }) => {

@@ -6,7 +6,7 @@ import { Toast } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { useOnline } from '../../lib/online';
-import { loadPhotoContext, removePhotoDrafts, savePhotoDrafts, shrinkPhoto, type PhotoDraft } from './photo';
+import { loadPhotoContext, removePhotoItems, savePhotoDrafts, shrinkPhoto, type PhotoDraft } from './photo';
 import { PhotoListItem } from './photo-list-item';
 
 type Listed = { id: string; item: PhotoItem; checked: boolean };
@@ -62,6 +62,8 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     const found = { ...now, editing: null };
     setState({ ...found, saving: true, error: '' });
     try {
+      const isRetry = !!now.error;
+      if (isRetry) await removePhotoItems(now.list);
       await savePhotoDrafts(drafts);
     } catch {
       if (mine === run.current) setState({ ...found, error: 'Couldn’t add those. Try again.' });
@@ -76,7 +78,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
   async function undo(drafts: PhotoDraft[]) {
     setAdded(null);
     try {
-      await removePhotoDrafts(drafts);
+      await removePhotoItems(drafts);
     } catch {
       setAdded({ kind: 'stuck', message: 'Couldn’t undo that. Your items are still on the calendar.' });
     }

@@ -103,6 +103,7 @@ export type PhotoRow = {
 );
 
 const END_OF_DAY = '23:59';
+const isThisCentury = (date: string) => date >= '2000-01-01' && date <= '2099-12-31';
 const HOUR = 60;
 
 const minutesBetween = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 60_000;
@@ -133,7 +134,7 @@ function photoRow(item: PhotoItem, context: PhotoContext): PhotoRow {
   const cls = kind === 'event' ? undefined : context.classes.find((c) => c.id === item.classId);
   const shown = { title, date, startTime: item.startTime, endTime: givenEnd, due: false, location, cls: cls ? { name: cls.name, color: cls.color } : null };
   if (!title) return { ...shown, state: 'blocked', reason: 'No title' };
-  if (!date) return { ...shown, state: 'blocked', reason: 'No date found' };
+  if (!date || !isThisCentury(date)) return { ...shown, date: null, state: 'blocked', reason: 'No date found' };
   if (kind === 'event' && !item.startTime) return { ...shown, state: 'blocked', reason: 'No time found' };
 
   const time = item.startTime ?? END_OF_DAY;
@@ -168,7 +169,7 @@ export function photoRows(items: PhotoItem[], context: PhotoContext): PhotoRow[]
   return items.map((item) => {
     const row = photoRow(item, context);
     if (row.state !== 'ready' || !row.date) return row;
-    const key = `${sameThing(row.title, row.date)} ${item.startTime} ${item.classId}`;
+    const key = `${sameThing(row.title, row.date)} ${item.startTime} ${item.kind === 'event' ? null : item.classId}`;
     const repeated = listed.has(key);
     listed.add(key);
     return repeated && !row.note ? { ...row, note: 'Listed twice' } : row;

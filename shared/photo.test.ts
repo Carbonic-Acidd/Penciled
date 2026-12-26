@@ -100,6 +100,10 @@ describe('photoRows', () => {
     expect(written(item({ title: ' Club night ', location: ' ' })).row).toMatchObject({ title: 'Club night', location: null });
   });
 
+  it('treats a year outside this century, as while one is half typed, as no date', () => {
+    for (const date of ['0027-03-12', '0202-03-12', '9999-12-31']) expect(only(item({ date, startTime: '22:00', endTime: '01:00' }))).toMatchObject({ state: 'blocked', reason: 'No date found' });
+  });
+
   it('ignores an end left behind when the start is cleared', () => {
     const row = only(item({ kind: 'exam', startTime: null, endTime: '17:00', classId: 'cs' }));
     expect(row).toMatchObject({ endTime: null, write: { row: { due_at: '2027-03-13T04:59:00.000Z', duration_minutes: null } } });
@@ -145,6 +149,10 @@ describe('photoRows', () => {
 
   it('notes a true repeat within the same photo as listed twice', () => {
     expect(photoRows([item(), item()], context()).map((r) => r.state === 'ready' && r.note)).toEqual([null, 'Listed twice']);
+  });
+
+  it('notes a repeat even when one of the two was coursework before its type was changed', () => {
+    expect(photoRows([item(), item({ classId: 'cs' })], context()).map((r) => r.state === 'ready' && r.note)).toEqual([null, 'Listed twice']);
   });
 
   it('keeps the same title at another time or for another class', () => {

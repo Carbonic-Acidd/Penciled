@@ -40,10 +40,10 @@ export async function loadPhotoContext(): Promise<PhotoContext> {
 
 export type PhotoDraft = { id: string; write: PhotoWrite };
 
-const deletes = (drafts: PhotoDraft[]): QuickAddUndo[] => drafts.map(({ id, write }) => ({ undo: 'delete', table: write.table, id }));
+const deletes = (items: { id: string }[]): QuickAddUndo[] => items.flatMap(({ id }) => (['events', 'coursework'] as const).map((table) => ({ undo: 'delete', table, id })));
 
-export async function removePhotoDrafts(drafts: PhotoDraft[]): Promise<void> {
-  const failed = await undoChanges(supabase, deletes(drafts));
+export async function removePhotoItems(items: { id: string }[]): Promise<void> {
+  const failed = await undoChanges(supabase, deletes(items));
   if (failed) throw failed;
 }
 
@@ -54,7 +54,7 @@ export async function savePhotoDrafts(drafts: PhotoDraft[]): Promise<void> {
     if (events.length) await supabase.from('events').upsert(events).throwOnError();
     if (coursework.length) await supabase.from('coursework').upsert(coursework).throwOnError();
   } catch (e) {
-    await removePhotoDrafts(drafts).catch(() => {});
+    await removePhotoItems(drafts).catch(() => {});
     throw e;
   }
 }
