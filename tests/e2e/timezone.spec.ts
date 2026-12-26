@@ -24,6 +24,7 @@ test('a weekly event keeps its hour after a timezone change, and can be marked d
 
   await page.goto('/?view=day&date=2027-01-20');
   await expect(item(page, TITLE)).toContainText('3am');
+  await item(page, TITLE).scrollIntoViewIfNeeded();
   await proofShot(page, 'weekly-event-in-london');
   await item(page, TITLE).click();
   const dialog = page.getByRole('dialog');
