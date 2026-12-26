@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayLabel, nextMeeting, splitName } from './class-info';
+import { dayLabel, nextMeeting, semesterWeek, splitName } from './class-info';
 
 describe('splitName', () => {
   it('splits a course code off the front', () => {
@@ -51,5 +51,32 @@ describe('dayLabel', () => {
     expect(dayLabel('2027-02-18', '2027-02-16')).toBe('Thu');
     expect(dayLabel('2027-02-23', '2027-02-16')).toBe('Feb 23');
     expect(dayLabel('2027-02-10', '2027-02-16')).toBe('Feb 10');
+  });
+});
+
+describe('semesterWeek', () => {
+  const fall = { start_date: '2026-09-09', end_date: '2026-12-18' };
+
+  it('counts Sunday to Saturday weeks from the one the semester starts in', () => {
+    expect(semesterWeek(fall, '2026-09-09')).toMatchObject({ week: 1, weeks: 15 });
+    expect(semesterWeek(fall, '2026-09-12')).toMatchObject({ week: 1 });
+    expect(semesterWeek(fall, '2026-09-13')).toMatchObject({ week: 2 });
+    expect(semesterWeek(fall, '2026-12-18')).toMatchObject({ week: 15, weeks: 15 });
+  });
+
+  it('keeps counting across the new year and the clock change', () => {
+    expect(semesterWeek({ start_date: '2026-12-28', end_date: '2027-04-02' }, '2027-03-14')).toMatchObject({ week: 12, weeks: 14 });
+  });
+
+  it('gives how much of the ruler is behind you, today included', () => {
+    const twoWeeks = { start_date: '2027-01-03', end_date: '2027-01-16' };
+    expect(semesterWeek(twoWeeks, '2027-01-03')?.share).toBeCloseTo(1 / 14);
+    expect(semesterWeek(twoWeeks, '2027-01-09')?.share).toBeCloseTo(0.5);
+    expect(semesterWeek(twoWeeks, '2027-01-16')?.share).toBe(1);
+  });
+
+  it('is nothing before the semester starts and after it ends', () => {
+    expect(semesterWeek(fall, '2026-09-08')).toBeNull();
+    expect(semesterWeek(fall, '2026-12-19')).toBeNull();
   });
 });

@@ -10,7 +10,7 @@ import { formatDate } from '../../lib/format';
 import { Link, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
-import { dayLabel, localDue, meetingLabel, nextMeeting, splitName } from './class-info';
+import { dayLabel, localDue, meetingLabel, nextMeeting, semesterWeek, splitName } from './class-info';
 import { newClassFromSyllabus } from './class-form-page';
 
 /** Class columns for a notebook card; shared by the Classes, semester and archive pages. */
@@ -157,6 +157,7 @@ export function ClassesPage() {
     ?? current.find((s) => s.start_date > today)
     ?? current[current.length - 1];
   const [start, end] = selected ? semesterDateHalves(selected) : [];
+  const progress = selected && semesterWeek(selected, today);
 
   async function archive(s: Semester) {
     if (!confirm(ARCHIVE_CONFIRM)) return;
@@ -220,6 +221,12 @@ export function ClassesPage() {
           {/* Each date stays whole, so a long range breaks after the dash. */}
           <span className="semester-row-dates"><span>{start} –</span> <span>{end}</span></span>
           <Link to={`/classes/new?semester=${selected.id}`} className="btn primary small"><Icon name="plus" size={18} />New class</Link>
+        </div>
+      )}
+      {progress && (
+        <div className="semester-progress" style={{ '--weeks': progress.weeks, '--share': progress.share } as CSSProperties}>
+          <span className="semester-ruler" aria-hidden />
+          <span className="semester-week">Week {progress.week} of {progress.weeks}</span>
         </div>
       )}
       {error && !adding && <p className="error" role="alert">{error}</p>}
