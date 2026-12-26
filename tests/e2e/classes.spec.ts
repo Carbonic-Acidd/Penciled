@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, NY, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
+import { cleanWork, DEV_USER_ID, firstClassId, NY, proofShot, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -41,26 +41,34 @@ test('classes page and class page: notebooks, then to-do and done work apart', a
   }
 });
 
-test('classes page: the semester header is one compact row, and its menu opens on screen', async ({ page }) => {
+test('classes page: the semester menu is at the top right, over one compact row of dates and New class', async ({ page }) => {
   await signIn(page);
   await page.goto('/classes');
-  // The tab names the semester; the row under it holds its dates, "…" and New class, side by side at every width.
   await expect(page.getByRole('heading', { level: 2, name: 'Current semester' })).toBeAttached();
   const row = page.locator('.semester-row');
   const dates = row.locator('.semester-row-dates');
-  const more = row.getByRole('button', { name: 'Current semester options' });
+  const bar = page.locator('.classes-bar');
+  const more = bar.getByRole('button', { name: 'Current semester options' });
   const add = row.getByRole('link', { name: 'New class' });
   await expect(add).toBeVisible();
   const middle = async (l: typeof row) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };
-  const center = await middle(more);
-  expect(Math.abs((await middle(dates)) - center)).toBeLessThan(8);
-  expect(Math.abs((await middle(add)) - center)).toBeLessThan(8);
+  const atTopRight = async () => {
+    expect(Math.abs((await middle(more)) - (await middle(bar.getByRole('heading', { level: 1 }))))).toBeLessThan(8);
+    const button = (await more.boundingBox())!;
+    const edge = (await bar.boundingBox())!;
+    const gap = edge.x + edge.width - (button.x + button.width);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(32);
+  };
+  await atTopRight();
+  expect(Math.abs((await middle(dates)) - (await middle(add)))).toBeLessThan(8);
   expect((await row.boundingBox())!.height).toBeLessThanOrEqual(52);
-  // Long dates wrap; they never run under the buttons, even on a small phone.
+  const size = page.viewportSize()!;
   await page.setViewportSize({ width: 320, height: 700 });
+  await atTopRight();
   for (const half of await dates.locator('span').all()) {
     const b = (await half.boundingBox())!;
-    expect(b.x + b.width).toBeLessThanOrEqual((await more.boundingBox())!.x);
+    expect(b.x + b.width).toBeLessThanOrEqual((await add.boundingBox())!.x);
   }
   const addBox = (await add.boundingBox())!;
   expect(addBox.x + addBox.width).toBeLessThanOrEqual(320);
@@ -69,14 +77,46 @@ test('classes page: the semester header is one compact row, and its menu opens o
   await expect(add).toHaveClass(/\bbtn primary small\b/);
 
   await more.click();
-  const panel = row.locator('.menu-panel');
+  const panel = bar.locator('.menu-panel');
   await expect(panel.getByRole('button', { name: /Archive semester/ })).toBeVisible();
   await expect(panel.getByRole('button', { name: /Add semester/ })).toBeVisible();
-  const box = (await panel.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const panelFits = async () => {
+    const box = (await panel.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  };
+  await panelFits();
+  await page.setViewportSize(size);
+  await panelFits();
+  await proofShot(page, 'semester-menu');
   await panel.getByRole('link', { name: /Edit semester/ }).click();
   await expect(page).toHaveURL(`/semesters/${SEMESTER_ID}`);
+});
+
+test('classes page: the semester menu stays at the top right when the tabs overflow', async ({ page }) => {
+  const NAME = 'E2E long semester';
+  const cleanup = () => service.from('semesters').delete().eq('user_id', DEV_USER_ID).like('name', `${NAME}%`);
+  await cleanup();
+  try {
+    await service.from('semesters').insert(Array.from({ length: 9 }, (_, i) => (
+      { user_id: DEV_USER_ID, name: `${NAME} ${i + 1}`, start_date: `${2040 + i}-01-10`, end_date: `${2040 + i}-05-10` }
+    ))).throwOnError();
+    await signIn(page);
+    await page.goto('/classes');
+    const bar = page.locator('.classes-bar');
+    await expect(bar.getByRole('link', { name: `${NAME} 9` })).toBeAttached();
+    const edge = (await bar.boundingBox())!;
+    const title = (await bar.getByRole('heading', { level: 1 }).boundingBox())!;
+    const more = (await bar.getByRole('button', { name: 'Current semester options' }).boundingBox())!;
+    expect(Math.abs(more.y + more.height / 2 - (title.y + title.height / 2))).toBeLessThan(8);
+    expect(edge.x + edge.width - (more.x + more.width)).toBeLessThanOrEqual(32);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await proofShot(page, 'many-semesters');
+    await bar.getByRole('link', { name: `${NAME} 9` }).click();
+    await expect(bar.getByRole('button', { name: `${NAME} 9 options` })).toBeInViewport();
+  } finally {
+    await cleanup();
+  }
 });
 
 test('class form: a failed save of the meeting times saves once on retry, and a moved meeting stays done', async ({ page }) => {

@@ -71,6 +71,10 @@
   animation: page-in var(--dur) var(--ease);
 }
 @media (pointer: coarse) { .scratch { resize: none; } }
+.scratch[data-from] { animation-name: page-across; }
+.scratch[data-from='next'] { --from: 28px; }
+.scratch[data-from='prev'] { --from: -28px; }
+@keyframes page-across { from { opacity: 0; transform: translateX(var(--from)); } }
 @keyframes page-in { from { opacity: 0; transform: translateY(4px); } }
 .pad[data-editing] .scratch { min-height: calc(42dvh - 104px); }
 .pad.plain .divider { min-width: 0; padding-left: 0; }

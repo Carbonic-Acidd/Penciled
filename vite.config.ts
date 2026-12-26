@@ -33,9 +33,9 @@ export default defineConfig(({ mode }) => {
         registerType: 'prompt',
         // Push + notification-click handlers live in plain JS next to the generated worker.
         // The whole app shell is saved, the font and images too, so it opens offline (the data: src/lib/cache.ts).
-        workbox: { importScripts: ['/push-sw.js'], navigateFallbackDenylist: [/^\/api\//], globPatterns: ['**/*.{js,css,html,woff2,png,webp,svg,ico}'] },
+        workbox: { importScripts: ['/push-sw.js'], navigateFallbackDenylist: [/^\/api\//], globPatterns: ['**/*.{js,css,html,woff2,png,webp,svg,ico}'], globIgnores: ['pwa-*.png', 'apple-touch-icon.png'] },
         devOptions: { enabled: true },
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
+        includeManifestIcons: false,
         manifest: {
           name: 'Penciled',
           short_name: 'Penciled',

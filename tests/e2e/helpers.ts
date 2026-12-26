@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 
 const COPY = Number(process.env.TEST_PARALLEL_INDEX ?? 0);
@@ -96,6 +96,19 @@ export async function pullSheet(page: Page, { by, slow = false }: { by?: number;
   await send('mousePressed', y, 1);
   for (let i = 1; i <= 6; i++) await send('mouseMoved', y + ((to - y) * i) / 6, 1, 8);
   await send('mouseReleased', to, 0, slow ? 200 : 8);
+  await cdp.detach();
+}
+
+export async function swipeAcross(page: Page, on: Locator, share: number, onWay?: () => Promise<unknown>) {
+  await atRest(page);
+  const box = (await on.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const from = box.x + box.width * (0.5 - share / 2);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y }] });
+  for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + (box.width * share * i) / 8, y }] });
+  await onWay?.();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await cdp.detach();
 }
 

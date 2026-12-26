@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { openAddSheet, phone, proofShot, pullSheet, signIn, startClean } from './helpers';
+import { todayIn, zonedToUtc } from '../../shared/time';
+import { DEV_USER_ID, item, NY, openAddSheet, phone, proofShot, pullSheet, service, signIn, startClean, swipeAcross, TITLE } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -85,4 +86,41 @@ test('phone: opening the add sheet never scrolls the page behind it', async ({ p
   await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('dialog', { name: 'Add' })).toBeHidden();
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
+});
+
+test('an open event popup keeps the calendar on its day until it closes', async ({ page }) => {
+  const today = todayIn(NY);
+  const { error } = await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: zonedToUtc(today, '16:00', NY).toISOString(), duration_minutes: 60 });
+  expect(error).toBeNull();
+  await signIn(page);
+  await page.goto(`/?view=day&date=${today}`);
+  const url = page.url();
+  const popup = page.getByRole('dialog', { name: TITLE });
+  await item(page, TITLE).getByText(TITLE).click();
+  await expect(popup).toBeVisible();
+
+  const turn = async (back: boolean, on = popup) => {
+    if (phone(page)) await swipeAcross(page, on, back ? 0.7 : -0.7);
+    else await page.keyboard.press(back ? 'ArrowLeft' : 'ArrowRight');
+  };
+  for (const back of [false, true]) {
+    if (!phone(page)) await page.mouse.click(5, 5);
+    await turn(back);
+    await page.waitForTimeout(100);
+    expect(page.url()).toBe(url);
+    await expect(popup).toBeVisible();
+  }
+  await test.step('the browser’s own swipe-to-go-back is off too, and only while it is open', async () => {
+    await expect(page.locator('html')).toHaveCSS('overscroll-behavior-x', 'none');
+    await expect(page.locator('.modal')).toHaveCSS('overscroll-behavior-x', 'auto');
+  });
+  await proofShot(page, 'popup-after-swipe');
+
+  if (phone(page)) await pullSheet(page);
+  else await popup.getByRole('button', { name: 'Close' }).click();
+  await expect(popup).toHaveCount(0);
+  await expect(page.locator('html')).toHaveCSS('overscroll-behavior-x', 'auto');
+  await turn(false, page.locator('.cal-h1'));
+  await expect(page).not.toHaveURL(url);
+  await startClean();
 });

@@ -6,6 +6,7 @@ import { Toast } from '../../components/toast';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
+import { useSwipe } from '../../lib/use-swipe';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 
@@ -18,6 +19,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState('');
   const [switched, setSwitched] = useState(false);
+  const [turn, setTurn] = useState<'next' | 'prev'>();
   const [removed, setRemoved] = useState<ScratchTab | null>(null);
   const [told, setTold] = useState<typeof failure>();
   const text = useRef<HTMLTextAreaElement>(null);
@@ -28,9 +30,10 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
 
   useEffect(() => (userId ? () => void flushTabs(userId) : undefined), [userId]);
 
-  function select(tab: ScratchTab) {
+  function select(tab: ScratchTab, from?: 'next' | 'prev') {
     setSelectedId(tab.id);
     setSwitched(true);
+    if (tab.id !== selected?.id) setTurn(from);
     localStorage.setItem(LAST_TAB, tab.id);
   }
 
@@ -38,6 +41,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     if (userId) refreshTabs(userId);
     setSelectedId(localStorage.getItem(LAST_TAB) ?? '');
     setSwitched(false);
+    setTurn(undefined);
     setRemoved(null);
     setTold(failure);
     setOpen(true);
@@ -48,10 +52,18 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     setOpen(false);
   }
 
-  function selectAndType(tab: ScratchTab) {
-    flushSync(() => select(tab));
+  function selectAndType(tab: ScratchTab, from?: 'next' | 'prev') {
+    flushSync(() => select(tab, from));
     text.current?.focus();
   }
+
+  const openTab = ownKeys ? select : selectAndType;
+  const swipe = useSwipe((by) => {
+    const tab = tabs[tabs.indexOf(selected) + by];
+    if (!tab) return;
+    if (ownKeys && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    openTab(tab, by === 1 ? 'next' : 'prev');
+  });
 
   function remove(tab: ScratchTab) {
     const at = tabs.indexOf(tab);
@@ -76,11 +88,13 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
       )}
       {open && selected && (
         <Modal title="Scratch pad" onClose={close}>
-          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={(tab) => (ownKeys ? select(tab) : selectAndType(tab))} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove}>
+          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove}>
             <textarea
               key={selected.id}
               ref={text}
               className="scratch"
+              data-from={turn}
+              {...swipe}
               aria-label="Scratch pad"
               placeholder="Anything to remember…"
               autoFocus={!switched}

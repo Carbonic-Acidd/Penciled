@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
 import { CS_ID, DEV_USER_ID, MATH_ID, openColorWheel, service, signIn } from './helpers';
+import { followRequests, requestsHandled, twoFrames } from './quiet';
 
 // Picture proof for PRs: one shot of each main screen at phone and laptop width.
 // Writes to $SCREENSHOT_DIR (default screenshots/) as <project>-<screen>.png. Run alone with `npm run screenshots`;
@@ -28,20 +29,22 @@ const SHOT_COURSES = [
   { canvas_course_id: 990003, name: 'ENGW1111FirstYearWriting.SEC04', class_id: null },
 ];
 
+const SAME_PAGE = null;
+
 // `full` shoots the whole page instead of the first screenful.
-const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>, full?: boolean][] = [
+const SCREENS: [name: string, path: string | null, ready: (page: Page) => Promise<void>, full?: boolean][] = [
   ['month', '/?view=month', (p) => expect(p.locator('.month')).toBeVisible()],
   ['week', '/?view=week', (p) => expect(p).toHaveURL(/view=week/)],
   ['day', '/?view=day', (p) => expect(p).toHaveURL(/view=day/)],
   ['classes', '/classes', (p) => expect(p.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible()],
   // The selected semester's "…" menu, open.
-  ['classes-menu', '/classes', async (p) => {
+  ['classes-menu', SAME_PAGE, async (p) => {
     await p.getByRole('button', { name: /options$/ }).click();
     await expect(p.locator('.menu-panel')).toBeVisible();
   }],
   ['inbox', '/review', (p) => expect(p.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible()],
   // A Canvas quiz due 11:59pm on a CS 3500 day (added for the shot, removed after): shown at the class's time.
-  ['inbox-quiz', '/review', (p) => expect(p.getByText('Screenshot Canvas quiz')).toBeVisible()],
+  ['inbox-quiz', SAME_PAGE, (p) => expect(p.getByText('Screenshot Canvas quiz')).toBeVisible()],
   // A class's sheet, opened from the day view.
   ['class-sheet', `/?view=day&date=${MONDAY}`, async (p) => {
     await p.getByText('CS 3500 Object-Oriented Design').first().click();
@@ -74,12 +77,12 @@ const SCREENS: [name: string, path: string, ready: (page: Page) => Promise<void>
   }],
   ['settings', '/settings', (p) => expect(p.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()],
   // The "Other apps" rows, scrolled into view on a phone.
-  ['settings-apps', '/settings', (p) => p.locator('#quick-add').scrollIntoViewIfNeeded()],
+  ['settings-apps', SAME_PAGE, (p) => p.locator('#quick-add').scrollIntoViewIfNeeded()],
   // The signed-in email and Sign out, scrolled into view on a phone.
-  ['settings-account', '/settings', (p) => p.getByRole('button', { name: 'Sign out' }).scrollIntoViewIfNeeded()],
+  ['settings-account', SAME_PAGE, (p) => p.getByRole('button', { name: 'Sign out' }).scrollIntoViewIfNeeded()],
   ['shortcut', '/settings/shortcut', (p) => expect(p.getByRole('heading', { level: 1, name: 'Quick add from your iPhone' })).toBeVisible(), true],
   // Right after making a key (resets the dev user's quick-add key).
-  ['shortcut-key', '/settings/shortcut', async (p) => {
+  ['shortcut-key', SAME_PAGE, async (p) => {
     await p.getByRole('button', { name: /^Make (my|a new) key$/ }).click();
     await expect(p.getByLabel('Key', { exact: true })).toBeVisible();
   }, true],
@@ -119,13 +122,17 @@ test('screenshots of the main screens', async ({ page }, info) => {
     },
   ]);
   page.on('dialog', (d) => void d.accept());
+  followRequests(page);
   await signIn(page);
 
   for (const [name, path, ready, full] of SCREENS) {
     await test.step(name, async () => {
-      await page.goto(path);
+      if (path !== SAME_PAGE) {
+        await page.goto(path);
+        await requestsHandled(page);
+      }
       await ready(page);
-      await page.waitForLoadState('networkidle');
+      await requestsHandled(page);
       await page.screenshot({ path: `${DIR}/${info.project.name}-${name}.png`, animations: 'disabled', fullPage: full, style: full ? '.tabbar { visibility: hidden; }' : undefined }); // the fixed tab bar would land mid-page
     });
   }
@@ -139,7 +146,7 @@ test('screenshots of the main screens', async ({ page }, info) => {
       : r.fallback());
     await page.goto('/settings');
     await expect(page.getByText('Connected', { exact: true })).toBeVisible();
-    await page.waitForLoadState('networkidle');
+    await requestsHandled(page);
     await page.screenshot({ path: `${DIR}/${info.project.name}-settings-canvas-connected.png`, animations: 'disabled' });
     // The whole card with the course list open, with names the way Canvas writes them (long, few spaces).
     await page.locator('.course-matches summary').click();
@@ -154,9 +161,11 @@ test('screenshots of the main screens', async ({ page }, info) => {
   await test.step('syllabus-reading', async () => {
     await page.route('**/api/syllabus-draft', () => {});
     await page.goto('/classes');
+    const uploaded = page.waitForRequest('**/api/syllabus-draft');
     await page.locator('.notebook-add input[type=file]').setInputFiles({ name: 'syllabus.pdf', mimeType: 'application/pdf', buffer: Buffer.from(makePdf(['Screenshot syllabus'])) });
     await expect(page.getByText('Reading syllabus.pdf').first()).toBeVisible();
-    await page.waitForTimeout(500);
+    await uploaded;
+    await twoFrames(page);
     await page.screenshot({ path: `${DIR}/${info.project.name}-syllabus-reading.png`, animations: 'disabled' });
     await page.unroute('**/api/syllabus-draft');
     // The PDF was uploaded to the drafts folder before the held read: remove it.
@@ -173,12 +182,12 @@ test('screenshots of the main screens', async ({ page }, info) => {
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload(); // now the service worker serves the page
     await expect(page.locator('.month')).toBeVisible();
-    await page.waitForLoadState('networkidle');
+    await requestsHandled(page);
     await page.context().setOffline(true);
     // Without an offline copy the reload fails or the calendar never fills; the shot shows whatever is left.
     await page.reload().catch(() => {});
-    await page.locator('.month').waitFor({ timeout: 10_000 }).catch(() => {});
-    await page.waitForTimeout(1000);
+    await page.locator('.page:not(.sketching) > .month').waitFor({ timeout: 10_000 }).catch(() => {});
+    await twoFrames(page);
     await page.screenshot({ path: `${DIR}/${info.project.name}-month-offline.png`, animations: 'disabled' });
     await page.context().setOffline(false);
   });
