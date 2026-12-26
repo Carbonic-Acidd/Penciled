@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 import { loadEnv } from 'vite';
 
-// The tests talk to local Supabase directly to reset the test users' data.
+// The tests talk to the local database directly to reset the test users' data.
 Object.assign(process.env, { ...loadEnv('development', process.cwd(), ''), ...process.env });
 
 // The tests run on the built app: `vite preview` on the next port, with /api proxied to a dev server on 5174 that has

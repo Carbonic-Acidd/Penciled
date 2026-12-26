@@ -1,5 +1,5 @@
 import { getPushSender } from '../push/sender.js';
-import { selectAll, type Db } from '../supabase.js';
+import { serverDb, userDb, type Db } from '../db.js';
 import { getCanvasFeed } from './client.js';
 import { diffCanvas } from './diff.js';
 import { parseCanvasFeed } from './feed.js';
@@ -10,28 +10,23 @@ export type SyncResult =
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/**
- * Pull the user's Canvas Calendar Feed. New/changed assignments go to the review list (never straight
- * to the calendar). `feed` (ICS text) is for tests; by default it's fetched. Uses the service client,
- * so every query filters by user_id.
- */
-export async function syncCanvas(service: Db, userId: string, feed?: string | null): Promise<SyncResult> {
-  feed ??= await getCanvasFeed(service, userId);
+export async function syncCanvas(db: Db, userId: string, feed?: string | null): Promise<SyncResult> {
+  feed ??= await getCanvasFeed(userId);
   if (!feed) return { connected: false };
 
-  const { data: profile, error: profileError } = await service.from('profiles').select('timezone').eq('user_id', userId).single();
+  const { data: profile, error: profileError } = await db.from('profiles').select('timezone').eq('user_id', userId).single();
   if (profileError) throw profileError;
   const { courses, assignments } = parseCanvasFeed(feed, profile.timezone);
   if (courses.length) {
-    const { error } = await service
+    const { error } = await db
       .from('canvas_courses')
-      .upsert(courses.map((c) => ({ user_id: userId, canvas_course_id: c.id, name: c.code })), { onConflict: 'user_id,canvas_course_id' });
+      .upsert(courses.map((c) => ({ user_id: userId, canvas_course_id: c.id, name: c.code })), { onConflict: ['user_id', 'canvas_course_id'] });
     if (error) throw error;
   }
 
   const [{ data: mapping, error: mappingError }, { data: classes, error: classesError }] = await Promise.all([
-    service.from('canvas_courses').select('id, canvas_course_id, class_id, is_skipped').eq('user_id', userId),
-    service.from('classes').select('id, name').eq('user_id', userId),
+    db.from('canvas_courses').select('id, canvas_course_id, class_id, is_skipped').eq('user_id', userId),
+    db.from('classes').select('id, name').eq('user_id', userId),
   ]);
   if (mappingError || classesError) throw mappingError ?? classesError;
 
@@ -41,7 +36,7 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
     const code = courses.find((c) => c.id === row.canvas_course_id)?.code.match(/^[A-Za-z]{2,5}\s*\d{4}/)?.[0];
     const match = code && classes?.find((c) => squash(c.name).startsWith(squash(code)));
     if (match) {
-      const { error } = await service.from('canvas_courses').update({ class_id: match.id }).eq('id', row.id).eq('user_id', userId);
+      const { error } = await db.from('canvas_courses').update({ class_id: match.id }).eq('id', row.id).eq('user_id', userId);
       if (error) throw error;
       row.class_id = match.id;
     }
@@ -49,25 +44,26 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
 
   const classByCourse = new Map((mapping ?? []).filter((m) => m.class_id).map((m) => [m.canvas_course_id, m.class_id!]));
 
-  const [coursework, reviews] = await Promise.all([
-    selectAll((from, to) => service.from('coursework').select('id, canvas_assignment_id, canvas_fingerprint, title, due_at, kind').eq('user_id', userId).not('canvas_assignment_id', 'is', null).order('id').range(from, to)),
-    selectAll((from, to) => service.from('review_items').select('id, external_key, fingerprint, status, created_at').eq('user_id', userId).eq('source', 'canvas').order('id').range(from, to)),
+  const [{ data: coursework, error: courseworkError }, { data: reviews, error: reviewsError }] = await Promise.all([
+    db.from('coursework').select('id, canvas_assignment_id, canvas_fingerprint, title, due_at, kind').eq('user_id', userId).isNotNull('canvas_assignment_id').order('id'),
+    db.from('review_items').select('id, external_key, fingerprint, status, created_at').eq('user_id', userId).eq('source', 'canvas').order('id'),
   ]);
+  if (courseworkError || reviewsError) throw courseworkError ?? reviewsError;
   const plan = diffCanvas(assignments, classByCourse, coursework, reviews);
 
   if (plan.supersededReviewIds.length) {
-    const { error } = await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', plan.supersededReviewIds);
+    const { error } = await db.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', plan.supersededReviewIds);
     if (error) throw error;
   }
   let inserted: { id: string; kind: string }[] = [];
   if (plan.reviews.length) {
-    const { data, error } = await service.from('review_items').insert(plan.reviews.map((r) => ({ ...r, user_id: userId, source: 'canvas' }))).select('id, kind');
+    const { data, error } = await db.from('review_items').insert(plan.reviews.map((r) => ({ ...r, user_id: userId, source: 'canvas' }))).select('id, kind');
     if (error) throw error;
     inserted = data;
   }
-  const dropped = await dropDuplicatePending(service, userId);
+  const dropped = await dropDuplicatePending(db, userId);
   const queued = inserted.filter((r) => !dropped.includes(r.id));
-  const { error: stampError } = await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', userId);
+  const { error: stampError } = await db.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', userId);
   if (stampError) throw stampError;
 
   if (queued.length) {
@@ -82,9 +78,10 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
   };
 }
 
-async function dropDuplicatePending(service: Db, userId: string): Promise<string[]> {
-  const pending = await selectAll((from, to) => service.from('review_items').select('id, external_key, fingerprint')
-    .eq('user_id', userId).eq('source', 'canvas').eq('status', 'pending').order('created_at').order('id').range(from, to));
+async function dropDuplicatePending(db: Db, userId: string): Promise<string[]> {
+  const { data: pending, error: readError } = await db.from('review_items').select('id, external_key, fingerprint')
+    .eq('user_id', userId).eq('source', 'canvas').eq('status', 'pending').order('created_at').order('id');
+  if (readError) throw readError;
   const kept = new Set<string>();
   const duplicates: string[] = [];
   for (const r of pending) {
@@ -93,22 +90,20 @@ async function dropDuplicatePending(service: Db, userId: string): Promise<string
     else kept.add(key);
   }
   if (!duplicates.length) return [];
-  const { error } = await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', duplicates);
+  const { error } = await db.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', duplicates);
   if (error) throw error;
   return duplicates;
 }
 
 /** Sync every user who can sync (a saved feed link, or everyone when fixtures are on). Used by the daily cron. */
-export async function syncAllUsers(service: Db): Promise<{ users: number; failed: number }> {
-  const query = process.env.CANVAS_USE_FIXTURES === 'true'
-    ? service.from('user_secrets').select('user_id')
-    : service.from('user_secrets').select('user_id').not('canvas_feed_url_encrypted', 'is', null);
-  const { data, error } = await query;
+export async function syncAllUsers(): Promise<{ users: number; failed: number }> {
+  const users = serverDb().from('user_secrets').select('user_id');
+  const { data, error } = await (process.env.CANVAS_USE_FIXTURES === 'true' ? users : users.isNotNull('canvas_feed_url_encrypted'));
   if (error) throw error;
   let failed = 0;
   for (const { user_id } of data ?? []) {
     try {
-      await syncCanvas(service, user_id);
+      await syncCanvas(userDb(user_id), user_id);
     } catch (err) {
       failed++;
       console.error(`[cron] Canvas sync failed for ${user_id}`, err);

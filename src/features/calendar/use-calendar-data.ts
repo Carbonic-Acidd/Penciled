@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import { addDays, zonedToUtc } from '../../../shared/time';
 import { findCached, NOT_SAVED, useCached } from '../../lib/cache';
 import { useOnline } from '../../lib/online';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
+import { where } from '../../../shared/db';
 import type { CalendarData } from './build-items';
 
 /** How many calendar ranges stay saved on the device for offline: the last few looked at. */
@@ -19,10 +20,10 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
     // shortcut: one-off events are fetched from 31 days before the range to catch long multi-day events; fine at student scale.
     const lookback = zonedToUtc(addDays(from, -31), '00:00', tz!).toISOString();
     const [classes, events, coursework, completions] = await Promise.all([
-      supabase.from('classes').select('*, class_patterns(*)').lte('start_date', to).gte('end_date', from),
-      supabase.from('events').select('*').lt('starts_at', end).or(`repeat.eq.weekly,starts_at.gte.${lookback}`),
-      supabase.from('coursework').select('*').gte('due_at', start).lt('due_at', end),
-      supabase.from('occurrence_completions').select('*').gte('occurrence_date', addDays(from, -31)).lte('occurrence_date', addDays(to, 2)),
+      db.from('classes').select('*, class_patterns(*)').lte('start_date', to).gte('end_date', from),
+      db.from('events').select('*').lt('starts_at', end).anyOf(where.eq('repeat', 'weekly'), where.gte('starts_at', lookback)),
+      db.from('coursework').select('*').gte('due_at', start).lt('due_at', end),
+      db.from('occurrence_completions').select('*').gte('occurrence_date', addDays(from, -31)).lte('occurrence_date', addDays(to, 2)),
     ]);
     const failed = [classes, events, coursework, completions].find((r) => r.error);
     if (failed?.error) throw new Error(failed.error.message);

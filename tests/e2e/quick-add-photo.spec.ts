@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { atRest, CS_ID, DEV_USER_ID, NY, openAddSheet, phone, proofShot, service, signIn } from './helpers';
+import { atRest, CS_ID, DEV_USER_ID, NY, openAddSheet, phone, proofShot, queryUrl, service, signIn } from './helpers';
 
 const TITLE = 'E2E photo';
 const LONG = 'Lunch with Sam on Friday at noon, then the library until the problem set is finished and the poster is printed for Saturday';
@@ -22,7 +22,7 @@ const reply = [
 ];
 
 async function cleanUp() {
-  for (const table of ['events', 'coursework']) await service.from(table).delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  for (const table of ['events', 'coursework'] as const) await service.from(table).delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
   await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
 }
 test.beforeEach(cleanUp);
@@ -215,7 +215,7 @@ const pasteInto = (page: Page, { png, text }: { png: number[]; text?: string }) 
   return el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
 }, { bytes: png, words: text });
 
-const isInsert = (table: string) => (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === `/rest/v1/${table}`;
+const isInsert = (table: 'events' | 'coursework') => (request: Request) => queryUrl('insert', table).test(request.url());
 
 function held() {
   let release = () => {};
@@ -429,10 +429,7 @@ test('add from a photo: a double tap on Add writes once', async ({ page }) => {
   const { release, passed } = held();
   let inserts = 0;
   await answerWith(page, both);
-  await page.route('**/rest/v1/events?*', async (route) => {
-    if (isInsert('events')(route.request())) await passed;
-    await route.fallback();
-  });
+  await page.route(queryUrl('insert', 'events'), async (route) => (await passed, route.fallback()));
   page.on('request', (request) => void (isInsert('events')(request) && inserts++));
   await signIn(page);
   await openAddSheet(page);
@@ -445,10 +442,9 @@ test('add from a photo: a double tap on Add writes once', async ({ page }) => {
   expect([events.length, work.length]).toEqual([1, 1]);
 });
 
-const failCoursework = (page: Page, before: Promise<void> = Promise.resolve()) => page.route('**/rest/v1/coursework?*', async (route) => {
-  if (!isInsert('coursework')(route.request())) return route.fallback();
+const failCoursework = (page: Page, before: Promise<void> = Promise.resolve()) => page.route(queryUrl('insert', 'coursework'), async (route) => {
   await before;
-  await route.fulfill({ status: 500, json: { message: 'no' } });
+  await route.fulfill({ status: 500, json: { error: 'no' } });
 });
 
 test('add from a photo: if the coursework can’t be written, the events aren’t kept', async ({ page }) => {
@@ -542,7 +538,7 @@ for (const theme of ['light', 'dark']) {
 test('add from a photo: an edit after a save that half worked is what gets saved', async ({ page }) => {
   await answerWith(page, both);
   await failCoursework(page);
-  await page.route('**/rest/v1/events?*', (route) => (route.request().method() === 'DELETE' ? route.abort() : route.fallback()));
+  await page.route(queryUrl('delete', 'events'), (route) => route.abort());
   await signIn(page);
   await openAddSheet(page);
   await choose(page);

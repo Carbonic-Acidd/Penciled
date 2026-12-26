@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { makePdf } from '../fixtures/make-pdf';
-import { DEV_USER_ID, phone, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, phone, removeFiles, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -8,7 +8,7 @@ test('new class from its syllabus: a reading screen until the form opens filled 
   const NAME = 'ZZZZ 9999 E2E Physics';
   const cleanup = async () => {
     const { data } = await service.from('classes').select('id').eq('user_id', DEV_USER_ID).eq('name', NAME);
-    for (const { id } of data ?? []) await service.storage.from('syllabi').remove([`${DEV_USER_ID}/${id}/e2e-syllabus.pdf`]);
+    for (const { id } of data ?? []) await removeFiles(id);
     await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME); // cascades its patterns and review items
   };
   await cleanup();
@@ -64,11 +64,7 @@ test('new class from its syllabus: a PDF that can’t be read opens the empty fo
   await expect(page.locator('.syllabus-reading-screen')).toHaveCount(0);
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
-  const { data } = await service.storage.from('syllabi').list(`${DEV_USER_ID}/drafts`);
-  for (const d of data ?? []) {
-    const { data: files } = await service.storage.from('syllabi').list(`${DEV_USER_ID}/drafts/${d.name}`);
-    if (files?.some((f) => f.name === 'e2e-unreadable.pdf')) await service.storage.from('syllabi').remove([`${DEV_USER_ID}/drafts/${d.name}/e2e-unreadable.pdf`]);
-  }
+  await removeFiles('drafts', 'e2e-unreadable.pdf');
 });
 
 test('new class from its syllabus: Cancel on the reading screen goes back to Classes without asking, even as the read lands', async ({ page }) => {
@@ -89,6 +85,5 @@ test('new class from its syllabus: Cancel on the reading screen goes back to Cla
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page).toHaveURL(/\/classes$/);
   expect(dialogs).toEqual([]);
-  const { data } = await service.storage.from('syllabi').list(`${DEV_USER_ID}/drafts`);
-  for (const d of data ?? []) await service.storage.from('syllabi').remove([`${DEV_USER_ID}/drafts/${d.name}/e2e-cancel.pdf`]);
+  await removeFiles('drafts', 'e2e-cancel.pdf');
 });

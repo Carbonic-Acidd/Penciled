@@ -1,8 +1,10 @@
 import type { z } from 'zod';
 
-export function json(data: unknown, status = 200): Response {
-  return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+export function jsonText(text: string, status = 200): Response {
+  return new Response(text, { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
+
+export const json = (data: unknown, status = 200): Response => jsonText(JSON.stringify(data), status);
 
 export function errorResponse(status: number, message: string): Response {
   return json({ error: message }, status);

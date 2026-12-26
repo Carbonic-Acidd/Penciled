@@ -3,10 +3,10 @@ import { geminiEnabled, geminiJson } from '../../server/gemini';
 import { HttpError } from '../../server/http';
 import { loadSnapshot } from '../../server/quick-add/context';
 import { quickAdd } from '../../server/quick-add/quick-add';
-import { createServiceClient, type Db } from '../../server/supabase';
+import type { Db } from '../../server/db';
 import { undoChanges } from '../../shared/quick-add-undo';
 import { addDays, todayIn, weekdayOf } from '../../shared/time';
-import { DEV_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
+import { DEV_USER_ID, SEMESTER_ID, databaseUp, ownerDb, signIn } from './helpers';
 
 vi.mock('../../server/gemini', () => ({ geminiEnabled: vi.fn(() => false), geminiJson: vi.fn(async () => null) }));
 const send = vi.hoisted(() => vi.fn(async () => {}));
@@ -15,8 +15,8 @@ vi.mock('../../server/push/sender', () => ({ getPushSender: () => ({ send }) }))
 const TZ = 'America/New_York';
 const TITLE = 'Zylophone recital';
 
-describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => {
-  const service = supabaseUp ? createServiceClient() : null!;
+describe.skipIf(!databaseUp)('quick add: several things in one sentence', () => {
+  const service = databaseUp ? ownerDb() : null!;
   const today = todayIn(TZ);
   const sunday = addDays(today, 14 - weekdayOf(today));
   const ordinal = (date: string) => {

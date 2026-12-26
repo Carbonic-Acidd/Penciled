@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { supabase } from '../../lib/supabase';
+import { MIN_PASSWORD } from '../../../shared/auth';
+import { isNetworkError } from '../../lib/online';
+import { enter } from '../../lib/session';
 import { LogoMark } from '../../components/logo-mark';
 
 export function LoginPage() {
@@ -7,7 +9,6 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<Mode>('in');
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   // The mode just left, while its words roll out of the button and the line under the card (cleared when that ends).
   const [leaving, setLeaving] = useState<Mode | null>(null);
@@ -17,22 +18,18 @@ export function LoginPage() {
     setLeaving(null); // the busy label replaces a roll still running
     setBusy(true);
     setError('');
-    setNotice('');
-    const { data, error } =
-      mode === 'in'
-        ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password });
+    try {
+      await enter(mode === 'in' ? 'sign-in' : 'sign-up', email, password);
+    } catch (err) {
+      setError(isNetworkError(err) ? 'Couldn’t reach Penciled. Check your connection and try again.' : (err as Error).message);
+    }
     setBusy(false);
-    if (error) setError(error.message);
-    // With "Confirm email" on, sign-up returns no session until the link is clicked.
-    else if (mode === 'up' && !data.session) setNotice('Check your email for a link to confirm your account, then sign in.');
   }
 
   function switchMode() {
     setLeaving(mode);
     setMode(mode === 'in' ? 'up' : 'in');
     setError('');
-    setNotice('');
   }
 
   return (
@@ -52,10 +49,9 @@ export function LoginPage() {
           </label>
           <label>
             Password
-            <input type="password" name="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input type="password" name="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={mode === 'up' ? MIN_PASSWORD : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
           {error && <p role="alert" className="error login-message">{error}</p>}
-          {notice && <p role="status" className="login-message">{notice}</p>}
           <button type="submit" className="btn primary" disabled={busy}>
             {busy ? (mode === 'in' ? 'Signing in…' : 'Creating account…') : (
               <Rolling leaving={leaving && SUBMIT[leaving]} onDone={() => setLeaving(null)} k={mode}>{SUBMIT[mode]}</Rolling>

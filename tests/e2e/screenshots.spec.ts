@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { CS_ID, DEV_USER_ID, MATH_ID, openColorWheel, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, MATH_ID, openColorWheel, removeFiles, service, signIn } from './helpers';
 import { followRequests, requestsHandled, twoFrames } from './quiet';
 
 // Picture proof for PRs: one shot of each main screen at phone and laptop width.
@@ -169,11 +169,7 @@ test('screenshots of the main screens', async ({ page }, info) => {
     await page.screenshot({ path: `${DIR}/${info.project.name}-syllabus-reading.png`, animations: 'disabled' });
     await page.unroute('**/api/syllabus-draft');
     // The PDF was uploaded to the drafts folder before the held read: remove it.
-    const { data: drafts } = await service.storage.from('syllabi').list(`${DEV_USER_ID}/drafts`);
-    for (const d of drafts ?? []) {
-      const { data: files } = await service.storage.from('syllabi').list(`${DEV_USER_ID}/drafts/${d.name}`);
-      if (files?.some((f) => f.name === 'syllabus.pdf')) await service.storage.from('syllabi').remove([`${DEV_USER_ID}/drafts/${d.name}/syllabus.pdf`]);
-    }
+    await removeFiles('drafts', 'syllabus.pdf');
   });
 
   await test.step('month offline', async () => {

@@ -5,7 +5,7 @@ description: Run Penciled for real and check a change end to end, from a fresh c
 
 # Verify a change in the running app
 
-Everything here runs against local Supabase in Docker with the seeded test users. Never point it at production: no `vercel` commands, no `supabase db push`, no `--remote`.
+Everything here runs against the local Postgres in Docker with the seeded test users. Never point it at production: no `vercel` commands, and no Neon connection string in `.env`.
 
 ## 1. Set up (fresh clone or worktree)
 
@@ -13,8 +13,8 @@ A worktree goes under `.worktrees/` (gitignored), so every tool in the session c
 
 ```sh
 npm ci
-npx supabase status >/dev/null 2>&1 || npx supabase start -x studio,imgproxy,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta
-npm run env:local          # writes .env from local Supabase; leaves an existing one alone
+npm run db:start
+npm run env:local          # writes .env for it; leaves an existing one alone
 npm run db:reset           # migrations + seed: dev@penciled.local / password123 (and other@penciled.local)
 npm run e2e:install        # once: Chromium into node_modules
 ```

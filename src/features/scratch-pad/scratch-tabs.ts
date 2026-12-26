@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { read, revalidate, setCached, useCached } from '../../lib/cache';
+import { db } from '../../lib/db';
 import { isOnline, onBackOnline } from '../../lib/online';
-import { supabase } from '../../lib/supabase';
 import { updateProfile } from '../../lib/use-profile';
 
 export type ScratchTab = Omit<Tables<'scratch_tabs'>, 'updated_at'>;
@@ -95,10 +95,10 @@ async function sendPending(userId: string) {
 async function send(p: Pending): Promise<boolean> {
   const { user_id, id } = p.tab;
   if (!savedTabs(user_id) || !isOnline()) return false;
-  const table = () => supabase.from('scratch_tabs');
+  const table = () => db.from('scratch_tabs');
 
   if (p.kind === 'remove') {
-    const { error } = await table().delete().match({ user_id, id });
+    const { error } = await table().delete().eq('user_id', user_id).eq('id', id);
     if (error) return false;
     keep(user_id, (tabs) => apply(tabs, p));
     if (isOldNote(p.tab)) await updateProfile({ scratch_pad: '' }, user_id).catch(() => {});
@@ -107,11 +107,11 @@ async function send(p: Pending): Promise<boolean> {
 
   const changed = Object.keys(p.changes).length > 0;
   if (changed) {
-    const { data, error } = await table().update(p.changes).match({ user_id, id }).select(COLUMNS);
+    const { data, error } = await table().update(p.changes).eq('user_id', user_id).eq('id', id).select(COLUMNS);
     if (error) return false;
     if (data.length) return keep(user_id, (tabs) => withTab(tabs, data[0]));
   }
-  const { data, error } = await table().upsert({ ...p.tab, ...p.changes }, { ignoreDuplicates: true }).select(COLUMNS);
+  const { data, error } = await table().upsert({ ...p.tab, ...p.changes }, { onConflict: ['user_id', 'id'], ignoreDuplicates: true }).select(COLUMNS);
   if (error) return false;
   if (data.length) return keep(user_id, (tabs) => withTab(tabs, data[0]));
   await revalidate(cacheKey(user_id));
@@ -147,7 +147,7 @@ export function tabsFor(owner: Owner | null, saved: ScratchTab[] | undefined) {
 }
 
 async function fetchTabs(): Promise<ScratchTab[]> {
-  const { data, error } = await supabase.from('scratch_tabs').select(COLUMNS).order('created_at');
+  const { data, error } = await db.from('scratch_tabs').select(COLUMNS).order('created_at');
   if (error) throw error;
   return inOrder(data);
 }

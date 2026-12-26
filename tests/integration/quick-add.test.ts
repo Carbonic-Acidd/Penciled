@@ -3,17 +3,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { POST } from '../../api/quick-add';
 import { HttpError } from '../../server/http';
 import { planQuickAdd, typedNow } from '../../server/quick-add/quick-add';
-import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { UNCLEAR_MESSAGE } from '../../shared/quick-add';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { accessToken, CS_3500_ID, DEV_USER_ID, MATH_2331_ID, OTHER_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
+import { type Auth, authHeaders, CS_3500_ID, DEV_USER_ID, MATH_2331_ID, OTHER_USER_ID, SEMESTER_ID, databaseUp, ownerDb, session } from './helpers';
 
-const call = (auth: string, text: string, preview?: boolean) =>
-  POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, preview }) }));
+const call = (auth: Auth, text: string, preview?: boolean) =>
+  POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { ...authHeaders(auth), 'Content-Type': 'application/json' }, body: JSON.stringify({ text, preview }) }));
 
-describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
-  const service = supabaseUp ? createServiceClient() : null!;
+describe.skipIf(!databaseUp)('POST /api/quick-add', () => {
+  const service = databaseUp ? ownerDb() : null!;
   const created: string[] = [];
   const completions: string[] = [];
   const startedAt = new Date().toISOString();
@@ -25,10 +24,10 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).eq('class_id', CS_3500_ID).gte('created_at', startedAt);
   });
   const count = async (table: 'events' | 'coursework' | 'occurrence_completions') =>
-    (await service.from(table).select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID)).count;
+    (await service.from(table).count().eq('user_id', DEV_USER_ID)).count;
 
   it('adds an event with a quick-add token and fills learned defaults', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const res = await call(token, 'Generate club meeting');
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -41,7 +40,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('colors an event with the saved color its title names, without Gemini', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const res = await call(token, "party at nate's house friday 9pm");
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -54,7 +53,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
 
   it('preview returns the plan and writes nothing', async () => {
     const before = [await count('events'), await count('coursework'), await count('occurrence_completions')];
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
 
     const event = await (await call(token, 'Generate club meeting', true)).json();
     expect(event).toMatchObject({ type: 'event', kind: 'event', title: 'Generate club meeting', time: '19:00', durationMinutes: 60, location: 'Curry Student Center', class: null });
@@ -92,7 +91,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
       user_id: DEV_USER_ID, class_id: MATH_2331_ID, kind: 'meeting', weekdays: [4], start_time: '07:00', end_time: '07:50',
     }).select('id').single();
     try {
-      const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+      const token = await resetToken(DEV_USER_ID, 'quick_add');
       const exam = await (await call(token, 'lin alg exam thursday for 2 hours', true)).json();
       expect(exam).toMatchObject({ kind: 'exam', time: '07:00', durationMinutes: 50 });
       // A time said in the second meeting goes there.
@@ -103,7 +102,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('marks a canceled class meeting done for that date only', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const res = await call(token, 'cs 3500 class canceled thursday');
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -119,7 +118,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
 
   it('writes nothing for gibberish', async () => {
     const before = [await count('events'), await count('coursework'), await count('occurrence_completions')];
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const res = await call(token, 'um');
     expect(res.status).toBe(422);
     expect((await res.json()).error).toBeTruthy();
@@ -127,20 +126,20 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('rejects a wrong or reset token', async () => {
-    const old = await resetToken(service, DEV_USER_ID, 'quick_add');
-    await resetToken(service, DEV_USER_ID, 'quick_add');
+    const old = await resetToken(DEV_USER_ID, 'quick_add');
+    await resetToken(DEV_USER_ID, 'quick_add');
     expect((await call(old, 'x')).status).toBe(401);
     expect((await call('not-a-real-token-but-long-enough', 'x')).status).toBe(401);
   });
 
   it('an ICS token cannot be used for quick add', async () => {
-    const ics = await resetToken(service, DEV_USER_ID, 'ics');
+    const ics = await resetToken(DEV_USER_ID, 'ics');
     expect((await call(ics, 'Coffee tomorrow')).status).toBe(401);
   });
 
   it('accepts a session JWT and writes only for that user', async () => {
-    const other = await signIn('other@penciled.local');
-    const res = await call(await accessToken(other), 'Coffee chat tomorrow 3pm at Tatte');
+    const other = await session('other@penciled.local');
+    const res = await call(other, 'Coffee chat tomorrow 3pm at Tatte');
     expect(res.status).toBe(200);
     const body = await res.json();
     created.push(body.id);
@@ -148,15 +147,15 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     expect(data).toEqual({ user_id: OTHER_USER_ID, location: 'Tatte' });
   });
 
-  const resend = (auth: string, text: string, requestId: string) => POST(new Request('http://localhost/api/quick-add', {
-    method: 'POST', headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, requestId }),
+  const resend = (auth: Auth, text: string, requestId: string) => POST(new Request('http://localhost/api/quick-add', {
+    method: 'POST', headers: { ...authHeaders(auth), 'Content-Type': 'application/json' }, body: JSON.stringify({ text, requestId }),
   }));
   const claimed = async (requestId: string) => (await service.from('quick_add_requests').select('result').eq('user_id', DEV_USER_ID).eq('id', requestId).single()).data;
 
   it('writes a resent request once and answers it with the first result', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
-    const session = await accessToken(await signIn('dev@penciled.local'));
-    for (const auth of [token, session]) {
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
+    const dev = await session('dev@penciled.local');
+    for (const auth of [token, dev]) {
       const requestId = randomUUID();
       const before = await count('events');
       const first = await resend(auth, 'Resent club meeting tomorrow 4pm', requestId);
@@ -171,7 +170,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('answers 503 and writes nothing while the first send of a request is still running', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const requestId = randomUUID();
     await service.from('quick_add_requests').insert({ user_id: DEV_USER_ID, id: requestId });
     const before = await count('events');
@@ -182,7 +181,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('takes over a request whose first send died, writes it once and keeps the answer', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const requestId = randomUUID();
     await service.from('quick_add_requests').insert({ user_id: DEV_USER_ID, id: requestId, created_at: new Date(Date.now() - 3 * 60_000).toISOString() });
     const before = await count('events');
@@ -195,7 +194,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('a request refused as unclear can be sent again and is refused the same way', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const requestId = randomUUID();
     for (let i = 0; i < 2; i++) {
       const res = await resend(token, 'um', requestId);
@@ -204,19 +203,19 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
   });
 
   it('validates the body', async () => {
-    const other = await signIn('other@penciled.local');
-    expect((await call(await accessToken(other), '')).status).toBe(400);
-    const bad = await POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { Authorization: `Bearer ${await accessToken(other)}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Lunch tomorrow', typedAt: 'yesterday' }) }));
+    const other = await session('other@penciled.local');
+    expect((await call(other, '')).status).toBe(400);
+    const bad = await POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { ...other, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Lunch tomorrow', typedAt: 'yesterday' }) }));
     expect(bad.status).toBe(400);
   });
 
   it('reads a sentence queued offline as of when it was typed', async () => {
-    const other = await signIn('other@penciled.local');
+    const other = await session('other@penciled.local');
     const tz = 'America/New_York';
     const typedAt = new Date(Date.now() - 2 * 86_400_000);
     const res = await POST(new Request('http://localhost/api/quick-add', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${await accessToken(other)}`, 'Content-Type': 'application/json' },
+      headers: { ...other, 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: 'Queued lunch tomorrow at noon', typedAt: typedAt.toISOString() }),
     }));
     expect(res.status).toBe(200);
@@ -242,8 +241,8 @@ describe('typedNow', () => {
 const TZ = 'America/New_York';
 
 // Fixtures get names nothing else on the dev user shares, so other data (other agents, a manual test) can't steal a match.
-describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () => {
-  const service = supabaseUp ? createServiceClient() : null!;
+describe.skipIf(!databaseUp)('quick add: cancel / mark done in plain words', () => {
+  const service = databaseUp ? ownerDb() : null!;
   const today = todayIn(TZ);
   /** The first `weekday` on or after `from`. */
   const onOrAfter = (weekday: number, from = today) => addDays(from, (weekday - weekdayOf(from) + 7) % 7);
@@ -256,7 +255,7 @@ describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () 
     return { status: res.status, body: await res.json() };
   };
   const counts = async () =>
-    Promise.all((['events', 'coursework', 'occurrence_completions'] as const).map(async (t) => (await service.from(t).select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID)).count));
+    Promise.all((['events', 'coursework', 'occurrence_completions'] as const).map(async (t) => (await service.from(t).count().eq('user_id', DEV_USER_ID)).count));
   /** "December 7th" for 2026-12-07. */
   const spoken = (date: string, withMonth = true) => {
     const day = Number(date.slice(8));
@@ -266,7 +265,7 @@ describe.skipIf(!supabaseUp)('quick add: cancel / mark done in plain words', () 
   };
 
   beforeAll(async () => {
-    token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    token = await resetToken(DEV_USER_ID, 'quick_add');
     const cls = async (name: string, weekdays: number[], start_time: string, end_time: string) => {
       const { data, error } = await service.from('classes')
         .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name, start_date: addDays(today, -90), end_date: addDays(today, 40) })

@@ -32,7 +32,7 @@ Treat these as `unknown` until validated with the schema library the project alr
 - localStorage and anything else read from the browser.
 - Third-party API responses.
 
-Rows read through the typed Supabase client use its generated types. Regenerate them after a migration instead of hand-writing row types.
+Rows read through `db` use the generated types. Regenerate them after a migration instead of hand-writing row types.
 
 ## Before finishing
 

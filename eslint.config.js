@@ -25,8 +25,7 @@ export default tseslint.config(
     },
   },
   {
-    // Node scripts: npm run env:local and the Playwright wrapper.
-    files: ['scripts/write-env.mjs', 'scripts/playwright.mjs'],
+    files: ['scripts/{write-env,playwright,migrate,migrate-production,reset-local,write-types,import-supabase,reset-password}.mjs'],
     languageOptions: { globals: globals.node },
   },
   {

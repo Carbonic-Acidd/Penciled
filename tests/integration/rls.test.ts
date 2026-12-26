@@ -1,20 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database } from '../../shared/database.types';
-import { createServiceClient } from '../../server/supabase';
-import { anonClient, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import { asUser } from '../../server/db';
+import { moveFile, readFile, removeFiles, savePart } from '../../server/files';
+import type { TableName } from '../../shared/database.types';
+import { browserDb, DEV_USER_ID, OTHER_USER_ID, databaseUp, ownerDb, signIn } from './helpers';
 
-// Untyped client: these tests loop over tables generically.
-type Db = SupabaseClient;
-type Table = keyof Database['public']['Tables'];
-type Ids = Partial<Record<Table, string>>;
+type Row = Record<string, unknown>;
+type Answer<T> = PromiseLike<{ data: T | null; error: { code: string; message: string } | null }>;
+type Query<T> = Answer<T> & {
+  eq(column: string, value: string): Query<T>;
+  in(column: string, values: string[]): Query<T>;
+  order(column: string): Query<T>;
+  select(columns: string): Query<Row[]>;
+  single(): Answer<Row>;
+};
+type Db = {
+  from(table: string): { select(columns: string): Query<Row[]>; insert(row: Row): Query<null>; upsert(row: Row, options: { onConflict: string[] }): Query<null>; update(row: Row): Query<null>; delete(): Query<null> };
+};
+type Ids = Partial<Record<TableName, string>>;
 
 const tables = [
   'semesters', 'classes', 'class_patterns', 'coursework', 'events', 'occurrence_completions',
   'saved_colors', 'canvas_courses', 'review_items', 'push_subscriptions', 'quick_add_requests',
   'quick_add_batches', 'scratch_tabs',
-] as const satisfies Table[];
+] as const satisfies TableName[];
 type Owned = (typeof tables)[number];
 
 const rowsFor = (p: Ids): Record<Owned, Record<string, unknown>> => ({
@@ -46,13 +55,13 @@ const links: [Owned, string, Owned, Record<string, unknown>][] = [
 ];
 
 // User B must not be able to read or change any of user A's rows, in any table or in storage.
-describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
+describe.skipIf(!databaseUp)('row-level security: user isolation', () => {
   let a: Db;
   let b: Db;
   const ids: Ids = {};
   const bIds: Ids = {};
   const filePath = `${DEV_USER_ID}/rls-test/syllabus.pdf`;
-  const pdf = (text: string) => new Blob([text], { type: 'application/pdf' });
+  const pdf = (text: string) => new TextEncoder().encode(text);
 
   beforeAll(async () => {
     a = (await signIn('dev@penciled.local')) as unknown as Db;
@@ -62,21 +71,20 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
       for (const table of tables) {
         const { data, error } = await client.from(table).insert(rowsFor(own)[table]).select('id').single();
         if (error) throw new Error(`${table}: ${error.message}`);
-        own[table] = data.id;
+        own[table] = String(data!.id);
       }
     }
 
-    const up = await a.storage.from('syllabi').upload(filePath, pdf('secret syllabus'), { upsert: true });
-    if (up.error) throw up.error;
+    await savePart(DEV_USER_ID, { path: filePath, part: 0, parts: 1, bytes: pdf('secret syllabus') });
   });
 
   afterAll(async () => {
     if (!a) return;
-    const service = createServiceClient() as unknown as Db;
+    const service = ownerDb() as unknown as Db;
     for (const own of [ids, bIds]) {
       for (const table of [...tables].reverse()) if (own[table]) await service.from(table).delete().eq('id', own[table]);
     }
-    await a.storage.from('syllabi').remove([filePath]);
+    await removeFiles(DEV_USER_ID, [filePath]);
   });
 
   it.each(tables)('%s: B cannot read, change or delete A’s row', async (table) => {
@@ -96,7 +104,7 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
 
   it('profiles: B sees only its own profile and cannot change or delete A’s', async () => {
     const all = await b.from('profiles').select('user_id');
-    expect(all.data?.map((r: { user_id: string }) => r.user_id)).toEqual([OTHER_USER_ID]);
+    expect(all.data?.map((r) => r.user_id)).toEqual([OTHER_USER_ID]);
     const changed = await b.from('profiles').update({ scratch_pad: 'hacked' }).eq('user_id', DEV_USER_ID).select('user_id');
     expect(changed.data ?? []).toEqual([]);
     const deleted = await b.from('profiles').delete().eq('user_id', DEV_USER_ID).select('user_id');
@@ -137,8 +145,8 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     const moved = await b.from(table).update({ ...extra, [column]: ids[parent] }).eq('id', bIds[table]!).select('id');
     expect(moved.error?.code).toBe('23503');
 
-    const attached = await (createServiceClient() as unknown as Db).from(table).select('user_id').eq(column, ids[parent]!);
-    expect(attached.data?.every((r: { user_id: string }) => r.user_id === DEV_USER_ID)).toBe(true);
+    const attached = await (ownerDb() as unknown as Db).from(table).select('user_id').eq(column, ids[parent]!);
+    expect(attached.data?.every((r) => r.user_id === DEV_USER_ID)).toBe(true);
   });
 
   it('user_secrets is unreadable from the browser for everyone', async () => {
@@ -149,12 +157,12 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
   });
 
   it('user_secrets cannot be written from the browser by either user', async () => {
-    const service = createServiceClient();
+    const service = ownerDb() as unknown as Db;
     const before = await service.from('user_secrets').select('*').in('user_id', [DEV_USER_ID, OTHER_USER_ID]).order('user_id');
     for (const [client, self] of [[a, DEV_USER_ID], [b, OTHER_USER_ID]] as const) {
       for (const owner of [self, self === DEV_USER_ID ? OTHER_USER_ID : DEV_USER_ID]) {
         expect((await client.from('user_secrets').insert({ user_id: owner, quick_add_token_hash: 'rls' })).error?.code).toBe('42501');
-        expect((await client.from('user_secrets').upsert({ user_id: owner, ics_token_hash: 'rls' })).error?.code).toBe('42501');
+        expect((await client.from('user_secrets').upsert({ user_id: owner, ics_token_hash: 'rls' }, { onConflict: ['user_id'] })).error?.code).toBe('42501');
         expect((await client.from('user_secrets').update({ ics_token_hash: 'rls' }).eq('user_id', owner)).error?.code).toBe('42501');
         expect((await client.from('user_secrets').delete().eq('user_id', owner)).error?.code).toBe('42501');
       }
@@ -163,8 +171,8 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     expect(after.data).toEqual(before.data);
   });
 
-  it.each([...tables, 'profiles', 'user_secrets'] as Table[])('%s: a signed-out client reads nothing and cannot insert', async (table) => {
-    const anon = anonClient() as unknown as Db;
+  it.each([...tables, 'profiles', 'user_secrets'] as TableName[])('%s: a signed-out client reads nothing and cannot insert', async (table) => {
+    const anon = browserDb() as unknown as Db;
     const read = await anon.from(table).select('*');
     expect(read.data ?? []).toEqual([]);
     const row = table === 'profiles' || table === 'user_secrets' ? {} : rowsFor(ids)[table as Owned];
@@ -172,23 +180,19 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     expect(inserted.error).not.toBeNull();
   });
 
-  it('storage: a signed-out client cannot read, list or upload syllabi', async () => {
-    const anon = anonClient();
-    expect((await anon.storage.from('syllabi').download(filePath)).error).not.toBeNull();
-    expect((await anon.storage.from('syllabi').list(`${DEV_USER_ID}/rls-test`)).data ?? []).toEqual([]);
-    expect((await anon.storage.from('syllabi').upload(`${DEV_USER_ID}/rls-test/anon.pdf`, pdf('x'))).error).not.toBeNull();
+  it('syllabi: B cannot read, overwrite, move or delete A’s file', async () => {
+    expect(await readFile(OTHER_USER_ID, filePath)).toBeNull();
+    await expect(savePart(OTHER_USER_ID, { path: filePath, part: 0, parts: 1, bytes: pdf('evil') })).rejects.toMatchObject({ status: 400 });
+    await expect(moveFile(OTHER_USER_ID, filePath, `${OTHER_USER_ID}/mine/syllabus.pdf`)).rejects.toMatchObject({ status: 400 });
+    await removeFiles(OTHER_USER_ID, [filePath]);
+    expect(new TextDecoder().decode((await readFile(DEV_USER_ID, filePath))!)).toBe('secret syllabus');
   });
 
-  it('storage: B cannot read, list, overwrite or delete A’s syllabus', async () => {
-    const dl = await b.storage.from('syllabi').download(filePath);
-    expect(dl.error).not.toBeNull();
-    const list = await b.storage.from('syllabi').list(`${DEV_USER_ID}/rls-test`);
-    expect(list.data ?? []).toEqual([]);
-    const put = await b.storage.from('syllabi').upload(filePath, pdf('evil'), { upsert: true });
-    expect(put.error).not.toBeNull();
-    await b.storage.from('syllabi').remove([filePath]);
-    const own = await a.storage.from('syllabi').download(filePath);
-    expect(await own.data?.text()).toBe('secret syllabus');
+  it('syllabi: the database itself refuses a file in another user’s folder', async () => {
+    const insert = `insert into app.syllabus_parts (user_id, path, part, parts, bytes) values ($1, $2, 0, 1, 'x')`;
+    for (const [user, path] of [[DEV_USER_ID, `${DEV_USER_ID}/rls-test/x.pdf`], [OTHER_USER_ID, `${DEV_USER_ID}/rls-test/x.pdf`]]) {
+      await expect(asUser(OTHER_USER_ID, (sql) => sql.query(insert, [user, path]))).rejects.toMatchObject({ code: expect.stringMatching(/^(42501|23514)$/) });
+    }
   });
 
   it('push_subscriptions: refuses an endpoint that is not https on a known push service', async () => {
@@ -198,15 +202,6 @@ describe.skipIf(!supabaseUp)('row-level security: user isolation', () => {
     }
     const beta = await a.from('push_subscriptions').insert({ endpoint: 'https://jmt17.google.com/fcm/send/x', p256dh: 'k', auth: 'a' }).select('id').single();
     expect(beta.error).toBeNull();
-    await a.from('push_subscriptions').delete().eq('id', beta.data!.id);
-  });
-
-  it('storage: syllabi takes only PDFs up to 10 MB', async () => {
-    const dir = `${DEV_USER_ID}/rls-test`;
-    const text = await a.storage.from('syllabi').upload(`${dir}/notes.txt`, new Blob(['x'], { type: 'text/plain' }));
-    const big = await a.storage.from('syllabi').upload(`${dir}/big.pdf`, new Blob([new Uint8Array(10 * 1024 * 1024 + 1)], { type: 'application/pdf' }));
-    await a.storage.from('syllabi').remove([`${dir}/notes.txt`, `${dir}/big.pdf`]);
-    expect(text.error).not.toBeNull();
-    expect(big.error).not.toBeNull();
+    await a.from('push_subscriptions').delete().eq('id', String(beta.data!.id));
   });
 });

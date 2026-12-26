@@ -8,17 +8,17 @@ import { POST as draftPost } from '../../api/syllabus-draft';
 import { syncAllUsers } from '../../server/canvas/sync';
 import { decrypt, encrypt } from '../../server/crypto';
 import { decideReviews } from '../../server/review/apply';
-import { createServiceClient, type Db } from '../../server/supabase';
-import { accessToken, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import type { Db } from '../../server/db';
+import { type Auth, authHeaders, DEV_USER_ID, OTHER_USER_ID, databaseUp, ownerDb, session } from './helpers';
 
 vi.mock('../../server/canvas/client', async (actual) => ({ ...(await actual<object>()), fetchFeed: vi.fn(async () => 'BEGIN:VCALENDAR') }));
 vi.mock('../../server/canvas/sync', async (actual) => ({ ...(await actual<object>()), syncAllUsers: vi.fn(async () => ({ users: 3, failed: 0 })) }));
 
 type Handler = (request: Request) => Promise<Response> | Response;
-const call = (fn: Handler, auth?: string, body?: unknown) =>
+const call = (fn: Handler, auth?: Auth, body?: unknown) =>
   fn(new Request('http://localhost/api/x', {
     method: body === undefined ? 'GET' : 'POST',
-    headers: { ...(auth && { Authorization: `Bearer ${auth}` }), 'Content-Type': 'application/json' },
+    headers: { ...authHeaders(auth), 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   }));
 
@@ -45,8 +45,6 @@ describe('GET /api/cron/canvas-sync and /api/health', () => {
 
   it('the cron syncs every user with the right secret', async () => {
     vi.mocked(syncAllUsers).mockClear();
-    vi.stubEnv('SUPABASE_URL', 'http://127.0.0.1:54321');
-    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'x');
     process.env.CRON_SECRET = 'cron-test-secret';
     const res = await call(cronGet, 'cron-test-secret');
     expect(res.status).toBe(200);
@@ -59,17 +57,17 @@ describe('GET /api/cron/canvas-sync and /api/health', () => {
   });
 });
 
-describe.skipIf(!supabaseUp)('session endpoints: Canvas feed, sync, review and syllabus draft', () => {
+describe.skipIf(!databaseUp)('session endpoints: Canvas feed, sync, review and syllabus draft', () => {
   let service: Db;
-  let dev: string;
-  let other: string;
+  let dev: Auth;
+  let other: Auth;
   let before: { feed: string | null; syncedAt: string | null };
   const reviewIds: string[] = [];
 
   beforeAll(async () => {
-    service = createServiceClient();
-    dev = await accessToken(await signIn('dev@penciled.local'));
-    other = await accessToken(await signIn('other@penciled.local'));
+    service = ownerDb();
+    dev = await session('dev@penciled.local');
+    other = await session('other@penciled.local');
     const [secrets, profile] = await Promise.all([
       service.from('user_secrets').select('canvas_feed_url_encrypted').eq('user_id', DEV_USER_ID).single(),
       service.from('profiles').select('last_canvas_sync_at').eq('user_id', DEV_USER_ID).single(),

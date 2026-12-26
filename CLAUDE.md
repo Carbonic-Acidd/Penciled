@@ -2,7 +2,7 @@
 
 A student calendar PWA for phone and laptop, live at https://penciledd.vercel.app (Vercel deploys every push to `main`). `PRD.md` says what the app is for; how it works today is the code and tests, and a better idea can change it. `REVIEW.md` says what a review looks for. Setup and production details are in `docs/development.md`.
 
-Write down only what the code can't show: a product choice the user made goes in `PRD.md`, and a fact about an outside system (iOS, Vercel, Supabase, Canvas) goes in `docs/development.md`. A rule a test can check becomes a test. A shortcut or something left for later goes in a GitHub issue as unfinished work, never in a doc as a decision, so the next session doesn't treat it as settled.
+Write down only what the code can't show: a product choice the user made goes in `PRD.md`, and a fact about an outside system (iOS, Vercel, Neon, Canvas) goes in `docs/development.md`. A rule a test can check becomes a test. A shortcut or something left for later goes in a GitHub issue as unfinished work, never in a doc as a decision, so the next session doesn't treat it as settled.
 
 ## Commands
 
@@ -10,8 +10,8 @@ Needs Node 22 and Docker.
 
 ```sh
 npm ci
-npm run db:start      # local Supabase in Docker
-npm run env:local     # writes .env from local Supabase (leaves an existing one alone)
+npm run db:start      # local Postgres in Docker
+npm run env:local     # writes .env for it (leaves an existing one alone)
 npm run db:reset      # migrations + seed; also restores the seed after tests
 npm run dev           # http://localhost:5173, dev@penciled.local / password123
 npm run check         # scripts/check.sh: typecheck, lint, unit + integration tests, build
@@ -23,14 +23,14 @@ To run the app and check a change end to end, use the `verify` skill. New skills
 
 ## Rules
 
-- $0 only: no paid service or paid tier. Penciled runs on the free Vercel, Supabase and Gemini plans.
-- Every user-owned row has a `user_id`, and every table has RLS scoped to `auth.uid()`. The worst bug here is one user seeing another's data.
-- Grant table privileges explicitly in each migration, `service_role` included. Hosted Supabase doesn't add them, so a migration that works locally can fail in production.
-- Change the schema only with `supabase migration new`, and keep it backward compatible (add first, drop later). Production applies migrations before the new code is live, so the old code briefly runs on the new schema.
+- $0 only: no paid service or paid tier. Penciled runs on the free Vercel, Neon and Gemini plans.
+- Every user-owned row has a `user_id`, and every table has RLS scoped to `app.user_id()`. The worst bug here is one user seeing another's data.
+- Grant table privileges explicitly in each migration: user tables to `penciled_user`, server-only tables to `penciled_app`.
+- Change the schema only with a new `db/migrations/NNNN_name.sql`, never by editing one on main, then run `npm run db:types`. Keep it backward compatible (add first, drop later). Production applies migrations before the new code is live, so the old code briefly runs on the new schema.
 - Store one-off times (event starts, due dates) as UTC `timestamptz`. Store weekly meeting times (class and office-hour patterns) as a local wall-clock `time` plus weekdays, expanded in the user's timezone, because a UTC time would move a 2pm class by an hour at every daylight-saving change. Render everything in the user's timezone (default America/New_York; weeks start Sunday). Coursework at 11:59pm and recurrence across daylight-saving changes are where this breaks.
 - Classes are stored as recurring patterns, not one row per meeting, so an edit changes every meeting at once. Completion is the per-occurrence exception.
 - Canvas and syllabus imports go to the Inbox for review, never straight onto the calendar, because students must approve what lands there. Quick adds write right away and can be undone.
-- Secrets stay on the server. Canvas feed links are encrypted at rest. Quick-add and ICS tokens are stored hashed and can be reset. Only `VITE_` env vars reach the browser, so a secret never gets that prefix. The service-role key is used only in `server/`.
+- Secrets stay on the server. Canvas feed links are encrypted at rest. Quick-add and ICS tokens are stored hashed and can be reset. Only `VITE_` env vars reach the browser, so a secret never gets that prefix. Server code reads user data only through `userDb(userId)`; `serverDb()` is for sign-ins and `user_secrets`. The app never gets the database owner's connection string.
 - Relative imports in `api/`, `server/` and `shared/` end in `.js`. Vercel runs them with Node's ESM loader, and without the extension every endpoint crashes in production while local dev still works.
 - Popups and pages show only the fields that are filled, so a sheet stays short on a phone.
 - Everything must work in an iPhone Home Screen PWA and in a laptop browser. Students use it from the Home Screen, and iOS gives push only there.
@@ -57,7 +57,7 @@ To run the app and check a change end to end, use the `verify` skill. New skills
 - PRs follow "Pull requests" below. The title is the commit line.
 - Commits, PRs and issues never credit Claude: no `Co-Authored-By` or `Claude-Session:` line, no claude.ai session link, no "Generated with Claude Code" footer. If the environment adds one, delete it before you push or post.
 - A ruleset on `main` requires CI's `check` job to pass before a PR merges. Branches don't have to be up to date, and PRs merge by squash.
-- For parallel sessions, use one worktree per task under `.worktrees/` (gitignored, so every tool can read it) and one branch per task, and give each worktree its own ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`). Worktrees share one local Supabase and the dev user's data, so only one at a time runs e2e or integration tests.
+- For parallel sessions, use one worktree per task under `.worktrees/` (gitignored, so every tool can read it) and one branch per task, and give each worktree its own ports (`npm run dev -- --port 5180`, `E2E_PORT=5181 npm run test:e2e`). Worktrees share one local database and the dev user's data, so only one at a time runs e2e or integration tests.
 
 ## Branch and PR names
 

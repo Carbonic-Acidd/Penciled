@@ -1,17 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { loadSnapshot, type Snapshot } from '../../server/quick-add/context';
 import { execute } from '../../server/quick-add/execute';
-import { createServiceClient, type Db } from '../../server/supabase';
+import type { Db } from '../../server/db';
 import type { QuickAddAddPlan, QuickAddDonePlan, QuickAddEditPlan, QuickAddPlan, QuickAddUndonePlan } from '../../shared/quick-add';
+import { where } from '../../shared/db';
 import { EVERY_WEEK, undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, OTHER_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
+import { DEV_USER_ID, OTHER_USER_ID, SEMESTER_ID, databaseUp, ownerDb, signIn } from './helpers';
 
 const TZ = 'America/New_York';
 const MARK = 'Quokka';
 
-describe.skipIf(!supabaseUp)('quick add: writing a batch and taking it back', () => {
-  const service = supabaseUp ? createServiceClient() : null!;
+describe.skipIf(!databaseUp)('quick add: writing a batch and taking it back', () => {
+  const service = databaseUp ? ownerDb() : null!;
   const today = todayIn(TZ);
   const day = (n: number) => addDays(today, n);
   const at = (n: number, time: string) => zonedToUtc(day(n), time, TZ).toISOString();
@@ -35,7 +36,7 @@ describe.skipIf(!supabaseUp)('quick add: writing a batch and taking it back', ()
     return data.id;
   }
   const completions = async () => {
-    const { data } = await service.from('occurrence_completions').select('class_id, event_id, occurrence_date, occurrence_time').eq('user_id', DEV_USER_ID).or(`class_id.eq.${classId},event_id.eq.${weekly}`).order('occurrence_date');
+    const { data } = await service.from('occurrence_completions').select('class_id, event_id, occurrence_date, occurrence_time').eq('user_id', DEV_USER_ID).anyOf(where.eq('class_id', classId), where.eq('event_id', weekly)).order('occurrence_date');
     return (data ?? []).map((r) => [r.class_id ? 'class' : 'event', r.occurrence_date, r.occurrence_time]);
   };
   const rows = async () => {

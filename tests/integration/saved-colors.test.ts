@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import { OTHER_USER_ID, databaseUp, signIn } from './helpers';
 
 // A double tap on "Save and use" must not save the same color twice: names are unique per user,
 // ignoring case and surrounding spaces. Other users keep their own names.
-describe.skipIf(!supabaseUp)('saved colors: one per name', () => {
+describe.skipIf(!databaseUp)('saved colors: one per name', () => {
   let a: Awaited<ReturnType<typeof signIn>>;
   let b: Awaited<ReturnType<typeof signIn>>;
   const NAME = 'Integration Clubs';

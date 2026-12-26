@@ -3,24 +3,33 @@ import { useSyncExternalStore } from 'react';
 /** What a write says while there's no connection (forms, the item popup). */
 export const OFFLINE_EDIT = 'You’re offline. Editing comes back when you are.';
 
-// Online or not, from three signals: navigator.onLine and its events (airplane mode, no network), and whether our
-// own requests get through (an iPhone on Wi-Fi with no internet still says onLine). Every app request goes through
-// trackedFetch (supabase-js, api()), so a failed one flips this to offline and any answer flips it back.
 let online = typeof navigator === 'undefined' || navigator.onLine !== false;
 const listeners = new Set<() => void>();
 const backOnline = new Set<() => void>();
-const PROBE_MS = 30_000;
-let probeTimer: ReturnType<typeof setInterval> | undefined;
+const PROBE_FIRST_MS = 1000;
+const PROBE_MAX_MS = 30_000;
+let probeWait = PROBE_FIRST_MS;
+let probeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function probeLater() {
+  clearTimeout(probeTimer);
+  probeTimer = setTimeout(() => void probe(), probeWait);
+  probeWait = Math.min(probeWait * 2, PROBE_MAX_MS);
+}
+
+function probeSoon() {
+  probeWait = PROBE_FIRST_MS;
+  probeLater();
+}
 
 function set(next: boolean) {
   if (next === online) return;
   online = next;
   listeners.forEach((l) => l());
   if (next) {
-    clearInterval(probeTimer);
-    probeTimer = undefined;
+    clearTimeout(probeTimer);
     backOnline.forEach((l) => l());
-  } else probeTimer ??= setInterval(() => void probe(), PROBE_MS);
+  } else probeSoon();
 }
 
 export const isOnline = () => online;
@@ -40,12 +49,11 @@ export const trackedFetch: typeof fetch = async (input, init) => {
   }
 };
 
-/** Is the server reachable again? Checked every 30s while offline, and on the browser's online event or coming into view. */
 async function probe() {
   try {
     await trackedFetch('/api/health', { cache: 'no-store' });
   } catch {
-    // still offline
+    probeLater();
   }
 }
 
@@ -53,7 +61,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('offline', () => set(false));
   window.addEventListener('online', () => void probe());
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && !online && void probe());
-  if (!online) probeTimer = setInterval(() => void probe(), PROBE_MS);
+  if (!online) probeSoon();
 }
 
 export function useOnline(): boolean {

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn } from '../../shared/time';
-import { NY, phone, proofShot, signIn, startClean } from './helpers';
+import { NY, phone, proofShot, queryUrl, signIn, startClean } from './helpers';
 
 const today = todayIn(NY);
 
@@ -30,7 +30,7 @@ async function finger(page: Page, y = 160, x = 195) {
 const calendar = (page: Page) => page.locator('.page');
 const loads = (page: Page) => {
   const urls: string[] = [];
-  page.on('request', (r) => r.url().includes('/rest/v1/events') && urls.push(r.url()));
+  page.on('request', (r) => queryUrl('select', 'events').test(r.url()) && urls.push(r.url()));
   return urls;
 };
 const moved = (page: Page) => calendar(page).evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m42);
@@ -46,7 +46,7 @@ test('pull to refresh: a full pull draws the squiggle, letting go reloads, and t
 
   let answer = () => {};
   const held = new Promise<void>((go) => (answer = go));
-  await page.route('**/rest/v1/events*', async (route) => (await held, route.fallback()));
+  await page.route(queryUrl('select', 'events'), async (route) => (await held, route.fallback()));
   const asked = loads(page);
   await touch.lift();
   await expect(calendar(page)).toHaveAttribute('data-pull', 'refreshing');
@@ -59,13 +59,13 @@ test('pull to refresh: a full pull draws the squiggle, letting go reloads, and t
 });
 
 test('pull to refresh: the calendar slides back when the reload fails, and when offline', async ({ page, context }) => {
-  await page.route('**/rest/v1/events*', (route) => route.fulfill({ status: 500, json: { message: 'boom' } }));
+  await page.route(queryUrl('select', 'events'), (route) => route.fulfill({ status: 500, json: { error: 'boom' } }));
   const failing = await finger(page);
   await failing.by(0, 220);
   await failing.lift();
   await expect(page.locator('.page .error')).toBeVisible();
   await expect(calendar(page)).not.toHaveAttribute('data-pull');
-  await page.unroute('**/rest/v1/events*');
+  await page.unroute(queryUrl('select', 'events'));
 
   await context.setOffline(true);
   const offline = await finger(page);

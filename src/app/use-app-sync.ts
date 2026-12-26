@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
-import { onDataChanges } from '../lib/data-changes';
 import { notifyDataChanged, useDataChanged } from '../lib/data-events';
 import { onBackOnline } from '../lib/online';
-import { supabase } from '../lib/supabase';
+import { db } from '../lib/db';
 
 /** On app open: background Canvas sync if the last one is over 6 hours old (the server decides). */
 export function useSyncOnOpen(signedIn: boolean) {
@@ -15,38 +14,35 @@ export function useSyncOnOpen(signedIn: boolean) {
   }, [signedIn]);
 }
 
-/**
- * Shows changes made on another device: Supabase Realtime announces row changes as they happen, and the tab also
- * reloads when it comes back into view (a sleeping phone or laptop can miss Realtime messages) or back online.
- */
-export function useLiveRefresh(userId: string | undefined) {
+const PAUSE_MS = 60_000;
+
+export function useLiveRefresh(signedIn: boolean) {
   useEffect(() => {
-    if (!userId) return;
+    if (!signedIn) return;
     let last = Date.now();
+    let usedAt = Date.now();
     const refresh = () => {
       if (document.visibilityState !== 'visible' || Date.now() - last < 5000) return;
       last = Date.now();
       notifyDataChanged();
     };
-    // A sync or a series edit changes many rows at once: one reload after the burst.
-    let timer: number | undefined;
-    const changed = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(notifyDataChanged, 300);
+    const onUse = () => {
+      const paused = Date.now() - usedAt > PAUSE_MS;
+      usedAt = Date.now();
+      if (paused) refresh();
     };
-    const offChanges = onDataChanges(supabase, userId, changed);
+    const uses = ['pointermove', 'pointerdown', 'keydown'] as const;
+    uses.forEach((use) => window.addEventListener(use, onUse, { capture: true, passive: true }));
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
-    // Back online: what's on screen may be the saved copy, so fetch it fresh.
     const offBack = onBackOnline(notifyDataChanged);
     return () => {
       offBack();
-      window.clearTimeout(timer);
-      offChanges();
+      uses.forEach((use) => window.removeEventListener(use, onUse, { capture: true }));
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [userId]);
+  }, [signedIn]);
 }
 
 /** A tab or Home Screen app hidden at least this long counts as re-opened (shorter is plain tab switching). */
@@ -71,7 +67,7 @@ export function usePendingReviewCount(userId: string | undefined) {
   }, [userId]);
   const load = useCallback(async () => {
     if (!userId) return;
-    const { count: n, error } = await supabase.from('review_items').select('id', { count: 'exact', head: true }).eq('status', 'pending');
+    const { count: n, error } = await db.from('review_items').count().eq('status', 'pending');
     if (error || user.current !== userId) return;
     const next = n ?? 0;
     if (remind.current) {

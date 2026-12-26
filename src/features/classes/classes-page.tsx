@@ -8,7 +8,7 @@ import { useCached } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate } from '../../lib/format';
 import { Link, useSearchParams } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 import { useProfile } from '../../lib/use-profile';
 import { dayLabel, localDue, meetingLabel, nextMeeting, splitName } from './class-info';
 import { newClassFromSyllabus } from './class-form-page';
@@ -106,7 +106,7 @@ export function ClassGrid({ classes, tz, now, addTo }: { classes: ClassSummary[]
 }
 
 async function fetchSemesters(): Promise<Semester[]> {
-  const { data, error } = await supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).order('start_date');
+  const { data, error } = await db.from('semesters').select(`*, classes(${CLASS_FIELDS})`).order('start_date');
   if (error) throw error;
   return data;
 }
@@ -160,7 +160,7 @@ export function ClassesPage() {
 
   async function archive(s: Semester) {
     if (!confirm(ARCHIVE_CONFIRM)) return;
-    const { error } = await supabase.from('semesters').update({ is_archived: true }).eq('id', s.id);
+    const { error } = await db.from('semesters').update({ is_archived: true }).eq('id', s.id);
     if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
     setError('');
     notifyDataChanged();
@@ -171,7 +171,7 @@ export function ClassesPage() {
     if (!form.name.trim()) return setError(SEMESTER_NAME_ERROR);
     if (form.end < form.start) return setError(SEMESTER_DATES_ERROR);
     setBusy(true);
-    const { error } = await supabase.from('semesters').upsert({ id: form.id, name: form.name.trim(), start_date: form.start, end_date: form.end });
+    const { error } = await db.from('semesters').upsert({ id: form.id, name: form.name.trim(), start_date: form.start, end_date: form.end });
     setBusy(false);
     if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
     closeForm();

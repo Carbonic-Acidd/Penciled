@@ -1,6 +1,7 @@
+import { where } from '../../shared/db.js';
 import { eventOccurrences, shownDate, weeklyIn } from '../../shared/recurrence.js';
 import { addDays, dateRange, todayIn, utcToZoned, weekdayOf } from '../../shared/time.js';
-import type { Db } from '../supabase.js';
+import type { Db } from '../db.js';
 import type { learnDefaults } from './learned-defaults.js';
 import { spanLabel, type CurrentClass, type DoneCompletion, type DoneCoursework, type DoneEvent } from './plan-done.js';
 
@@ -38,7 +39,7 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
     db.from('coursework').select('id, title, kind, class_id, due_at, duration_minutes, is_completed, progress, source, is_edited').eq('user_id', userId)
       .gte('due_at', around(-181)).lt('due_at', around(366)).order('due_at'),
     db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, is_completed, location, color, source, is_edited').eq('user_id', userId)
-      .or(`repeat.eq.weekly,and(starts_at.gte."${around(-181)}",starts_at.lt."${around(366)}")`).order('starts_at'),
+      .anyOf(where.eq('repeat', 'weekly'), [where.gte('starts_at', around(-181)), where.lt('starts_at', around(366))]).order('starts_at'),
     db.from('occurrence_completions').select('id, class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId)
       .gte('occurrence_date', aroundDay(-61)).lte('occurrence_date', aroundDay(121)),
     db.from('saved_colors').select('name, hex').eq('user_id', userId).order('created_at'),

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sendNotification } from 'web-push';
-import type { Db } from '../supabase.js';
+import type { Db } from '../db.js';
 import { webPushSender } from './sender.js';
 
 vi.mock('web-push', () => ({ sendNotification: vi.fn(), setVapidDetails: vi.fn() }));
@@ -16,7 +16,6 @@ const others: Row[] = [
   { id: 'z', user_id: 'u2', endpoint: 'http://example.com/z', p256dh: 'pz', auth: 'xz' },
 ];
 
-// Just enough of supabase-js for the sender: select by user, delete by id + user.
 function fakeDb() {
   const deleted: string[] = [];
   const rows = () => [...subs.map((r) => ({ user_id: 'u1', ...r })), ...others];
@@ -37,7 +36,7 @@ describe('webPushSender', () => {
 
   it('sends the message to every subscribed device', async () => {
     const { db } = fakeDb();
-    await webPushSender(db).send('u1', message);
+    await webPushSender(() => db).send('u1', message);
     expect(send).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenCalledWith({ endpoint: subs[0].endpoint, keys: { p256dh: 'pa', auth: 'xa' } }, JSON.stringify(message), expect.objectContaining({ timeout: expect.any(Number) }));
   });
@@ -46,7 +45,7 @@ describe('webPushSender', () => {
     const { db, deleted } = fakeDb();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     send.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 410 })).mockRejectedValueOnce(Object.assign(new Error('boom'), { statusCode: 500 }));
-    await expect(webPushSender(db).send('u1', message)).resolves.toBeUndefined();
+    await expect(webPushSender(() => db).send('u1', message)).resolves.toBeUndefined();
     expect(deleted).toEqual(['a']);
   });
 
@@ -65,7 +64,7 @@ describe('webPushSender', () => {
     ];
     try {
       const { db, deleted } = fakeDb();
-      await webPushSender(db).send('u1', message);
+      await webPushSender(() => db).send('u1', message);
       expect(send.mock.calls.map(([sub]) => sub.endpoint)).toEqual([saved[0].endpoint, saved[1].endpoint, subs[7].endpoint, subs[8].endpoint, subs[9].endpoint]);
       expect(deleted).toEqual(['c', 'd', 'e', 'f', 'g']);
     } finally {

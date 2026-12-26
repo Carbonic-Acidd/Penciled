@@ -9,7 +9,7 @@ import { notifyDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { navigate } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 
 /** A coursework item as a sheet, the same as the calendar's: what and when, the filled fields, Mark done and Edit. */
 export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'coursework'>; color: string; tz: string; onClose: () => void }) {
@@ -26,7 +26,7 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
     setBusy(true);
     setError('');
     const done = !work.is_completed;
-    const { error } = await supabase.from('coursework').update({ is_completed: done, completed_at: done ? new Date().toISOString() : null }).eq('id', work.id);
+    const { error } = await db.from('coursework').update({ is_completed: done, completed_at: done ? new Date().toISOString() : null }).eq('id', work.id);
     setBusy(false);
     if (error) return (console.error(error), setError('Couldn’t save that. Check your connection and try again.'));
     notifyDataChanged();
@@ -53,7 +53,7 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
       </div>
       {work.kind === 'project' && !work.is_completed && (
         <ProgressControl value={work.progress} color={color} disabled={busy || offline} onSave={async (progress) => {
-          const { error } = await supabase.from('coursework').update({ progress }).eq('id', work.id);
+          const { error } = await db.from('coursework').update({ progress }).eq('id', work.id);
           if (error) throw error;
           notifyDataChanged();
         }} />

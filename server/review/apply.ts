@@ -4,7 +4,7 @@ import { isTest } from '../../shared/coursework.js';
 import type { Json, Tables } from '../../shared/database.types.js';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../shared/replace-class.js';
 import { doneOnApprove, reviewEditSchemas, type ReviewKind, type ReviewResult } from '../../shared/review.js';
-import type { Db } from '../supabase.js';
+import { asUser, type Db } from '../db.js';
 
 type Payload = Record<string, Json | undefined>;
 
@@ -88,6 +88,9 @@ async function changeFor(db: Db, userId: string, item: Tables<'review_items'>, p
   }
 }
 
+const decide = (userId: string, call: string, values: unknown[]) =>
+  asUser(userId, async (sql) => (await sql.query<{ done: boolean }>(`select ${call} as done`, values)).rows[0].done);
+
 /** Approve (optionally with edits) or reject pending review items owned by `userId`, or undo a decision (back to pending). */
 export async function decideReviews(
   db: Db,
@@ -108,9 +111,7 @@ export async function decideReviews(
   if (action === 'undo') {
     for (const item of items) {
       try {
-        const { data: undone, error: e } = await db.rpc('undo_review_item', { item_id: item.id, was: item.status });
-        if (e) throw e;
-        if (undone) result.undone++;
+        if (await decide(userId, 'app.undo_review_item($1, $2)', [item.id, item.status])) result.undone++;
         else skip(item.id);
       } catch (err) {
         result.failed.push({ id: item.id, error: (err as Error).message });
@@ -136,9 +137,7 @@ export async function decideReviews(
       const edit = edits[item.id] ? reviewEditSchemas[item.kind as ReviewKind].parse(edits[item.id]) : {};
       const payload = { ...(item.payload as Payload), ...(edit as Payload) };
       const { change, undo } = await changeFor(db, userId, item, payload, (edit as Payload).due_at);
-      const { data: approved, error: e } = await db.rpc('approve_review_item', { item_id: item.id, new_payload: { ...payload, undo }, change });
-      if (e) throw e;
-      if (approved) result.approved++;
+      if (await decide(userId, 'app.approve_review_item($1, $2, $3)', [item.id, { ...payload, undo }, change])) result.approved++;
       else skip(item.id);
     } catch (err) {
       result.failed.push({ id: item.id, error: err instanceof z.ZodError ? err.issues[0].message : (err as Error).message });

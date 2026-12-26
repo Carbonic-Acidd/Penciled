@@ -15,12 +15,11 @@ permissions:
 
 jobs:
   checks:
-    # Pinned: on the ubuntu-26.04 image, something already holds Supabase's database port (54322).
+    # Pinned: on the ubuntu-26.04 image, something already holds the database port (54322) of the Supabase that check.sh starts.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      # Integration tests fail instead of skipping if local Supabase didn't start.
-      REQUIRE_SUPABASE: '1'
+      REQUIRE_DATABASE: '1'
     steps:
       - uses: actions/checkout@v7
 
@@ -91,21 +90,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - id: keys
-        run: bash scripts/ci-setup.sh keys
+      - id: key
+        run: bash scripts/ci-setup.sh key
 
       - id: modules
         uses: actions/cache@v6
         with:
           path: node_modules
-          key: ${{ steps.keys.outputs.modules }}
-          lookup-only: true
-
-      - id: database
-        uses: actions/cache@v6
-        with:
-          path: ~/supabase-snapshot
-          key: ${{ steps.keys.outputs.database }}
+          key: ${{ steps.key.outputs.modules }}
           lookup-only: true
 
       - uses: actions/setup-node@v7
@@ -114,9 +106,5 @@ jobs:
           package-manager-cache: false
 
       - name: Install dependencies and browser
-        if: ${{ steps.modules.outputs.cache-hit != 'true' || steps.database.outputs.cache-hit != 'true' }}
+        if: ${{ steps.modules.outputs.cache-hit != 'true' }}
         run: bash scripts/ci-setup.sh modules
-
-      - name: Save a started database
-        if: ${{ steps.database.outputs.cache-hit != 'true' }}
-        run: bash scripts/ci-setup.sh snapshot

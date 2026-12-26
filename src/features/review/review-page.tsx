@@ -15,7 +15,7 @@ import { useCached } from '../../lib/cache';
 import { notifyDataChanged, setItemHidden, useHiddenItems } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { settle } from '../../lib/settle';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 import { useProfile } from '../../lib/use-profile';
 import { flyToCalendar, leave, slideOut, wait } from './leave';
 
@@ -194,8 +194,8 @@ const NO_CLASSES: ClassRow[] = [];
 
 async function fetchReview() {
   const [r, c] = await Promise.all([
-    supabase.from('review_items').select('*, classes(name, color)').eq('status', 'pending').order('created_at'),
-    supabase.from('classes').select('id, name, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)').order('name'),
+    db.from('review_items').select('*, classes(name, color)').eq('status', 'pending').order('created_at'),
+    db.from('classes').select('id, name, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)').order('name'),
   ]);
   const failed = r.error ?? c.error;
   if (failed) throw failed;

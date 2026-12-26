@@ -2,7 +2,7 @@ import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 import { useProfile } from '../../lib/use-profile';
 import { ClassGrid, semesterDates, useSemesters } from './classes-page';
 
@@ -15,7 +15,7 @@ export function ArchivePage() {
   const archived = semesters.filter((s) => s.is_archived).reverse();
 
   async function restore(id: string) {
-    await supabase.from('semesters').update({ is_archived: false }).eq('id', id);
+    await db.from('semesters').update({ is_archived: false }).eq('id', id);
     notifyDataChanged();
   }
 

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { clearPadTabs, CS_ID, DEV_USER_ID, firstNote, item, openAddSheet, OTHER_EMAIL, OTHER_USER_ID, phone, proofShot, service, signIn } from './helpers';
+import { clearPadTabs, CS_ID, DEV_USER_ID, firstNote, item, openAddSheet, OTHER_EMAIL, OTHER_USER_ID, phone, proofShot, queryUrl, SAVES_TAB, service, signIn } from './helpers';
 import { controlTime, followRequests, letTimePass, outboxSent } from './quiet';
 
 const TITLE = 'E2E quick';
@@ -296,20 +296,20 @@ test('the next user never sees the last one’s Inbox count, notice or announcem
   const devs = gate();
   const others = gate();
   let held = devs;
-  await page.route('**/rest/v1/review_items*', async (r) => {
+  await page.route(queryUrl('select', 'review_items'), async (r) => {
     const { passed } = held;
     held = others;
     await passed;
     await r.continue();
   });
-  const asked = page.waitForRequest('**/rest/v1/review_items*');
+  const asked = page.waitForRequest(queryUrl('select', 'review_items'));
   await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
   await asked;
   if (phone(page)) await page.clock.runFor(6_000);
   await signOut(page);
   await expect(live).toHaveText('');
   await page.evaluate(() => ((window as unknown as { seen: string[] }).seen.length = 0));
-  const askedByOther = page.waitForRequest('**/rest/v1/review_items*');
+  const askedByOther = page.waitForRequest(queryUrl('select', 'review_items'));
   await signInAsOther(page);
   await askedByOther;
   await page.clock.runFor(500);
@@ -429,13 +429,13 @@ test('scratch pad: a save that fails after it closed says so and keeps the text'
   await signIn(page);
   const pad = page.getByRole('textbox', { name: 'Scratch pad' });
   const dialog = page.getByRole('dialog');
-  await page.route('**/rest/v1/scratch_tabs*', (r) => (r.request().method() !== 'GET' ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fallback()));
+  await page.route(SAVES_TAB, (r) => r.fulfill({ status: 500, json: { error: 'boom' } }));
   await openPad(page);
   await pad.fill(`${NOTE} phone number`);
   await pad.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(mainToast(page)).toContainText('Your note couldn’t be saved');
-  await page.unroute('**/rest/v1/scratch_tabs*');
+  await page.unroute(SAVES_TAB);
   await openPad(page);
   await expect(pad).toHaveValue(`${NOTE} phone number`);
   await expect(dialog.getByRole('status')).toContainText('Not saved');

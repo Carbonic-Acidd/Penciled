@@ -4,7 +4,6 @@ import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
 import { announce } from '../components/toast';
 import { LoginPage } from '../features/auth/login-page';
-import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
 import { DueSoon } from '../features/calendar/due-soon';
 import { ArchivePage } from '../features/classes/archive-page';
@@ -23,6 +22,7 @@ import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
 import { startCache } from '../lib/cache';
 import { useOnline } from '../lib/online';
+import { useUser } from '../lib/session';
 import { startOutbox, useOutbox } from '../lib/outbox';
 import { Link, matchPath, usePath } from '../lib/router';
 import '../lib/sign-out';
@@ -101,27 +101,27 @@ function OfflineTag({ className }: { className: string }) {
 }
 
 export function App() {
-  const session = useSession();
-  const userId = session?.user.id;
+  const user = useUser();
+  const userId = user?.id;
   const saved = useSavedData(userId);
   useEffect(() => announce(''), [userId]);
   const path = usePath();
-  useSyncOnOpen(!!session);
-  useLiveRefresh(userId);
+  useSyncOnOpen(!!user);
+  useLiveRefresh(!!user);
   usePageFocus();
   const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
   useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);
-  useEffect(() => void (session && preloadCanvasSettings()), [session]);
+  useEffect(() => void (user && preloadCanvasSettings()), [user]);
   // The sidebar is hidden on phones; not mounting its add sheet keeps a second N shortcut and toast out of the way.
   const wide = useMediaQuery(WIDE);
   // Changing tab: the pencil underline erases off the old tab while it draws under the new one.
   const active = tabs.findIndex((t) => t.match.test(path));
   const [tabWas, setTabWas] = useState({ now: active, prev: -1 });
   if (tabWas.now !== active) setTabWas({ now: active, prev: tabWas.now });
-  if (session === undefined || (session && !saved)) return <Squiggle />;
-  if (!session) return <LoginPage />;
+  if (user === undefined || (user && !saved)) return <Squiggle />;
+  if (!user) return <LoginPage />;
 
   let page: ReactNode = (
     <div className="empty"><strong>This page doesn’t exist.</strong><Link to="/">Back to the calendar</Link></div>

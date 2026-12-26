@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, NY, phone, pullSheet, service, signIn, startClean, WORK } from './helpers';
+import { cleanWork, DEV_USER_ID, firstClassId, NY, phone, pullSheet, queryUrl, service, signIn, startClean, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -76,12 +76,12 @@ test('project progress on the class page: a failed save puts the saved value bac
     const control = sheet.getByRole('group', { name: 'Progress' });
     await expect(sheet.locator('output.pc-value')).toHaveText('30%');
     // The write fails: the bar goes back to 30% and says so.
-    await page.route('**/rest/v1/coursework*', (route) => route.request().method() === 'PATCH' ? route.fulfill({ status: 500, body: '{"message":"nope"}' }) : route.fallback());
+    await page.route(queryUrl('update', 'coursework'), (route) => route.fulfill({ status: 500, json: { error: 'nope' } }));
     await control.getByRole('button', { name: '80%' }).click();
     await expect(sheet.getByRole('alert')).toHaveText(/Couldn’t save that/);
     await expect(sheet.locator('output.pc-value')).toHaveText('30%');
     // Back online it saves.
-    await page.unroute('**/rest/v1/coursework*');
+    await page.unroute(queryUrl('update', 'coursework'));
     await control.getByRole('button', { name: '50%' }).click();
     await expect(sheet.getByRole('alert')).toHaveCount(0);
     await expect.poll(progress).toBe(50);

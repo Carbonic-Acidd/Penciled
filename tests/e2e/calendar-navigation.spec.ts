@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { keepSignedIn, NY, phone, proofShot, signIn, signInWithForm, startClean } from './helpers';
+import { NY, phone, proofShot, signIn, signInWithForm, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -163,7 +163,6 @@ test('month: this month’s past days are crossed off, yesterday’s last, and n
     return { day: Number(el.textContent), drawn: slash.maskImage.startsWith('url('), animation: slash.animationName };
   }));
   await signIn(page);
-  await keepSignedIn(page);
   await page.clock.setFixedTime(zonedToUtc(day(15), '12:00', NY));
   await page.goto('/');
   await expect(page.locator('.month-cell.passed')).toHaveCount(14);

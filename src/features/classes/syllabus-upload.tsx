@@ -5,7 +5,9 @@ import { ReadingPage } from '../../components/reading-page';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
+import { removeFiles, uploadFile } from '../../lib/files';
+import { currentUser } from '../../lib/session';
 
 /** Upload a syllabus PDF to the class's private folder, then have the server read it into the review list. */
 export function SyllabusUpload({ classId, current, onUploaded }: { classId: string; current?: string | null; onUploaded: () => void }) {
@@ -21,23 +23,20 @@ export function SyllabusUpload({ classId, current, onUploaded }: { classId: stri
     setBusy(true);
     setMessage('Uploading…');
     try {
-      const { data } = await supabase.auth.getUser();
-      const folder = `${data.user!.id}/${classId}`;
+      const folder = `${currentUser()!.id}/${classId}`;
       const name = file.name.replace(/[^\w.-]+/g, '_');
       const path = current === `${folder}/${name}` ? `${folder}/${Date.now()}/${name}` : `${folder}/${name}`;
-      const files = supabase.storage.from('syllabi');
       const attach = async () => {
-        const saved = await supabase.from('classes').update({ syllabus_path: path }).eq('id', classId);
+        const saved = await db.from('classes').update({ syllabus_path: path }).eq('id', classId);
         if (saved.error) throw saved.error;
-        if (current) await files.remove([current]);
+        if (current) await removeFiles([current]);
         onUploaded();
       };
-      const up = await files.upload(path, file, { upsert: true, contentType: 'application/pdf' });
-      if (up.error) throw up.error;
+      await uploadFile(path, file);
       if (!current) await attach();
       setMessage('Reading the syllabus…');
       const r = await api<SyllabusResult>('/api/syllabus', { classId, path }).catch(async (err: unknown) => {
-        if (current) await files.remove([path]);
+        if (current) await removeFiles([path]);
         throw err;
       });
       if (current) await attach();

@@ -1,5 +1,5 @@
 import { Link, navigate } from '../../lib/router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
 import { CopyBlock } from './copy-block';
 import { NotificationSettings } from './notification-settings';
@@ -10,7 +10,7 @@ import { api } from '../../lib/api';
 import { erase } from '../../lib/erase';
 import { isOnline } from '../../lib/online';
 import { signOut } from '../../lib/sign-out';
-import { supabase } from '../../lib/supabase';
+import { useUser } from '../../lib/session';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
 
@@ -81,7 +81,7 @@ export function SettingsPage() {
   const profile = useProfile();
   const { colors, save, remove } = useSavedColors();
   const { open: addingColor, setOpen: setAddingColor, toggle: addColor, panel: wheelPanel, close: closeWheel } = useColorWheel();
-  const [email, setEmail] = useState('');
+  const email = useUser()?.email;
   const [themeError, setThemeError] = useState('');
   const [zoneError, setZoneError] = useState('');
   const failed = (e: Error) => (isOnline() ? 'Couldn’t save this. Check your connection and try again.' : e.message);
@@ -94,8 +94,6 @@ export function SettingsPage() {
     setZoneError('');
     updateProfile({ timezone }).catch((e: Error) => setZoneError(failed(e)));
   }
-  // From the saved session, not the server, so it shows offline too.
-  useEffect(() => void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? '')), []);
   async function removeColor(id: string, row: Element | null) {
     await erase(row);
     // remove() reloads the list but doesn't throw; if the delete failed the row is still mounted, so bring it back

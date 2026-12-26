@@ -3,7 +3,7 @@ import { QUICK_ADD_KINDS } from '../../shared/quick-add.js';
 import { todayIn, weekdayOf } from '../../shared/time.js';
 import { geminiJson } from '../gemini.js';
 import { HttpError } from '../http.js';
-import type { Db } from '../supabase.js';
+import type { Db } from '../../shared/db.js';
 
 const GEMINI_TIMEOUT_MS = 30_000;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
