@@ -43,7 +43,7 @@ export function detectKind(text: string): QuickAddParse['kind'] {
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MONTHS = ['january', 'february', 'april', 'august', 'september', 'october', 'november', 'december'];
-const VERBS = ['cancel', 'canceled', 'cancelled', 'canceling', 'cancelling', 'finished', 'submitted', 'completed', 'complete', 'turned', 'handed'];
+const VERBS = ['cancel', 'canceled', 'cancelled', 'canceling', 'cancelling', 'finished', 'submitted', 'completed', 'complete', 'turned', 'handed', 'delete', 'remove'];
 /** Short forms chrono doesn't read. */
 const DAY_ABBREVIATIONS: Record<string, string> = { tues: 'tuesday', weds: 'wednesday', wednes: 'wednesday', thrs: 'thursday', satur: 'saturday' };
 const SHORTHAND: Record<string, string> = {
@@ -107,9 +107,13 @@ function normalizeWithOriginals(text: string): { text: string; originals: Map<st
 const CANCEL = /\bcan(?:cel|cle|el|cl)l?(?:s|e?d|ing|ation)?\b/i;
 // A class, lecture, practice… "no" counts only before one of these, so "No diff eq class Monday" keeps the class name.
 const SESSION = /\b(?:class(?:es)?|clases|calss|clas|lecture|lectures|lab|recitation|seminar|discussion|section|practice|meeting|lesson)\b/i;
+const DELETE_WORD = /\b(?:delete|remove)\b/i;
+const DELETE_COMMAND =
+  /^(?:(?:please|pls|plz|just|also|then|and|ok|okay|hey|can (?:you|u)|could (?:you|u)|go ahead and|actually|i (?:want|need) to|i wanna|don['’]?t|do not|never)[\s,]+)*(?:delete|remove)\b/i;
 /** Cues that always mean "mark something done": with no match the answer is "Couldn't find", never an add. */
 const CANT_MAKE = /\bcan(?:['’]?t|not)\s+make(?:\s+it)?(?:\s+to)?\b/i;
 const STRONG_DONE: RegExp[] = [
+  DELETE_COMMAND,
   CANCEL,
   CANT_MAKE,
   /\b(?:finished|done|completed|submitted|turned in|handed in|check(?:ed)? off|cross(?:ed)? off|called off|skipped|did (?:my|the)|not happening|isn'?t happening|won'?t happen)\b/i,
@@ -150,9 +154,13 @@ export function doneCue(text: string): 'strong' | 'weak' | null {
   return STRONG_DONE.some((re) => re.test(t)) ? 'strong' : WEAK_DONE.some((re) => re.test(t)) ? 'weak' : null;
 }
 
+const OFF_CALENDAR = /\s+(?:from|off(?:\s+of)?|on|in)\s+(?:my|the)\s+(?:calendar|schedule|planner)\b/i;
+export const saysDelete = (text: string) => DELETE_WORD.test(normalizeWords(text));
+export const isDeleteCommand = (text: string) => DELETE_COMMAND.test(normalizeWords(text.trim()));
+
 /** True when a done sentence's title is only command words ("cancel", "mark as done"): nothing was named. */
 export function isEmptyDoneTitle(title: string): boolean {
-  let rest = normalizeWords(title);
+  let rest = normalizeWords(title).replace(DELETE_COMMAND, ' ');
   for (const re of DONE_WORDS) rest = rest.replace(re, ' ');
   return !/[\p{L}\p{N}]/u.test(rest);
 }
@@ -283,14 +291,17 @@ export function isPastTense(text: string): boolean {
  */
 export function parseRule(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
   const { text: normalized, originals } = normalizeWithOriginals(stripTrigger(input));
-  const text = pinWeekdays(normalized, now, tz).replace(/[.!]+$/, '');
+  const typed = pinWeekdays(normalized, now, tz).replace(/[.!]+$/, '');
+  const text = isDeleteCommand(typed) ? typed.replace(OFF_CALENDAR, '') : typed;
   // Only obvious noise (filler, keyboard mashing); real gibberish ("asdf blorp") needs Gemini.
   const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
   const noise = words.every((w) => FILLER.has(w) || isMash(w));
   if (noise || (words.length === 1 && words[0].length < 3)) {
     return { intent: 'unclear', title: input.trim() || '?', kind: 'event', date: null, time: null, durationMinutes: null, location: null };
   }
-  const intent = !asAdd && isDoneSentence(text) ? 'done' : 'add';
+  const addsIt = asAdd || (isDeleteCommand(text) && !isDeleteCommand(input));
+  const intent = !addsIt && isDoneSentence(text) ? 'done' : 'add';
+  const deletes = intent === 'done' && isDeleteCommand(text);
   // "turned in my statics design problem 4" is not a place.
   const { minutes, rest: said } = parseDuration(intent === 'done' ? text.replace(/\b(?:turned|handed)\s+in\b/gi, ' ') : text);
 
@@ -342,6 +353,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
   }
 
   if (intent === 'done') {
+    if (deletes) remaining = remaining.replace(DELETE_COMMAND, ' ');
     for (const re of DONE_WORDS) remaining = remaining.replace(re, ' ');
     // "cancel/mark as done my …" leaves stray separators; "for", "on", "and" can be left dangling at the start.
     remaining = remaining.replace(/\s*[/,;&+|]+\s*/g, ' ').replace(/^[\s\p{P}]*(?:(?:and|or|then|for|on|of)\s+)*/iu, '');
@@ -356,7 +368,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
     return parseRule(input, now, tz, { asAdd: true });
   }
 
-  return { intent, title, kind: detectKind(text), date, time, durationMinutes: duration, location, ...(refusal ? { refusal } : {}) };
+  return { intent, title, kind: detectKind(text), date, time, durationMinutes: duration, location, ...(deletes ? { deletes } : {}), ...(refusal ? { refusal } : {}) };
 }
 
 /**

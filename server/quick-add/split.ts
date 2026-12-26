@@ -1,4 +1,4 @@
-import { normalizeWords, datePhrase, detectKind, doneCue, isPastTense, parseRule } from './parse-rule.js';
+import { normalizeWords, datePhrase, detectKind, doneCue, isDeleteCommand, isPastTense, parseRule } from './parse-rule.js';
 import { classMatchScore, matchClass, rankClasses } from './match-class.js';
 
 export type ClassName = { id: string; name: string };
@@ -15,6 +15,7 @@ const HAVE = /^(?:i\s+(?:also\s+)?have|i've\s+got|there's)\b/i;
 const CAPITALIZED_NAME = /^\p{Lu}\p{Ll}*[\s-]+\p{Lu}/u;
 const FINISH_VERB = /^(?:i\s+)?(?:just\s+)?(finished|submitted|completed|done\s+with|turned\s+in|handed\s+in|check(?:ed)?\s+off|cross(?:ed)?\s+off)\b/i;
 const SESSION = /\b(?:class(?:es)?|calss|clas|lecture|lectures|lab|recitation|seminar|discussion|section|practice|meeting|lesson)\b/i;
+const OWN_VERB = /^(?!(?:all|also|both|the|my|our)\b)\p{L}+\s+(?:(?:on|for)\s+)?(?:the|my|our|an?)\s|^work\s+on\b/iu;
 const REASON = /^(?:i\b|i'm|im\b|it\b|it's|its\b|because|bc\b|cuz|cause|since|so\b|we\b|he\b|she\b|they\b|that\b)|\b(?:is|are|am|was|were)\b/i;
 const DAY =
   /\b(?:(?:mon|tues?|wed(?:s|nes)?|thu(?:rs?)?|fri|satur|sat|sun)(?:day)?|today|tonight|tomorrow|tmrw|tmr|yesterday|\d{1,2}(?:st|nd|rd|th)|(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?\s+\d{1,2}|\d{1,2}\/\d{1,2})\b/i;
@@ -70,7 +71,7 @@ function cut(left: string, separator: string, following: string[], context: Cont
 
   if (doneCue(left) === 'strong') {
     if (doneCue(right) === 'strong') return own;
-    if (REASON.test(right)) return null;
+    if (REASON.test(right) || (isDeleteCommand(left) && OWN_VERB.test(right))) return null;
     if (!namesThing && parseRule(right, now, tz).time) return own;
     const endsWithDay = !!leftDay && left.toLowerCase().endsWith(leftDay.toLowerCase());
     if (!namesThing && !work && !(soft && (endsWithDay || matchClass(left, classes)))) return null;
@@ -144,7 +145,7 @@ function isOneClassName(left: string, separator: string, right: string, classes:
 function inheritVerb(left: string, right: string, { now, tz }: Context): string {
   const day = datePhrase(right, now, tz) ? null : datePhrase(left, now, tz);
   const finish = left.replace(LEAD, '').match(FINISH_VERB)?.[1];
-  const piece = finish ? `${finish} ${right}` : isPastTense(left) ? `${right} was canceled` : `cancel ${right}`;
+  const piece = isDeleteCommand(left) ? `delete ${right}` : finish ? `${finish} ${right}` : isPastTense(left) ? `${right} was canceled` : `cancel ${right}`;
   return day ? `${piece} ${day}` : piece;
 }
 

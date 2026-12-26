@@ -330,6 +330,8 @@ export function spanLabel({ from, to }: DateSpan): string {
 
 const VAGUE_WORDS = new Set(['all', 'every', 'whole', 'entire', 'any', 'today', 'tomorrow', 'week']);
 const NEGATED = /\b(?:don['’]?t|do not|never|not)\s+(?:cancel|cancle|skip|mark)\b/i;
+const DO_NOT_DELETE = /\b(?:don['’]?t|do not|never|not)(?!\s+forget\b)(?:[\s,]+[\p{L}'’]+){0,3}[\s,]+(?:delete|remove)\b/iu;
+export const saysNotTo = (text: string) => [NEGATED, DO_NOT_DELETE].some((re) => re.test(normalizeWords(text)));
 const EXCEPT = /\b(?:except|but not|other than|besides|apart from|aside from|excluding|minus)\b/i;
 const sayWhichDays = () => new HttpError(422, 'Say which days, e.g. “cancel all my classes this week”, so nothing was marked done.');
 
@@ -337,7 +339,7 @@ export function chooseMany(input: DoneInput): Candidate[] {
   const { parsed } = input;
   const said = [parsed.title, input.altTitle ?? ''].flatMap(tokens);
   const vague = said.every((w) => STOP_WORDS.has(w) || WEAK_WORDS.has(w) || VAGUE_WORDS.has(w) || isSessionWord(w));
-  if (NEGATED.test(normalizeWords(input.text))) throw new HttpError(422, 'That says not to, so nothing was marked done.');
+  if (saysNotTo(input.text)) throw new HttpError(422, 'That says not to, so nothing was marked done.');
   if (EXCEPT.test(input.text)) throw new HttpError(422, 'Quick add can’t leave some out yet. Say which ones to mark done, so nothing was marked done.');
   const span = input.span ?? (parsed.every && input.dates.length ? { from: input.dates[0], to: input.dates[0] } : null);
   if (daysBetween(span?.from ?? input.today, span?.to ?? input.today) >= MAX_SPAN_DAYS) {
@@ -353,6 +355,15 @@ export function chooseMany(input: DoneInput): Candidate[] {
     return [pick];
   }
   return spread({ ...input, span }, chooseDone({ ...input, span }), span);
+}
+
+export function namesOnly(said: string, title: string, className = ''): boolean {
+  const words = [...new Set(tokens(said))];
+  const names = (w: string | undefined, next: string | undefined) => !!w && !!next && classMatchScore(`${w} ${next}`, className) > 0;
+  return matchTitle(words, title).extra.every((w) => {
+    const i = words.indexOf(w);
+    return NEUTRAL_WORDS.has(w) || classMatchScore(w, className) > 0 || names(words[i - 1], w) || names(w, words[i + 1]);
+  });
 }
 
 function stillAhead(input: DoneInput, span: DateSpan, o: Occurrence): boolean {

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './database.types.js';
-import type { CompletionRow, QuickAddResult, QuickAddUndo } from './quick-add.js';
+import type { CompletionRow, DeletedRows, QuickAddResult, QuickAddUndo } from './quick-add.js';
 
 type Client = SupabaseClient<Database>;
 export type ItemTable = 'events' | 'coursework';
@@ -63,17 +63,34 @@ export function undoByDay(undo: QuickAddUndo[]): UndoDay[] {
   return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, changes]) => ({ date, undo: changes }));
 }
 
+async function putBack(db: Client, deleted: DeletedRows[], userId?: string): Promise<Failure> {
+  const all = <T extends { user_id: string }>(rowsOf: (rows: DeletedRows) => T[]) =>
+    chunks(deleted.flatMap(rowsOf).map((row) => (userId ? { ...row, user_id: userId } : row)));
+  const once = { onConflict: 'id', ignoreDuplicates: true };
+  const items = await inParallel([
+    ...all((r) => r.events).map((rows) => () => db.from('events').upsert(rows, once)),
+    ...all((r) => r.coursework).map((rows) => () => db.from('coursework').upsert(rows, once)),
+  ]);
+  return items ?? inParallel([
+    ...all((r) => r.occurrence_completions).map((rows) => () => db.from('occurrence_completions').upsert(rows, once)),
+    ...all((r) => r.review_items).map((rows) => () => db.from('review_items').upsert(rows, once)),
+  ]);
+}
+
 export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: string): Promise<Failure> {
   const sets: RowSet[] = [];
   const completionIds: string[] = [];
   const restored: CompletionRow[] = [];
+  const deleted: DeletedRows[] = [];
   const added: Record<ItemTable, string[]> = { events: [], coursework: [] };
   for (const change of undo) {
     if (change.undo === 'set') sets.push(change);
     else if (change.undo === 'delete') added[change.table].push(change.id);
     else if (change.undo === 'delete-completions') completionIds.push(...change.ids);
+    else if (change.undo === 'restore') deleted.push(change.rows);
     else restored.push(...change.rows);
   }
+  const back = await putBack(db, deleted, userId);
   const set = await inParallel(groupSets(sets).map((g) => () => updateRows(db, g.table, g.ids, g.values, userId)));
   const unmarked = await inParallel(chunks(completionIds).map((ids) => () => owned(db.from('occurrence_completions').delete().in('id', ids), userId)));
   const remarked = await inParallel(chunks(restored).map((rows) => () => db.from('occurrence_completions').upsert(
@@ -82,7 +99,7 @@ export async function undoChanges(db: Client, undo: QuickAddUndo[], userId?: str
   )));
   const removed = await inParallel((['events', 'coursework'] as const).flatMap((table) =>
     chunks(added[table]).map((ids) => () => owned(db.from(table).delete().in('id', ids).eq('source', 'quick_add').eq('is_edited', false), userId))));
-  return set ?? unmarked ?? remarked ?? removed;
+  return back ?? set ?? unmarked ?? remarked ?? removed;
 }
 
 const EDIT_SLACK_MS = 5_000;

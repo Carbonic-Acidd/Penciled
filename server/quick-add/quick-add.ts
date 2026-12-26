@@ -62,6 +62,7 @@ function mergePlans(plans: QuickAddPlan[]): QuickAddPlan[] {
     let key = `add:${i}`;
     if (plan.action === 'done' || plan.action === 'undone') key = `${plan.action}:${plan.type}:${plan.id}:${plan.date}`;
     else if (plan.action === 'move' || plan.action === 'update') key = `edit:${plan.type}:${plan.id}`;
+    else if (plan.action === 'delete') key = `delete:${plan.type}:${plan.id}`;
     const same = merged.get(key);
     if (!same) {
       merged.set(key, plan);

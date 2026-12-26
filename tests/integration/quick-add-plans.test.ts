@@ -6,8 +6,8 @@ import { loadSnapshot } from '../../server/quick-add/context';
 import { readPlan } from '../../server/quick-add/parse-gemini';
 import { quickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient } from '../../server/supabase';
-import type { PlanAction, QuickAddResult } from '../../shared/quick-add';
-import { undoByDay, undoChanges } from '../../shared/quick-add-undo';
+import { quickAddResultSchema, type PlanAction, type QuickAddResult } from '../../shared/quick-add';
+import { EVERY_WEEK, undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import { utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time';
 import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
@@ -250,6 +250,40 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     await undoRestores(result, before);
   });
 
+  it('deletes coursework, an event and a weekly event for good, and Undo brings back every row that went with them', async () => {
+    const essay = await work(classes.ood, 'ZQ Essay', '2027-01-15', '23:59', { source: 'syllabus' });
+    const dentist = await event('ZQ Dentist', '2027-01-14', '15:00');
+    const gym = await event('ZQ Gym', '2027-01-05', '07:00', { repeat: 'weekly', weekdays: [2, 4] });
+    ok(await service.from('occurrence_completions').insert({ user_id: DEV_USER_ID, event_id: gym.id, occurrence_date: '2027-01-07' }));
+    const reviews = async () => ok(await service.from('review_items').select('*').eq('user_id', DEV_USER_ID).eq('coursework_id', essay.id));
+    ok(await service.from('review_items').insert({ user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_change', class_id: classes.ood, coursework_id: essay.id, payload: { title: 'ZQ Essay 1' } }));
+    const [before, waiting] = [await state(), await reviews()];
+    expect(waiting).toHaveLength(1);
+
+    const result = await say('delete the zq essay, the zq dentist and zq gym', (ref) => [
+      { op: 'delete', said: 'delete the zq essay', target: { type: 'coursework', ids: [ref(essay.id)] } },
+      { op: 'delete', said: 'the zq dentist', target: { type: 'event', ids: [ref(dentist.id)] } },
+      { op: 'delete', said: 'zq gym', target: { type: 'event', ids: [ref(gym.id)] } },
+    ]);
+    const after = await state();
+    const isGone = (row: object) => 'id' in row && [essay.id, dentist.id, gym.id].some((id) => id === row.id);
+    expect(after.events).toEqual(before.events.filter((r) => !isGone(r)));
+    expect(after.coursework).toEqual(before.coursework.filter((r) => !isGone(r)));
+    expect(before.events.length + before.coursework.length - after.events.length - after.coursework.length).toBe(3);
+    expect(await reviews()).toEqual([]);
+    expect(result.items.map((i) => [i.action, i.id, i.url])).toEqual([
+      ['delete', essay.id, '/?view=day&date=2027-01-15'], ['delete', dentist.id, '/?view=day&date=2027-01-14'], ['delete', gym.id, '/?view=day&date=2027-01-12'],
+    ]);
+    expect(result.summary).toBe('Deleted: ZQ Essay Fri · ZQ Dentist Thu · ZQ Gym every week');
+    expect(undoByDay(result.undo).map((d) => d.date)).toEqual(['2027-01-14', '2027-01-15', EVERY_WEEK]);
+
+    const { undo } = quickAddResultSchema.parse(JSON.parse(JSON.stringify(result)));
+    expect(await undoChanges(await signIn('other@penciled.local'), undo)).not.toBeNull();
+    expect(await state()).toEqual(after);
+    await undoRestores({ ...result, undo }, before);
+    expect(await reviews()).toEqual(waiting);
+  });
+
   it('puts a canceled class back on, and Undo cancels it again', async () => {
     ok(await service.from('occurrence_completions').insert({ user_id: DEV_USER_ID, class_id: classes.physics, occurrence_date: '2027-01-13', occurrence_time: '09:15' }));
     const before = await state();
@@ -280,6 +314,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     const move: PlanAction = { op: 'move', said: text, target: { type: 'event', ids: [theirs.id] }, shiftDays: 1 };
     await expect(say(text, () => [move])).rejects.toBeInstanceOf(HttpError);
     await expect(say(text, () => [{ op: 'mark_done', said: text, target: { type: 'event', ids: [theirs.id] } }])).rejects.toBeInstanceOf(HttpError);
+    await expect(say('delete ZQ private thing', () => [{ op: 'delete', said: 'delete ZQ private thing', target: { type: 'event', ids: [theirs.id] } }])).rejects.toBeInstanceOf(HttpError);
     expect(await state()).toEqual(before);
     expect(await eventRow(theirs.id)).toEqual(theirs);
 

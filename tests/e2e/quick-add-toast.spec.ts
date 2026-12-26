@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resetToken } from '../../server/tokens';
-import { DEV_USER_ID, openAddSheet, proofShot, service, signIn, startClean, TITLE } from './helpers';
+import { DEV_USER_ID, item, openAddSheet, proofShot, service, signIn, startClean, TITLE } from './helpers';
 
 const quickAddEvents = async () => (await service.from('events').select('id').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`)).data;
 
@@ -40,6 +40,48 @@ test('quick-add toast: names fields copied from past events, but never the color
     await toast.getByRole('button', { name: 'Undo' }).click();
   } finally {
     await clean();
+  }
+});
+
+test('“delete” takes an event off the calendar, “cancel” only crosses it off, and Undo brings it back', async ({ page }) => {
+  const PIANO = `${TITLE} piano`;
+  const { data: piano } = await service.from('events')
+    .insert({ user_id: DEV_USER_ID, title: PIANO, starts_at: new Date(Date.now() + 86_400_000).toISOString(), notes: 'Bring the red book' }).select('*').single().throwOnError();
+  const row = async () => (await service.from('events').select('*').eq('id', piano!.id).maybeSingle().throwOnError()).data;
+  const say = async (text: string) => {
+    await openAddSheet(page);
+    await page.getByLabel('Quick add').fill(text);
+    await page.getByLabel('Quick add').press('Enter');
+  };
+  const toast = page.locator('.toast');
+  const undo = async () => {
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await expect(toast).toHaveCount(0);
+  };
+  try {
+    await signIn(page);
+    await page.goto('/?view=day');
+    await say(`cancel ${PIANO}`);
+    await expect(toast).toContainText(`Marked done: ${PIANO}`);
+    await toast.getByRole('button', { name: 'Undo' }).focus();
+    expect((await row())?.is_completed).toBe(true);
+    await expect(item(page, PIANO).filter({ visible: true }).first()).toBeVisible();
+    await proofShot(page, 'cancel-crosses-off');
+    await undo();
+    await expect.poll(async () => (await row())?.is_completed).toBe(false);
+
+    await say(`delete ${PIANO}`);
+    await expect(toast).toContainText(`Deleted: ${PIANO}`);
+    await toast.getByRole('button', { name: 'Undo' }).focus();
+    expect(await row()).toBeNull();
+    await expect(item(page, PIANO).filter({ visible: true })).toHaveCount(0);
+    await proofShot(page, 'delete-removes');
+    await undo();
+    await expect.poll(row).toMatchObject({ title: PIANO, notes: 'Bring the red book', is_completed: false });
+    await expect(item(page, PIANO).filter({ visible: true }).first()).toBeVisible();
+    await proofShot(page, 'delete-undone');
+  } finally {
+    await cleanQuickAdds();
   }
 });
 

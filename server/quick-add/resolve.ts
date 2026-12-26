@@ -1,17 +1,17 @@
 import {
   MAX_SPAN_DAYS, UNCLEAR_MESSAGE,
-  type EditFields, type PlanAction, type PlanTarget, type QuickAddDonePlan, type QuickAddEditPlan, type QuickAddParse, type QuickAddPlan, type QuickAddUndonePlan,
+  type EditFields, type PlanAction, type PlanTarget, type QuickAddDeletePlan, type QuickAddDonePlan, type QuickAddEditPlan, type QuickAddParse, type QuickAddPlan, type QuickAddUndonePlan,
 } from '../../shared/quick-add.js';
 import { classOccurrences, eventOccurrences, type Occurrence } from '../../shared/recurrence.js';
 import { replacesMeeting, snapToMeeting } from '../../shared/replace-class.js';
-import { addDays, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
+import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { SnapClass, SnapEvent, SnapWork, Snapshot } from './context.js';
 import { matchClass } from './match-class.js';
-import { detectKind, doneFallback } from './parse-rule.js';
+import { detectKind, doneFallback, isDoneSentence, parseRule, saysDelete } from './parse-rule.js';
 import type { QuickAddRequest } from './parser.js';
 import { planAdd, summarize } from './plan-add.js';
-import { chooseDone, chooseMany, doneWindow, PAST, prepareDone, shortName, spanLabel, type Candidate, type DoneInput } from './plan-done.js';
+import { chooseDone, chooseMany, doneWindow, namesOnly, PAST, prepareDone, saysNotTo, shortName, spanLabel, type Candidate, type DoneInput } from './plan-done.js';
 import { readRule, type DateSpan } from './span.js';
 
 const unclear = () => new HttpError(422, UNCLEAR_MESSAGE, 'unclear');
@@ -29,6 +29,8 @@ export function resolveAction(action: PlanAction, snap: Snapshot, input: string)
       return move(action, targetOf(action), snap);
     case 'update':
       return update(action, targetOf(action), snap);
+    case 'delete':
+      return remove(action, targetOf(action), snap, input);
     case 'unclear':
       throw unclear();
   }
@@ -41,9 +43,9 @@ export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, 
   if (parsed.intent === 'unclear') throw unclear();
   if (parsed.intent === 'done') {
     try {
-      return planDone(said, parsed, rule, snap);
+      return rule.deletes ? planDelete(said, parsed, rule, snap) : planDone(said, parsed, rule, snap);
     } catch (e) {
-      const asAdd = e instanceof HttpError && e.code === 'not_found' ? doneFallback(said, snap.now, snap.tz) : null;
+      const asAdd = e instanceof HttpError && e.code === 'not_found' && !rule.deletes ? doneFallback(said, snap.now, snap.tz) : null;
       if (!asAdd) throw e;
       if (asAdd.refusal) throw new HttpError(422, asAdd.refusal);
       parsed = asAdd;
@@ -80,6 +82,44 @@ function targetOf(action: PlanAction): PlanTarget {
 function planDone(said: string, parsed: QuickAddParse, rule: QuickAddParse, snap: Snapshot): QuickAddDonePlan[] {
   const picks = chooseFromSnapshot(prepareDone(said, parsed, rule, snap.allClasses, snap.tz, snap.now), snap);
   return doneFromPicks(picks, snap);
+}
+
+const ALL = /\b(?:all|every)\b/i;
+const whichOnes = () => new HttpError(422, 'Say which ones, so nothing was deleted.');
+
+function isNamedBy(said: string, { classes, events, works }: Found, snap: Snapshot): boolean {
+  return [...classes.map((c) => [c.name, c.name]), ...events.map((e) => [e.title]), ...works.map((w) => [w.title, classOf(w, snap)?.name])]
+    .some(([title, className]) => !!title && namesOnly(said, title, className));
+}
+
+function dueWithin(works: SnapWork[], days: string[], span: DateSpan | null | undefined, snap: Snapshot) {
+  const missed = days.length ? works.find((w) => !days.includes(utcToZoned(new Date(w.due_at), snap.tz).date)) : undefined;
+  if (missed) throw new HttpError(422, `${missed.title} isn’t due ${spanLabel(span ?? { from: days[0], to: days[0] })}, so nothing was deleted.`);
+}
+
+function planDelete(said: string, parsed: QuickAddParse, rule: QuickAddParse, snap: Snapshot): QuickAddPlan[] {
+  const args = prepareDone(said, parsed, rule, snap.allClasses, snap.tz, snap.now);
+  const open = {
+    ...snap,
+    coursework: snap.coursework.map((c) => ({ ...c, is_completed: false })),
+    events: snap.events.map((e) => ({ ...e, is_completed: false })),
+  };
+  try {
+    if (ALL.test(said) && detectKind(said) !== 'event') throw whichOnes();
+    const picks = chooseFromSnapshot(args, open);
+    const [{ type, id, perOccurrence }] = picks;
+    const found = byIds({ type, ids: [id] }, snap);
+    const isEveryClass = type === 'class' && !args.classes.length;
+    if (!isEveryClass && !isNamedBy(args.parsed.title, found, snap)) throw new HttpError(422, `Couldn’t find ${args.parsed.title} to delete.`, 'not_found');
+    if (perOccurrence && args.dates.length) return doneFromPicks(picks, snap);
+    if (ALL.test(said) && !perOccurrence) throw whichOnes();
+    dueWithin(found.works, args.dates, args.span, snap);
+    return deletePlans(found, snap);
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    const message = e.message.replaceAll('marked done', 'deleted').replaceAll('mark done', 'delete').replace('“cancel', '“delete');
+    throw new HttpError(e.status, message, e.code, e.subject);
+  }
 }
 
 function chooseFromSnapshot(args: ReturnType<typeof prepareDone>, snap: Snapshot): Candidate[] {
@@ -259,6 +299,36 @@ function markDone(action: PlanAction, target: PlanTarget, snap: Snapshot): Quick
   throw new HttpError(422, `${names[0]} isn’t${when || ' on then'}, ${nothing}`);
 }
 
+function deletePlans({ classes, events, works }: Found, snap: Snapshot): QuickAddDeletePlan[] {
+  if (classes.length) throw new HttpError(422, 'Quick add can’t delete a whole class, so nothing was deleted. Say which day to cancel, or delete it on the class’s page.');
+  const plan = (type: 'event' | 'coursework', { id, title }: { id: string; title: string }, start: Date, weekly: boolean): QuickAddDeletePlan => {
+    const { date } = utcToZoned(start, snap.tz);
+    const summary = weekly ? `Deleted: ${title} every week` : summarize({ title: `Deleted: ${title}`, date }, snap.today, snap.tz);
+    return { action: 'delete', type, id, title, date, startsAt: start.toISOString(), weekly, summary };
+  };
+  return [
+    ...events.map((e) => plan('event', e, nextStart(e, snap), e.repeat === 'weekly')),
+    ...works.map((w) => plan('coursework', w, new Date(w.due_at), false)),
+  ];
+}
+
+function remove(action: PlanAction, target: PlanTarget, snap: Snapshot, input: string): QuickAddPlan[] {
+  const said = action.said ?? input;
+  if (saysNotTo(said)) throw new HttpError(422, 'That says not to, so nothing was deleted.');
+  if (!saysDelete(input)) return markDone(action, target, snap);
+  const found = locate(action, target, snap);
+  if (!saysDelete(said) && (isDoneSentence(said) || !isNamedBy(parseRule(said, snap.now, snap.tz).title, found, snap))) return markDone(action, target, snap);
+  const span = spanOf(target);
+  if (!span && !target.weekdays?.length) return deletePlans(found, snap);
+  const weekly = found.events.filter((e) => e.repeat === 'weekly');
+  const once = found.events.filter((e) => e.repeat !== 'weekly');
+  const missed = once.find((e) => !eventDone({ ...e, is_completed: false }, target, span, snap).plans.length);
+  if (missed) throw new HttpError(422, `${missed.title} isn’t ${span ? spanLabel(span) : 'on then'}, so nothing was deleted.`);
+  if (span) dueWithin(found.works, dateRange(span.from, span.to), span, snap);
+  const crossOff = (type: PlanTarget['type'], items: { id: string }[]) => (items.length ? markDone(action, { ...target, type, ids: items.map((x) => x.id) }, snap) : []);
+  return [...deletePlans({ classes: [], events: once, works: found.works }, snap), ...crossOff('class', found.classes), ...crossOff('event', weekly)];
+}
+
 function undoDone(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAddUndonePlan[] {
   const found = locate(action, target, snap);
   const span = spanOf(target);
@@ -402,6 +472,11 @@ function describe(title: string, set: EditFields): string {
   return `${title}: ${parts.join(', ')}`;
 }
 
+function nextStart(event: SnapEvent, snap: Snapshot): Date {
+  const next = event.repeat === 'weekly' ? eventOccurrences(event, snap.today, addDays(snap.today, LOOK_AHEAD), snap.tz)[0] : undefined;
+  return next?.startsAt ?? new Date(event.starts_at);
+}
+
 function update(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAddEditPlan[] {
   const classError = () => new HttpError(422, 'Quick add can’t change a class yet, so nothing was changed.');
   if (target.type === 'class') throw classError();
@@ -424,8 +499,7 @@ function update(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAd
         title: event.title, location: event.location, duration_minutes: event.duration_minutes, color: event.color,
       });
       if (!Object.keys(set).length) throw same(event.title);
-      const next = event.repeat === 'weekly' ? eventOccurrences(event, snap.today, addDays(snap.today, LOOK_AHEAD), snap.tz)[0] : undefined;
-      const start = next?.startsAt ?? new Date(event.starts_at);
+      const start = nextStart(event, snap);
       return {
         action: 'update', type: 'event', id: event.id, title: set.title ?? event.title, date: utcToZoned(start, snap.tz).date,
         startsAt: start.toISOString(), set, before, summary: describe(event.title, set),
