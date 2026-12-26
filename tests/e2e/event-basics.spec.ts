@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { DEV_USER_ID, openAddSheet, service, signIn, startClean, TITLE } from './helpers';
+import { addDays, todayIn, zonedToUtc } from '../../shared/time';
+import { DEV_USER_ID, NY, openAddSheet, OTHER_USER_ID, service, signIn, startClean, TITLE } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -59,4 +60,31 @@ test('add, edit, complete and delete an item', async ({ page }) => {
     const { count } = await service.from('events').select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
     expect(count).toBe(0);
   });
+});
+
+test('a delete on another device goes from the screen; another user’s delete reloads nothing', async ({ page }) => {
+  const tomorrow = zonedToUtc(addDays(todayIn(NY), 1), '15:00', NY).toISOString();
+  const add = async (user_id: string, title: string) => (await service.from('events').insert({ user_id, title, starts_at: tomorrow }).select('id').single().throwOnError()).data.id;
+  const remove = (id: string) => service.from('events').delete().eq('id', id).throwOnError();
+  const [mine, theirs] = [await add(DEV_USER_ID, `${TITLE} elsewhere`), await add(OTHER_USER_ID, `${TITLE} not mine`)];
+  try {
+    const joined = page.waitForEvent('websocket').then((ws) => ws.waitForEvent('framereceived', (f) => f.payload.includes('Subscribed to PostgreSQL')));
+    await signIn(page);
+    await joined;
+    const shown = page.getByRole('button', { name: new RegExp(`${TITLE} elsewhere`) }).first();
+    await expect(shown).toBeVisible();
+    await page.waitForLoadState('networkidle');
+
+    let reloads = 0;
+    page.on('request', (r) => { if (r.method() === 'GET' && r.url().includes('/rest/v1/events')) reloads++; });
+    await remove(theirs);
+    await page.waitForTimeout(2_000);
+    expect(reloads).toBe(0);
+
+    await remove(mine);
+    await expect(shown).toHaveCount(0);
+    expect(reloads).toBeGreaterThan(0);
+  } finally {
+    await Promise.all([remove(mine), remove(theirs)]);
+  }
 });

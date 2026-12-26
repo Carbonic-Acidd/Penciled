@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { onDataChanges } from '../lib/data-changes';
 import { notifyDataChanged, useDataChanged } from '../lib/data-events';
 import { onBackOnline } from '../lib/online';
 import { supabase } from '../lib/supabase';
@@ -18,9 +19,9 @@ export function useSyncOnOpen(signedIn: boolean) {
  * Shows changes made on another device: Supabase Realtime announces row changes as they happen, and the tab also
  * reloads when it comes back into view (a sleeping phone or laptop can miss Realtime messages) or back online.
  */
-export function useLiveRefresh(signedIn: boolean) {
+export function useLiveRefresh(userId: string | undefined) {
   useEffect(() => {
-    if (!signedIn) return;
+    if (!userId) return;
     let last = Date.now();
     const refresh = () => {
       if (document.visibilityState !== 'visible' || Date.now() - last < 5000) return;
@@ -33,10 +34,7 @@ export function useLiveRefresh(signedIn: boolean) {
       window.clearTimeout(timer);
       timer = window.setTimeout(notifyDataChanged, 300);
     };
-    const channel = supabase
-      .channel('data-changes')
-      .on('postgres_changes', { event: '*', schema: 'public' }, changed)
-      .subscribe();
+    const offChanges = onDataChanges(supabase, userId, changed);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
     // Back online: what's on screen may be the saved copy, so fetch it fresh.
@@ -44,11 +42,11 @@ export function useLiveRefresh(signedIn: boolean) {
     return () => {
       offBack();
       window.clearTimeout(timer);
-      void supabase.removeChannel(channel);
+      offChanges();
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [signedIn]);
+  }, [userId]);
 }
 
 /** A tab or Home Screen app hidden at least this long counts as re-opened (shorter is plain tab switching). */

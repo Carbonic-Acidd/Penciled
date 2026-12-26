@@ -107,7 +107,7 @@ export function App() {
   useEffect(() => announce(''), [userId]);
   const path = usePath();
   useSyncOnOpen(!!session);
-  useLiveRefresh(!!session);
+  useLiveRefresh(userId);
   usePageFocus();
   const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const onInbox = path.startsWith('/review');
