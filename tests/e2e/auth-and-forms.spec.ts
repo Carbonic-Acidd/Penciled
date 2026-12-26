@@ -268,6 +268,33 @@ test('class form: Cancel in a fresh tab goes to the calendar', async ({ page }) 
   await expect(fresh).toHaveURL(/\/$/);
 });
 
+test('color picker: "Choose a color" stays still while the saved colors load', async ({ page }) => {
+  await signIn(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/rest/v1/saved_colors*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  for (const [path, name] of [['/events/new', 'event'], ['/classes/new', 'class']]) {
+    await page.goto(path);
+    const picker = page.getByRole('group', { name: 'Color' });
+    const choose = picker.getByRole('button', { name: 'Choose a color' });
+    await expect(choose).toBeVisible();
+    await choose.scrollIntoViewIfNeeded();
+    await expect(picker.getByRole('button', { name: 'Parties' })).toHaveCount(0);
+    const place = () => choose.evaluate((el) => {
+      const [button, group] = [el, el.parentElement!].map((e) => e.getBoundingClientRect());
+      return { x: button.x - group.x, y: button.y - group.y };
+    });
+    const before = await place();
+    release();
+    await expect(picker.getByRole('button', { name: 'Parties' })).toBeVisible();
+    expect(await place()).toEqual(before);
+    await proofShot(page, `${name}-colors-loaded`);
+  }
+});
+
 test('color wheel: a double tap on "Save and use" saves the color once', async ({ page }) => {
   const NAME = 'E2E Double Tap';
   const clean = () => service.from('saved_colors').delete().eq('user_id', DEV_USER_ID).ilike('name', NAME);
