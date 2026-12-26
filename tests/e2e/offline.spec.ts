@@ -1,6 +1,8 @@
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { DEV_USER_ID, OTHER_EMAIL, OTHER_USER_ID, pullSheet, service, signIn } from './helpers';
+import { DEV_USER_ID, OTHER_EMAIL, OTHER_USER_ID, proofShot, pullSheet, service, signIn } from './helpers';
 
 // The built app on the preview server (playwright.config.ts "offline" project): its service worker keeps the app,
 // IndexedDB keeps the last data, so with no connection the calendar still opens and quick adds wait.
@@ -198,4 +200,52 @@ test('the Home Screen icons are served, but not saved on the device', async ({ p
   });
   expect(kept).toEqual(expect.arrayContaining(['/index.html', '/favicon.ico']));
   expect(kept.filter((path) => icons.includes(path))).toEqual([]);
+});
+
+test('a new version never reloads the app in view: it swaps in once the app is out of sight', async ({ page, baseURL }) => {
+  let released = false;
+  const site = createServer((req, res) => {
+    const headers = { ...req.headers, 'accept-encoding': 'identity', 'if-none-match': '' };
+    req.pipe(request(`${baseURL}${req.url}`, { method: req.method, headers }, (answer) => {
+      delete answer.headers['content-length'];
+      res.writeHead(answer.statusCode!, answer.headers);
+      answer.pipe(res, { end: false });
+      answer.on('end', () => res.end(released && req.url === '/sw.js' ? '\n// next version' : ''));
+    }));
+  });
+  await new Promise<void>((resolve) => site.listen(0, 'localhost', resolve));
+  const waiting = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? null).catch(() => null);
+
+  try {
+    await signIn(page);
+    const session = await page.evaluate(() => Object.entries(localStorage));
+    await page.goto(`http://localhost:${(site.address() as AddressInfo).port}/`);
+    await page.evaluate((all) => all.forEach(([k, v]) => localStorage.setItem(k, v)), session);
+    await page.reload();
+    await expect(page.locator('.month .bar').first()).toBeVisible();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+
+    released = true;
+    let loads = 0;
+    page.on('load', () => loads++);
+    await page.reload();
+    await expect(page.locator('.month .bar').first()).toBeVisible();
+    await expect.poll(async () => loads > 1 || (await waiting()) === 'installed', { timeout: 15_000 }).toBe(true);
+    await page.waitForTimeout(1000);
+    expect(loads, 'loads since the app was opened').toBe(1);
+    expect(await waiting()).toBe('installed');
+    await proofShot(page, 'new-version-waits');
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect.poll(() => loads).toBe(2);
+    await expect(page.locator('.month .bar').first()).toBeVisible();
+    expect(await waiting()).toBeNull();
+    await proofShot(page, 'new-version-in');
+  } finally {
+    site.closeAllConnections();
+    site.close();
+  }
 });
