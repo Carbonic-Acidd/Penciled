@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { todayIn, utcToZoned } from '../../../shared/time';
 import { Icon } from '../../components/icon';
@@ -116,6 +116,25 @@ export const useSemesters = () => useCached('semesters', fetchSemesters, { keep:
 
 const emptySemester = () => ({ id: crypto.randomUUID(), name: '', start: '', end: '' });
 
+function SemesterTabs({ semesters, selectedId, hasArchived }: { semesters: Semester[]; selectedId?: string; hasArchived: boolean }) {
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const strip = nav.current;
+    const tab = strip?.querySelector('[aria-current]')?.getBoundingClientRect();
+    if (!strip || !tab) return;
+    const { left, right } = strip.getBoundingClientRect();
+    strip.scrollLeft += Math.min(0, tab.left - left) || Math.max(0, tab.right - right);
+  }, [selectedId]);
+  return (
+    <nav className="semester-tabs" aria-label="Semesters" ref={nav}>
+      {semesters.map((s) => (
+        <Link key={s.id} to={`/classes?semester=${s.id}`} className="semester-tab" aria-current={s.id === selectedId ? 'page' : undefined}>{s.name}</Link>
+      ))}
+      {hasArchived && <Link to="/archive" className="semester-tab">Archived</Link>}
+    </nav>
+  );
+}
+
 export function ClassesPage() {
   const tz = useProfile()?.timezone;
   const picked = useSearchParams().get('semester');
@@ -170,12 +189,7 @@ export function ClassesPage() {
       <div className="classes-bar">
         <h1 className="classes-bar-title display">Classes</h1>
         {(current.length > 0 || archivedCount > 0) && (
-          <nav className="semester-tabs" aria-label="Semesters">
-            {current.map((s) => (
-              <Link key={s.id} to={`/classes?semester=${s.id}`} className="semester-tab" aria-current={s === selected ? 'page' : undefined}>{s.name}</Link>
-            ))}
-            {archivedCount > 0 && <Link to="/archive" className="semester-tab">Archived</Link>}
-          </nav>
+          <SemesterTabs semesters={current} selectedId={selected?.id} hasArchived={archivedCount > 0} />
         )}
         {selected && (
           <Menu label={`${selected.name} options`} button={<Icon name="more" />}>
