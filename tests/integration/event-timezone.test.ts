@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { loadSnapshot } from '../../server/quick-add/context';
 import { execute } from '../../server/quick-add/execute';
+import { weeklyIn } from '../../shared/recurrence';
 import { undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import type { Database } from '../../shared/database.types';
 import { DEV_USER_ID, signIn, supabaseUp } from './helpers';
@@ -43,6 +44,19 @@ describe.skipIf(!supabaseUp)('an event’s timezone', () => {
     await user.from('events').update({ timezone: LONDON, starts_at: '2027-01-13T04:00:00Z' }).eq('id', id).throwOnError();
     expect(await marks(id)).toEqual(['2027-01-20', '2027-01-21', '2027-01-22']);
     expect(await marks(other)).toEqual(['2027-01-19']);
+  });
+
+  it('keeps every day marked done on a day the event is on, on both sides of a clock change', async () => {
+    const { id } = await add({ starts_at: '2027-01-12T19:00:00Z' });
+    const { id: daily } = await add({ starts_at: '2027-01-12T19:00:00Z', weekdays: [0, 1, 2, 3, 4, 5, 6] });
+    await mark(id, '2027-02-02', '2027-04-06', '2027-04-13');
+    await mark(daily, '2027-03-13', '2027-03-14');
+    const moved = weeklyIn({ starts_at: '2027-01-12T19:00:00Z', weekdays: [2], repeat_until: null, timezone: NY }, 'Asia/Kolkata');
+    expect(moved.weekdays).toEqual([3]);
+    await user.from('events').update({ timezone: 'Asia/Kolkata', weekdays: moved.weekdays }).eq('id', id).throwOnError();
+    await user.from('events').update({ timezone: 'Asia/Kolkata' }).eq('id', daily).throwOnError();
+    expect(await marks(id)).toEqual(['2027-02-03', '2027-04-07', '2027-04-14']);
+    expect(await marks(daily)).toEqual(['2027-03-14', '2027-03-15']);
   });
 
   it('quick add marks the event’s own day, and groups Undo by the day shown', async () => {

@@ -31,8 +31,9 @@ const signed = (offset: number) => {
   return `${offset < 0 ? '-' : '+'}${String(Math.floor(minutes / 60)).padStart(2, '0')}${String(minutes % 60).padStart(2, '0')}`;
 };
 
-function yearlyRule(changes: Change[]): string | null {
+function yearlyRule(changes: Change[], lastYear: number): string | null {
   const days = changes.map(wall);
+  if (Number(days.at(-1)!.date.slice(0, 4)) !== lastYear) return null;
   const [{ date, time, weekday }] = days;
   const nth = Math.ceil(Number(date.slice(8)) / 7);
   const month = date.slice(5, 7);
@@ -56,11 +57,12 @@ function observance(change: Change, rule?: string | null): string[] {
 
 export function vtimezone(tz: string, firstDate: string, now: Date): string[] {
   const start = Date.UTC(Number(firstDate.slice(0, 4)) - 1, 0, 1);
-  const end = Date.UTC(now.getUTCFullYear() + YEARS_AHEAD, 0, 1);
+  const lastYear = now.getUTCFullYear() + YEARS_AHEAD - 1;
+  const end = Date.UTC(lastYear + 1, 0, 1);
   const changes = changesBetween(tz, start, end);
   const forward = changes.filter((c) => c.to > c.from);
   const back = changes.filter((c) => c.to < c.from);
-  const rules = forward.length && back.length ? [yearlyRule(forward), yearlyRule(back)] : [];
+  const rules = forward.length && back.length ? [yearlyRule(forward, lastYear), yearlyRule(back, lastYear)] : [];
   const offset = tzOffset(new Date(start), tz);
   const first = { at: start - offset, from: offset, to: offset };
   const parts = rules.length && rules.every(Boolean)

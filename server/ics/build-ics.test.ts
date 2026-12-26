@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, dateRange, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { buildIcs, escapeText, foldLine, type IcsInput } from './build-ics.js';
+import { vtimezone } from './vtimezone.js';
 
 const NY = 'America/New_York';
 const now = new Date('2026-03-01T12:00:00Z');
@@ -257,5 +258,11 @@ describe('buildIcs: timezones', () => {
     const morocco = zone('Africa/Casablanca');
     expect(morocco.some((l) => l.startsWith('RRULE'))).toBe(false);
     expect(morocco).toContain('DTSTART:20260215T030000');
+  });
+
+  it('repeats no clock change for a timezone that has stopped changing its clocks', () => {
+    const vancouver = vtimezone('America/Vancouver', '2026-09-08', new Date('2026-09-01T12:00:00Z'));
+    expect(vancouver.some((l) => l.startsWith('RRULE'))).toBe(false);
+    expect(vancouver.filter((l) => l.startsWith('DTSTART')).at(-1)).toBe('DTSTART:20260308T020000');
   });
 });

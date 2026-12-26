@@ -109,9 +109,8 @@ export function shownDate(event: Pick<RecurringEvent, 'starts_at' | 'timezone'>,
   return utcToZoned(zonedToUtc(completedOn, time, event.timezone), tz).date;
 }
 
-export function weeklyIn(event: Pick<RecurringEvent, 'starts_at' | 'weekdays' | 'repeat_until' | 'timezone'>, tz: string): { weekdays: number[]; until: string | null } {
-  const first = new Date(event.starts_at);
-  const days = daysBetween(utcToZoned(first, event.timezone ?? tz).date, utcToZoned(first, tz).date);
+export function weeklyIn(event: Pick<RecurringEvent, 'starts_at' | 'weekdays' | 'repeat_until' | 'timezone'>, tz: string, at = new Date(event.starts_at)): { weekdays: number[]; until: string | null } {
+  const days = daysBetween(utcToZoned(at, event.timezone ?? tz).date, utcToZoned(at, tz).date);
   return {
     weekdays: days ? event.weekdays.map((d) => (d + days + 7) % 7).sort((a, b) => a - b) : event.weekdays,
     until: event.repeat_until && addDays(event.repeat_until, days),

@@ -79,7 +79,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
     : item.endsAt && isAllDay(item.startsAt, item.endsAt, tz)
       ? `${formatDateTime(item.startsAt, tz)} – ${formatDateTime(item.endsAt, tz)}`
       : `${formatDate(item.date)}, ${formatTime(item.startsAt, tz)}${item.endsAt ? ` – ${formatTime(item.endsAt, tz)}` : ''}`;
-  const repeats = ev?.repeat === 'weekly' ? weeklyIn(ev, tz) : null;
+  const repeats = ev?.repeat === 'weekly' ? weeklyIn(ev, tz, item.startsAt) : null;
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
   const head = (

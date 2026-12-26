@@ -197,6 +197,8 @@ describe('a weekly event seen from another timezone', () => {
   it('says its weekdays and last day as they are here', () => {
     expect(weeklyIn({ ...show, weekdays: [2, 6] }, LONDON)).toEqual({ weekdays: [0, 3], until: '2027-01-27' });
     expect(weeklyIn(show, NY)).toEqual({ weekdays: [2], until: '2027-01-26' });
+    expect(weeklyIn({ ...show, starts_at: '2027-01-13T00:30:00Z' }, 'Africa/Accra').weekdays).toEqual([3]);
+    expect(weeklyIn({ ...show, starts_at: '2027-01-13T00:30:00Z' }, 'Africa/Accra', new Date('2027-04-06T23:30:00Z')).weekdays).toEqual([2]);
     expect(weeklyIn({ ...show, timezone: null }, LONDON)).toEqual({ weekdays: [2], until: '2027-01-26' });
   });
 });

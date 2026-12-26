@@ -139,9 +139,10 @@ export function renderSnapshot(snap: Snapshot): string {
     if (e.repeat !== 'weekly') return `${e.ref} ${oneLine(e.title)} ${local(e.starts_at)} ${e.duration_minutes}min${place}${e.is_completed ? ', done' : ''}`;
     const first = utcToZoned(new Date(e.starts_at), tz);
     const starts = first.date > today ? ` from ${first.date}` : '';
-    const repeats = weeklyIn(e, tz);
+    const next = eventOccurrences(e, today, addDays(today, 7), tz)[0]?.startsAt ?? new Date(e.starts_at);
+    const repeats = weeklyIn(e, tz, next);
     const until = repeats.until ? ` until ${repeats.until}` : '';
-    return `${e.ref} ${oneLine(e.title)} weekly ${weekdayList(repeats.weekdays)} ${first.time} ${e.duration_minutes}min${starts}${until}${place}`;
+    return `${e.ref} ${oneLine(e.title)} weekly ${weekdayList(repeats.weekdays)} ${utcToZoned(next, tz).time} ${e.duration_minutes}min${starts}${until}${place}`;
   });
 
   return [
