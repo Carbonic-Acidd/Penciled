@@ -106,7 +106,11 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
 
   const go = (v: View, d: string, replace = false) => navigate(`/?view=${v}&date=${d}`, replace);
   const stepTo = (by: 1 | -1) => (view === 'semester' ? term.step(by) : step(view, anchor, by, today));
-  const swipe = useSwipe((by) => go(view, stepTo(by)));
+  const turn = (by: 1 | -1) => {
+    const to = stepTo(by);
+    if (to !== anchor) go(view, to);
+  };
+  const swipe = useSwipe(turn);
   const showTypes = (hidden_types: string[]) => void updateProfile({ hidden_types }).catch((e: Error) => setToast({ text: isOnline() ? `Couldn’t save that. ${e.message}` : OFFLINE_EDIT }));
   const toggle = (type: string) => showTypes(hidden.includes(type) ? hidden.filter((t) => t !== type) : [...hidden, type]);
   const open = (i: CalendarItem) => setSelectedKey(i.key);
@@ -127,16 +131,24 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     document.querySelector('.agenda-day.is-today')?.scrollIntoView({ block: 'center' });
   }, [view, hourGrid, data, from]);
 
+  const scrolledTerm = useRef('');
+  useEffect(() => {
+    const id = term.semester?.id;
+    if (view !== 'semester' || !term.ready || !id || scrolledTerm.current === id) return;
+    scrolledTerm.current = id;
+    document.querySelector('.sem-week.now')?.scrollIntoView({ block: 'nearest' });
+  }, [view, term.ready, term.semester?.id]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       // defaultPrevented: the phone month grid already used the arrow to move the day.
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || document.querySelector('[aria-modal=true]')) return;
       const k = e.key.toLowerCase();
-      const to = k === 'arrowleft' ? [view, stepTo(-1)] : k === 'arrowright' ? [view, stepTo(1)]
-        : k === 't' ? [view, today] : k === 's' ? ['semester', anchor] : k === 'm' ? ['month', anchor] : k === 'w' ? ['week', anchor] : k === 'd' ? ['day', anchor] : null;
+      const to = k === 'arrowleft' ? [view, stepTo(-1)] : k === 'arrowright' ? [view, stepTo(1)] : k === 't' ? [view, today] : k === 's' ? ['semester', anchor] : k === 'm' ? ['month', anchor] : k === 'w' ? ['week', anchor] : k === 'd' ? ['day', anchor] : null;
       if (!to) return;
       e.preventDefault();
+      if (k.startsWith('arrow') && to[1] === anchor) return;
       navigate(`/?view=${to[0]}&date=${to[1]}`, ['s', 'm', 'w', 'd'].includes(k));
     };
     window.addEventListener('keydown', onKey);
@@ -229,8 +241,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           </div>
           <span className="spacer" />
           {!showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
-          <button type="button" className="icon-button" aria-label="Previous" disabled={stepTo(-1) === anchor} onClick={() => go(view, stepTo(-1))}><Icon name="left" /></button>
-          <button type="button" className="icon-button" aria-label="Next" disabled={stepTo(1) === anchor} onClick={() => go(view, stepTo(1))}><Icon name="right" /></button>
+          <button type="button" className="icon-button" aria-label="Previous" aria-disabled={stepTo(-1) === anchor} onClick={() => turn(-1)}><Icon name="left" /></button>
+          <button type="button" className="icon-button" aria-label="Next" aria-disabled={stepTo(1) === anchor} onClick={() => turn(1)}><Icon name="right" /></button>
         </div>
         <div className="cal-tools">
           <button type="button" className={`icon-button${spinning ? ' spinning' : ''}`} aria-label="Reload calendar" title="Reload calendar" onClick={reloadAll}><Icon name="sync" /></button>

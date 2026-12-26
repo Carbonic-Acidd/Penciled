@@ -99,6 +99,18 @@ describe('stepSemester', () => {
   it('lands on today when today picks that semester', () => {
     expect(stepSemester(all, '2026-02-01', 1, '2026-10-01')).toBe('2026-10-01');
   });
+  it('steps past a semester whose every day belongs to others instead of getting stuck', () => {
+    const terms = [term('first', '2026-05-05', '2026-06-26'), term('whole', '2026-05-05', '2026-08-15'), term('second', '2026-06-27', '2026-08-15'), term('autumn', '2026-09-09', '2026-12-18')];
+    const walk = (from: string, dir: 1 | -1) => {
+      const seen = [pickSemester(terms, from)!.id];
+      for (let at = from, to = stepSemester(terms, at, dir, '2025-01-01'); to !== at; at = to, to = stepSemester(terms, at, dir, '2025-01-01')) seen.push(pickSemester(terms, to)!.id);
+      return seen;
+    };
+    expect(walk('2026-06-01', 1)).toEqual(['first', 'second', 'autumn']);
+    expect(walk('2026-10-01', -1)).toEqual(['autumn', 'second', 'first']);
+    const twins = [term('a', '2026-05-05', '2026-08-15'), term('b', '2026-05-05', '2026-08-15'), term('autumn', '2026-09-09', '2026-12-18')];
+    expect(pickSemester(twins, stepSemester(twins, '2026-06-01', 1, '2025-01-01'))!.id).toBe('autumn');
+  });
   it('reaches every semester when two start on the same day or one sits inside another', () => {
     const half = term('half', '2026-05-05', '2026-06-20');
     const full = term('full', '2026-05-05', '2026-08-15');

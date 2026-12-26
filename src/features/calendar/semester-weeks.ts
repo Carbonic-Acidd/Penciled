@@ -61,7 +61,12 @@ export function anchorFor(semesters: Semester[], target: Semester): string {
 export function stepSemester(semesters: Semester[], anchor: string, dir: 1 | -1, today: string): string {
   const sorted = [...semesters].sort(byStart);
   const shown = pickSemester(semesters, anchor);
-  const target = shown && sorted[sorted.findIndex((s) => s.id === shown.id) + dir];
-  if (!target) return anchor;
-  return pickSemester(semesters, today)?.id === target.id ? today : anchorFor(semesters, target);
+  if (!shown) return anchor;
+  const now = pickSemester(semesters, today)?.id;
+  for (let i = sorted.findIndex((s) => s.id === shown.id) + dir; sorted[i]; i += dir) {
+    if (sorted[i].id === now) return today;
+    const date = anchorFor(semesters, sorted[i]);
+    if (pickSemester(semesters, date)?.id === sorted[i].id) return date;
+  }
+  return anchor;
 }

@@ -15,11 +15,11 @@ const SHORTEST_BAR = 14;
 
 function weekLabel(week: Week, heavy: boolean, now: boolean) {
   const open = week.items.filter((i) => !i.done);
-  const exams = open.filter((i) => i.type === 'exam').length;
+  const exams = open.filter((i) => i.type === 'exam');
   return [
     `Week of ${formatDate(week.from, { month: 'long', day: 'numeric' })}`,
     open.length ? `${open.length} due` : 'nothing due',
-    exams && `${exams} ${exams === 1 ? 'exam' : 'exams'}`,
+    exams.length && `${exams.length} ${exams.length === 1 ? 'exam' : 'exams'}: ${exams.map((i) => i.title).join(', ')}`,
     heavy && 'heavy week',
     now && 'this week',
   ].filter(Boolean).join(', ');
