@@ -128,7 +128,7 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
             <span><Icon name="edit" size={15} /></span>
           </button>
         </div>
-        <button type="button" className="icon-button divider-add" aria-label="New tab" aria-disabled={readOnly} onClick={readOnly ? undefined : onAdd}><Icon name="plus" size={18} /></button>
+        <button type="button" className="icon-button divider-add" data-keeps-keys aria-label="New tab" aria-disabled={readOnly} onClick={readOnly ? undefined : onAdd}><Icon name="plus" size={18} /></button>
       </div>
       <div className="pad-page" role="tabpanel" aria-label={selected.name}>
         {editing && !readOnly && <TabEditor key={`edit-${selected.id}`} tab={selected} nameField={nameField} canRemove={tabs.length > 1} onEdit={onEdit} onRemove={remove} onDone={finishEditing} />}
