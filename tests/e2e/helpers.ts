@@ -112,6 +112,24 @@ export async function swipeAcross(page: Page, on: Locator, share: number, onWay?
   await cdp.detach();
 }
 
+export async function touchPullSheet(page: Page, by: number, { slow = false }: { slow?: boolean } = {}) {
+  await atRest(page);
+  const head = (await page.locator('.modal-head').boundingBox())!;
+  const x = head.x + head.width * 0.3;
+  const y = head.y + 8;
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', toY?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: toY === undefined ? [] : [{ x, y: toY }] });
+  await send('touchStart', y);
+  for (let i = 1; i <= 12; i++) {
+    await send('touchMove', y + (by * i) / 12);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  if (slow) await page.waitForTimeout(200);
+  await send('touchEnd');
+  await cdp.detach();
+}
+
 export const atRest = (page: Page) => page.evaluate(async () => {
   await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
 });
