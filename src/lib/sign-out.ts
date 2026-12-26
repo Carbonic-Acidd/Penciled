@@ -1,7 +1,7 @@
 import { clearCache } from './cache';
 import { clearOutbox, notIn, stopOutbox } from './outbox';
 import { turnOffPush } from './push';
-import { supabase } from './supabase';
+import { leave, onSignedOut } from './session';
 
 function forget(): Promise<unknown> {
   localStorage.removeItem('penciled.kept-words');
@@ -10,19 +10,15 @@ function forget(): Promise<unknown> {
 
 /**
  * Signs out and forgets this user's saved copy, waiting quick adds, kept words and this device's notifications, so the
- * next account on this device never sees them. Asks first if quick adds are still waiting to be sent. Offline, the
- * server can't be told: the session is dropped on this device only. Resolves false if the user chose to stay.
+ * next account on this device never sees them. Asks first if quick adds are still waiting to be sent. Resolves false if the user chose to stay.
  */
 export async function signOut(): Promise<boolean> {
   const n = notIn().length;
   if (n && !confirm(`${n === 1 ? 'A quick add is' : `${n} quick adds are`} still waiting to go in. Sign out and drop ${n === 1 ? 'it' : 'them'}?`)) return false;
   await clearOutbox();
   await forget();
-  await supabase.auth.signOut({ scope: 'local' });
+  await leave();
   return true;
 }
 
-// Signed out some other way (the session ended on another device, a refresh token revoked): forget too.
-supabase.auth.onAuthStateChange((event) => {
-  if (event === 'SIGNED_OUT') void forget();
-});
+onSignedOut(() => void forget());

@@ -11,7 +11,7 @@ import { Squiggle } from '../../components/squiggle';
 import { trackEdits } from '../../lib/edited-fields';
 import { formatDate, formatTime } from '../../lib/format';
 import { useLeaveGuard, useSearchParams } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 import { useProfile } from '../../lib/use-profile';
 
 type State = { classId: string; kind: Kind; title: string; date: string; time: string; duration: string; details: string; progress: string };
@@ -61,14 +61,14 @@ function CourseworkForm({ id }: { id?: string }) {
     if (!tz) return;
     let live = true;
     (async () => {
-      const { data: current } = await supabase.from('classes').select(CLASS_FIELDS).gte('end_date', todayIn(tz)).order('name');
+      const { data: current } = await db.from('classes').select(CLASS_FIELDS).gte('end_date', todayIn(tz)).order('name');
       if (!live) return;
       let cls = current ?? [];
       setClasses(cls);
       if (!id) {
         // A class that has ended (opened from its meeting on the calendar) isn't in the list: add it, as editing does.
         if (presetClass && !cls.some((c) => c.id === presetClass)) {
-          const { data: own } = await supabase.from('classes').select(CLASS_FIELDS).eq('id', presetClass).maybeSingle();
+          const { data: own } = await db.from('classes').select(CLASS_FIELDS).eq('id', presetClass).maybeSingle();
           if (!live) return;
           if (own) setClasses((cls = [...cls, own]));
         }
@@ -84,11 +84,11 @@ function CourseworkForm({ id }: { id?: string }) {
       }
       setTimeTouched(true);
       await progressSaved(); // a progress tap on the sheet just before Edit is written first, so the form shows it
-      const { data, error } = await supabase.from('coursework').select('*').eq('id', id).single();
+      const { data, error } = await db.from('coursework').select('*').eq('id', id).single();
       if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       if (!cls.some((c) => c.id === data.class_id)) {
-        const { data: own } = await supabase.from('classes').select(CLASS_FIELDS).eq('id', data.class_id).single();
+        const { data: own } = await db.from('classes').select(CLASS_FIELDS).eq('id', data.class_id).single();
         if (!live) return;
         if (own) setClasses([...cls, own]);
       }
@@ -142,8 +142,8 @@ function CourseworkForm({ id }: { id?: string }) {
     const row = { ...rowOf(state, dueAt), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
     setBusy(true);
     const { data: saved, error } = id
-      ? await supabase.from('coursework').update({ ...loaded.current?.edits(row, slot ? ['due_at', 'duration_minutes'] : []), is_edited: true }).eq('id', id).select('id').maybeSingle()
-      : await supabase.from('coursework').upsert({ ...row, id: newId }).select('id').maybeSingle();
+      ? await db.from('coursework').update({ ...loaded.current?.edits(row, slot ? ['due_at', 'duration_minutes'] : []), is_edited: true }).eq('id', id).select('id').maybeSingle()
+      : await db.from('coursework').upsert({ ...row, id: newId }).select('id').maybeSingle();
     setBusy(false);
     if (error) {
       console.error(error);
@@ -155,7 +155,7 @@ function CourseworkForm({ id }: { id?: string }) {
 
   async function remove() {
     if (!id || !confirm('Delete this item?')) return;
-    const { error } = await supabase.from('coursework').delete().eq('id', id);
+    const { error } = await db.from('coursework').delete().eq('id', id);
     if (error) return fail('Couldn’t delete it. Check your connection and try again.');
     finish('/');
   }

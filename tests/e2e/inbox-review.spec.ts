@@ -10,7 +10,7 @@ test('review list: reject, undo, reject all', async ({ page }) => {
   page.on('dialog', (d) => d.accept());
   // A fresh Canvas state, so Sync now finds the 8 built-in sample items.
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID);
-  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null);
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).isNotNull('canvas_assignment_id');
   await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
   await signIn(page);
 

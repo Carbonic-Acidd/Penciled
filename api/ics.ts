@@ -1,15 +1,14 @@
+import { userDb } from '../server/db.js';
 import { icsForUser } from '../server/ics/feed.js';
 import { errorResponse, handle } from '../server/http.js';
-import { createServiceClient } from '../server/supabase.js';
 import { userIdForToken } from '../server/tokens.js';
 
 // GET /api/ics?token=… — the private subscription feed. Reset the token in Settings if it leaks.
 export const GET = handle(async (request) => {
   const token = new URL(request.url).searchParams.get('token') ?? '';
-  const service = createServiceClient();
-  const userId = await userIdForToken(service, 'ics', token);
+  const userId = await userIdForToken('ics', token);
   if (!userId) return errorResponse(404, 'Unknown calendar');
-  return new Response(await icsForUser(service, userId), {
+  return new Response(await icsForUser(userDb(userId), userId), {
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
       'Content-Disposition': 'inline; filename="penciled.ics"',

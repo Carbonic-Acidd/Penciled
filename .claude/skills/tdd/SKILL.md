@@ -35,7 +35,7 @@ Use the test, typecheck and lint scripts in package.json. Don't invent commands.
 
 ## New logic
 
-When filling in a function that is pure logic with a cheap unit test target, write one failing test per behavior before the body, then the same run, fail, implement, pass loop. UI, Supabase and cross-page behavior don't get tests first; check them with prove-it-works.
+When filling in a function that is pure logic with a cheap unit test target, write one failing test per behavior before the body, then the same run, fail, implement, pass loop. UI, database and cross-page behavior don't get tests first; check them with prove-it-works.
 
 ## If a failing test is impractical
 

@@ -1,8 +1,8 @@
 import { lookup } from 'node:dns/promises';
 import { BlockList } from 'node:net';
 import { decrypt, key } from '../crypto.js';
+import { serverDb } from '../db.js';
 import { HttpError } from '../http.js';
-import type { Db } from '../supabase.js';
 import { fixtureFeed } from './client-fixture.js';
 
 const FEED_PATH = /^\/feeds\/calendars\/user_[A-Za-z0-9]+\.ics$/;
@@ -79,8 +79,8 @@ export function savedFeedUrl(sealed: string): string {
  * The user's Canvas feed (ICS text): their saved feed link, built-in fixtures when
  * CANVAS_USE_FIXTURES=true (local dev), otherwise null (not connected).
  */
-export async function getCanvasFeed(service: Db, userId: string): Promise<string | null> {
-  const { data, error } = await service.from('user_secrets').select('canvas_feed_url_encrypted').eq('user_id', userId).maybeSingle();
+export async function getCanvasFeed(userId: string, secrets = serverDb()): Promise<string | null> {
+  const { data, error } = await secrets.from('user_secrets').select('canvas_feed_url_encrypted').eq('user_id', userId).maybeSingle();
   if (error) throw error;
   if (data?.canvas_feed_url_encrypted) return fetchFeed(savedFeedUrl(data.canvas_feed_url_encrypted));
   if (process.env.CANVAS_USE_FIXTURES === 'true') return fixtureFeed();

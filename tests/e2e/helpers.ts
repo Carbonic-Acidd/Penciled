@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
+import type { Query } from '../../shared/db';
+import { isLocal, owner, ownerDb } from '../owner-db';
 
 const COPY = Number(process.env.TEST_PARALLEL_INDEX ?? 0);
 export const copyId = (id: string, copy = COPY) => (copy ? id.slice(0, 14) + String(copy).padStart(4, '0') + id.slice(18) : id);
@@ -12,27 +13,45 @@ export const OTHER_EMAIL = copyEmail('other');
 export const SEMESTER_ID = copyId('a0000000-0000-0000-0000-000000000001');
 export const CS_ID = copyId('c0000000-0000-0000-0000-000000000001');
 export const MATH_ID = copyId('c0000000-0000-0000-0000-000000000002');
-const SUPABASE_URL = process.env.SUPABASE_URL!;
+if (!isLocal) throw new Error('The e2e tests change data, so MIGRATE_DATABASE_URL must be the local database.');
 export const DEV_SERVER = `http://localhost:${Number(process.env.E2E_PORT) || 5174}`;
 const BUILT_APP = `http://localhost:${(Number(process.env.E2E_PORT) || 5174) + 1}`;
-export const service = createClient(SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+export const service = ownerDb();
 
-let savedSession: string | undefined;
+export const queryUrl = (op: Query['op'], table: string) => new RegExp(`/api/data\\?${op}=${table}$`);
+export const SAVES_TAB = /\/api\/data\?(insert|update|delete)=scratch_tabs$/;
+
+export const deleteUser = (email: string) => owner.query('delete from app.users where email = $1', [email]);
+export const fileNames = async (folder: string): Promise<string[]> =>
+  (await owner.query('select distinct path from app.syllabus_parts where starts_with(path, $1) order by path', [`${DEV_USER_ID}/${folder}/`])).rows.map((r) => r.path.split('/').at(-1));
+export const removeFiles = (folder: string, name = '') =>
+  owner.query('delete from app.syllabus_parts where starts_with(path, $1) and right(path, length($2)) = $2', [`${DEV_USER_ID}/${folder}/`, name]);
+
+let savedSession: { cookie: string; user: string } | undefined;
 
 async function session() {
   if (savedSession) return savedSession;
-  const { auth } = createClient(SUPABASE_URL, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
-  const { data, error } = await auth.signInWithPassword({ email: DEV_EMAIL, password: 'password123' });
-  if (error) throw error;
+  const res = await fetch(`${BUILT_APP}/api/auth`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sign-in', email: DEV_EMAIL, password: 'password123' }),
+  });
+  if (!res.ok) throw new Error(`Couldn’t sign in as ${DEV_EMAIL}: ${await res.text()}`);
   await service.from('profiles').update({ last_canvas_sync_at: new Date().toISOString() }).eq('user_id', DEV_USER_ID);
-  return (savedSession = JSON.stringify(data.session));
+  return (savedSession = { cookie: res.headers.get('set-cookie')!.split(';')[0].split('=')[1], user: JSON.stringify((await res.json()).user) });
+}
+
+export async function endSessions() {
+  await owner.query('delete from app.sessions where user_id = $1', [DEV_USER_ID]);
+  savedSession = undefined;
 }
 
 export async function signIn(page: Page) {
-  const stored = [{ name: `sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token`, value: await session() }];
-  await page.context().setStorageState({ cookies: [], origins: [BUILT_APP, DEV_SERVER].map((origin) => ({ origin, localStorage: stored })) });
+  const { cookie, user } = await session();
+  await page.context().setStorageState({
+    cookies: [{ name: 'penciled', value: cookie, domain: 'localhost', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }],
+    origins: [BUILT_APP, DEV_SERVER].map((origin) => ({ origin, localStorage: [{ name: 'penciled.user', value: user }] })),
+  });
   page.context().on('request', (r) => {
-    if (r.url().includes('/auth/v1/logout')) savedSession = undefined;
+    if (r.method() === 'POST' && r.url().endsWith('/api/auth')) savedSession = undefined;
   });
   await page.goto('/');
   await expect(page.locator('.month')).toBeVisible();

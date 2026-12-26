@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { CS_ID, DEV_USER_ID, item, phone, proofShot, service, signIn } from './helpers';
+import { CS_ID, DEV_USER_ID, item, phone, proofShot, queryUrl, service, signIn } from './helpers';
 
 const NY = 'America/New_York';
 const SHORT = 'E2E swipe reading';
@@ -93,8 +93,8 @@ test('swipe to done: holding far enough shows it done, backing off takes that ba
 test('swipe to done: it is done as soon as you let go, before the server answers, and a second swipe undoes it', async ({ page }) => {
   let answer = () => {};
   const held = new Promise<void>((r) => (answer = r));
-  await page.route('**/rest/v1/coursework?id=*', async (r) => {
-    if (r.request().method() === 'PATCH') await held;
+  await page.route(queryUrl('update', 'coursework'), async (r) => {
+    await held;
     await r.continue();
   });
   for (const title of [SHORT, LONG]) {
@@ -136,7 +136,7 @@ test('swipe to done: a swipe the system interrupts, or one that can’t be saved
   await expect(item(page, SHORT)).not.toHaveClass(/swiping|done/);
   expect(await isDone(SHORT)).toBe(false);
 
-  await page.route('**/rest/v1/coursework?id=*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, json: { message: 'no' } }) : r.continue()));
+  await page.route(queryUrl('update', 'coursework'), (r) => r.fulfill({ status: 500, json: { error: 'no' } }));
   const failed = await finger(page, SHORT);
   await failed.to(0.7);
   await failed.lift();
@@ -159,8 +159,8 @@ test('swipe to done: trying again right after a short swipe marks it, and never 
 test('swipe to done: the item opened before its save lands already says it is done', async ({ page }) => {
   let answer = () => {};
   const held = new Promise<void>((r) => (answer = r));
-  await page.route('**/rest/v1/coursework?id=*', async (r) => {
-    if (r.request().method() === 'PATCH') await held;
+  await page.route(queryUrl('update', 'coursework'), async (r) => {
+    await held;
     await r.continue();
   });
   const touch = await finger(page, SHORT);
@@ -223,8 +223,8 @@ test('swipe to done works with reduced motion', async ({ page }) => {
 test('swipe to done in the month view: Due soon lets go of it at the same moment and the list stays put', async ({ page }) => {
   let answer = () => {};
   const held = new Promise<void>((r) => (answer = r));
-  await page.route('**/rest/v1/coursework?id=*', async (r) => {
-    if (r.request().method() === 'PATCH') await held;
+  await page.route(queryUrl('update', 'coursework'), async (r) => {
+    await held;
     await r.continue();
   });
   await service.from('profiles').update({ theme: 'dark' }).eq('user_id', DEV_USER_ID);

@@ -147,7 +147,7 @@ describe('cache', () => {
     expect(read('semesters')).toMatchObject({ data: ['Fall 2026'], error: 'JWT expired' });
   });
 
-  it('shows the message of a supabase-js error, which is a plain object', async () => {
+  it('shows the message of an error that is a plain object', async () => {
     show('semesters', () => Promise.reject({ message: 'permission denied for table semesters', code: '42501' }));
     await tick();
     expect(read('semesters').error).toBe('permission denied for table semesters');

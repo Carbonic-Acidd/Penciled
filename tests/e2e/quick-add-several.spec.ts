@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf } from '../../shared/time';
-import { DEV_USER_ID, NY, openAddSheet, proofShot, SEMESTER_ID, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, NY, openAddSheet, proofShot, queryUrl, SEMESTER_ID, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -118,12 +118,12 @@ test('a day whose Undo fails comes back to be tried again', async ({ page }) => 
     const chips = toast.locator('.undo-day');
     await expect(chips).toHaveCount(2);
 
-    await page.route('**/rest/v1/events*', (route) => (route.request().method() === 'DELETE' ? route.fulfill({ status: 500, json: { message: 'Nope' } }) : route.fallback()));
+    await page.route(queryUrl('delete', 'events'), (route) => route.fulfill({ status: 500, json: { error: 'Nope' } }));
     await chips.first().focus();
     await chips.first().press('Enter');
     await expect(toast).toContainText('Nope');
     await expect(chips.first()).toHaveAttribute('aria-disabled', 'false');
-    await page.unroute('**/rest/v1/events*');
+    await page.unroute(queryUrl('delete', 'events'));
 
     await chips.nth(1).press('Enter');
     await expect.poll(left).toBe(1);

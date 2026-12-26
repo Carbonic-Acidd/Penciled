@@ -14,7 +14,8 @@ import { eraseItem } from '../../lib/erase';
 import { WEEKDAY_NAMES, formatDate } from '../../lib/format';
 import { landItem } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
+import { DUPLICATE } from '../../../shared/db';
 import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
@@ -39,16 +40,16 @@ const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpe
 const SEND_GAVE_UP_MS = 120_000;
 
 async function undoSent(q: Queued): Promise<undefined> {
-  const requests = () => supabase.from('quick_add_requests');
+  const requests = () => db.from('quick_add_requests');
   const { error } = await requests().insert({ user_id: q.owner, id: q.id });
   if (!error) return;
-  if (error.code !== '23505') throw error;
+  if (error.code !== DUPLICATE) throw error;
   const { data } = await requests().select('result, created_at').eq('id', q.id).maybeSingle().throwOnError();
   if (!data?.result) {
     if (data && Date.now() - Date.parse(data.created_at) > SEND_GAVE_UP_MS) return;
     throw new Error('Still adding that one.');
   }
-  const failed = await undoChanges(supabase, (data.result as unknown as QuickAddResult).undo);
+  const failed = await undoChanges(db, (data.result as unknown as QuickAddResult).undo);
   if (failed) throw failed;
   notifyDataChanged();
 }
@@ -64,7 +65,7 @@ const NOT_A_UUID = '22P02';
 
 async function loadBatch(id: string): Promise<Batch> {
   const since = new Date(Date.now() - QUICK_ADD_UNDO_MS).toISOString();
-  const { data, error } = await supabase.from('quick_add_batches').select('result').eq('id', id).gte('created_at', since).is('undone_at', null).maybeSingle();
+  const { data, error } = await db.from('quick_add_batches').select('result').eq('id', id).gte('created_at', since).isNull('undone_at').maybeSingle();
   if (error && error.code !== NOT_A_UUID) return { kind: 'unreachable' };
   const parsed = quickAddResultSchema.safeParse(data?.result);
   return parsed.success ? { kind: 'found', result: parsed.data } : { kind: 'gone' };
@@ -323,7 +324,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
 
   function undoInTurn(from: QuickAddResult, day?: string): Promise<Undone> {
     const run = undoing.current.then(async () => {
-      const undone = await undoBatch(supabase, notUndone.current?.of === from ? notUndone.current.left : from, erase, day);
+      const undone = await undoBatch(db, notUndone.current?.of === from ? notUndone.current.left : from, erase, day);
       if (undone.left) notUndone.current = { of: from, left: undone.left };
       return undone;
     });

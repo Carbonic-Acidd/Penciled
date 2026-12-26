@@ -6,8 +6,7 @@ import { isOnline } from './online';
 /**
  * One shared copy of what each screen loaded, so going back to a screen draws at once and refreshes quietly behind it.
  * - A screen asks for its data by key (`useCached('semesters', fetch)`). Cached data shows at once; it's fetched again
- *   only when it's stale: a change was announced since (notifyDataChanged, which Realtime and coming back into view
- *   also fire), or it's older than FRESH_MS.
+ *   only when it's stale: a change was announced since (notifyDataChanged), or it's older than FRESH_MS.
  * - Keys given `keep` are also saved on the device (IndexedDB) for the signed-in user, so they show offline. `keep` is
  *   how many keys of the same group (the part before the first ":") stay saved: `calendar:…` keeps the last 3 ranges.
  */
@@ -34,7 +33,6 @@ export const setCacheStorage = (s: CacheStorage) => void (storage = s);
 export type Snapshot<T> = { data: T | undefined; error: string | null; at: number };
 const EMPTY: Snapshot<never> = { data: undefined, error: null, at: 0 };
 
-/** Data fetched less than this long ago is shown without asking again (Realtime and coming into view cover changes). */
 export const FRESH_MS = 5 * 60_000;
 /** Shown by a screen that was never saved on this device, opened offline. */
 export const NOT_SAVED = 'You’re offline, and this page isn’t saved on this device yet.';
@@ -60,7 +58,6 @@ let owner: string | null = null;
 let started: Promise<void> | null = null;
 
 const groupOf = (key: string) => key.split(':')[0];
-/** supabase-js errors are plain objects with a message, not Errors. */
 const messageOf = (err: unknown) => (err && typeof err === 'object' && 'message' in err ? String(err.message) : String(err));
 /** Keys of one group kept in memory: calendar ranges pile up as you page through months. Ones on screen always stay. */
 const MEMORY_PER_GROUP = 24;
@@ -142,7 +139,6 @@ export function revalidate(key: string): Promise<void> {
   if (e.inflight?.gen === e.gen) return e.inflight.promise;
   const gen = e.gen;
   const current = () => entries.get(key) === e && e.gen === gen;
-  // Known to be offline with nothing saved: say so now (supabase-js retries a failed request for several seconds).
   if (!isOnline() && e.json === undefined && e.snap.error !== NOT_SAVED) {
     e.snap = { ...e.snap, error: NOT_SAVED };
     emit(key);

@@ -1,11 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { selectAll } from '../../../shared/select-all';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { useCached } from '../../lib/cache';
 import { useHiddenItems } from '../../lib/data-events';
+import { db } from '../../lib/db';
 import { navigate, useSearchParams } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { buildEntries, matchEntries, type Entry, type FindData } from './find-matches';
@@ -15,12 +14,12 @@ const optionId = (i: number) => `find-option-${i}`;
 
 async function loadEverything(): Promise<FindData> {
   const [classes, coursework, events, completions] = await Promise.all([
-    selectAll((from, to) => supabase.from('classes').select('id, name, location, color, start_date, end_date, class_patterns(kind, weekdays, start_time, end_time, location)').order('id').range(from, to)),
-    selectAll((from, to) => supabase.from('coursework').select('id, class_id, kind, title, due_at, duration_minutes, details, is_completed').order('id').range(from, to)),
-    selectAll((from, to) => supabase.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, color, location, notes, is_completed').order('id').range(from, to)),
-    selectAll((from, to) => supabase.from('occurrence_completions').select('event_id, occurrence_date').not('event_id', 'is', null).order('id').range(from, to)),
+    db.from('classes').select('id, name, location, color, start_date, end_date, class_patterns(kind, weekdays, start_time, end_time, location)').order('id').throwOnError(),
+    db.from('coursework').select('id, class_id, kind, title, due_at, duration_minutes, details, is_completed').order('id').throwOnError(),
+    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, color, location, notes, is_completed').order('id').throwOnError(),
+    db.from('occurrence_completions').select('event_id, occurrence_date').isNotNull('event_id').order('id').throwOnError(),
   ]);
-  return { classes, coursework, events, completions };
+  return { classes: classes.data, coursework: coursework.data, events: events.data, completions: completions.data };
 }
 
 export function Find() {

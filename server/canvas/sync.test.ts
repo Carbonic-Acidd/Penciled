@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { encrypt } from '../crypto.js';
 import { HttpError } from '../http.js';
-import type { Db } from '../supabase.js';
+import type { Db } from '../db.js';
+import { getCanvasFeed } from './client.js';
 import { fixtureFeed } from './client-fixture.js';
 import { parseCanvasFeed } from './feed.js';
 import { syncCanvas } from './sync.js';
@@ -116,7 +117,7 @@ describe('syncCanvas', () => {
     try {
       for (const stored of [sealed, 'not-a-ciphertext']) {
         const { db } = fakeDb(byTable({ 'user_secrets.select': { data: { canvas_feed_url_encrypted: stored }, error: null } }));
-        const err = await syncCanvas(db, 'u1').catch((e: unknown) => e);
+        const err = await getCanvasFeed('u1', db).catch((e: unknown) => e);
         expect(err).toBeInstanceOf(HttpError);
         expect(err).toMatchObject({ status: 400, message: expect.stringContaining('paste it in Settings') });
       }
@@ -130,7 +131,7 @@ describe('syncCanvas', () => {
     vi.stubEnv('TOKEN_ENCRYPTION_KEY', '');
     try {
       const { db } = fakeDb(byTable({ 'user_secrets.select': { data: { canvas_feed_url_encrypted: sealed }, error: null } }));
-      const err = await syncCanvas(db, 'u1').catch((e: unknown) => e);
+      const err = await getCanvasFeed('u1', db).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(Error);
       expect(err).not.toBeInstanceOf(HttpError);
     } finally {

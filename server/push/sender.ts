@@ -1,6 +1,6 @@
 import { createECDH } from 'node:crypto';
 import { sendNotification, setVapidDetails } from 'web-push';
-import { createServiceClient, type Db } from '../supabase.js';
+import { userDb, type Db } from '../db.js';
 
 const PUSH_ENDPOINT = /^https:\/\/(fcm\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)*(push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com))\//;
 
@@ -20,11 +20,11 @@ const logSender: PushSender = {
 /**
  * Sends to every device the user turned notifications on for. Never throws: a failed push must not
  * fail the quick add, sync or upload that triggered it. Devices that unsubscribed (404/410) are removed.
- * Uses the service client (callers include the cron and token requests), so it filters by user_id.
  */
-export function webPushSender(db: Db): PushSender {
+export function webPushSender(dbFor: (userId: string) => Db = userDb): PushSender {
   return {
     async send(userId, message) {
+      const db = dbFor(userId);
       try {
         const { data: subs, error } = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', userId);
         if (error) throw error;
@@ -55,5 +55,5 @@ export function getPushSender(): PushSender {
   const ecdh = createECDH('prime256v1');
   ecdh.setPrivateKey(privateKey, 'base64url');
   setVapidDetails(subject, ecdh.getPublicKey('base64url'), privateKey);
-  return webPushSender(createServiceClient());
+  return webPushSender();
 }

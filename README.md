@@ -44,7 +44,7 @@ Penciled fills it in for you:
 
 A few rules keep it tidy: an exam takes its class's time slot that day, assignments sit at their due time, and a "Due soon" list shows what's next.
 
-**Built with** React (a PWA) on Vercel, Supabase for the database, login and file storage, and Gemini for reading sentences and syllabi, with a rule-based fallback when there's no AI key. Every row is private to its owner, and the whole thing runs on free tiers.
+**Built with** React (a PWA) on Vercel, Neon Postgres for the data, sign-ins and files, and Gemini for reading sentences and syllabi, with a rule-based fallback when there's no AI key. Every row is private to its owner, and the whole thing runs on free tiers.
 
 ## Contributing
 

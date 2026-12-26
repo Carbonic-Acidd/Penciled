@@ -8,7 +8,9 @@ import { Squiggle } from '../../components/squiggle';
 import { goneError, useCached } from '../../lib/cache';
 import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
+import { fileLink } from '../../lib/files';
+import { NO_ROW } from '../../../shared/db';
 import { useProfile } from '../../lib/use-profile';
 import { splitName } from './class-info';
 import { semesterDates } from './classes-page';
@@ -65,12 +67,11 @@ export function ClassPage({ id }: { id: string }) {
 
   const fetchClass = useCallback(async (): Promise<ClassData> => {
     const [c, w] = await Promise.all([
-      supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single(),
-      supabase.from('coursework').select('*').eq('class_id', id).order('due_at'),
+      db.from('classes').select('*, class_patterns(*)').eq('id', id).single(),
+      db.from('coursework').select('*').eq('class_id', id).order('due_at'),
     ]);
     const message = 'Couldn’t open this class. Go back to Classes and try again.';
-    // PGRST116: no such row (deleted since): the cached copy goes too.
-    if (c.error?.code === 'PGRST116') throw goneError(message);
+    if (c.error?.code === NO_ROW) throw goneError(message);
     if (c.error || w.error) throw (console.error(c.error ?? w.error), new Error(message));
     return { cls: c.data, coursework: w.data };
   }, [id]);
@@ -84,7 +85,7 @@ export function ClassPage({ id }: { id: string }) {
   useEffect(() => {
     if (!syllabusPath) return setSyllabusUrl(null);
     let live = true;
-    void supabase.storage.from('syllabi').createSignedUrl(syllabusPath, 3600).then((signed) => live && setSyllabusUrl(signed.data?.signedUrl ?? null));
+    void fileLink(syllabusPath).catch(() => null).then((url) => live && setSyllabusUrl(url));
     return () => void (live = false);
   }, [syllabusPath]);
 

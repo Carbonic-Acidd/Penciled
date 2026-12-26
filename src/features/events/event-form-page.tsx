@@ -9,7 +9,7 @@ import { WeekdayPicker } from '../../components/weekday-picker';
 import { trackEdits } from '../../lib/edited-fields';
 import { keepLength } from '../../lib/format';
 import { useLeaveGuard, useSearchParams } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
 import { newEventTimes, savedEventPath } from './new-event';
@@ -77,7 +77,7 @@ function EventForm({ id }: { id?: string }) {
       return;
     }
     let live = true;
-    supabase.from('events').select('*').eq('id', id).single().then(({ data, error }) => {
+    db.from('events').select('*').eq('id', id).single().then(({ data, error }) => {
       if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       const start = utcToZoned(new Date(data.starts_at), tz);
@@ -119,8 +119,8 @@ function EventForm({ id }: { id?: string }) {
     const together = elsewhere.current ? [...REPEATS] : state.repeat === 'weekly' && !state.weekdays.length ? ['starts_at' as const, 'weekdays' as const] : [];
     setBusy(true);
     const { data: saved, error } = id
-      ? await supabase.from('events').update({ ...editsOf.current?.(row, together), is_edited: true }).eq('id', id).select('id').maybeSingle()
-      : await supabase.from('events').upsert({ ...row, id: newId }).select('id').maybeSingle();
+      ? await db.from('events').update({ ...editsOf.current?.(row, together), is_edited: true }).eq('id', id).select('id').maybeSingle()
+      : await db.from('events').upsert({ ...row, id: newId }).select('id').maybeSingle();
     setBusy(false);
     if (error) {
       console.error(error);
@@ -132,7 +132,7 @@ function EventForm({ id }: { id?: string }) {
 
   async function remove() {
     if (!id || !confirm(state?.repeat === 'weekly' ? 'Delete this event? It repeats weekly, so every week is removed. This can’t be undone.' : 'Delete this event? This can’t be undone.')) return;
-    const { error } = await supabase.from('events').delete().eq('id', id);
+    const { error } = await db.from('events').delete().eq('id', id);
     if (error) return fail('Couldn’t delete the event. Check your connection and try again.');
     finish('/');
   }

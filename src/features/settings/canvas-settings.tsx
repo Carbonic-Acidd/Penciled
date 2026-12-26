@@ -5,7 +5,8 @@ import { api } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
+import { onSignedOut } from '../../lib/session';
 import { useProfile } from '../../lib/use-profile';
 
 type Status = { connected: boolean; usingFixtures: boolean; hint: string | null };
@@ -24,8 +25,8 @@ function fetchCanvas(fresh = false): Promise<Loaded> {
     try {
       const [s, c, k] = await Promise.all([
         api<Status>('/api/canvas-feed').catch(() => null),
-        supabase.from('canvas_courses').select('*').order('name'),
-        supabase.from('classes').select('id, name').order('name'),
+        db.from('canvas_courses').select('*').order('name'),
+        db.from('classes').select('id, name').order('name'),
       ]);
       const loaded = { status: s, courses: c.data ?? [], classes: k.data ?? [] };
       if (mine === latest) cached = loaded;
@@ -39,7 +40,7 @@ function fetchCanvas(fresh = false): Promise<Loaded> {
 export function preloadCanvasSettings() {
   void fetchCanvas().catch(() => {});
 }
-supabase.auth.onAuthStateChange((event) => event === 'SIGNED_OUT' && (cached = null));
+onSignedOut(() => void (cached = null));
 
 export function CanvasSettings() {
   const profile = useProfile();
@@ -103,7 +104,7 @@ export function CanvasSettings() {
 
   // Matching a course imports its work right away, so it shows up in the Inbox without a separate Sync now.
   const match = (courseId: string, classId: string) => run(async () => {
-    const { error } = await supabase.from('canvas_courses').update({ class_id: classId || null, is_skipped: !classId }).eq('id', courseId);
+    const { error } = await db.from('canvas_courses').update({ class_id: classId || null, is_skipped: !classId }).eq('id', courseId);
     if (error) throw error;
     notifyDataChanged(); // the Inbox counts courses not matched yet
     return classId ? sync() : 'Saved. This course won’t be imported.';

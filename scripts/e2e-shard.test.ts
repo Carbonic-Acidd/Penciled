@@ -11,7 +11,7 @@ const sum = (all: number[]) => all.reduce((a, b) => a + b, 0);
 async function list(...env: [shard: string, sizes: number[]] | []): Promise<string> {
   const [shard, sizes] = env;
   const { stdout } = await promisify(execFile)(process.execPath, ['scripts/playwright.mjs', 'test', '--list', '--reporter=list', `--workers=${WORKERS}`, ...(shard ? [`--shard=${shard}`] : [])], {
-    env: { SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'unused', ...process.env, ...(sizes ? { PWTEST_SHARD_WEIGHTS: sizes.join(':') } : {}) },
+    env: { MIGRATE_DATABASE_URL: 'postgres://unused@127.0.0.1/unused', ...process.env, ...(sizes ? { PWTEST_SHARD_WEIGHTS: sizes.join(':') } : {}) },
   });
   return stdout;
 }

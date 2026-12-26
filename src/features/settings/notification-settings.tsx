@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { turnOffPush } from '../../lib/push';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
 
 function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   const raw = atob(base64url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(base64url.length / 4) * 4, '='));
@@ -32,9 +32,9 @@ export function NotificationSettings() {
       ]);
       const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }));
       const json = sub.toJSON();
-      const { error } = await supabase.from('push_subscriptions').upsert(
+      const { error } = await db.from('push_subscriptions').upsert(
         { endpoint: json.endpoint!, p256dh: json.keys!.p256dh, auth: json.keys!.auth },
-        { onConflict: 'user_id,endpoint' },
+        { onConflict: ['user_id', 'endpoint'] },
       );
       if (error) throw error;
       setOn(true);

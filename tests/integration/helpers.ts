@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll } from 'vitest';
-import { createServiceClient } from '../../server/supabase';
-import type { Database } from '../../shared/database.types';
+import { POST as authPost } from '../../api/auth';
+import { POST as dataPost } from '../../api/data';
+import type { Db } from '../../server/db';
+import { USER_HEADER } from '../../shared/auth';
+import { createDb, DbError } from '../../shared/db';
+import { isLocal, owner, ownerDb } from '../owner-db';
+
+export { owner, ownerDb };
 
 export const DEV_USER_ID = randomUUID();
 export const OTHER_USER_ID = randomUUID();
@@ -18,71 +23,51 @@ export const SEMESTER_ID = copyId('a0000000-0000-0000-0000-000000000001');
 export const CS_3500_ID = copyId('c0000000-0000-0000-0000-000000000001');
 export const MATH_2331_ID = copyId('c0000000-0000-0000-0000-000000000002');
 
-const url = process.env.SUPABASE_URL ?? 'http://127.0.0.1:54321';
-
-/** True when local Supabase is reachable; integration suites skip otherwise. */
-export const supabaseUp: boolean = await fetch(`${url}/auth/v1/health`, {
-  headers: { apikey: process.env.SUPABASE_ANON_KEY ?? '' },
-})
-  .then((r) => r.ok)
-  .catch(() => false);
-if (!supabaseUp) {
-  // CI sets REQUIRE_SUPABASE so a broken database setup fails the run instead of silently skipping these suites.
-  if (process.env.REQUIRE_SUPABASE) throw new Error(`Local Supabase not reachable at ${url}, and REQUIRE_SUPABASE is set.`);
-  console.warn('Local Supabase not reachable: integration tests skipped. Run `npm run db:start`.');
+export const databaseUp: boolean = isLocal && await owner.query('select from app.users').then(() => true, () => false);
+if (!databaseUp) {
+  if (process.env.REQUIRE_DATABASE) throw new Error('The local database is not reachable, and REQUIRE_DATABASE is set.');
+  console.warn('The local database is not reachable: integration tests skipped. Run `npm run db:start` and `npm run db:reset`.');
 }
 
-const PASSWORD123_HASH = '$2a$06$eazwkDFIBEF5FgPRzoCi6.9EErreWVIA0DT1.Srj9ERxx5RT4VSpK';
-const copyEmail = (email: string) => `${copyPrefix}-${email}`;
+const COPIED = ['semesters', 'classes', 'class_patterns', 'coursework', 'events', 'saved_colors'];
+const copyEmail = (email: string) => email.replace(/^(dev|other)@/, `${copyPrefix}-$1@`);
+export const DEV_EMAIL = copyEmail('dev@penciled.local');
+export const OTHER_EMAIL = copyEmail('other@penciled.local');
 
 async function copySeededUser({ email, seedId, id }: (typeof seededUsers)[number]) {
-  const service = createServiceClient();
-  const [profile, semesters, classes, patterns, coursework, events, colors] = await Promise.all([
-    service.from('profiles').select('*').eq('user_id', seedId).single().throwOnError(),
-    service.from('semesters').select('*').eq('user_id', seedId).throwOnError(),
-    service.from('classes').select('*').eq('user_id', seedId).throwOnError(),
-    service.from('class_patterns').select('*').eq('user_id', seedId).throwOnError(),
-    service.from('coursework').select('*').eq('user_id', seedId).throwOnError(),
-    service.from('events').select('*').eq('user_id', seedId).throwOnError(),
-    service.from('saved_colors').select('*').eq('user_id', seedId).throwOnError(),
-  ]);
-  const { error } = await service.auth.admin.createUser({ id, email: copyEmail(email), password_hash: PASSWORD123_HASH, email_confirm: true });
-  if (error) throw error;
-  const own = <T extends { id: string }>(row: T) => ({ ...row, id: copyId(row.id), user_id: id });
-  const ownInClass = <T extends { id: string; class_id: string }>(row: T) => ({ ...own(row), class_id: copyId(row.class_id) });
-  await Promise.all([
-    service.from('profiles').upsert({ ...profile.data, user_id: id }).throwOnError(),
-    service.from('events').insert(events.data.map(own)).throwOnError(),
-    service.from('saved_colors').insert(colors.data.map(own)).throwOnError(),
-    service.from('semesters').insert(semesters.data.map(own)).throwOnError(),
-  ]);
-  await service.from('classes').insert(classes.data.map((row) => ({ ...own(row), semester_id: copyId(row.semester_id) }))).throwOnError();
-  await Promise.all([
-    service.from('class_patterns').insert(patterns.data.map(ownInClass)).throwOnError(),
-    service.from('coursework').insert(coursework.data.map(ownInClass)).throwOnError(),
-  ]);
+  await owner.query('insert into app.users (id, email, password_hash) select $1, $2, password_hash from app.users where id = $3', [id, copyEmail(email), seedId]);
+  await owner.query('update profiles set scratch_pad = original.scratch_pad from profiles original where original.user_id = $1 and profiles.user_id = $2', [seedId, id]);
+  for (const table of COPIED) {
+    await owner.query(`insert into ${table} select copied.* from ${table} original, jsonb_populate_record(null::${table},
+      regexp_replace(to_jsonb(original)::text, '"([0-9a-f])[0-9a-f]{7}(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"', $1, 'g')::jsonb || jsonb_build_object('user_id', $2::uuid)) copied
+      where original.user_id = $3`, [`"\\1${copyPrefix}\\2"`, id, seedId]);
+  }
 }
 
-if (supabaseUp) {
+if (databaseUp) {
   await Promise.all(seededUsers.map(copySeededUser));
-  afterAll(async () => {
-    const service = createServiceClient();
-    for (const { error } of await Promise.all(seededUsers.map(({ id }) => service.auth.admin.deleteUser(id)))) if (error) throw error;
-  });
+  afterAll(async () => void await owner.query('delete from app.users where id = any ($1)', [seededUsers.map(({ id }) => id)]));
 }
 
-export async function signIn(email: string): Promise<SupabaseClient<Database>> {
-  const client = createClient<Database>(url, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
-  const { error } = await client.auth.signInWithPassword({ email: copyEmail(email), password: 'password123' });
-  if (error) throw error;
-  return client;
+export type Auth = string | Record<string, string>;
+export const authHeaders = (auth?: Auth): Record<string, string> => (typeof auth === 'string' ? { Authorization: `Bearer ${auth}` } : auth ?? {});
+
+export async function session(email: string, password = 'password123'): Promise<Record<string, string>> {
+  const res = await authPost(new Request('http://localhost/api/auth', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sign-in', email: copyEmail(email), password }),
+  }));
+  const { user, error } = await res.json();
+  if (!res.ok) throw new Error(error);
+  return { Cookie: res.headers.get('set-cookie')!.split(';')[0], [USER_HEADER]: user.id };
 }
 
-export async function accessToken(client: SupabaseClient<Database>): Promise<string> {
-  const { data } = await client.auth.getSession();
-  return data.session!.access_token;
-}
+export const browserDb = (auth?: Auth): Db => createDb(async (query) => {
+  const res = await dataPost(new Request('http://localhost/api/data', {
+    method: 'POST', headers: { ...authHeaders(auth), 'Content-Type': 'application/json' }, body: JSON.stringify(query),
+  }));
+  const body = await res.json();
+  if (!res.ok) throw new DbError(body.error, body.code ?? String(res.status));
+  return body;
+});
 
-export function anonClient(): SupabaseClient<Database> {
-  return createClient<Database>(url, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
-}
+export const signIn = async (email: string): Promise<Db> => browserDb(await session(email));

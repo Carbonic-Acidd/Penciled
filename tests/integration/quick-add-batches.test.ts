@@ -1,19 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '../../api/quick-add';
-import { createServiceClient } from '../../server/supabase';
+import { sweepAllBatches } from '../../server/quick-add/batches';
 import { resetToken } from '../../server/tokens';
 import { quickAddResultSchema, type QuickAddUndo } from '../../shared/quick-add';
 import { unchangedSince, undoBatch, undoByDay, undoChanges } from '../../shared/quick-add-undo';
-import { DEV_USER_ID, signIn, supabaseUp } from './helpers';
+import { databaseUp, DEV_USER_ID, OTHER_USER_ID, ownerDb, signIn } from './helpers';
 
 const TITLE = 'Batchy recital';
 
 const call = (auth: string, text: string, requestId?: string) =>
   POST(new Request('http://localhost/api/quick-add', { method: 'POST', headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, requestId }) }));
 
-describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
-  const service = supabaseUp ? createServiceClient() : null!;
+describe.skipIf(!databaseUp)('quick add batches: one Undo per sentence', () => {
+  const service = ownerDb();
   const recitals = async () => (await service.from('events').select('id').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`)).data ?? [];
   const batch = async (id: string) => (await service.from('quick_add_batches').select('id, result').eq('id', id).maybeSingle()).data;
   const clean = async () => {
@@ -27,7 +27,7 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
   afterAll(clean);
 
   it('answers a retried request id with the first result and adds nothing more', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const requestId = randomUUID();
     const first = await call(token, `${TITLE} tomorrow 3pm`, requestId);
     expect(first.status).toBe(200);
@@ -39,7 +39,7 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
   });
 
   it('different request ids are different sentences', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     await call(token, `${TITLE} tomorrow 3pm`, randomUUID());
     await call(token, `${TITLE} tomorrow 3pm`, randomUUID());
     expect(await recitals()).toHaveLength(2);
@@ -48,8 +48,8 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
   it('a late Undo leaves alone what was changed since', async () => {
     const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
     const { data, error } = await service.from('events')
-      .insert([`${TITLE} kept`, `${TITLE} edited`].map((title) => ({ user_id: DEV_USER_ID, title, starts_at: hourAgo, source: 'quick_add', updated_at: hourAgo })))
-      .select('id, title').order('title');
+      .insert([`${TITLE} edited`, `${TITLE} kept`].map((title) => ({ user_id: DEV_USER_ID, title, starts_at: hourAgo, source: 'quick_add', updated_at: hourAgo })))
+      .select('id, title');
     if (error) throw error;
     const [edited, kept] = data;
     const undo: QuickAddUndo[] = [
@@ -65,7 +65,7 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
 
   it('a quick add from the Shortcut pushes a link that undoes it in the app', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const body = await (await call(token, `${TITLE} tomorrow 3pm`)).json();
     expect(body.undoId).toEqual(expect.any(String));
     const pushed = log.mock.calls.map(([line]) => String(line)).find((line) => line.startsWith(`[push] to ${DEV_USER_ID}`));
@@ -80,7 +80,7 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
   });
 
   it('an Undo runs once, and only counts once it worked', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const added = quickAddResultSchema.parse(await (await call(token, `${TITLE} tomorrow 3pm`)).json());
     const session = await signIn('dev@penciled.local');
     const undoneAt = async () => (await service.from('quick_add_batches').select('undone_at').eq('id', added.undoId!).single()).data?.undone_at;
@@ -97,7 +97,7 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
   });
 
   it('one day taken back leaves the other days to undo later, from any device', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const added = quickAddResultSchema.parse(await (await call(token, `${TITLE} one tomorrow 3pm and add ${TITLE} two in 3 days at 3pm`)).json());
     const session = await signIn('dev@penciled.local');
     const [first, second] = undoByDay(added.undo);
@@ -117,7 +117,7 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
   });
 
   it('another account can’t read or take back the batch', async () => {
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const body = await (await call(token, `${TITLE} tomorrow 3pm`)).json();
     const other = await signIn('other@penciled.local');
     expect((await other.from('quick_add_batches').select('id').eq('id', body.undoId)).data).toEqual([]);
@@ -129,9 +129,19 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
     const { data: old, error } = await service.from('quick_add_batches')
       .insert({ user_id: DEV_USER_ID, result: {}, created_at: new Date(Date.now() - 8 * 86_400_000).toISOString() }).select('id').single();
     if (error) throw error;
-    const token = await resetToken(service, DEV_USER_ID, 'quick_add');
+    const token = await resetToken(DEV_USER_ID, 'quick_add');
     const body = await (await call(token, `${TITLE} tomorrow 3pm`)).json();
     expect(await batch(old.id)).toBeNull();
     expect(await batch(body.undoId)).not.toBeNull();
+  });
+
+  it('the daily job clears old batches for everyone, and keeps newer ones', async () => {
+    const days = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const { data } = await service.from('quick_add_batches')
+      .insert([{ user_id: DEV_USER_ID, result: {}, created_at: days(8) }, { user_id: OTHER_USER_ID, result: {}, created_at: days(8) }, { user_id: DEV_USER_ID, result: {}, created_at: days(6) }])
+      .select('id').throwOnError();
+    await sweepAllBatches();
+    const left = await Promise.all(data!.map(({ id }) => batch(id)));
+    expect(left.map(Boolean)).toEqual([false, false, true]);
   });
 });

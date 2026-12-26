@@ -15,7 +15,9 @@ import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { trackEdits } from '../../lib/edited-fields';
 import { Link, navigate, useLeaveGuard, useSearchParams } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
+import { moveFile, removeFiles, uploadFile } from '../../lib/files';
+import { currentUser } from '../../lib/session';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
 import { reducedMotion } from '../../lib/use-media-query';
@@ -130,10 +132,8 @@ function ClassForm({ id }: { id?: string }) {
     if (file.size > MAX_SYLLABUS_BYTES) return (setFill({ busy: false, text: SYLLABUS_TOO_BIG }), false);
     setFill({ busy: true, text: `Reading ${file.name}…` });
     try {
-      const { data } = await supabase.auth.getUser();
-      const path = `${data.user!.id}/drafts/${crypto.randomUUID()}/${file.name.replace(/[^\w.-]+/g, '_')}`;
-      const up = await supabase.storage.from('syllabi').upload(path, file, { contentType: 'application/pdf' });
-      if (up.error) throw up.error;
+      const path = `${currentUser()!.id}/drafts/${crypto.randomUUID()}/${file.name.replace(/[^\w.-]+/g, '_')}`;
+      await uploadFile(path, file);
       const d = await api<ClassDraft>('/api/syllabus-draft', { path, semesterId });
       const room = d.location ?? d.meetings.find((m) => m.location)?.location ?? '';
       // With sections to pick from, the rows wait for the pick: only the meetings everyone attends show until then.
@@ -178,8 +178,8 @@ function ClassForm({ id }: { id?: string }) {
     let live = true;
     (async () => {
       const [{ data: sems }, { data: classes }] = await Promise.all([
-        supabase.from('semesters').select('*').order('start_date', { ascending: false }),
-        supabase.from('classes').select('id, color, semester_id'),
+        db.from('semesters').select('*').order('start_date', { ascending: false }),
+        db.from('classes').select('id, color, semester_id'),
       ]);
       if (!live) return;
       setSemesters(sems ?? []);
@@ -191,7 +191,7 @@ function ClassForm({ id }: { id?: string }) {
           startDate: sem?.start_date ?? '', endDate: sem?.end_date ?? '', patterns: [emptyPattern('meeting')],
         });
       }
-      const { data, error } = await supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single();
+      const { data, error } = await db.from('classes').select('*, class_patterns(*)').eq('id', id).single();
       if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
       setKnownPatternIds(data.class_patterns.map((p) => p.id));
@@ -342,9 +342,12 @@ function ClassForm({ id }: { id?: string }) {
   async function attachSyllabus(classId: string, from: string, section: string) {
     const parts = from.split('/');
     const to = `${parts[0]}/${classId}/${parts[parts.length - 1]}`;
-    const moved = await supabase.storage.from('syllabi').move(from, to);
-    if (moved.error) return console.error(moved.error);
-    await supabase.from('classes').update({ syllabus_path: to }).eq('id', classId);
+    try {
+      await moveFile(from, to);
+    } catch (err) {
+      return console.error(err);
+    }
+    await db.from('classes').update({ syllabus_path: to }).eq('id', classId);
     void api('/api/syllabus', { classId, path: to, ...(section && { section }) }).then(() => notifyDataChanged(), (err) => console.error(err));
   }
 
@@ -364,12 +367,12 @@ function ClassForm({ id }: { id?: string }) {
       console.error(err);
       fail('Couldn’t save the class. Check your connection and try again.');
     };
-    const now = id ? await supabase.from('classes').select(TIMES_FIELDS).eq('id', id).single() : null;
+    const now = id ? await db.from('classes').select(TIMES_FIELDS).eq('id', id).single() : null;
     if (now?.error) return classFailed(now.error);
     if (now) timesBefore.current ??= now.data;
     const changes = edits.current?.row(row, ['start_date', 'end_date']) ?? row;
-    const saved = !id ? await supabase.from('classes').upsert({ ...row, id: newId })
-      : Object.keys(changes).length ? await supabase.from('classes').update(changes).eq('id', id) : null;
+    const saved = !id ? await db.from('classes').upsert({ ...row, id: newId })
+      : Object.keys(changes).length ? await db.from('classes').update(changes).eq('id', id) : null;
     if (saved?.error) return classFailed(saved.error);
     const classId = id ?? newId;
     const timesFailed = (err: unknown) => {
@@ -381,28 +384,28 @@ function ClassForm({ id }: { id?: string }) {
     const rows = form.filter((f) => !f.blank);
     const { upsert, remove, after } = patternWrites(rows, knownPatternIds, now?.data.class_patterns ?? []);
     setKnownPatternIds([...new Set([...knownPatternIds, ...rows.map((f) => f.row.id)])]);
-    const written = upsert.length ? await supabase.from('class_patterns').upsert(upsert) : null;
+    const written = upsert.length ? await db.from('class_patterns').upsert(upsert) : null;
     if (written?.error) return timesFailed(written.error);
-    const removed = remove.length ? await supabase.from('class_patterns').delete().in('id', remove) : null;
+    const removed = remove.length ? await db.from('class_patterns').delete().in('id', remove) : null;
     if (removed?.error) return timesFailed(removed.error);
     const was = timesBefore.current;
     if (now && was) {
       const [done, tests] = await Promise.all([
-        supabase.from('occurrence_completions').select('id, occurrence_date, occurrence_time').eq('class_id', classId),
-        supabase.from('coursework').select('id, class_id, kind, due_at, duration_minutes').eq('class_id', classId).in('kind', ['exam', 'quiz']),
+        db.from('occurrence_completions').select('id, occurrence_date, occurrence_time').eq('class_id', classId),
+        db.from('coursework').select('id, class_id, kind, due_at, duration_minutes').eq('class_id', classId).in('kind', ['exam', 'quiz']),
       ]);
       if (done.error || tests.error) return timesFailed(done.error ?? tests.error);
       const marks = new Map(done.data.map((d) => [d.id, d.occurrence_time!]));
       for (const move of rekeyCompletions(followMeetings(was.class_patterns, after), done.data, markOrigins.current)) {
         for (const m of move.ids) markOrigins.current.set(markKey(m, move.to), markOrigins.current.get(markKey(m, marks.get(m)!)) ?? marks.get(m)!);
-        const moved = await supabase.from('occurrence_completions').update({ occurrence_time: move.to }).in('id', move.ids);
+        const moved = await db.from('occurrence_completions').update({ occurrence_time: move.to }).in('id', move.ids);
         if (moved.error) return timesFailed(moved.error);
       }
       const before = { id: classId, start_date: was.start_date, end_date: was.end_date, patterns: was.class_patterns };
       const placed = await Promise.all(movedTests(before, { ...before, ...now.data, ...changes, patterns: after }, tests.data, tz, testOrigins.current).map(({ id: testId, ...place }) => {
         const from = tests.data.find((t) => t.id === testId)!;
         testOrigins.current.set(testKey(testId, place.due_at), testOrigins.current.get(testKey(testId, from.due_at)) ?? from);
-        return supabase.from('coursework').update(place).eq('id', testId);
+        return db.from('coursework').update(place).eq('id', testId);
       }));
       const lost = placed.find((r) => r.error);
       if (lost) return timesFailed(lost.error);
@@ -414,10 +417,10 @@ function ClassForm({ id }: { id?: string }) {
 
   async function remove() {
     if (!id || !confirm('Delete this class and all its coursework?')) return;
-    const { data, error } = await supabase.from('classes').delete().eq('id', id).select('syllabus_path');
+    const { data, error } = await db.from('classes').delete().eq('id', id).select('syllabus_path');
     if (error) return fail('Couldn’t delete the class. Check your connection and try again.');
     const paths = data.flatMap((c) => c.syllabus_path ?? []);
-    if (paths.length) await supabase.storage.from('syllabi').remove(paths);
+    if (paths.length) await removeFiles(paths);
     finish('/classes');
   }
 

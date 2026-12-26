@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { atRest, clearPadTabs, DEV_USER_ID, phone, proofShot, pullSheet, service, signIn, swipeAcross } from './helpers';
+import { atRest, clearPadTabs, DEV_USER_ID, phone, proofShot, pullSheet, queryUrl, SAVES_TAB, service, signIn, swipeAcross } from './helpers';
 
 const rows = async () => (await service.from('scratch_tabs').select('name, color, body').eq('user_id', DEV_USER_ID).order('created_at')).data ?? [];
 const pad = (page: Page) => page.getByRole('dialog', { name: 'Scratch pad' });
@@ -273,7 +273,7 @@ test('scratch pad tabs: leaving the app right after typing saves at once', async
   test.skip(!phone(page), 'one width is enough');
   await signIn(page);
   await openPad(page);
-  const sent = page.waitForRequest((r) => r.url().includes('/scratch_tabs') && r.method() !== 'GET', { timeout: 400 });
+  const sent = page.waitForRequest(SAVES_TAB, { timeout: 400 });
   await note(page).fill('Typed on the way out');
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
@@ -481,8 +481,8 @@ test('scratch pad tabs: a drag is dropped when the tabs change under it', async 
   await expect(page.getByRole('button', { name: 'Scratch pad' }).filter({ visible: true })).toBeEnabled();
   let answer = () => {};
   const held = new Promise<void>((r) => (answer = r));
-  await page.route('**/rest/v1/scratch_tabs*', async (r) => {
-    if (r.request().method() === 'GET') await held;
+  await page.route(queryUrl('select', 'scratch_tabs'), async (r) => {
+    await held;
     await r.fallback();
   });
   await openPad(page);

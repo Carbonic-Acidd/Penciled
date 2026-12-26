@@ -6,7 +6,9 @@ import { goneError, useCached } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { trackEdits } from '../../lib/edited-fields';
 import { Link, navigate } from '../../lib/router';
-import { supabase } from '../../lib/supabase';
+import { db } from '../../lib/db';
+import { removeFiles } from '../../lib/files';
+import { NO_ROW } from '../../../shared/db';
 import { useProfile } from '../../lib/use-profile';
 import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassGrid, SEMESTER_DATES_ERROR, SEMESTER_NAME_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
 
@@ -24,10 +26,9 @@ export function SemesterPage({ id }: { id: string }) {
   const [typed, setTyped] = useState(''); // step 2: the semester's name, typed to confirm
 
   const fetchSemester = useCallback(async (): Promise<Semester> => {
-    const { data, error } = await supabase.from('semesters').select(`*, classes(${CLASS_FIELDS})`).eq('id', id).single();
+    const { data, error } = await db.from('semesters').select(`*, classes(${CLASS_FIELDS})`).eq('id', id).single();
     const message = 'Couldn’t open this semester. Go back to Classes and try again.';
-    // PGRST116: no such row (deleted since): the cached copy goes too.
-    if (error?.code === 'PGRST116') throw goneError(message);
+    if (error?.code === NO_ROW) throw goneError(message);
     if (error) throw (console.error(error), new Error(message));
     return data;
   }, [id]);
@@ -49,7 +50,7 @@ export function SemesterPage({ id }: { id: string }) {
   async function update(patch: Partial<Tables<'semesters'>>, done: string) {
     setError('');
     setMessage('');
-    const { error } = await supabase.from('semesters').update(patch).eq('id', id);
+    const { error } = await db.from('semesters').update(patch).eq('id', id);
     if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
     setMessage(done);
     notifyDataChanged(); // Classes and Archived show it too
@@ -59,13 +60,12 @@ export function SemesterPage({ id }: { id: string }) {
     if (typed.trim() !== semester!.name.trim()) return;
     setError('');
     // Read the syllabus paths first: the delete cascades to the classes, their meetings, coursework and review items.
-    const { data: files, error: readError } = await supabase.from('classes').select('syllabus_path').eq('semester_id', id);
+    const { data: files, error: readError } = await db.from('classes').select('syllabus_path').eq('semester_id', id);
     if (readError) return (console.error(readError), setError('Couldn’t delete the semester. Check your connection and try again.'));
-    const { error } = await supabase.from('semesters').delete().eq('id', id);
+    const { error } = await db.from('semesters').delete().eq('id', id);
     if (error) return (console.error(error), setError('Couldn’t delete the semester. Check your connection and try again.'));
     const paths = (files ?? []).flatMap((f) => f.syllabus_path ?? []);
-    // After the rows are gone, so a failed storage call can only leave an orphan file, never a class without its PDF.
-    if (paths.length) await supabase.storage.from('syllabi').remove(paths);
+    if (paths.length) await removeFiles(paths);
     notifyDataChanged();
     navigate('/classes');
   }

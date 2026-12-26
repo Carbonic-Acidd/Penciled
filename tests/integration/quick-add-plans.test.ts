@@ -5,11 +5,10 @@ import { HttpError } from '../../server/http';
 import { loadSnapshot } from '../../server/quick-add/context';
 import { readPlan } from '../../server/quick-add/parse-gemini';
 import { quickAdd } from '../../server/quick-add/quick-add';
-import { createServiceClient } from '../../server/supabase';
 import type { PlanAction, QuickAddResult } from '../../shared/quick-add';
 import { undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import { utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import { DEV_USER_ID, OTHER_USER_ID, databaseUp, ownerDb, signIn } from './helpers';
 
 vi.mock('../../server/gemini', () => ({ geminiEnabled: vi.fn(() => true), geminiJson: vi.fn(async () => null) }));
 vi.mock('../../server/push/sender', () => ({ getPushSender: () => ({ send: vi.fn(async () => {}) }) }));
@@ -21,8 +20,8 @@ const NOW = at('2027-01-12', '10:15');
 
 type Ref = (id: string) => string;
 
-describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly', () => {
-  const service = supabaseUp ? createServiceClient() : null!;
+describe.skipIf(!databaseUp)('quick add: plans run end to end and undo exactly', () => {
+  const service = databaseUp ? ownerDb() : null!;
   const semester = randomUUID();
   const classes = { ood: randomUUID(), diffeq: randomUUID(), physics: randomUUID(), fundies: randomUUID(), seminar: randomUUID() };
   const mine: string[] = Object.values(classes);
@@ -312,7 +311,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
   it('adds a hundred events with one short summary, and Undo removes them all', async () => {
     const before = await state();
     const result = await say('fill my thursday with a hundred blocks', many(100));
-    const { count } = await service.from('events').select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID).like('title', 'ZQ block %');
+    const { count } = await service.from('events').count().eq('user_id', DEV_USER_ID).like('title', 'ZQ block %');
     expect(count).toBe(100);
     expect(result.summary).toMatch(/^Added ZQ block 1, ZQ block 2, .* Thu \+95 more$/);
     expect(result.summary.length).toBeLessThanOrEqual(80);

@@ -2,26 +2,26 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureFeed } from '../../server/canvas/client-fixture.js';
 import { syncCanvas } from '../../server/canvas/sync.js';
 import { decideReviews } from '../../server/review/apply.js';
-import { createServiceClient, createUserClient, type Db } from '../../server/supabase.js';
+import { userDb, type Db } from '../../server/db.js';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time.js';
-import { accessToken, DEV_USER_ID, MATH_2331_ID, signIn, supabaseUp } from './helpers.js';
+import { DEV_USER_ID, MATH_2331_ID, databaseUp, ownerDb } from './helpers.js';
 
 async function clean(service: Db) {
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('source', 'canvas');
-  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null);
+  await service.from('coursework').delete().eq('user_id', DEV_USER_ID).isNotNull('canvas_assignment_id');
   await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
 }
 
-describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
+describe.skipIf(!databaseUp)('Canvas sync → review list → calendar', () => {
   let service: Db;
   let user: Db;
   const pending = async () => (await service.from('review_items').select('*').eq('user_id', DEV_USER_ID).eq('source', 'canvas').eq('status', 'pending')).data!;
-  const canvasCoursework = async () => (await service.from('coursework').select('*').eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null)).data!;
+  const canvasCoursework = async () => (await service.from('coursework').select('*').eq('user_id', DEV_USER_ID).isNotNull('canvas_assignment_id')).data!;
 
   beforeAll(async () => {
-    service = createServiceClient();
+    service = ownerDb();
     await clean(service);
-    user = createUserClient(await accessToken(await signIn('dev@penciled.local')));
+    user = userDb(DEV_USER_ID);
   });
   afterAll(async () => service && clean(service));
 
@@ -90,7 +90,7 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   });
 });
 
-describe.skipIf(!supabaseUp)('Canvas exams and quizzes on a class day take the class slot', () => {
+describe.skipIf(!databaseUp)('Canvas exams and quizzes on a class day take the class slot', () => {
   let service: Db;
   let user: Db;
   const NY = 'America/New_York';
@@ -106,9 +106,9 @@ describe.skipIf(!supabaseUp)('Canvas exams and quizzes on a class day take the c
   const at = (date: string, time: string) => zonedToUtc(date, time, NY).getTime();
 
   beforeAll(async () => {
-    service = createServiceClient();
+    service = ownerDb();
     await clean(service);
-    user = createUserClient(await accessToken(await signIn('dev@penciled.local')));
+    user = userDb(DEV_USER_ID);
   });
   afterAll(async () => service && clean(service));
 
@@ -170,11 +170,11 @@ describe.skipIf(!supabaseUp)('Canvas exams and quizzes on a class day take the c
   });
 });
 
-describe.skipIf(!supabaseUp)('Canvas syncs that overlap', () => {
+describe.skipIf(!databaseUp)('Canvas syncs that overlap', () => {
   let service: Db;
 
   beforeAll(async () => {
-    service = createServiceClient();
+    service = ownerDb();
     await clean(service);
   });
   afterAll(async () => service && clean(service));
