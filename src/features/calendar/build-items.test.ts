@@ -9,7 +9,7 @@ const data: CalendarData = {
   classes: [
     {
       ...base, id: 'c1', semester_id: 's', name: 'Algebra', color: '#16a34a', start_date: '2026-03-01', end_date: '2026-03-31',
-      teacher: null, teacher_email: null, teacher_phone: null, location: 'Richards', syllabus_path: null,
+      teacher: null, teacher_email: null, teacher_phone: null, location: 'Richards', syllabus_path: null, grade_weights: null,
       class_patterns: [{ ...base, id: 'p1', class_id: 'c1', kind: 'meeting', weekdays: [1], start_time: '10:30:00', end_time: '11:35:00', location: null }],
     },
   ],
@@ -22,7 +22,7 @@ const data: CalendarData = {
   coursework: [
     {
       ...base, id: 'w1', class_id: 'c1', kind: 'assignment', title: 'HW 5', due_at: '2026-03-10T03:59:00Z', duration_minutes: null, details: null,
-      progress: null, is_completed: true, completed_at: null, source: 'canvas', is_edited: false, canvas_assignment_id: 5, canvas_url: null, canvas_fingerprint: null,
+      progress: null, is_completed: true, completed_at: null, source: 'canvas', is_edited: false, canvas_assignment_id: 5, canvas_url: null, canvas_fingerprint: null, score: null,
     },
   ],
   completions: [{ id: 'x', user_id: 'u', created_at: '', class_id: 'c1', event_id: null, occurrence_date: '2026-03-09', occurrence_time: '10:30:00' }],

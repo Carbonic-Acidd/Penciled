@@ -21,12 +21,12 @@ describe('markShape', () => {
   it('draws a quiz or exam that takes a class meeting’s place as a diamond, with no bar for the class', () => {
     const cls = {
       ...base, id: 'c1', semester_id: 's', name: 'Algebra', color: '#16a34a', start_date: '2026-03-01', end_date: '2026-03-31',
-      teacher: null, teacher_email: null, teacher_phone: null, location: null, syllabus_path: null,
+      teacher: null, teacher_email: null, teacher_phone: null, location: null, syllabus_path: null, grade_weights: null,
       class_patterns: [{ ...base, id: 'p1', class_id: 'c1', kind: 'meeting', weekdays: [1], start_time: '10:30:00', end_time: '11:35:00', location: null }],
     };
     const cw = (id: string, kind: string) => ({
       ...base, id, class_id: 'c1', kind, title: kind, due_at: '2026-03-09T14:30:00Z', duration_minutes: null, details: null, progress: null,
-      is_completed: false, completed_at: null, source: 'manual', is_edited: false, canvas_assignment_id: null, canvas_url: null, canvas_fingerprint: null,
+      is_completed: false, completed_at: null, source: 'manual', is_edited: false, canvas_assignment_id: null, canvas_url: null, canvas_fingerprint: null, score: null,
     });
     for (const kind of ['quiz', 'exam']) {
       const data: CalendarData = { classes: [cls], events: [], coursework: [cw('w1', kind)], completions: [] };

@@ -65,14 +65,14 @@ isOneToOne: false
                   ]
                 },"classes": {
                   Row: {
-                    "color": string,"created_at": string,"end_date": string,"id": string,"location": string | null,"name": string,"semester_id": string,"start_date": string,"syllabus_path": string | null,"teacher": string | null,"teacher_email": string | null,"teacher_phone": string | null,"updated_at": string,"user_id": string
+                    "color": string,"created_at": string,"end_date": string,"grade_weights": Json | null,"id": string,"location": string | null,"name": string,"semester_id": string,"start_date": string,"syllabus_path": string | null,"teacher": string | null,"teacher_email": string | null,"teacher_phone": string | null,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "color"?: string,"created_at"?: string,"end_date": string,"id"?: string,"location"?: string | null,"name": string,"semester_id": string,"start_date": string,"syllabus_path"?: string | null,"teacher"?: string | null,"teacher_email"?: string | null,"teacher_phone"?: string | null,"updated_at"?: string,"user_id"?: string
+                    "color"?: string,"created_at"?: string,"end_date": string,"grade_weights"?: Json | null,"id"?: string,"location"?: string | null,"name": string,"semester_id": string,"start_date": string,"syllabus_path"?: string | null,"teacher"?: string | null,"teacher_email"?: string | null,"teacher_phone"?: string | null,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "color"?: string,"created_at"?: string,"end_date"?: string,"id"?: string,"location"?: string | null,"name"?: string,"semester_id"?: string,"start_date"?: string,"syllabus_path"?: string | null,"teacher"?: string | null,"teacher_email"?: string | null,"teacher_phone"?: string | null,"updated_at"?: string,"user_id"?: string
+                    "color"?: string,"created_at"?: string,"end_date"?: string,"grade_weights"?: Json | null,"id"?: string,"location"?: string | null,"name"?: string,"semester_id"?: string,"start_date"?: string,"syllabus_path"?: string | null,"teacher"?: string | null,"teacher_email"?: string | null,"teacher_phone"?: string | null,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -85,14 +85,14 @@ isOneToOne: false
                   ]
                 },"coursework": {
                   Row: {
-                    "canvas_assignment_id": number | null,"canvas_fingerprint": string | null,"canvas_url": string | null,"class_id": string,"completed_at": string | null,"created_at": string,"details": string | null,"due_at": string,"duration_minutes": number | null,"id": string,"is_completed": boolean,"is_edited": boolean,"kind": string,"progress": number | null,"source": string,"title": string,"updated_at": string,"user_id": string
+                    "canvas_assignment_id": number | null,"canvas_fingerprint": string | null,"canvas_url": string | null,"class_id": string,"completed_at": string | null,"created_at": string,"details": string | null,"due_at": string,"duration_minutes": number | null,"id": string,"is_completed": boolean,"is_edited": boolean,"kind": string,"progress": number | null,"score": number | null,"source": string,"title": string,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canvas_assignment_id"?: number | null,"canvas_fingerprint"?: string | null,"canvas_url"?: string | null,"class_id": string,"completed_at"?: string | null,"created_at"?: string,"details"?: string | null,"due_at": string,"duration_minutes"?: number | null,"id"?: string,"is_completed"?: boolean,"is_edited"?: boolean,"kind": string,"progress"?: number | null,"source"?: string,"title": string,"updated_at"?: string,"user_id"?: string
+                    "canvas_assignment_id"?: number | null,"canvas_fingerprint"?: string | null,"canvas_url"?: string | null,"class_id": string,"completed_at"?: string | null,"created_at"?: string,"details"?: string | null,"due_at": string,"duration_minutes"?: number | null,"id"?: string,"is_completed"?: boolean,"is_edited"?: boolean,"kind": string,"progress"?: number | null,"score"?: number | null,"source"?: string,"title": string,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "canvas_assignment_id"?: number | null,"canvas_fingerprint"?: string | null,"canvas_url"?: string | null,"class_id"?: string,"completed_at"?: string | null,"created_at"?: string,"details"?: string | null,"due_at"?: string,"duration_minutes"?: number | null,"id"?: string,"is_completed"?: boolean,"is_edited"?: boolean,"kind"?: string,"progress"?: number | null,"source"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string
+                    "canvas_assignment_id"?: number | null,"canvas_fingerprint"?: string | null,"canvas_url"?: string | null,"class_id"?: string,"completed_at"?: string | null,"created_at"?: string,"details"?: string | null,"due_at"?: string,"duration_minutes"?: number | null,"id"?: string,"is_completed"?: boolean,"is_edited"?: boolean,"kind"?: string,"progress"?: number | null,"score"?: number | null,"source"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {

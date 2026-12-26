@@ -13,6 +13,12 @@ export function progressSaved(): Promise<void> {
   return queue.then(() => undefined, () => undefined);
 }
 
+export function queueSave(write: () => Promise<void>): Promise<void> {
+  const done = queue.then(write);
+  queue = done.catch(() => {});
+  return done;
+}
+
 /**
  * A project's progress (0–100%), set right on its sheet. The bar changes at once; the value is saved a moment after
  * the last change (and at once if the sheet closes first). Writes go one at a time; a failed one puts back the last

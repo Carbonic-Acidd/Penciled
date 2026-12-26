@@ -3,6 +3,7 @@ import { progressSaved } from '../../components/progress-control';
 import { COURSEWORK_KINDS, COURSEWORK_LABELS, isTest, type CourseworkKind as Kind } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
+import { parseScore, readWeights, SCORE_ERROR } from '../../../shared/grades';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
 import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
@@ -14,9 +15,9 @@ import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
-type State = { classId: string; kind: Kind; title: string; date: string; time: string; duration: string; details: string; progress: string };
-type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
-const CLASS_FIELDS = 'id, name, start_date, end_date, class_patterns(id, kind, weekdays, start_time, end_time, location)';
+type State = { classId: string; kind: Kind; title: string; date: string; time: string; duration: string; details: string; progress: string; score: string };
+type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date' | 'grade_weights'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
+const CLASS_FIELDS = 'id, name, start_date, end_date, grade_weights, class_patterns(id, kind, weekdays, start_time, end_time, location)';
 const asClass = (c: ClassRow) => ({ ...c, patterns: c.class_patterns });
 const minutesOf = (o: Occurrence) => (o.endsAt.getTime() - o.startsAt.getTime()) / 60_000;
 
@@ -29,7 +30,12 @@ const rowOf = (s: State, dueAt: string) => ({
   duration_minutes: lengthOf(s),
   details: s.details.trim() || null,
   progress: s.kind === 'project' && s.progress !== '' ? Math.max(0, Math.min(100, Number(s.progress))) : null,
+  score: scoreOf(s),
 });
+const scoreOf = (s: State) => {
+  const read = parseScore(s.score);
+  return read.ok ? read.score : null;
+};
 const PLACE = ['classId', 'kind', 'date', 'time', 'duration'] as const;
 
 export function CourseworkFormPage({ id }: { id?: string }) {
@@ -76,7 +82,7 @@ function CourseworkForm({ id }: { id?: string }) {
         const time = presetTime && /^\d{2}:\d{2}$/.test(presetTime) ? presetTime : null;
         const kind = COURSEWORK_KINDS.find((k) => k === presetKind) ?? 'assignment';
         setTimeTouched(!!time);
-        const fresh: State = { classId: presetClass ?? '', kind, title: '', date, time: time ?? '23:59', duration: '', details: '', progress: '' };
+        const fresh: State = { classId: presetClass ?? '', kind, title: '', date, time: time ?? '23:59', duration: '', details: '', progress: '', score: '' };
         // A preset meeting time picks that meeting: the exam lasts it.
         const cls1 = cls?.find((c) => c.id === fresh.classId);
         const meeting = time && cls1 ? classOccurrences(asClass(cls1), date, date, tz).find((o) => utcToZoned(o.startsAt, tz).time === time) : undefined;
@@ -95,7 +101,7 @@ function CourseworkForm({ id }: { id?: string }) {
       const due = utcToZoned(new Date(data.due_at), tz);
       const saved: State = {
         classId: data.class_id, kind: data.kind as Kind, title: data.title, date: due.date, time: due.time,
-        duration: data.duration_minutes?.toString() ?? '', details: data.details ?? '', progress: data.progress?.toString() ?? '',
+        duration: data.duration_minutes?.toString() ?? '', details: data.details ?? '', progress: data.progress?.toString() ?? '', score: data.score?.toString() ?? '',
       };
       loaded.current = { state: saved, edits: trackEdits(rowOf(saved, zonedToUtc(due.date, due.time, tz).toISOString())) };
       setState(saved);
@@ -117,6 +123,7 @@ function CourseworkForm({ id }: { id?: string }) {
     setDirty(true);
   };
   const exam = state.kind === 'exam';
+  const graded = !!id && !!readWeights(cls?.grade_weights);
   // Null while the date or time is cleared or half typed.
   const dueAt = state.date && state.time ? zonedToUtc(state.date, state.time, tz).toISOString() : null;
   const length = lengthOf(state);
@@ -130,6 +137,7 @@ function CourseworkForm({ id }: { id?: string }) {
     e.preventDefault();
     if (!state || !tz) return;
     if (!state.title.trim()) return fail('Give it a title.');
+    if (graded && !parseScore(state.score).ok) return fail(SCORE_ERROR);
     if (!state.classId) return fail(classes.length ? 'Choose a class.' : 'Add a class first: coursework belongs to a class.');
     // An exam or quiz in a class meeting takes its place: store the meeting's start (and an exam its length), as the
     // calendar draws it. A time outside class (an evening midterm, a final) stays as typed.
@@ -139,7 +147,7 @@ function CourseworkForm({ id }: { id?: string }) {
     const from = loaded.current?.state;
     const placed = !from || PLACE.some((field) => state[field] !== from[field]);
     const slot = placed && owner && snapToMeeting({ kind: state.kind, due_at: dueAt, duration_minutes: length }, asClass(owner), tz, timeTouched);
-    const row = { ...rowOf(state, dueAt), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
+    const row = { ...rowOf(graded ? state : { ...state, score: from?.score ?? '' }, dueAt), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
     setBusy(true);
     const { data: saved, error } = id
       ? await supabase.from('coursework').update({ ...loaded.current?.edits(row, slot ? ['due_at', 'duration_minutes'] : []), is_edited: true }).eq('id', id).select('id').maybeSingle()
@@ -203,6 +211,9 @@ function CourseworkForm({ id }: { id?: string }) {
       )}
       {state.kind === 'project' && (
         <label>Progress (%)<input type="number" min={0} max={100} inputMode="numeric" value={state.progress} onChange={(e) => set({ progress: e.target.value })} /></label>
+      )}
+      {graded && (
+        <label>Score (%)<input type="text" inputMode="decimal" autoComplete="off" value={state.score} onChange={(e) => set({ score: e.target.value })} /></label>
       )}
       {state.details || showDetails ? (
         <label>Details<textarea autoFocus={showDetails} rows={3} value={state.details} onChange={(e) => set({ details: e.target.value })} /></label>

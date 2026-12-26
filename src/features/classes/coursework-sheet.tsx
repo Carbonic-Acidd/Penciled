@@ -10,9 +10,10 @@ import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { ScoreField } from './grade-section';
 
 /** A coursework item as a sheet, the same as the calendar's: what and when, the filled fields, Mark done and Edit. */
-export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'coursework'>; color: string; tz: string; onClose: () => void }) {
+export function CourseworkSheet({ work, color, tz, graded, onClose }: { work: Tables<'coursework'>; color: string; tz: string; graded: boolean; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Offline it still opens (from the saved class page), but nothing on it can change.
@@ -58,6 +59,7 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
           notifyDataChanged();
         }} />
       )}
+      {graded && <ScoreField id={work.id} score={work.score ?? null} disabled={offline} />}
       {error && <p className="error" role="alert">{error}</p>}
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
