@@ -53,6 +53,11 @@ function nextSuchDate(monthDay: string, today: string): string {
 
 const padHour = (time: string | null) => (time && /^\d:\d{2}$/.test(time) ? `0${time}` : time);
 
+function readEnd(end: string | null): string | null {
+  const parsed = clock.safeParse(end === '24:00' ? '00:00' : padHour(end));
+  return parsed.success ? parsed.data : null;
+}
+
 export function readPhotoItems(raw: unknown[], { today, classIds }: { today: string; classIds: string[] }): PhotoItem[] {
   return raw.flatMap((entry) => {
     const loose = looseItemSchema.safeParse(entry);
@@ -63,7 +68,7 @@ export function readPhotoItems(raw: unknown[], { today, classIds }: { today: str
       title: title.trim().slice(0, MAX_WORDS),
       date: date && /^\d{2}-\d{2}$/.test(date) ? nextSuchDate(date, today) : date,
       startTime: padHour(startTime),
-      endTime: padHour(endTime),
+      endTime: startTime ? readEnd(endTime) : null,
       location: location?.slice(0, MAX_WORDS) ?? null,
       classId: classId && classIds.includes(classId) ? classId : null,
     });
@@ -94,7 +99,7 @@ export type PhotoRow = {
   cls: { name: string; color: string } | null;
 } & (
   | { state: 'blocked'; reason: 'No date found' | 'No time found' }
-  | { state: 'ready'; note: 'Past date' | 'Already on your calendar' | null; write: PhotoWrite }
+  | { state: 'ready'; note: 'Past date' | 'Already on your calendar' | 'Listed twice' | null; write: PhotoWrite }
 );
 
 const END_OF_DAY = '23:59';
@@ -103,8 +108,9 @@ const HOUR = 60;
 const minutesBetween = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 60_000;
 
 function givenMinutes(date: string, start: string, end: string | null, tz: string): number | null {
-  if (!end || end === start) return null;
-  const minutes = minutesBetween(zonedToUtc(date, start, tz), zonedToUtc(end < start ? addDays(date, 1) : date, end, tz));
+  if (!end) return null;
+  const nextDay = end === '00:00' || end < start;
+  const minutes = minutesBetween(zonedToUtc(date, start, tz), zonedToUtc(nextDay ? addDays(date, 1) : date, end, tz));
   return minutes > 0 ? minutes : null;
 }
 
@@ -158,9 +164,9 @@ export function photoRows(items: PhotoItem[], context: PhotoContext): PhotoRow[]
   return items.map((item) => {
     const row = photoRow(item, context);
     if (row.state !== 'ready' || !row.date) return row;
-    const key = sameThing(row.title, row.date);
+    const key = `${sameThing(row.title, row.date)} ${item.startTime} ${item.classId}`;
     const repeated = listed.has(key);
     listed.add(key);
-    return repeated && !row.note ? { ...row, note: 'Already on your calendar' } : row;
+    return repeated && !row.note ? { ...row, note: 'Listed twice' } : row;
   });
 }

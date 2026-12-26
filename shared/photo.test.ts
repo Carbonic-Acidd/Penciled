@@ -44,6 +44,21 @@ describe('readPhotoItems', () => {
     expect(read([raw({ classId: 'cs' }), raw({ classId: 'someone-elses' })]).map((i) => i.classId)).toEqual(['cs', null]);
   });
 
+  it('reads 24:00 as midnight', () => {
+    const [read24] = read([raw({ startTime: '22:00', endTime: '24:00' })]);
+    expect(read24.endTime).toBe('00:00');
+    expect(written(read24).row).toMatchObject({ duration_minutes: 120 });
+    expect(written(read([raw({ startTime: '00:00', endTime: '24:00' })])[0]).row).toMatchObject({ duration_minutes: 1440 });
+  });
+
+  it('keeps an item whose end time is unreadable, without the end', () => {
+    expect(read([raw({ endTime: 'late' }), raw({ endTime: '25:00' }), raw({ endTime: '24:30' })]).map((i) => i.endTime)).toEqual([null, null, null]);
+  });
+
+  it('ignores an end with no start', () => {
+    expect(read([raw({ kind: 'assignment', startTime: null, endTime: '17:00' })])[0].endTime).toBeNull();
+  });
+
   it('stops at the cap', () => {
     expect(read(Array.from({ length: 30 }, () => raw()))).toHaveLength(MAX_PHOTO_ITEMS);
   });
@@ -118,7 +133,13 @@ describe('photoRows', () => {
     expect(notes).toEqual(['Already on your calendar', 'Already on your calendar', null]);
   });
 
-  it('notes a repeat within the same photo', () => {
-    expect(photoRows([item(), item()], context()).map((r) => r.state === 'ready' && r.note)).toEqual([null, 'Already on your calendar']);
+  it('notes a true repeat within the same photo as listed twice', () => {
+    expect(photoRows([item(), item()], context()).map((r) => r.state === 'ready' && r.note)).toEqual([null, 'Listed twice']);
+  });
+
+  it('keeps the same title at another time or for another class', () => {
+    const work = item({ kind: 'assignment', title: 'Reading', startTime: null, classId: 'cs' });
+    const rows = photoRows([item({ title: 'Info session', startTime: '10:00' }), item({ title: 'Info session' }), work, { ...work, classId: null }], context());
+    expect(rows.map((r) => r.state === 'ready' && r.note)).toEqual([null, null, null, null]);
   });
 });

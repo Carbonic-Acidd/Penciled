@@ -1,8 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
 import { CS_ID, DEV_USER_ID, NY, openAddSheet, phone, proofShot, service, signIn } from './helpers';
 
 const TITLE = 'E2E photo';
+const PHOTO_API = /\/api\/quick-add\?photo$/;
 
 test.use({ serviceWorkers: 'block' });
 
@@ -65,7 +66,7 @@ for (const theme of ['light', 'dark']) {
     let answer = () => {};
     const held = new Promise<void>((resolve) => (answer = resolve));
     let sent = '';
-    await page.route('**/api/photo-draft', async (route) => {
+    await page.route(PHOTO_API, async (route) => {
       sent = route.request().postDataJSON().image;
       await held;
       await route.fulfill({ json: { items: reply } });
@@ -121,7 +122,7 @@ for (const theme of ['light', 'dark']) {
 
 test('add from a photo: failures say so beside the sentence, a pasted picture is read, and offline turns it off', async ({ page, context }) => {
   const answers = [{ json: { items: [] } }, { status: 503, json: { error: 'busy' } }, { json: { items: [item({})] } }];
-  await page.route('**/api/photo-draft', (route) => route.fulfill(answers.shift()));
+  await page.route(PHOTO_API, (route) => route.fulfill(answers.shift()));
   await signIn(page);
   await openAddSheet(page);
   await choose(page);
@@ -158,3 +159,129 @@ test('add from a photo: failures say so beside the sentence, a pasted picture is
   await context.setOffline(false);
   expect(await stored()).toEqual({ events: [], work: [] });
 });
+
+const answerWith = (page: Page, items: object[]) => page.route(PHOTO_API, (route) => route.fulfill({ json: { items } }));
+
+const pasteInto = (page: Page, { png, text }: { png: number[]; text?: string }) => page.getByLabel('Quick add').evaluate((el, { bytes, words }) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([new Uint8Array(bytes)], 'shot.png', { type: 'image/png' }));
+  if (words) clipboardData.items.add(words, 'text/plain');
+  return el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+}, { bytes: png, words: text });
+
+const isInsert = (table: string) => (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === `/rest/v1/${table}`;
+
+function held() {
+  let release = () => {};
+  const passed = new Promise<void>((resolve) => (release = resolve));
+  return { release: () => release(), passed };
+}
+
+const both = [item({}), item({ kind: 'assignment', title: `${TITLE} problem set`, classId: CS_ID, startTime: null })];
+
+test('add from a photo: a failure shows with a sentence already written, until the student types', async ({ page }) => {
+  await page.route(PHOTO_API, (route) => route.fulfill({ status: 503, json: { error: 'busy' } }));
+  await signIn(page);
+  await openAddSheet(page);
+  await page.getByLabel('Quick add').fill('half a sentence');
+  await choose(page);
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t read that photo. Try again, or type it in.');
+  await proofShot(page, 'photo-unreadable-with-text');
+  await page.getByLabel('Quick add').fill('half a sentence more');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('add from a photo: pasting words, or pasting offline, is left alone', async ({ page, context }) => {
+  let asked = 0;
+  await page.route(PHOTO_API, (route) => (asked++, route.fulfill({ json: { items: [] } })));
+  await signIn(page);
+  await openAddSheet(page);
+  const png = [...await picture(page)];
+  expect(await pasteInto(page, { png, text: 'Lunch Friday' })).toBe(true);
+  await context.setOffline(true);
+  await expect(page.getByRole('button', { name: 'Photo', exact: true })).toBeDisabled();
+  expect(await pasteInto(page, { png })).toBe(true);
+  expect(asked).toBe(0);
+});
+
+test('add from a photo: a reply that lands after Back shows nothing', async ({ page }) => {
+  const { release, passed } = held();
+  await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ json: { items: both } })));
+  await signIn(page);
+  await openAddSheet(page);
+  const sent = page.waitForRequest(PHOTO_API);
+  await choose(page);
+  await sent;
+  await page.getByRole('button', { name: 'Back' }).click();
+  const answered = page.waitForResponse(PHOTO_API);
+  release();
+  await (await answered).finished();
+  await page.waitForTimeout(500);
+  await expect(page.locator('.photo-panel')).toHaveCount(0);
+  await expect(page.getByLabel('Quick add')).toBeVisible();
+  expect(await stored()).toEqual({ events: [], work: [] });
+});
+
+test('add from a photo: a double tap on Add writes once', async ({ page }) => {
+  const { release, passed } = held();
+  let inserts = 0;
+  await answerWith(page, both);
+  await page.route('**/rest/v1/events?*', async (route) => {
+    if (isInsert('events')(route.request())) await passed;
+    await route.fallback();
+  });
+  page.on('request', (request) => void (isInsert('events')(request) && inserts++));
+  await signIn(page);
+  await openAddSheet(page);
+  await choose(page);
+  await page.getByRole('button', { name: 'Add 2' }).dblclick();
+  release();
+  await expect(page.locator('.toast').filter({ hasText: 'from your photo' })).toContainText('Added 2');
+  expect(inserts).toBe(1);
+  const { events, work } = await stored();
+  expect([events.length, work.length]).toEqual([1, 1]);
+});
+
+const failCoursework = (page: Page, before: Promise<void> = Promise.resolve()) => page.route('**/rest/v1/coursework?*', async (route) => {
+  if (!isInsert('coursework')(route.request())) return route.fallback();
+  await before;
+  await route.fulfill({ status: 500, json: { message: 'no' } });
+});
+
+test('add from a photo: if the coursework can’t be written, the events aren’t kept', async ({ page }) => {
+  await answerWith(page, both);
+  await failCoursework(page);
+  await signIn(page);
+  await openAddSheet(page);
+  await choose(page);
+  const written = page.waitForResponse((r) => isInsert('events')(r.request()));
+  await page.getByRole('button', { name: 'Add 2' }).click();
+  expect((await written).ok()).toBe(true);
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t add those. Try again.');
+  await expect.poll(stored).toEqual({ events: [], work: [] });
+});
+
+for (const leave of ['Back', 'Close']) {
+  test(`add from a photo: a save that fails after ${leave} is said in a toast`, async ({ page }) => {
+    const { release, passed } = held();
+    await answerWith(page, both);
+    await failCoursework(page, passed);
+    await signIn(page);
+    await openAddSheet(page);
+    await choose(page);
+    const sent = page.waitForRequest(isInsert('coursework'));
+    await page.getByRole('button', { name: 'Add 2' }).click();
+    await sent;
+    await page.getByRole('button', { name: leave }).click();
+    release();
+    if (leave === 'Back') {
+      await expect.poll(stored).toEqual({ events: [], work: [] });
+      await page.getByRole('button', { name: 'Close' }).click();
+    }
+    const toast = page.locator('.toast').filter({ hasText: 'from your photo' });
+    await expect(toast).toContainText('Couldn’t add those from your photo.');
+    await toast.hover();
+    await proofShot(page, `photo-save-failed-after-${leave.toLowerCase()}`);
+    await expect.poll(stored).toEqual({ events: [], work: [] });
+  });
+}

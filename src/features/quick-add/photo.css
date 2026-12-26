@@ -1,6 +1,5 @@
 .add-photo { position: relative; }
 .add-photo::before { content: ''; position: absolute; inset: -4px 0; }
-.add-sheet:has(.add-clear) .photo-failed { display: none; }
 .add-sheet:has(.photo-failed) [aria-live] > .add-hint { display: none; }
 .add-sheet.photo-mode { display: flex; flex-direction: column; }
 .add-sheet.photo-mode > :not(.modal-grip, .modal-head, .photo-panel) { display: none; }

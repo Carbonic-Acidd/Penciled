@@ -64,6 +64,8 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     setState(IDLE);
   }, []);
   useEffect(() => (open ? leave : undefined), [open, leave]);
+  const abandon = useCallback(() => void run.current++, []);
+  const dismiss = useCallback(() => setState((now) => (now.kind === 'failed' ? IDLE : now)), []);
 
   async function read(file: Blob) {
     const mine = ++run.current;
@@ -71,7 +73,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     onStart();
     setState({ kind: 'reading' });
     try {
-      const { items } = photoDraftSchema.parse(await api('/api/photo-draft', { image: await shrinkPhoto(file) }));
+      const { items } = photoDraftSchema.parse(await api('/api/quick-add?photo', { image: await shrinkPhoto(file) }));
       if (!items.length) return show({ kind: 'failed', message: PHOTO_EMPTY });
       const context = await loadPhotoContext(items);
       const list = photoRows(items, context).map((row) => ({ id: crypto.randomUUID(), row, checked: row.state === 'ready' && !row.note }));
@@ -83,7 +85,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
 
   function paste(e: ClipboardEvent) {
     const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
-    if (!file) return;
+    if (!file || !online || e.clipboardData.types.includes('text/plain')) return;
     e.preventDefault();
     void read(file);
   }
@@ -95,6 +97,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
       await savePhotoDrafts(drafts);
     } catch {
       if (mine === run.current) setState({ ...found, error: 'Couldn’t add those. Try again.' });
+      else setAdded({ kind: 'stuck', message: 'Couldn’t add those from your photo.' });
       return;
     }
     notifyDataChanged();
@@ -169,5 +172,5 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     </Toast>
   );
 
-  return { active: state.kind === 'reading' || state.kind === 'found', button, panel, toast, paste };
+  return { active: state.kind === 'reading' || state.kind === 'found', button, panel, toast, paste, abandon, dismiss };
 }

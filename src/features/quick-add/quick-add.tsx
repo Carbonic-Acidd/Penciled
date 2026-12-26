@@ -155,12 +155,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     if (fab.current && isClosing()) morphOpen(fab.current.getBoundingClientRect());
     setOpen(true);
   };
+  const photo = usePhotoAdd(open, { onStart: () => voice.current?.cancel(), onAdded: shut });
+  const { abandon, dismiss } = photo;
   const closeSheet = useCallback(() => {
     voice.current?.cancel();
+    abandon();
     shut();
     setError('');
-  }, [shut]);
-  const photo = usePhotoAdd(open, { onStart: () => voice.current?.cancel(), onAdded: shut });
+  }, [shut, abandon]);
   useLayoutEffect(() => {
     if (!open) return;
     if (fab.current) morphOpen(fab.current.getBoundingClientRect());
@@ -368,7 +370,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setText(t);
     if (t.trim() !== failed.current?.text) failed.current = null;
     if (hasError.current) setError('');
-  }, []);
+    dismiss();
+  }, [dismiss]);
   // The ×: wipes the sentence and puts the caret back at the start, keeping the field (and the phone's keys) up.
   const clear = () => {
     const el = input.current;

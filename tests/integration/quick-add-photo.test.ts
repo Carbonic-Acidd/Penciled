@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { POST } from '../../api/photo-draft';
+import { POST } from '../../api/quick-add';
+import { resetToken } from '../../server/tokens';
+import { createServiceClient } from '../../server/supabase';
 import { MAX_PHOTO_BYTES, PHOTO_UNREADABLE } from '../../shared/photo';
-import { accessToken, CS_3500_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import { accessToken, CS_3500_ID, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
 const IMAGE = Buffer.from('not really a jpeg').toString('base64');
 const realFetch = globalThis.fetch;
 
 const post = (token: string | null, image: string = IMAGE) =>
-  POST(new Request('http://localhost/api/photo-draft', {
+  POST(new Request('http://localhost/api/quick-add?photo', {
     method: 'POST',
     headers: { ...(token && { Authorization: `Bearer ${token}` }), 'Content-Type': 'application/json' },
     body: JSON.stringify({ image }),
@@ -27,7 +29,7 @@ function gemini(reply: Response) {
 const saying = (items: unknown[]) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items }) }] } }] });
 const found = (over: object) => ({ kind: 'assignment', title: 'HW', date: '2027-03-12', startTime: null, endTime: null, location: null, classId: null, ...over });
 
-describe.skipIf(!supabaseUp)('POST /api/photo-draft', () => {
+describe.skipIf(!supabaseUp)('POST /api/quick-add?photo', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -70,6 +72,13 @@ describe.skipIf(!supabaseUp)('POST /api/photo-draft', () => {
     gemini(new Response('quota', { status: 429 }));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect((await post(token)).status).toBe(503);
+  });
+
+  it('takes a session only, never the Shortcut’s quick-add key', async () => {
+    const key = await resetToken(createServiceClient(), DEV_USER_ID, 'quick_add');
+    const asked = gemini(saying([found({})]));
+    expect((await post(key)).status).toBe(401);
+    expect(asked).toEqual([]);
   });
 
   it('refuses a stranger, a body that isn’t base64 and a photo over the limit', async () => {
