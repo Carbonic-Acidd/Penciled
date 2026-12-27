@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Icon } from '../../components/icon';
+import { showCaret } from '../../components/sketch-keyboard/show-caret';
 import { findLinks } from './find-links';
 
 const PAUSE_MS = 700;
@@ -16,7 +17,12 @@ function useAfterPause(value: string) {
 export function NoteLinks({ body }: { body: string }) {
   const settled = useAfterPause(body);
   const links = useMemo(() => findLinks(settled), [settled]);
-  if (!links.length) return null;
+  const shown = links.length > 0;
+  useLayoutEffect(() => {
+    const field = document.activeElement;
+    if (shown && field instanceof HTMLTextAreaElement) showCaret(field);
+  }, [shown]);
+  if (!shown) return null;
   return (
     <div className="note-links" data-keeps-keys>
       <Icon name="external" size={16} />

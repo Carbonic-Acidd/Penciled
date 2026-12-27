@@ -20,12 +20,20 @@ describe('links in a note', () => {
     ['Zoom:https://zoom.us/j/1', 'https://zoom.us/j/1'],
     ['[zoom.us](https://zoom.us/j/1)', 'https://zoom.us/j/1'],
     ['☒ form: <https://forms.gle/x>', 'https://forms.gle/x'],
+    ['-zoom.us/j/1', 'https://zoom.us/j/1'],
+    ['-www.a.com', 'https://www.a.com/'],
+    ['•https://a.com/b', 'https://a.com/b'],
+    ['–zoom.us', 'https://zoom.us/'],
+    ['`https://a.com/b`', 'https://a.com/b'],
+    ['https://a.com/b—due Friday', 'https://a.com/b'],
+    ['mailto:prof@neu.edu?bcc=evil@evil.com', 'mailto:prof@neu.edu'],
+    ['prof@neu.edu?to=evil@evil.com', 'mailto:prof@neu.edu'],
   ])('finds %s', (text, href) => {
     expect(hrefs(text)).toEqual([href]);
   });
 
   test.each([
-    '3.5', '3.5/4.0', 'e.g.', 'i.e., p.m./a.m.', 'hw1.pdf', 'main.py', 'main.py/utils.py', 'v2.0', 'me.then', 'Node.js', 'ASP.NET', 'and/or', 'etc...', '@Sam', 'a@b', 'https://', 'http://?', 'www.', 'zoom.us@evil.com/j/1',
+    '3.5', '3.5/4.0', 'e.g.', 'i.e., p.m./a.m.', 'hw1.pdf', 'main.py', 'main.py/utils.py', 'v2.0', 'me.then', 'Node.js', 'ASP.NET', 'and/or', 'etc...', '@Sam', 'a@b', 'https://', 'http://?', 'www.', 'zoom.us@evil.com/j/1', 'Dr.Smith/TA', '--', '-5',
   ])('leaves %s alone', (text) => {
     expect(hrefs(text)).toEqual([]);
   });
@@ -76,6 +84,16 @@ describe('links in a note', () => {
     expect(hrefs(`zoom.us/j/1${'.'.repeat(100_000)}`)).toEqual(['https://zoom.us/j/1']);
   });
 
+  test('stays quick on a long run of brackets', () => {
+    const began = performance.now();
+    expect(hrefs(`zoom.us/${')'.repeat(100_000)} b.com`)).toEqual(['https://zoom.us/', 'https://b.com/']);
+    expect(performance.now() - began).toBeLessThan(500);
+  });
+
+  test('splits two links joined by a comma', () => {
+    expect(hrefs('https://a.com,https://b.com/x')).toEqual(['https://a.com/', 'https://b.com/x']);
+  });
+
   test('shows the same link once', () => {
     expect(hrefs('zoom.us/j/1 and https://zoom.us/j/1 again zoom.us/j/1.')).toEqual(['https://zoom.us/j/1']);
   });
@@ -84,6 +102,7 @@ describe('links in a note', () => {
     expect(labels('docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit docs.google.com/document/d/9ZyXwVuTsRqPoNm/edit b.com')).toEqual([
       'docs.google.com …1AbCdEfGhI…', 'docs.google.com …9ZyXwVuTsR…', 'b.com',
     ]);
+    expect(labels('a.com/homework-week-1 a.com/homework-week-2')).toEqual(['a.com …-week-1', 'a.com …-week-2']);
     expect(labels('zoom.us zoom.us/j/456')).toEqual(['zoom.us', 'zoom.us …j/456']);
   });
 

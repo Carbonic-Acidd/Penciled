@@ -102,3 +102,22 @@ test('scratch pad links: they follow the open note and wait for a pause in typin
   await expect(pad(page).locator('.note-links')).toHaveCount(0);
   await expect.poll(bodies).toEqual(['nothing to open', 'forms.gle/abc']);
 });
+
+test('scratch pad links: the note stays put, with the typed line in view, when the first link shows up', async ({ page }) => {
+  const long = Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join('\n');
+  await seedNotes({ name: 'Notes', body: `${long}\n` });
+  await signIn(page);
+  await openPad(page);
+  await expect(note(page)).toBeFocused();
+  if (phone(page)) await expect(page.locator('.phone-keys')).toBeVisible();
+  await atRest(page);
+  const top = async () => Math.round((await note(page).boundingBox())!.y);
+  const before = await top();
+  await note(page).pressSequentially('zoom.us/j/1');
+  await expect(links(page)).toHaveCount(1);
+  expect(await top()).toBe(before);
+  expect(await note(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+  await note(page).fill('plain');
+  await expect(pad(page).locator('.note-links')).toHaveCount(0);
+  expect(await top()).toBe(before);
+});
