@@ -42,7 +42,7 @@ test('phone popups close by swiping their top down; the add sheet and the laptop
   await test.step('a keyboard still reaches the ×, shown while focused', async () => {
     await page.getByRole('button', { name: 'Scratch pad' }).click();
     await expect(sheet.getByRole('status')).toHaveText('Saved');
-    for (const next of [sheet.getByRole('button', { name: 'Undo typing' }), sheet.getByRole('button', { name: 'Redo typing' }), close]) {
+    for (const next of [sheet.getByRole('button', { name: 'Checklist' }), sheet.getByRole('button', { name: 'Undo typing' }), sheet.getByRole('button', { name: 'Redo typing' }), close]) {
       await page.keyboard.press('Tab');
       await expect(next).toBeFocused();
     }
