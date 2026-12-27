@@ -335,7 +335,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
     if (!range?.time && time && afternoon(s) && intent === 'add') {
       const { date: today, time: clockNow } = utcToZoned(now, tz);
       const onlyTime = !namesDay && !s.isCertain('month') && !s.isCertain('year');
-      const skippedToday = onlyTime || (s.isCertain('weekday') && !s.isCertain('day') && date === addDays(today, 7) && !/\bnext\b/i.test(result.text));
+      const skippedToday = onlyTime || (s.isCertain('weekday') && !s.isCertain('day') && date === addDays(today, 7) && !/\bnext\b/i.test(result.text) && !/\bfollowing\b/i.test(rest));
       if (skippedToday) date = time >= clockNow ? today : addDays(today, namesDay ? 7 : 1);
     }
     if (range?.time && intent === 'add') {
