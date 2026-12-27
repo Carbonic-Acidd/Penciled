@@ -4,7 +4,7 @@ import { syncCanvas } from '../../server/canvas/sync.js';
 import { decideReviews } from '../../server/review/apply.js';
 import { createServiceClient, createUserClient, type Db } from '../../server/supabase.js';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time.js';
-import { accessToken, DEV_USER_ID, MATH_2331_ID, signIn, supabaseUp } from './helpers.js';
+import { accessToken, CS_3500_ID, DEV_USER_ID, MATH_2331_ID, signIn, supabaseUp } from './helpers.js';
 
 async function clean(service: Db) {
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('source', 'canvas');
@@ -206,5 +206,35 @@ describe.skipIf(!supabaseUp)('Canvas syncs that overlap', () => {
     const { data } = await service.from('review_items').select('external_key').eq('user_id', DEV_USER_ID).eq('source', 'canvas').eq('status', 'pending');
     expect(data).toHaveLength(8);
     expect(new Set(data!.map((r) => r.external_key)).size).toBe(8);
+  });
+});
+
+describe.skipIf(!supabaseUp)('Matching a Canvas course to another class', () => {
+  let service: Db;
+
+  beforeAll(async () => {
+    service = createServiceClient();
+    await clean(service);
+  });
+  afterAll(async () => service && clean(service));
+
+  it('moves its items still waiting in the Inbox to that class', async () => {
+    const waiting = async () => (await service.from('review_items').select('id, external_key, class_id, payload')
+      .eq('user_id', DEV_USER_ID).eq('source', 'canvas').eq('status', 'pending').order('external_key').throwOnError()).data!;
+    await syncCanvas(service, DEV_USER_ID, fixtureFeed());
+    const before = await waiting();
+    const course = (await service.from('canvas_courses').select('id').eq('user_id', DEV_USER_ID).eq('class_id', CS_3500_ID).single().throwOnError()).data!;
+    const moving = before.filter((r) => r.class_id === CS_3500_ID).map((r) => r.external_key);
+    expect(moving.length).toBeGreaterThan(0);
+
+    await service.from('canvas_courses').update({ class_id: MATH_2331_ID }).eq('id', course.id).throwOnError();
+    expect(await syncCanvas(service, DEV_USER_ID, fixtureFeed())).toMatchObject({ newItems: 0, changedItems: 0 });
+
+    const after = await waiting();
+    expect(after.map((r) => r.id)).toEqual(before.map((r) => r.id));
+    const moved = after.filter((r) => moving.includes(r.external_key));
+    const wanted = before.filter((r) => moving.includes(r.external_key))
+      .map((r) => ({ ...r, class_id: MATH_2331_ID, payload: { ...(r.payload as object), class_id: MATH_2331_ID } }));
+    expect(moved).toEqual(wanted);
   });
 });
