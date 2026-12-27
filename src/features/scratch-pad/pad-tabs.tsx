@@ -130,9 +130,11 @@ export function PadTabs({ tabs, selected, readOnly, onSelect, onOpen, onAdd, onE
         </div>
         <button type="button" className="icon-button divider-add" data-keeps-keys aria-label="New tab" aria-disabled={readOnly} onClick={readOnly ? undefined : onAdd}><Icon name="plus" size={18} /></button>
       </div>
-      <div className="pad-page" role="tabpanel" aria-label={selected.name}>
-        {editing && !readOnly && <TabEditor key={`edit-${selected.id}`} tab={selected} nameField={nameField} canRemove={tabs.length > 1} onEdit={onEdit} onRemove={remove} onDone={finishEditing} />}
-        {children}
+      <div className="pad-view">
+        <div className="pad-page" role="tabpanel" aria-label={selected.name}>
+          {editing && !readOnly && <TabEditor key={`edit-${selected.id}`} tab={selected} nameField={nameField} canRemove={tabs.length > 1} onEdit={onEdit} onRemove={remove} onDone={finishEditing} />}
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -149,7 +151,7 @@ function TabEditor({ tab, nameField, canRemove, onEdit, onRemove, onDone }: TabE
   const [name, setName] = useState(tab.name);
   return (
     <div className="pad-edit">
-      <input ref={nameField} aria-label="Tab name" value={name} maxLength={NAME_MAX} autoComplete="off" enterKeyHint="done" onKeyDown={(e) => {
+      <input ref={nameField} className="pad-name" aria-label="Tab name" value={name} maxLength={NAME_MAX} autoComplete="off" enterKeyHint="done" onKeyDown={(e) => {
         if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
         e.preventDefault();
         onDone();

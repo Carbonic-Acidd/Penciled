@@ -7,7 +7,7 @@ import { Toast } from '../../components/toast';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
-import { useSwipe } from '../../lib/use-swipe';
+import { usePadStrip } from './pad-strip';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 import { useUndo } from './use-undo';
@@ -20,7 +20,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const { tabs, status, failure } = useScratchTabs(profile);
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState('');
-  const [turn, setTurn] = useState<'next' | 'prev'>();
+  const [slid, setSlid] = useState(false);
   const [removed, setRemoved] = useState<ScratchTab | null>(null);
   const [told, setTold] = useState<typeof failure>();
   const text = useRef<HTMLTextAreaElement>(null);
@@ -39,16 +39,16 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     el.scrollTop = 0;
   }, [selected?.id]);
 
-  function select(tab: ScratchTab, from?: 'next' | 'prev') {
+  function select(tab: ScratchTab, bySlide = false) {
     setSelectedId(tab.id);
-    if (tab.id !== selected?.id) setTurn(from);
+    if (tab.id !== selected?.id) setSlid(bySlide);
     localStorage.setItem(LAST_TAB, tab.id);
   }
 
   function openPad() {
     if (userId) refreshTabs(userId);
     setSelectedId(localStorage.getItem(LAST_TAB) ?? '');
-    setTurn(undefined);
+    setSlid(false);
     setRemoved(null);
     setTold(failure);
     setOpen(true);
@@ -59,27 +59,34 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     setOpen(false);
   }
 
-  function selectAndType(tab: ScratchTab, from?: 'next' | 'prev') {
-    flushSync(() => select(tab, from));
+  function selectAndType(tab: ScratchTab, bySlide = false) {
+    flushSync(() => select(tab, bySlide));
     const el = text.current;
     if (!el) return;
     el.focus({ preventScroll: true });
     caretToEnd(el);
   }
 
-  const openTab = ownKeys ? select : selectAndType;
-  const swipe = useSwipe((by) => {
-    const tab = tabs[tabs.indexOf(selected) + by];
-    if (!tab) return;
-    const from = by === 1 ? 'next' : 'prev';
-    const active = document.activeElement;
-    if (!offline && active?.matches('input, textarea')) {
-      selectAndType(tab, from);
-      if (text.current) showCaret(text.current);
-      return;
-    }
-    if (ownKeys && active instanceof HTMLElement) active.blur();
-    openTab(tab, from);
+  function switchTo(tab: ScratchTab) {
+    if (ownKeys) flushSync(() => select(tab, true));
+    else selectAndType(tab, true);
+  }
+
+  const slide = usePadStrip(text, {
+    shown: open && !!selected,
+    offline,
+    tabs,
+    selected,
+    swipeTo: (tab) => {
+      const active = document.activeElement;
+      if (!offline && active?.matches('input, textarea')) {
+        selectAndType(tab, true);
+        if (text.current) showCaret(text.current);
+        return;
+      }
+      if (ownKeys && active instanceof HTMLElement) active.blur();
+      switchTo(tab);
+    },
   });
 
   function remove(tab: ScratchTab) {
@@ -111,12 +118,11 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
             <StepButton icon="redo" label="Redo typing" onStep={offline ? undefined : typing.redo} />
           </div>
         </>}>
-          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} onMove={(id, to) => moveTab(tabs, id, to)}>
+          <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={(tab) => slide(tab, () => flushSync(() => select(tab, true)))} onOpen={(tab) => slide(tab, () => switchTo(tab))} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} onMove={(id, to) => moveTab(tabs, id, to)}>
             <textarea
               ref={text}
               className="scratch"
-              data-from={turn}
-              {...swipe}
+              data-slid={slid || undefined}
               aria-label="Scratch pad"
               placeholder="Anything to remember…"
               autoFocus
