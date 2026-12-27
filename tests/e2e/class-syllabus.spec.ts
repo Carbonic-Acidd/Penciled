@@ -25,7 +25,15 @@ test('class page: a new syllabus replaces the old file, and deleting the class r
     await upload.setInputFiles({ name: 'first.pdf', mimeType: 'application/pdf', buffer: pdf });
     await expect(page.getByRole('link', { name: 'first.pdf' })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'Found' })).toBeVisible();
+    let answer = () => {};
+    const held = new Promise<void>((go) => (answer = go));
+    const newLink = /\/api\/syllabus\?path=[^&]*second\.pdf$/;
+    await page.route(newLink, async (r) => (await held, r.fallback()));
+    const asked = page.waitForRequest(newLink);
     await upload.setInputFiles({ name: 'second.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await asked;
+    await expect(page.locator('.syllabus-link')).toHaveCount(0);
+    answer();
     await expect(page.getByRole('link', { name: 'second.pdf' })).toBeVisible();
     await expect.poll(() => fileNames(cls!.id)).toEqual(['second.pdf']);
     const opened = await page.request.get((await page.getByRole('link', { name: 'second.pdf' }).getAttribute('href'))!);

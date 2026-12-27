@@ -81,11 +81,12 @@ export function ClassPage({ id }: { id: string }) {
   const coursework = data?.coursework ?? [];
   // The syllabus link is signed for an hour, so it's asked for each visit rather than cached.
   const syllabusPath = cls?.syllabus_path;
-  const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);
+  const [syllabusLink, setSyllabusLink] = useState<{ path: string; url: string } | null>(null);
+  const syllabusUrl = syllabusLink?.path === syllabusPath ? syllabusLink?.url : null;
   useEffect(() => {
-    if (!syllabusPath) return setSyllabusUrl(null);
+    if (!syllabusPath) return;
     let live = true;
-    void fileLink(syllabusPath).catch(() => null).then((url) => live && setSyllabusUrl(url));
+    void fileLink(syllabusPath).catch(() => null).then((url) => live && setSyllabusLink(url ? { path: syllabusPath, url } : null));
     return () => void (live = false);
   }, [syllabusPath]);
 
