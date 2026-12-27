@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { explain, markMatches, snippet, type Piece } from './mark-matches';
 
 const shown = (pieces: Piece[]) => pieces.map((p) => (p.marked ? `[${p.text}]` : p.text)).join('');
@@ -72,6 +72,14 @@ describe('snippet', () => {
     const line = snippet([link], ['syllabus'])!;
     expect(line).toMatch(/^…x+\/syllabus\/y+…$/);
     expect(line.length).toBeLessThan(60);
+  });
+
+  it('reads only the word it hit, so a long note does not slow typing', () => {
+    const segment = vi.spyOn(Intl.Segmenter.prototype, 'segment');
+    expect(snippet([`${'word '.repeat(5000)}café tables`], ['cafe'])).toBe('…word word word word café tables');
+    const read = segment.mock.calls.map(([text]) => text);
+    segment.mockRestore();
+    expect(read).toEqual(['café']);
   });
 
   it('prefers a hit that starts a word, in whichever part it is', () => {

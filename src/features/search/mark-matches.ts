@@ -71,15 +71,31 @@ function around(line: string, { from, to }: Range) {
   return `${start > 0 ? '…' : ''}${line.slice(start, end)}${end < line.length ? '…' : ''}`;
 }
 
+function firstHit(line: string, words: string[]) {
+  let inside: Range | null = null;
+  let at = 0;
+  for (const chunk of line.split(' ')) {
+    const flat = plain(chunk);
+    if (words.some((word) => flat.includes(word))) {
+      const hits = words.flatMap((word) => hitsOf(flatten(chunk), word)).sort((a, b) => a.from - b.from);
+      const best = hits.find((hit) => hit.start) ?? hits[0];
+      const range = { from: at + best.from, to: at + best.to };
+      if (best.start) return { range, start: true };
+      inside ??= range;
+    }
+    at += chunk.length + 1;
+  }
+  return inside && { range: inside, start: false };
+}
+
 export function snippet(parts: string[], words: string[]): string | null {
   const found = parts.flatMap((part) => {
     const line = part.replace(/\s+/g, ' ').trim();
-    if (!words.some((word) => plain(line).includes(word))) return [];
-    const flat = flatten(line);
-    return words.flatMap((word) => hitsOf(flat, word)).sort((a, b) => a.from - b.from).map((hit) => ({ line, hit }));
+    const hit = words.some((word) => plain(line).includes(word)) && firstHit(line, words);
+    return hit ? [{ line, ...hit }] : [];
   });
-  const best = found.find(({ hit }) => hit.start) ?? found[0];
-  return best ? around(best.line, best.hit) : null;
+  const best = found.find((hit) => hit.start) ?? found[0];
+  return best ? around(best.line, best.range) : null;
 }
 
 export function explain({ title, detail, tail, hidden }: Pick<Entry, 'title' | 'detail' | 'tail' | 'hidden'>, query: string) {
