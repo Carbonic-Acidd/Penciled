@@ -406,5 +406,6 @@ test('Inbox: an unknown Canvas status keeps Check Canvas now, which leads to the
   await expect(feedField(page)).toHaveCount(0);
   await checkCanvas(page).click();
   await expect(feedField(page)).toBeVisible();
-  await expect(page.getByText('Canvas is not connected.')).toHaveCount(0);
+  await expect(page.getByText('Add your Calendar Feed link in Settings.')).toHaveCount(0);
+  await expect(page.getByText('Canvas is not connected. Paste your Calendar Feed link to connect it.')).toBeAttached();
 });
