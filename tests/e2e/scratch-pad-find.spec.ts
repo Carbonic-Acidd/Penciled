@@ -183,3 +183,40 @@ test('find: arrows and Enter choose a note, and it still opens offline', async (
   expect((await shownLine(page)).beforeCaret).toBe('locker 2');
   await context.setOffline(false);
 });
+
+test('find: a matching note never hides that the calendar is loading or couldn’t load', async ({ page }) => {
+  await seedTabs(DEV_USER_ID, { name: 'Gym', body: 'locker 1' });
+  await signIn(page);
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route('**/rest/v1/coursework*', async (route) => {
+    await held;
+    await route.fulfill({ status: 400, json: { message: 'The calendar didn’t load.' } });
+  });
+  await search(page, 'locker');
+  await expect(results(page)).toHaveCount(1);
+  await expect(find(page).getByRole('status')).toHaveText('Loading…');
+  answer();
+  await expect(find(page).getByRole('status')).toHaveText('The calendar didn’t load.');
+  await expect(results(page)).toHaveCount(1);
+});
+
+test('find: the mark sits on its line when scrollbars take up room', async ({ playwright, launchOptions, viewport, baseURL }) => {
+  const browser = await playwright.chromium.launch({ ...launchOptions, ignoreDefaultArgs: ['--hide-scrollbars'] });
+  const page = await browser.newPage({ viewport, baseURL });
+  await seedTabs(DEV_USER_ID, { name: 'Gym', body: `${'a '.repeat(20)}\n${'a '.repeat(30)}\nlocker 1` });
+  await signIn(page);
+  const markedAt = async () => {
+    await search(page, 'locker');
+    await results(page).click();
+    await expect(note(page)).toHaveAttribute('data-found');
+    const { top } = await shownLine(page);
+    await closePad(page);
+    return top;
+  };
+  const hidden = await page.addStyleTag({ content: '.scratch::-webkit-scrollbar { display: none; }' });
+  const withoutScrollbars = await markedAt();
+  await hidden.evaluate((el: HTMLElement) => (el.textContent = '.scratch::-webkit-scrollbar { width: 120px; }'));
+  expect(await markedAt()).toBe(withoutScrollbars);
+  await browser.close();
+});

@@ -55,6 +55,9 @@ describe('matching note lines', () => {
     const line = `${'word '.repeat(30)}locker 214`;
     const [title] = titles('locker', line);
     expect(title).toMatch(/^…(word ){1,8}locker 214$/);
+    expect(titles('locker', `${'x'.repeat(50)}\tlocker combo`)).toEqual(['…locker combo']);
+    expect(titles('locker', `${'x'.repeat(50)}\u00a0locker combo`)).toEqual(['…locker combo']);
+    expect(titles('locker', `${'x'.repeat(60)}locker combo`)[0]).toContain('locker combo');
   });
 
   it('finds nothing for an empty query or an empty note', () => {

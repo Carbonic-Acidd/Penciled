@@ -101,10 +101,10 @@ function FindSheet({ notes, onClose }: { notes: Note[]; onClose: () => void }) {
   };
 
   const asked = query.trim();
-  const problem = !entries && !lines.length && error;
+  const problem = !entries && error;
   const count = `${total} result${total === 1 ? '' : 's'}`;
   const note = problem || (asked && (
-    !entries && !total ? 'Loading…'
+    !entries ? 'Loading…'
       : !total ? `Nothing matches “${asked}”.`
         : total > rows ? `First ${rows} of ${total}. Type more to narrow it down.` : ''
   ));

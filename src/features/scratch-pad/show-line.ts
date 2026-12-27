@@ -4,7 +4,8 @@ function heightUpTo(el: HTMLTextAreaElement, end: number) {
   const copy = el.cloneNode() as HTMLTextAreaElement;
   copy.removeAttribute('id');
   copy.value = el.value.slice(0, end);
-  copy.style.cssText += `;position:absolute;visibility:hidden;width:${el.offsetWidth}px;height:0;min-height:0`;
+  const overflow = el.scrollHeight > el.clientHeight ? 'auto' : 'hidden';
+  copy.style.cssText += `;position:absolute;visibility:hidden;overflow-y:${overflow};width:${el.offsetWidth}px;height:0;min-height:0`;
   el.after(copy);
   const height = copy.scrollHeight;
   copy.remove();

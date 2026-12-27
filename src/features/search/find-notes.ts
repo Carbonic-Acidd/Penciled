@@ -21,7 +21,8 @@ export type NoteHit = {
 function excerpt(text: string, words: string[]): string {
   const found = [...text.matchAll(/\S+/g)].find((token) => words.some((word) => fold(token[0]).includes(word)));
   if (!found || found.index <= LEAD) return text;
-  return `…${text.slice(text.indexOf(' ', found.index - KEEP) + 1)}`;
+  const near = text.slice(found.index - KEEP, found.index);
+  return `…${near.slice(near.search(/\s/) + 1)}${text.slice(found.index)}`;
 }
 
 function matchTab(tab: Note, words: string[]): NoteHit[] {
