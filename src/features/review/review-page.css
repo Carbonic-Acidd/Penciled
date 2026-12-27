@@ -14,9 +14,21 @@
    a spinning pencil ring; nothing new closes the ring and the sticker pops back with its check.
    Hidden strokes sit inside a gap longer than the path and are transparent: iOS still painted a dot for a dashed-out mark. */
 .inbox-empty { display: grid; justify-items: center; gap: 4px; margin: 0 auto; padding: 72px 16px 24px; text-align: center; }
-.inbox-empty strong { margin-top: 14px; font-size: var(--text-xl); color: var(--ink); }
+.inbox-empty > strong { margin-top: 14px; font-size: var(--text-xl); color: var(--ink); }
 .inbox-empty .text-button { margin-top: 6px; }
 .inbox-empty .inbox-message { max-width: 34ch; margin: 0; font-size: var(--text-sm); }
+.inbox-empty.offering { grid-template-columns: minmax(0, 1fr); padding-top: 40px; }
+.inbox-connect { width: 100%; max-width: 420px; margin-top: 6px; text-align: left; }
+.inbox-connect > p { margin: 0 0 16px; color: var(--ink-soft); font-size: var(--text-md); text-align: center; }
+.inbox-connect .how-to { margin: 8px 0 0; }
+.inbox-connect .how-to summary { font-size: var(--text-sm); }
+.inbox-connect .how-to .canvas-steps { margin: 4px 0 12px; }
+.inbox-connect .how-to .feed-note { padding: 0; }
+.inbox-connect .error { margin: 8px 0 0; overflow-wrap: anywhere; }
+.inbox-empty.cleared .inbox-connect { animation: fade var(--dur-slow) var(--ease) var(--dur-slow) both; }
+.inbox-note { max-width: 34ch; margin: 8px 0 0; color: var(--ink); font-size: var(--text-md); }
+.inbox-note a { font-weight: 600; white-space: nowrap; }
+.inbox-foot .inbox-note { flex-basis: 100%; max-width: none; margin: 0 8px; font-size: var(--text-sm); text-align: center; }
 .inbox-check { width: 80px; height: 80px; overflow: visible; }
 .inbox-check :is(.blob, .spin, .ring, .mark) { transform-box: view-box; transform-origin: 32px 32px; }
 .inbox-check .blob { fill: var(--accent); stroke: var(--outline); stroke-width: 2.5; }

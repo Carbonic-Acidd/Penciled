@@ -15,6 +15,7 @@
 @import '../features/search/find.css';
 @import '../components/menu.css';
 @import '../components/toast.css';
+@import '../components/canvas-link.css';
 @import '../features/calendar/calendar-page.css';
 @import '../features/calendar/pull-to-refresh.css';
 @import '../features/calendar/item-chip.css';

@@ -10,6 +10,7 @@ import { Squiggle } from '../../components/squiggle';
 import { announce, Toast } from '../../components/toast';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
+import { syncCanvas } from '../../lib/canvas';
 import { erase, eraseItem } from '../../lib/erase';
 import { useCached } from '../../lib/cache';
 import { notifyDataChanged, setItemHidden, useHiddenItems } from '../../lib/data-events';
@@ -17,12 +18,12 @@ import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format'
 import { settle } from '../../lib/settle';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { ConnectCanvas, ConnectNote, useConnectCanvas } from './connect-canvas';
 import { flyToCalendar, leave, slideOut, wait } from './leave';
 
 type Item = Tables<'review_items'> & { classes: { name: string; color: string } | null };
 type P = Record<string, unknown>;
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
-type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
 // One user action's decisions, so the toast can undo all of them; `title` and `color` belong to a single decided item.
 type Step = { approved: number; rejected: number; ids: string[]; refused: string[]; skipped: number; title?: string; color?: string };
 const NO_STEP: Step = { approved: 0, rejected: 0, ids: [], refused: [], skipped: 0 };
@@ -244,6 +245,7 @@ export function ReviewPage() {
   // 'checking': the check is a spinner; 'none': it just came back with nothing new (the check pops back).
   const [check, setCheck] = useState<'idle' | 'checking' | 'none'>('idle');
   const leaving = useRef(new Set<string>());
+  const canvas = useConnectCanvas();
   // True when the list empties while the page is open, so the empty-state check draws itself only then.
   const [cleared, setCleared] = useState(false);
   const [seen, setSeen] = useState(visible.length);
@@ -321,11 +323,12 @@ export function ReviewPage() {
     setCleared(false);
     setCheck('checking');
     setSyncMessage('');
+    canvas.dismissNote();
     try {
-      const [r] = await Promise.all([api<SyncResult>('/api/canvas-sync', {}), wait(MIN_CHECK_MS)]);
-      notifyDataChanged();
+      const [r] = await Promise.all([syncCanvas(), wait(MIN_CHECK_MS)]);
       if (!r.connected) {
         setCheck('idle');
+        canvas.notConnected();
         return setSyncMessage('Canvas is not connected. Add your Calendar Feed link in Settings.');
       }
       announce(`Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
@@ -410,6 +413,9 @@ export function ReviewPage() {
     </button>
   );
 
+  const spinning = check === 'checking' || canvas.state.step === 'connecting';
+  const popped = check === 'none' || (canvas.state.step === 'connected' && canvas.state.synced);
+
   return (
     <div className="page">
       <div className="page-head">
@@ -426,15 +432,16 @@ export function ReviewPage() {
       )}
       <p className="inbox-message" role="status">{message}</p>
       {!visible.length && (
-        <div className="inbox-empty">
-          <svg className={`inbox-check${cleared ? ' drawn' : ''}${check === 'checking' ? ' checking' : ''}${check === 'none' ? ' popped' : ''}`} viewBox="0 0 64 64" aria-hidden>
+        <div className={`inbox-empty${canvas.offering ? ' offering' : ''}${cleared ? ' cleared' : ''}`}>
+          <svg className={`inbox-check${cleared ? ' drawn' : ''}${spinning ? ' checking' : ''}${popped ? ' popped' : ''}`} viewBox="0 0 64 64" aria-hidden>
             <path className="blob" d="M32 6c14 0 25 9.5 25 25.5S46.5 58 31 58 7 48 7 32.5 18 6 32 6z" />
             <g className="spin"><circle className="ring" cx="32" cy="32" r="24" pathLength={100} /></g>
             <path className="mark" d="M20 33.5l8.5 8.5L45 23" pathLength={40} />
           </svg>
-          <strong className="display">All caught up</strong>
-          {checkButton}
-          <span className="inbox-message" role="status">{syncMessage}</span>
+          <strong className="display">{canvas.offering && !cleared ? 'Nothing to review' : 'All caught up'}</strong>
+          {canvas.offering ? <ConnectCanvas state={canvas.state} onConnect={canvas.connect} /> : canvas.state.step !== 'loading' && checkButton}
+          <ConnectNote state={canvas.state} />
+          <span className="inbox-message" role="status">{canvas.offering ? '' : syncMessage}</span>
         </div>
       )}
       <ul className="review-list" data-settle data-unsaved={visible.some((i) => i.id in editing || i.id in marks) || undefined}>
@@ -478,6 +485,7 @@ export function ReviewPage() {
       </ul>
       {visible.length > 0 && (
         <div className="inbox-foot">
+          <ConnectNote state={canvas.state} />
           {checkButton}
           <span className="inbox-message" role="status">{syncMessage}</span>
         </div>
