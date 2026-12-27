@@ -107,7 +107,7 @@ test('a removed saved color comes back with Undo, the same row in the same place
     await undo.click();
     await expect(removeColor(page, 'E2E Teal')).toBeFocused();
     expect(await chipNames(page)).toEqual(before);
-    expect(await colorRows('E2E Teal')).toEqual(teal);
+    await expect.poll(() => colorRows('E2E Teal')).toEqual(teal);
     await expect(toast).toHaveCount(0);
     await proofShot(page, 'final-restored');
 
@@ -117,11 +117,11 @@ test('a removed saved color comes back with Undo, the same row in the same place
     await expect(toast).toContainText('Removed E2E Teal');
     await page.keyboard.press('Control+z');
     await expect(toast).toContainText('Removed E2E Coral');
-    expect(await colorRows('E2E Teal')).toEqual(teal);
+    await expect.poll(() => colorRows('E2E Teal')).toEqual(teal);
     expect(await colorRows('E2E Coral')).toEqual([]);
     await page.keyboard.press('Control+z');
     await expect(toast).toHaveCount(0);
-    expect(await colorRows('E2E Coral')).toEqual(coral);
+    await expect.poll(() => colorRows('E2E Coral')).toEqual(coral);
     expect(await chipNames(page)).toEqual(before);
 
     await removeColor(page, 'E2E Coral').click();
@@ -136,7 +136,17 @@ test('a removed saved color comes back with Undo, the same row in the same place
     expect(await colorRows('E2E Teal')).toEqual([]);
     await undo.click();
     await expect(removeColor(page, 'E2E Coral')).toBeVisible();
-    expect(await colorRows('E2E Coral')).toEqual(coral);
+    await expect.poll(() => colorRows('E2E Coral')).toEqual(coral);
+
+    await removeColor(page, 'E2E Plum').click();
+    await expect(toast).toContainText('Removed E2E Plum');
+    await removeColor(page, 'E2E Coral').click();
+    await expect(toast).toContainText('Removed E2E Coral');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await expect(removeColor(page, 'E2E Coral')).toBeVisible();
+    await expect(removeColor(page, 'E2E Plum')).toBeVisible();
+    await expect.poll(async () => (await colorRows('E2E Plum'))!.length + (await colorRows('E2E Coral'))!.length).toBe(2);
 
     await removeColor(page, 'E2E Plum').click();
     await expect(undo).toBeVisible();
@@ -183,7 +193,39 @@ test('a saved color that fails to go or come back says so and is not lost', asyn
     await page.unroute(colors);
     await undo.click();
     await expect(removeColor(page, 'E2E Plum')).toBeVisible();
-    expect(await colorRows('E2E Plum')).toEqual(plum);
+    await expect.poll(() => colorRows('E2E Plum')).toEqual(plum);
+  } finally {
+    await cleanColors();
+  }
+});
+
+test('Undo shows the color at once, takes it back out if saving fails later, and fits beside a long name', async ({ page }) => {
+  const long = 'E2E ExtracurricularsAndClubs2027Spring';
+  try {
+    await openColors(page);
+    await service.from('saved_colors').update({ name: long }).eq('user_id', DEV_USER_ID).eq('name', 'E2E Plum');
+    await page.reload();
+    await page.setViewportSize({ width: 320, height: 700 });
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    await page.route('**/rest/v1/saved_colors*', async (r) => {
+      if (r.request().method() !== 'POST') return r.fallback();
+      await held;
+      await r.fulfill({ status: 500, json: { message: 'boom' } });
+    });
+    await removeColor(page, long).click();
+    const toast = page.locator('.toast');
+    const undo = toast.getByRole('button', { name: 'Undo' });
+    await expect(undo).toBeVisible();
+    const [box, button] = [(await toast.boundingBox())!, (await undo.boundingBox())!];
+    expect(button.x + button.width).toBeLessThanOrEqual(box.x + box.width);
+    await undo.click();
+    await expect(removeColor(page, long)).toBeVisible();
+    await expect(toast).toHaveCount(0);
+    answer();
+    await expect(toast).toContainText(`Couldn’t bring back ${long}.`);
+    await expect(removeColor(page, long)).toHaveCount(0);
+    await expect(undo).toBeVisible();
   } finally {
     await cleanColors();
   }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Tables } from '../../shared/database.types';
 import { isOnline, OFFLINE_EDIT } from './online';
 import { supabase } from './supabase';
@@ -8,8 +8,18 @@ export type SavedColor = Tables<'saved_colors'>;
 const named = (name: string) => (c: { name: string }) => c.name.trim().toLowerCase() === name.trim().toLowerCase();
 const failure = (doing: string) => new Error(isOnline() ? `Couldn’t ${doing}. Check your connection and try again.` : OFFLINE_EDIT);
 
+const without = (id: string) => (all: SavedColor[]) => all.filter((c) => c.id !== id);
+const ageKey = (c: SavedColor) => `${c.created_at} ${c.id}`;
+const byAge = (a: SavedColor, b: SavedColor) => (ageKey(a) < ageKey(b) ? -1 : 1);
+
 export function useSavedColors() {
   const [colors, setColors] = useState<SavedColor[]>([]);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inOrder = <T,>(job: () => Promise<T>): Promise<T> => {
+    const run = queue.current.then(job);
+    queue.current = run.catch(() => {});
+    return run;
+  };
   const load = useCallback(async () => {
     const { data } = await supabase.from('saved_colors').select('*').order('created_at').order('id');
     if (data) setColors(data);
@@ -28,22 +38,24 @@ export function useSavedColors() {
     } else if (error) throw failure('save this color');
     await load();
   };
-  const remove = async (id: string) => {
+  const remove = (id: string) => inOrder(async () => {
     const { error } = await supabase.from('saved_colors').delete().eq('id', id);
     if (error) throw failure('remove this color');
-    setColors((all) => all.filter((c) => c.id !== id));
-  };
-  const restore = async (color: SavedColor) => {
-    const { error } = await supabase.from('saved_colors').insert(color);
-    let taken: string | undefined;
-    if (error) {
+    setColors(without(id));
+  });
+  const restore = (color: SavedColor) => {
+    setColors((all) => [...without(color.id)(all), color].sort(byAge));
+    return inOrder(async () => {
+      const { error } = await supabase.from('saved_colors').insert(color);
+      if (!error) return;
       const { data } = error.code === '23505' ? await supabase.from('saved_colors').select('id, name') : { data: null };
-      const back = data?.some((c) => c.id === color.id);
-      taken = back ? undefined : data?.find(named(color.name))?.name;
-      if (!back && !taken) throw failure(`bring back ${color.name}`);
-    }
-    await load();
-    return taken;
+      if (data?.some((c) => c.id === color.id)) return;
+      setColors(without(color.id));
+      const taken = data?.find(named(color.name))?.name;
+      if (!taken) throw failure(`bring back ${color.name}`);
+      await load();
+      return taken;
+    });
   };
   return { colors, save, remove, restore };
 }

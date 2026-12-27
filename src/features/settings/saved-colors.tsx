@@ -45,14 +45,16 @@ export function SavedColors() {
   async function undo(color: SavedColor) {
     setDrawn(color.id);
     focusNext.current = gone.length > 1 && document.activeElement?.closest('.toast') ? null : color.id;
+    setTaken('');
+    setUndoFailed('');
+    setGone((all) => all.filter((c) => c.id !== color.id));
     try {
       const other = await restore(color);
-      setTaken(other ? `You already have a color named ${other}.` : '');
-      setUndoFailed('');
-      setGone((all) => all.filter((c) => c.id !== color.id));
+      if (other) setTaken(`You already have a color named ${other}.`);
     } catch (e) {
-      focusNext.current = null;
       setUndoFailed((e as Error).message);
+      setGone((all) => [...all, color]);
+      requestAnimationFrame(() => document.activeElement === document.body && addColor.current?.focus());
     }
   }
 
@@ -85,7 +87,7 @@ export function SavedColors() {
       {error && <p className="error" role="alert">{error}</p>}
       {(last || taken) && (
         <Toast onClose={forget} undo={last ? () => void undo(last) : undefined}>
-          <span>{undoFailed || [taken, last && `Removed ${last.name}`].filter(Boolean).join(' ')}</span>
+          <span className="added-text">{undoFailed || [taken, last && `Removed ${last.name}`].filter(Boolean).join(' ')}</span>
         </Toast>
       )}
     </div>
