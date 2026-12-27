@@ -48,6 +48,24 @@ describe('extractRule', () => {
     ]);
   });
 
+  it('finds dates in lines whose only colon is in a clock time', () => {
+    const { exams, coursework } = extractRule([
+      'Midterm exam October 8, 7:00-9:00 PM', 'Final Exam, December 14, 1:00-3:00 PM', 'Exam 1 - Sept 24 at 6:30pm', 'Exam 2: Nov 5, 6:30pm', 'Exam 3:12/10',
+      'Homework 3 due October 5 at 11:59pm', 'Quiz 2 on October 20 at 5:00 PM',
+    ].join('\n'), '2027-09-08');
+    expect(exams).toEqual([
+      { title: 'Midterm exam', date: '2027-10-08', time: '19:00', durationMinutes: 120 },
+      { title: 'Final Exam', date: '2027-12-14', time: '13:00', durationMinutes: 120 },
+      { title: 'Exam 1', date: '2027-09-24', time: '18:30', durationMinutes: null },
+      { title: 'Exam 2', date: '2027-11-05', time: '18:30', durationMinutes: null },
+      { title: 'Exam 3', date: '2027-12-10', time: null, durationMinutes: null },
+    ]);
+    expect(coursework).toEqual([
+      { title: 'Homework 3', kind: 'assignment', date: '2027-10-05', time: '23:59' },
+      { title: 'Quiz 2', kind: 'quiz', date: '2027-10-20', time: '17:00' },
+    ]);
+  });
+
   it('returns empty results for text with nothing in it', () => {
     expect(extractRule('Welcome to the course!', '2027-01-07')).toEqual({ teacher: null, teacherEmail: null, teacherPhone: null, officeHours: [], exams: [], coursework: [] });
   });

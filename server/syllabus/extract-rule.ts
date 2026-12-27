@@ -58,6 +58,7 @@ function officeHours(lines: string[]): OfficeHours {
   return out;
 }
 
+const LABEL_COLON = /:(?!(?<=\d:)\d\d(?![\d/]))/;
 const EXAM_WORD = /\b(midterm|exam|test)\b/i;
 const COURSEWORK = /\b(homework|hw|assignment|problem set|pset|paper|essay|lab report|quiz|project|presentation|proposal)\b(?:\s*#?\d+)?/i;
 const ymdOf = (s: chrono.ParsedComponents) => `${s.get('year')}-${pad(s.get('month')!)}-${pad(s.get('day')!)}`;
@@ -69,7 +70,7 @@ function exams(lines: string[], reference: Date, mine: (line: string) => boolean
     if (!/\b(midterm|final|exam|test)\b/i.test(line) || /%/.test(line) || !mine(line)) continue;
     if (COURSEWORK.test(line) && !EXAM_WORD.test(line)) continue; // "Final project" is coursework
 
-    const colon = line.indexOf(':');
+    const colon = line.search(LABEL_COLON);
     const head = colon > 0 && /\b(midterm|final|exam|test)\b/i.test(line.slice(0, colon)) ? line.slice(0, colon).trim() : null;
     const rest = head ? line.slice(colon + 1) : line;
     const result = chrono.parse(rest, reference, { forwardDate: true })[0];
@@ -94,7 +95,7 @@ function coursework(lines: string[], reference: Date, mine: (line: string) => bo
   for (const line of lines) {
     const keyword = line.match(COURSEWORK);
     if (!keyword || EXAM_WORD.test(line) || /%/.test(line) || !mine(line)) continue;
-    const colon = line.indexOf(':');
+    const colon = line.search(LABEL_COLON);
     const head = colon > 0 && COURSEWORK.test(line.slice(0, colon)) ? line.slice(0, colon).trim() : null;
     const rest = head ? line.slice(colon + 1) : line.replace(keyword[0], ' '); // keep "Homework 3"'s number out of the date
     const result = chrono.parse(rest, reference, { forwardDate: true })[0];
