@@ -246,7 +246,7 @@ function ClassForm({ id }: { id?: string }) {
     return (
       <div className="page">
         <Link to="/classes" className="back-link"><Icon name="left" size={18} />Classes</Link>
-        <div className="empty"><strong>No semester yet</strong>Add a semester on the <Link to="/classes">Classes</Link> page first.</div>
+        <div className="empty"><strong>No semester yet</strong>Add a semester on the <Link to="/classes?add=semester">Classes</Link> page first.</div>
       </div>
     );
   }
