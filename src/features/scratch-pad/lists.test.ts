@@ -100,6 +100,15 @@ describe('return in a list', () => {
     expect(continueList('- milk\n', '- milk\n', 0)).toBeNull();
   });
 
+  it.each([
+    ['- milk\n-', '- milk\n'],
+    ['- milk\n\n', '- milk\n'],
+    ['- milk\nDone', '- milk\n'],
+    ['1. a\nxx\n2. b', '1. a\n\n2. b'],
+  ])('leaves %j alone when deleting makes it %j', (before, after) => {
+    expect(continueList(before, after, after.indexOf('\n') + 1)).toBeNull();
+  });
+
   it('says where the caret was before return', () => {
     expect(continueList('- milk', '- milk\n', 7)?.was).toBe(6);
   });

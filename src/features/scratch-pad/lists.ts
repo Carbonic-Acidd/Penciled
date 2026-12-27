@@ -9,6 +9,8 @@ export function continueList(before: string, after: string, caret: number): ({ t
   const tail = after.slice(caret);
   const was = before.length - tail.length;
   if (after[caret - 1] !== '\n' || was < head.length || !before.startsWith(head) || !before.endsWith(tail)) return null;
+  const deleted = was > head.length && before[head.length] === '\n';
+  if (deleted) return null;
   const from = head.lastIndexOf('\n') + 1;
   const marked = MARKER.exec(head.slice(from));
   if (!marked) return null;

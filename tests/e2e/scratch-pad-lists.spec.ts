@@ -64,6 +64,18 @@ test('scratch pad lists: return keeps a list going, and an empty item ends it', 
   });
 });
 
+test('scratch pad lists: a marker you delete stays deleted', async ({ page }) => {
+  await openNote(page);
+  await typeKeys(page, '- milk\n');
+  await expect(note(page)).toHaveValue('- milk\n- ');
+  const deleteOnce = () => phone(page) ? page.locator('.phone-keys').getByRole('button', { name: 'Delete' }).tap() : page.keyboard.press('Backspace');
+  await deleteOnce();
+  await deleteOnce();
+  await holds(page, '- milk\n');
+  await typeKeys(page, '42');
+  await holds(page, '- milk\n42');
+});
+
 test('scratch pad lists: numbers count up and the ones after them make room', async ({ page }) => {
   await openNote(page, '1. a\n2. b\n\n2. other');
   await caretAt(page, 4);
