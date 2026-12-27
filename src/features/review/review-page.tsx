@@ -414,7 +414,7 @@ export function ReviewPage() {
   );
 
   const spinning = check === 'checking' || canvas.state.step === 'connecting';
-  const popped = check === 'none' || (canvas.state.step === 'connected' && canvas.state.synced);
+  const popped = check === 'none' || (!cleared && canvas.state.step === 'connected' && canvas.state.synced);
 
   return (
     <div className="page">

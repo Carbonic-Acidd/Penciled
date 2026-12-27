@@ -43,7 +43,12 @@ export function fetchCanvasStatus(fresh = false) {
 export function preloadCanvas() {
   void fetchCanvasStatus();
 }
-supabase.auth.onAuthStateChange((event) => event === 'SIGNED_OUT' && (cached = null));
+supabase.auth.onAuthStateChange((event) => {
+  if (event !== 'SIGNED_OUT') return;
+  latest++;
+  cached = null;
+  inflight = null;
+});
 
 export async function syncCanvas() {
   const r = await api<SyncResult>('/api/canvas-sync', {});

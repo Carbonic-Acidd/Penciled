@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CanvasLinkForm, CanvasSteps, FeedPrivacy } from '../../components/canvas-link';
 import { announce } from '../../components/toast';
-import { cachedCanvas, connectCanvas, fetchCanvasStatus } from '../../lib/canvas';
+import { cachedCanvas, connectCanvas, fetchCanvasStatus, type CanvasStatus } from '../../lib/canvas';
 import { Link } from '../../lib/router';
 import { afterConnect, afterStatus, needClass, type ConnectState } from './connect-state';
 import { wait } from './leave';
@@ -15,7 +15,9 @@ export function useConnectCanvas() {
   });
   const busy = useRef(false);
   useEffect(() => {
-    void Promise.race([fetchCanvasStatus(), wait(STATUS_WAIT_MS).then(() => null)]).then((status) => setState((prev) => afterStatus(prev, status)));
+    const show = (status: CanvasStatus | null) => setState((prev) => afterStatus(prev, status));
+    void fetchCanvasStatus().then(show);
+    void wait(STATUS_WAIT_MS).then(() => show(null));
   }, []);
 
   async function connect(url: string) {
@@ -34,6 +36,7 @@ export function useConnectCanvas() {
   }
   const notConnected = () => {
     setState({ step: 'offer', error: '' });
+    announce('Canvas is not connected. Paste your Calendar Feed link to connect it.');
     void fetchCanvasStatus(true);
   };
   const dismissNote = () => setState((prev) => (prev.step === 'connected' ? { step: 'ready' } : prev));

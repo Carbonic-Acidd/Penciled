@@ -20,6 +20,10 @@ describe('the empty Inbox and Canvas', () => {
     expect(afterStatus({ step: 'connecting' }, status)).toEqual({ step: 'connecting' });
   });
 
+  it('still offers to connect when the answer comes after it stopped waiting', () => {
+    expect(afterStatus(afterStatus(loading, null), status)).toEqual({ step: 'offer', error: '' });
+  });
+
   it('says what the first sync did', () => {
     expect(afterConnect({ sync: synced })).toMatchObject({ note: 'Canvas connected. Nothing to review yet.', synced: true });
     expect(afterConnect({ sync: { ...synced, newItems: 2 } })).toMatchObject({ note: '', unmatched: 0 });
