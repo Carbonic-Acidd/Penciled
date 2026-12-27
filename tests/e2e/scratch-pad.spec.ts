@@ -68,7 +68,10 @@ const heldTab = (page: Page) => pad(page).evaluate((el) => {
 });
 
 test.beforeEach(clearPadTabs);
-test.afterEach(clearPadTabs);
+test.afterEach(async ({ page }) => {
+  await expect(page.locator('.save-state', { hasText: 'Saving…' })).toHaveCount(0);
+  await clearPadTabs();
+});
 
 test('scratch pad tabs: the old note is the first tab; add, name, color and switch', async ({ page }) => {
   await signIn(page);
