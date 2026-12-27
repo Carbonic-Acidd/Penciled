@@ -118,6 +118,7 @@ test('offline: a waiting quick add can be fixed, and another removed, before the
   await rows.first().getByRole('button', { name: /^Edit/ }).click();
   await field.fill(`${TITLE} moved tomorrow at 3pm`);
   await proofShot(page, 'waiting-editing');
+  await expect(page.locator('.waiting-row.waiting').first()).toHaveCSS('border-top-style', 'dashed');
   await field.press('Enter');
   await expect(rows.first()).toContainText(`${TITLE} moved tomorrow at 3pm`);
   await expect(rows.first().getByRole('button', { name: /^Edit/ })).toBeFocused();
@@ -128,6 +129,12 @@ test('offline: a waiting quick add can be fixed, and another removed, before the
   await rows.nth(1).getByRole('button', { name: /^Remove/ }).click();
   await expect(sheet.getByRole('status')).toContainText('1 quick add waiting.');
   await proofShot(page, 'waiting-removed');
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await proofShot(page, 'waiting-removed');
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await proofShot(page, 'waiting-removed-dark');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await proofShot(page, 'waiting-removed-dark');
   expect(await events()).toEqual([]);
 
   await rows.first().getByRole('button', { name: /^Edit/ }).click();

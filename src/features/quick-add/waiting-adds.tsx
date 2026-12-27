@@ -37,7 +37,7 @@ function EditField({ draft, onDraft, onSave, onCancel }: { draft: string; onDraf
       />
       <div className="waiting-actions">
         <button type="submit" className="btn small primary" disabled={!draft.trim()}>Save</button>
-        <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
+        <button type="button" className="text-button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
   );

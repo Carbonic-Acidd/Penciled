@@ -2,15 +2,27 @@
 .offline-tag button { border: none; background: none; padding: 0; color: inherit; font: inherit; }
 .offline-tag button::after { content: ''; position: absolute; inset: -20px -8px -3px; }
 .waiting-hint { margin: 0 0 4px; color: var(--ink-soft); font-size: var(--text-md); }
-.waiting-list { list-style: none; margin: 0; padding: 0; }
-.waiting-row { display: flex; align-items: center; gap: 2px; min-height: 64px; padding: 10px 0; }
-.waiting-row + .waiting-row { border-top: 1px solid var(--rule); }
+.waiting-list { list-style: none; margin: 0; padding: 8px 2px 2px; display: grid; gap: 10px; }
+.waiting-row {
+  display: flex; align-items: center; gap: 2px; min-height: 68px; padding: 10px 4px 10px 14px;
+  border: 1.5px dashed var(--graphite); border-radius: var(--r-chip); background: var(--paper);
+  rotate: -0.5deg; animation: slip-in var(--dur) var(--ease) backwards;
+}
+:root[data-theme='dark'] .waiting-row { background: var(--sheet-2); }
+.waiting-row:nth-child(even) { rotate: 0.4deg; }
+.waiting-row:nth-child(2) { animation-delay: 30ms; }
+.waiting-row:nth-child(3) { animation-delay: 60ms; }
+.waiting-row:nth-child(n + 4) { animation-delay: 90ms; }
+@keyframes slip-in { from { opacity: 0; translate: 0 -10px; rotate: 0deg; } }
+@media (prefers-reduced-motion: reduce) { .waiting-row { animation: none; } }
 .waiting-words { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.waiting-text { overflow-wrap: anywhere; }
+.waiting-text { overflow-wrap: anywhere; line-height: 1.35; }
 .waiting-when { color: var(--ink-soft); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.waiting-row.editing { rotate: 0deg; padding: 4px 0; border-color: transparent; background: transparent; }
+.waiting-row.removed, :root[data-theme='dark'] :is(.waiting-row.removed, .waiting-row.editing) { background: transparent; }
 .waiting-row.removed .waiting-text { color: var(--ink-soft); text-decoration: line-through; }
-.waiting-row .text-button { min-height: 44px; min-width: 44px; justify-content: center; }
+.waiting-row .text-button { min-height: 44px; min-width: 44px; margin-right: 6px; justify-content: center; }
 .waiting-edit { flex: 1; min-width: 0; }
 .waiting-edit textarea { min-height: 48px; max-height: 40vh; resize: none; }
-.waiting-actions { display: flex; gap: 8px; margin-top: 8px; }
+.waiting-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .waiting-actions .btn { min-height: 44px; }
