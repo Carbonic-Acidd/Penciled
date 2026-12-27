@@ -60,7 +60,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, error } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   // Done / not done shows on the item itself; screen readers hear it here instead of in a toast.
@@ -296,7 +296,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
           relative={view !== 'week' || !wide}
           headings={view !== 'day'}
-          empty={view === 'day' && data && !error ? emptyDay : undefined}
+          empty={view === 'day' && isThisRange && !error ? emptyDay : undefined}
         />
       )}
       {selected && (

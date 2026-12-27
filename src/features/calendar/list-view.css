@@ -78,8 +78,8 @@ button.agenda-date { min-height: 32px; align-items: center; }
   color: var(--ink); font-weight: 600; font-size: var(--text-base);
   transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
-.empty-row:active { background: var(--marker-done); transform: translateY(1px); }
 @media (hover: hover) { .empty-row:hover { background: var(--sheet-2); } }
+.empty-row:active { background: var(--marker-done); transform: translateY(1px); }
 /* Short phones (iPhone SE): shorter cells so the agenda starts above the fold. */
 @media (max-height: 700px) and (max-width: 759px) { .month.compact .month-cell { min-height: 50px; } }
 .agenda-day.quiet { margin-bottom: 12px; }

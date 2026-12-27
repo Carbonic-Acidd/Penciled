@@ -137,3 +137,30 @@ test('an empty day on a phone adds to that day, says what is hidden, and invites
     await expect.poll(stored).toEqual([]);
   });
 });
+
+test('today, an empty day starts at the next hour, and a day still loading takes no taps', async ({ page }) => {
+  test.skip(!phone(page), 'The laptop day is an hour grid.');
+  const today = todayIn(NY);
+  const add = page.getByRole('button', { name: /Add something/ });
+  await signIn(page);
+  await page.clock.setFixedTime(zonedToUtc(today, '14:35', NY));
+  let release = () => {};
+  let held = Promise.resolve();
+  await page.route(/\/rest\/v1\/(classes|events|coursework)\?/, async (route) => {
+    await held;
+    await route.fulfill({ json: [] });
+  });
+  await page.goto(`/?view=day&date=${addDays(today, 200)}`);
+  await expect(add).toBeVisible();
+
+  held = new Promise((r) => { release = r; });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page).toHaveURL(`/?view=day&date=${addDays(today, 201)}`);
+  await expect(add).toHaveCount(0);
+  release();
+  await expect(add).toBeVisible();
+
+  await page.goto(`/?view=day&date=${today}`);
+  await add.click();
+  await expect(page).toHaveURL(`/events/new?date=${today}&start=15:00&end=16:00&view=day`);
+});
