@@ -1,28 +1,31 @@
 type Run = 'adding' | 'deleting' | 'replacing';
-export type History = { past: string[]; future: string[]; text: string; run: Run | null; began: number; at: number };
+type Step = { text: string; caret?: number };
+export type Carets = { was: number; caret: number };
+export type History = Step & { past: Step[]; future: Step[]; run: Run | null; began: number; at: number };
 
 const PAUSE_MS = 1000;
 const LONGEST_STEP_MS = 10_000;
 const MAX_STEPS = 200;
 
-export function record(history: History | undefined, before: string, after: string, at: number): History {
+export function record(history: History | undefined, before: string, after: string, at: number, carets?: Carets): History {
   const known = history?.text === before ? history : undefined;
-  const run = runOf(before, after);
+  const run = carets ? 'replacing' : runOf(before, after);
   const sameStep = run !== 'replacing' && known?.run === run && at - known.at < PAUSE_MS && at - known.began < LONGEST_STEP_MS;
   const past = known?.past ?? [];
-  return { past: sameStep ? past : [...past, before].slice(-MAX_STEPS), future: [], text: after, run, began: sameStep ? known.began : at, at };
+  const from = { text: before, caret: carets?.was ?? known?.caret };
+  return { past: sameStep ? past : [...past, from].slice(-MAX_STEPS), future: [], text: after, caret: carets?.caret, run, began: sameStep ? known.began : at, at };
 }
 
 export function stepBack(history: History | undefined, text: string): History | undefined {
   const before = history?.past.at(-1);
-  if (!history || history.text !== text || before === undefined) return undefined;
-  return { past: history.past.slice(0, -1), future: [...history.future, text], text: before, run: null, began: 0, at: 0 };
+  if (!history || history.text !== text || !before) return undefined;
+  return { ...before, past: history.past.slice(0, -1), future: [...history.future, { text, caret: history.caret }], run: null, began: 0, at: 0 };
 }
 
 export function stepForward(history: History | undefined, text: string): History | undefined {
   const after = history?.future.at(-1);
-  if (!history || history.text !== text || after === undefined) return undefined;
-  return { past: [...history.past, text], future: history.future.slice(0, -1), text: after, run: null, began: 0, at: 0 };
+  if (!history || history.text !== text || !after) return undefined;
+  return { ...after, past: [...history.past, { text, caret: history.caret }], future: history.future.slice(0, -1), run: null, began: 0, at: 0 };
 }
 
 function runOf(before: string, after: string): Run {

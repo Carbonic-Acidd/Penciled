@@ -8,8 +8,9 @@ import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
+import { typeInList } from './lists';
 import { PadTabs } from './pad-tabs';
-import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
+import { addTab, editTab, flushTabs, latestBody, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 import { useUndo } from './use-undo';
 
 const LAST_TAB = 'penciled.scratch-tab';
@@ -124,7 +125,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
               onFocus={(e) => caretToEnd(e.currentTarget)}
               value={selected.body}
               readOnly={offline}
-              onChange={(e) => typing.type(e.target.value)}
+              onChange={(e) => typeInList(e, latestBody(selected), typing.type)}
               onKeyDown={offline ? undefined : typing.onKeyDown}
             />
           </PadTabs>

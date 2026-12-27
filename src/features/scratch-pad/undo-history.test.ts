@@ -64,3 +64,24 @@ describe('undoing typing in a note', () => {
     expect(caretAfter('Milk', '')).toBe(0);
   });
 });
+
+describe('undoing a list return', () => {
+  const list = () => {
+    let history = typed([['- milk', 0]]);
+    history = record(history, '- milk', '- milk\n- ', 100, { was: 6, caret: 9 });
+    return record(history, '- milk\n- ', '- milk\n- e', 200);
+  };
+
+  it('is one step of its own, apart from the typing on both sides', () => {
+    const typing = stepBack(list(), '- milk\n- e')!;
+    expect(typing.text).toBe('- milk\n- ');
+    expect(stepBack(typing, typing.text)?.text).toBe('- milk');
+  });
+
+  it('puts the caret back where it was, both ways', () => {
+    const added = stepBack(list(), '- milk\n- e')!;
+    const undone = stepBack(added, added.text)!;
+    expect([added.caret, undone.caret]).toEqual([9, 6]);
+    expect(stepForward(undone, undone.text)?.caret).toBe(9);
+  });
+});

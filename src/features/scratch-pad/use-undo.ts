@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { showCaret } from '../../components/sketch-keyboard/show-caret';
 import { editTab, latestBody, type ScratchTab } from './scratch-tabs';
-import { caretAfter, record, stepBack, stepForward, type History } from './undo-history';
+import { caretAfter, record, stepBack, stepForward, type Carets, type History } from './undo-history';
 
 export function useUndo(tab: ScratchTab | undefined, field: RefObject<HTMLTextAreaElement | null>) {
   const [histories, setHistories] = useState<Record<string, History | undefined>>({});
@@ -10,11 +10,11 @@ export function useUndo(tab: ScratchTab | undefined, field: RefObject<HTMLTextAr
   const back = tab && stepBack(history, tab.body);
   const forward = tab && stepForward(history, tab.body);
 
-  function type(body: string) {
+  function type(body: string, carets?: Carets) {
     if (!tab) return;
     const before = latestBody(tab);
     const at = Date.now();
-    setHistories((all) => ({ ...all, [tab.id]: record(all[tab.id], before, body, at) }));
+    setHistories((all) => ({ ...all, [tab.id]: record(all[tab.id], before, body, at, carets) }));
     editTab(tab, { body });
   }
 
@@ -26,7 +26,7 @@ export function useUndo(tab: ScratchTab | undefined, field: RefObject<HTMLTextAr
     });
     const el = field.current;
     if (!el || document.activeElement !== el) return;
-    const caret = caretAfter(tab.body, to.text);
+    const caret = to.caret ?? caretAfter(tab.body, to.text);
     el.setSelectionRange(caret, caret);
     showCaret(el);
   }
