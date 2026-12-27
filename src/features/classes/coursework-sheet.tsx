@@ -10,7 +10,7 @@ import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
 import { OFFLINE_EDIT, OFFLINE_WAITING, useOnline } from '../../lib/online';
 import { navigate } from '../../lib/router';
 import { WaitMark } from '../../components/wait-mark';
-import { saveDone } from '../../lib/save-done';
+import { MarkRefused, saveDone } from '../../lib/save-done';
 import { supabase } from '../../lib/supabase';
 import { saveInOrder } from '../../lib/waiting-marks';
 
@@ -30,9 +30,9 @@ export function CourseworkSheet({ work, isWaiting, color, tz, onClose }: { work:
     const done = !work.is_completed;
     try {
       const key = `coursework:${work.id}`;
-      await saveInOrder(key, () => saveDone({ key, title: work.title, target: { kind: 'coursework', courseworkId: work.id }, done }));
-    } catch {
-      return setError('Couldn’t save that. Check your connection and try again.');
+      await saveInOrder(key, saveDone({ key, title: work.title, target: { kind: 'coursework', courseworkId: work.id }, done }));
+    } catch (e) {
+      return setError(`Couldn’t save that.${e instanceof MarkRefused ? '' : ' Check your connection and try again.'}`);
     } finally {
       setBusy(false);
     }

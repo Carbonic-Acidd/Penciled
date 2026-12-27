@@ -44,7 +44,12 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBO
   });
 }
 
-export const idbAll = async <T>(store: StoreName) => (await run<T[]>(store, 'readonly', (s) => s.getAll())) ?? [];
-export const idbPut = (store: StoreName, value: unknown) => run(store, 'readwrite', (s) => void s.put(value));
+export const idbRead = <T>(store: StoreName) => run<T[]>(store, 'readonly', (s) => s.getAll());
+export const idbAll = async <T>(store: StoreName) => (await idbRead<T>(store)) ?? [];
+export const idbPut = (store: StoreName, value: unknown) => run<IDBValidKey>(store, 'readwrite', (s) => s.put(value));
+export const idbDeleteIf = (store: StoreName, key: string, test: (value: unknown) => boolean) => run(store, 'readwrite', (s) => {
+  const found = s.get(key);
+  found.onsuccess = () => void (test(found.result) && s.delete(key));
+});
 export const idbDelete = (store: StoreName, key: string) => run(store, 'readwrite', (s) => void s.delete(key));
 export const idbClear = (store: StoreName) => run(store, 'readwrite', (s) => void s.clear());

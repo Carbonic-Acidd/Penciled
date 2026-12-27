@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { z } from 'zod';
 import { caughtUp } from './cache';
 import { notifyDataChanged } from './data-events';
-import { idbAll, idbDelete, idbPut } from './idb';
+import { idbDelete, idbDeleteIf, idbPut, idbRead } from './idb';
 import { settle } from './settle';
 
 const targetSchema = z.discriminatedUnion('kind', [
@@ -32,6 +32,8 @@ type Entry = { mark: WaitingMark; isSaved: boolean };
 const RETRY_MS = 10_000;
 const RETRY_MAX_MS = 600_000;
 const LOCK = 'penciled-marks';
+const SENDING_LOCK = 'penciled-mark:';
+const THIS_TAB = `${SENDING_LOCK}${crypto.randomUUID()}:`;
 
 let owner: string | null = null;
 let entries: ReadonlyMap<string, Entry> = new Map();
@@ -41,7 +43,9 @@ let flushing: Promise<void> | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 let failures = 0;
 const listeners = new Set<() => void>();
-const writing = new Set<WaitingMark>();
+const onDevice = new WeakSet<WaitingMark>();
+const sendingNow = new Set<string>();
+const lastMarkedAt = new Map<string, string>();
 const lastSave = new Map<string, Promise<unknown>>();
 
 const tell = () => listeners.forEach((l) => l());
@@ -66,6 +70,7 @@ const drawEntry = (key: string, entry: Entry | null) => {
 
 export const waitingMarks = () => shown;
 export const useWaitingMarks = () => useSyncExternalStore(subscribe, waitingMarks);
+export const onRefused = subscribe;
 export const refusedMarks = () => refused;
 export const useRefusedMarks = () => useSyncExternalStore(subscribe, refusedMarks);
 export const marksNotIn = () => [...entries.values()].filter((e) => !e.isSaved).length;
@@ -77,8 +82,8 @@ export function dismissRefused(): void {
   tell();
 }
 
-async function stored(userId: string): Promise<WaitingMark[]> {
-  return (await idbAll<unknown>('marks')).flatMap((m) => {
+async function stored(userId: string): Promise<WaitingMark[] | undefined> {
+  return (await idbRead<unknown>('marks'))?.flatMap((m) => {
     const parsed = waitingMarkSchema.safeParse(m);
     return parsed.success && parsed.data.owner === userId ? [parsed.data] : [];
   });
@@ -88,10 +93,7 @@ export async function startMarks(userId: string): Promise<void> {
   if (owner === userId) return;
   stopMarks();
   owner = userId;
-  const saved = await stored(userId);
-  if (owner !== userId) return;
-  setEntries(new Map([...saved.map((mark) => [mark.key, { mark, isSaved: false }] as const), ...entries]));
-  tell();
+  await readFromDevice(userId);
 }
 
 export function stopMarks(): void {
@@ -99,14 +101,16 @@ export function stopMarks(): void {
   clearTimeout(retry);
   failures = 0;
   refused = [];
+  lastMarkedAt.clear();
   setEntries(new Map());
   tell();
 }
 
 export async function clearMarks(): Promise<void> {
   const was = owner;
+  const known = [...entries.values()].map((e) => e.mark);
   stopMarks();
-  if (was) await Promise.all((await stored(was)).map((m) => idbDelete('marks', m.id)));
+  if (was) await Promise.all([...known, ...(await stored(was)) ?? []].map((m) => idbDelete('marks', m.id)));
 }
 
 export function saveInOrder<T>(key: string, save: () => Promise<T>): Promise<T> {
@@ -117,19 +121,47 @@ export function saveInOrder<T>(key: string, save: () => Promise<T>): Promise<T> 
   return saving;
 }
 
-export function composeMark(change: DoneChange, markedAt = new Date()): WaitingMark {
+export function composeMark(change: DoneChange, now = new Date()): WaitingMark {
   if (!owner) throw new Error('Not signed in');
-  return { ...change, id: `${owner}:${change.key}`, owner, markedAt: markedAt.toISOString() };
+  const id = `${owner}:${change.key}`;
+  const before = lastMarkedAt.get(id);
+  const markedAt = new Date(before ? Math.max(now.getTime(), Date.parse(before) + 1) : now).toISOString();
+  lastMarkedAt.set(id, markedAt);
+  return { ...change, id, owner, markedAt };
+}
+
+const versionOf = (mark: WaitingMark) => `${mark.id}@${mark.markedAt}`;
+const isReplaced = (mark: WaitingMark) => mark.owner !== owner || mark.markedAt < (lastMarkedAt.get(mark.id) ?? '');
+
+async function keepOnDevice(mark: WaitingMark): Promise<void> {
+  if (isReplaced(mark)) return;
+  if ((await idbPut('marks', mark)) !== undefined) onDevice.add(mark);
+}
+
+const tabLocks = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
+
+export function keepWhileSending(mark: WaitingMark): { kept: Promise<void>; letGo: () => void } {
+  let unlock = () => {};
+  const unlocked = new Promise<void>((resolve) => (unlock = resolve));
+  const locked = new Promise<void>((resolve) => {
+    const locks = tabLocks();
+    if (locks) void locks.request(`${THIS_TAB}${versionOf(mark)}`, () => (resolve(), unlocked));
+    else resolve();
+  });
+  sendingNow.add(versionOf(mark));
+  return {
+    kept: locked.then(() => keepOnDevice(mark)),
+    letGo: () => {
+      sendingNow.delete(versionOf(mark));
+      unlock();
+    },
+  };
 }
 
 export async function waitToSave(mark: WaitingMark): Promise<void> {
-  if (mark.owner !== owner) return;
-  const newer = entries.get(mark.key);
-  if (newer && newer.mark.markedAt > mark.markedAt) return;
+  if (isReplaced(mark)) return;
   drawEntry(mark.key, { mark, isSaved: false });
-  writing.add(mark);
-  await idbPut('marks', mark);
-  writing.delete(mark);
+  await keepOnDevice(mark);
 }
 
 function nextUntried(tried: ReadonlySet<WaitingMark>): WaitingMark | undefined {
@@ -141,34 +173,48 @@ function nextUntried(tried: ReadonlySet<WaitingMark>): WaitingMark | undefined {
 
 const isCurrent = (mark: WaitingMark) => entries.get(mark.key)?.mark.markedAt === mark.markedAt;
 
-async function forgetStored(mark: WaitingMark): Promise<void> {
-  const now = (await stored(mark.owner)).find((m) => m.id === mark.id);
-  if (now && now.markedAt <= mark.markedAt) await idbDelete('marks', mark.id);
+export const forgetStored = (mark: WaitingMark) => idbDeleteIf('marks', mark.id, (value) => {
+  const now = waitingMarkSchema.safeParse(value);
+  return now.success && now.data.markedAt <= mark.markedAt;
+});
+
+async function sentByAnotherTab(): Promise<(mark: WaitingMark) => boolean> {
+  const held = (await tabLocks()?.query())?.held?.flatMap(({ name }) => (name?.startsWith(SENDING_LOCK) && !name.startsWith(THIS_TAB) ? [name] : [])) ?? [];
+  return (mark) => held.some((name) => name.includes(`:${mark.id}@`));
 }
 
 async function readFromDevice(userId: string): Promise<void> {
   const before = entries;
-  const unwritten = new Set(writing);
+  const isElsewhere = await sentByAnotherTab();
   const saved = await stored(userId);
-  if (owner !== userId) return;
-  const kept = [...entries].filter(([key, e]) => e.isSaved || unwritten.has(e.mark) || before.get(key) !== e);
-  setEntries(new Map([...saved.map((mark) => [mark.key, { mark, isSaved: false }] as const), ...kept]));
+  if (owner !== userId || !saved) return;
+  const kept = [...entries].filter(([key, e]) => e.isSaved || !onDevice.has(e.mark) || before.get(key) !== e);
+  const read = saved.filter((mark) => !isElsewhere(mark) && !sendingNow.has(versionOf(mark)));
+  for (const mark of read) {
+    onDevice.add(mark);
+    if (mark.markedAt > (lastMarkedAt.get(mark.id) ?? '')) lastMarkedAt.set(mark.id, mark.markedAt);
+  }
+  setEntries(new Map([...read.map((mark) => [mark.key, { mark, isSaved: false }] as const), ...kept]));
   tell();
 }
 
-function finish(mark: WaitingMark, sent: 'saved' | 'refused') {
+function showSaved(mark: WaitingMark): Entry | undefined {
   if (!isCurrent(mark)) return;
-  if (sent === 'refused') {
-    refused = [...refused, mark];
-    drawEntry(mark.key, null);
-    return;
-  }
   const entry: Entry = { mark, isSaved: true };
   setEntry(mark.key, entry);
   tell();
+  return entry;
+}
+
+function finish(saved: readonly Entry[], nowRefused: readonly WaitingMark[]) {
+  if (nowRefused.length) {
+    refused = [...refused, ...nowRefused];
+    tell();
+  }
+  if (!saved.length) return;
   notifyDataChanged();
   void caughtUp().then(() => {
-    if (entries.get(mark.key) === entry) drawEntry(mark.key, null);
+    for (const entry of saved) if (entries.get(entry.mark.key) === entry) drawEntry(entry.mark.key, null);
   });
 }
 
@@ -180,26 +226,37 @@ export function flushMarks(send: (mark: WaitingMark) => Promise<Sent>): Promise<
     await readFromDevice(userId);
     let tryAgain = false;
     const tried = new Set<WaitingMark>();
+    const saved: Entry[] = [];
+    const nowRefused: WaitingMark[] = [];
     for (let mark = nextUntried(tried); mark; mark = nextUntried(tried)) {
       const sending = mark;
       tried.add(sending);
       const sent = await saveInOrder(sending.key, async () => (isCurrent(sending) ? send(sending) : 'replaced'));
       if (owner !== userId) return;
       if (sent === 'replaced') continue;
-      if (sent === 'unreachable') return;
+      if (sent === 'unreachable') break;
       if (sent === 'later') {
         tryAgain = true;
         continue;
       }
       failures = 0;
       await forgetStored(sending);
-      finish(sending, sent);
+      if (sent === 'refused') {
+        if (!isCurrent(sending)) continue;
+        nowRefused.push(sending);
+        drawEntry(sending.key, null);
+        continue;
+      }
+      const entry = showSaved(sending);
+      if (entry) saved.push(entry);
     }
-    if (tryAgain && owner === userId) retry = setTimeout(() => void flushMarks(send), Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS));
+    if (owner !== userId) return;
+    finish(saved, nowRefused);
+    if (tryAgain) retry = setTimeout(() => void flushMarks(send), Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS));
   };
   flushing ??= (async () => {
     try {
-      const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+      const locks = tabLocks();
       await (locks ? locks.request(LOCK, run) : run());
     } finally {
       flushing = null;

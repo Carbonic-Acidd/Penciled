@@ -8,6 +8,7 @@ import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
+import { useWaitingMarks } from '../../lib/waiting-marks';
 import { buildEntries, matchEntries, type Entry, type FindData } from './find-matches';
 
 const SHOWN = 50;
@@ -60,7 +61,8 @@ function FindSheet({ onClose }: { onClose: () => void }) {
 
   const entries = useMemo(() => (data && tz ? buildEntries(data, { tz, now, view }) : null), [data, tz, now, view]);
   const found = useMemo(() => matchEntries(entries ?? [], query).filter((e) => !gone.has(e.id)), [entries, query, gone]);
-  const shown = found.slice(0, SHOWN);
+  const waiting = useWaitingMarks();
+  const shown = found.slice(0, SHOWN).map((e) => ({ ...e, done: waiting.get(e.key)?.done ?? e.done }));
   const current = Math.min(active, shown.length - 1);
 
   const visit = (entry: Entry) => {

@@ -97,8 +97,15 @@ test.describe('marking done offline', () => {
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.goto(`/classes/${CS_ID}`);
     await expect(page.getByRole('button', { name: new RegExp(`${WORK} essay`) })).toBeVisible();
+    await page.goto('/classes');
+    await expect(page.locator('.notebook', { hasText: `${WORK} essay` })).toBeVisible();
     await page.goto(day);
     await expect(item(page, `${WORK} essay`)).toBeVisible();
+    await page.getByRole('button', { name: 'Find' }).click();
+    await page.getByRole('combobox', { name: 'Find' }).fill(WORK);
+    await expect(page.getByRole('option')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     return day;
   };
 
@@ -137,6 +144,15 @@ test.describe('marking done offline', () => {
     await page.goto(`/classes/${CS_ID}`);
     await expect(page.getByRole('button', { name: new RegExp(`${WORK} reading`) })).toBeVisible();
     await expect(page.getByRole('button', { name: new RegExp(`${WORK} essay`) })).toHaveCount(0);
+    await page.goto('/classes');
+    await expect(page.locator('.notebook', { hasText: `${WORK} reading` })).toBeVisible();
+    await expect(page.locator('.notebook', { hasText: `${WORK} essay` })).toHaveCount(0);
+    await page.goto(day);
+    await page.getByRole('button', { name: 'Find' }).click();
+    await page.getByRole('combobox', { name: 'Find' }).fill(WORK);
+    await expect(page.getByRole('option', { name: new RegExp(`${WORK} essay.*, done`) })).toBeVisible();
+    await expect(page.getByRole('option', { name: new RegExp(`${WORK} reading`) })).not.toHaveClass(/done/);
+    await page.keyboard.press('Escape');
     expect([await isDone(`${WORK} essay`), await isDone(`${WORK} reading`)]).toEqual([false, true]);
 
     await page.goto(day);

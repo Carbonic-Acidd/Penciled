@@ -1,6 +1,6 @@
 import { isNetworkError, isOnline } from './online';
 import { supabase } from './supabase';
-import { composeMark, flushMarks, isStillShown, waitToSave, type DoneChange, type Sent, type WaitingMark } from './waiting-marks';
+import { composeMark, flushMarks, forgetStored, isStillShown, keepWhileSending, waitToSave, type DoneChange, type Sent, type WaitingMark } from './waiting-marks';
 
 const ALREADY_MARKED = '23505';
 const ITEM_DELETED = '23503';
@@ -48,13 +48,24 @@ export async function sendMark(mark: WaitingMark): Promise<Sent> {
 
 export const saveWaitingMarks = () => flushMarks(sendMark);
 
-export async function saveDone(change: DoneChange): Promise<void> {
+export class MarkRefused extends Error {}
+
+export function saveDone(change: DoneChange): () => Promise<void> {
   const mark = composeMark(change);
-  if (isOnline() && !isStillShown(change.key)) {
-    const sent = await sendMark(mark);
-    if (sent === 'saved') return;
-    if (sent !== 'unreachable') throw new Error('Couldn’t save that.');
-  }
-  await waitToSave(mark);
-  if (isOnline()) void saveWaitingMarks();
+  const { kept, letGo } = keepWhileSending(mark);
+  return async () => {
+    try {
+      if (isOnline() && !isStillShown(change.key)) {
+        const [sent] = await Promise.all([sendMark(mark), kept]);
+        if (sent !== 'unreachable') await forgetStored(mark);
+        if (sent === 'saved') return;
+        if (sent === 'refused') throw new MarkRefused();
+        if (sent === 'later') throw new Error('Couldn’t save that.');
+      }
+      await waitToSave(mark);
+    } finally {
+      letGo();
+    }
+    if (isOnline()) void saveWaitingMarks();
+  };
 }

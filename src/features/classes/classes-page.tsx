@@ -10,6 +10,7 @@ import { formatDate } from '../../lib/format';
 import { Link, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { useWaitingMarks } from '../../lib/waiting-marks';
 import { dayLabel, localDue, meetingLabel, nextMeeting, splitName } from './class-info';
 import { newClassFromSyllabus } from './class-form-page';
 
@@ -43,7 +44,8 @@ function Notebook({ c, tz, now }: { c: ClassSummary; tz: string; now: number }) 
   const local = utcToZoned(new Date(now), tz);
   const { code, title } = splitName(c.name);
   const next = nextMeeting(c, local);
-  const open = c.coursework.filter((w) => !w.is_completed).sort((a, b) => a.due_at.localeCompare(b.due_at));
+  const waiting = useWaitingMarks();
+  const open = c.coursework.filter((w) => !(waiting.get(`coursework:${w.id}`)?.done ?? w.is_completed)).sort((a, b) => a.due_at.localeCompare(b.due_at));
   return (
     <Link to={`/classes/${c.id}`} className="notebook" style={{ '--c': c.color } as CSSProperties}>
       <span className="notebook-spine" aria-hidden />

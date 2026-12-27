@@ -4,7 +4,6 @@ import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
 import { useWaitState } from '../../lib/use-wait-state';
 import type { CalendarItem } from './build-items';
 import { ItemChip } from './item-chip';
-import '../../components/wait-mark.css';
 import { markShape, packMarks, type MarkShape } from './month-marks';
 
 const MAX_PER_DAY = 4;

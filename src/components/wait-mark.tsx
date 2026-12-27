@@ -1,5 +1,4 @@
 import { useWaitState } from '../lib/use-wait-state';
-import './wait-mark.css';
 
 export function WaitMark({ waiting = false, done }: { waiting?: boolean; done: boolean }) {
   const state = useWaitState(waiting, done);
