@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { weeklyIn, type RecurringEvent } from '../../../shared/recurrence';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
@@ -12,7 +12,7 @@ import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
-import { newEventTimes, savedEventPath } from './new-event';
+import { newEventTimes, savedEventPath, type ShowDay } from './new-event';
 import { withScheme } from './with-scheme';
 
 type State = {
@@ -49,7 +49,7 @@ const rowOf = (s: State, startsAt: Date, endsAt: Date, timezone: string) => ({
   link: withScheme(s.link.trim()) || null,
 });
 
-type Props = { id?: string; day: (date: string, plan: RecurringEvent | null) => ReactNode };
+type Props = { id?: string; day: ShowDay };
 
 export function EventFormPage(props: Props) {
   return <EventForm key={useSearchParams().toString()} {...props} />;

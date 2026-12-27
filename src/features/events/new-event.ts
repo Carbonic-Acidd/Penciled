@@ -1,4 +1,8 @@
+import type { ReactNode } from 'react';
+import type { RecurringEvent } from '../../../shared/recurrence';
 import { addDays } from '../../../shared/time';
+
+export type ShowDay = (date: string, plan: RecurringEvent | null) => ReactNode;
 
 const isClock = (t: string | null): t is string => !!t && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 

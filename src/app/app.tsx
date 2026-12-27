@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
@@ -15,6 +15,7 @@ import { ClassesPage } from '../features/classes/classes-page';
 import { SemesterPage } from '../features/classes/semester-page';
 import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
 import { EventFormPage } from '../features/events/event-form-page';
+import type { ShowDay } from '../features/events/new-event';
 import { QuickAdd } from '../features/quick-add/quick-add';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
@@ -36,7 +37,7 @@ import { InboxNotice } from './inbox-notice';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
 
-const dayRuler: ComponentProps<typeof EventFormPage>['day'] = (date, plan) => <DayRuler date={date} plan={plan} />;
+const dayRuler: ShowDay = (date, plan) => <DayRuler date={date} plan={plan} />;
 
 // First match wins, so fixed paths come before :params.
 const routes: Route[] = [
