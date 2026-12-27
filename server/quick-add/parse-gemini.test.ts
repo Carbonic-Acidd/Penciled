@@ -67,10 +67,12 @@ describe('readPlan', () => {
     expect((await read(answer(recolor)))?.actions[0].color).toBe('#dc2626');
   });
 
-  it('ignores a filler 0% on an event, and keeps it on coursework', async () => {
+  it('ignores a filler 0% unless coursework is said to be at zero', async () => {
     const update = (type: string, id: string) => ({ op: 'update', said: 'x', target: { type, ids: [id] }, title: 'New', progress: 0 });
     const plan = await read(answer(update('event', 'e1'), update('coursework', 'w1')));
-    expect(plan?.actions.map((a) => a.progress)).toEqual([undefined, 0]);
+    expect(plan?.actions.map((a) => a.progress)).toEqual([undefined, undefined]);
+    const reset = await read(answer({ ...update('coursework', 'w1'), said: 'x back to 0' }), 'x back to 0');
+    expect(reset?.actions[0].progress).toBe(0);
   });
 
   it('returns null for a date or time that does not exist', async () => {

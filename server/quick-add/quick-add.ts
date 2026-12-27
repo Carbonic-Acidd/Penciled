@@ -6,7 +6,7 @@ import type { Db } from '../supabase.js';
 import { saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
-import { combineNotes } from './notes.js';
+import { notesAfter } from './notes.js';
 import { readPlan } from './parse-gemini.js';
 import { parseRequests } from './parser.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
@@ -74,8 +74,9 @@ function mergePlans(plans: QuickAddPlan[]): QuickAddPlan[] {
       const main = same.action === 'move' && plan.action === 'update' ? same : plan;
       const summary = same.action === 'move' && plan.action === 'move' ? plan.summary : [...new Set([main, main === plan ? same : plan].map((p) => p.summary))].join(' · ');
       const before = { ...plan.before, ...same.before };
-      const notes = same.set.notes !== undefined && plan.set.notes !== undefined ? { notes: combineNotes(same.set.notes, plan.set.notes, before.notes ?? null) } : {};
-      merged.set(key, { ...main, summary, set: { ...same.set, ...plan.set, ...notes }, before });
+      const noteEdits = [...(same.noteEdits ?? []), ...(plan.noteEdits ?? [])];
+      const notes = noteEdits.length ? { notes: notesAfter(before.notes ?? null, noteEdits) } : {};
+      merged.set(key, { ...main, summary, set: { ...same.set, ...plan.set, ...notes }, before, noteEdits });
       return;
     }
     if ((same.action !== 'done' && same.action !== 'undone') || (plan.action !== 'done' && plan.action !== 'undone')) return;

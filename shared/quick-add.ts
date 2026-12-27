@@ -24,6 +24,7 @@ export type QuickAddParse = {
   location: string | null;
   /** Only Gemini sets this: the hex of the saved color or past event color it picked (it answers by name). */
   color?: string | null;
+  colorSaid?: boolean;
   notes?: string | null;
   until?: string | null;
   every?: boolean;
@@ -104,6 +105,7 @@ export type QuickAddEditPlan = {
   startsAt: string;
   set: EditFields;
   before: EditFields;
+  noteEdits?: { notes: string[]; replace: boolean }[];
   summary: string;
 };
 

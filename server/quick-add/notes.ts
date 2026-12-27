@@ -9,14 +9,15 @@ export function writeNotes(notes: string[], asList = false): string {
   return (asList || lines.length > 1 ? lines.map((line) => BULLET + line) : lines).join('\n');
 }
 
-export function addNotes(current: string | null, notes: string[]): string {
-  const kept = current?.trimEnd() ?? '';
-  const lastLine = kept.slice(kept.lastIndexOf('\n') + 1);
-  return [kept, writeNotes(notes, lastLine.startsWith(BULLET))].filter(Boolean).join('\n');
+export type NoteEdit = { notes: string[]; replace: boolean };
+
+function addNotes(current: string, notes: string[]): string {
+  const lastLine = current.slice(current.lastIndexOf('\n') + 1);
+  return [current, writeNotes(notes, lastLine.startsWith(BULLET))].filter(Boolean).join('\n');
 }
 
-export function combineNotes(first: string | null, second: string | null, before: string | null): string | null {
-  const kept = before?.trimEnd() ?? '';
-  if (!first || !second?.startsWith(kept)) return second;
-  return addNotes(first, [second.slice(kept.length)]);
+export function notesAfter(current: string | null, edits: NoteEdit[]): string | null {
+  const replaced = edits.findLast((edit) => edit.replace);
+  const start = replaced ? writeNotes(replaced.notes) : (current?.trimEnd() ?? '');
+  return edits.filter((edit) => !edit.replace).reduce((text, { notes }) => addNotes(text, notes), start) || null;
 }

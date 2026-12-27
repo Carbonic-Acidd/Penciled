@@ -38,7 +38,7 @@ describe('planAdd', () => {
   it('takes a color said in the sentence over the one used before', () => {
     const past = { ...snap, past: [{ ...snap.past[0], title: 'Trivia', color: '#111111' }] };
     const trivia = parse({ title: 'Trivia', date: '2027-01-19', color: '#7c3aed' });
-    expect(planAdd('trivia tuesday in purple', trivia, trivia, past, false)).toMatchObject({ color: '#7c3aed' });
+    expect(planAdd('trivia tuesday', { ...trivia, colorSaid: true }, trivia, past, false)).toMatchObject({ color: '#7c3aed' });
     expect(planAdd('trivia tuesday', trivia, trivia, past, false)).toMatchObject({ color: '#111111' });
   });
 

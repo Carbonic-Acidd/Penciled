@@ -6,10 +6,11 @@ import { classOccurrences, eventOccurrences, type Occurrence } from '../../share
 import { replacesMeeting, snapToMeeting } from '../../shared/replace-class.js';
 import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
+import { namesColor } from './color-names.js';
 import { comingDay } from './coming-day.js';
 import { isTooLong, type SnapClass, type SnapEvent, type SnapWork, type Snapshot } from './context.js';
 import { matchClass } from './match-class.js';
-import { addNotes, writeNotes } from './notes.js';
+import { notesAfter, writeNotes } from './notes.js';
 import { detectKind, doneFallback, isDoneSentence, parseRule, saysDelete } from './parse-rule.js';
 import type { QuickAddRequest } from './parser.js';
 import { planAdd, summarize } from './plan-add.js';
@@ -61,16 +62,18 @@ function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAdd
   const title = action.title?.trim();
   if (!title) throw unclear();
   const coursework = action.op === 'add_coursework';
+  const clauseBefore = action.said ? input.slice(0, Math.max(input.indexOf(action.said), 0)) : '';
   const parsed: QuickAddParse = {
     intent: 'add',
     title,
     kind: coursework ? (action.kind && action.kind !== 'event' ? action.kind : 'assignment') : 'event',
     classId: action.classId ?? null,
-    date: comingDay(action.date ?? snap.today, [action.said ?? input, input], snap.today, action.repeatWeekdays ?? []),
+    date: comingDay(action.date ?? snap.today, [action.said ?? input, input], snap.today, { repeatWeekdays: action.repeatWeekdays ?? [], clauseBefore }),
     time: action.time ?? null,
     durationMinutes: action.durationMinutes ?? null,
     location: action.location ?? null,
     color: action.color ?? null,
+    colorSaid: namesColor(input),
     notes: writeNotes(action.notes ?? []) || null,
   };
   const rule = readRule(action.said ?? input, snap.now, snap.tz);
@@ -405,7 +408,8 @@ function move(action: PlanAction, target: PlanTarget, snap: Snapshot, input: str
   const { events, works, classes } = locate(action, target, snap);
   if (classes.length) throw new HttpError(422, 'Penciled can’t move a class meeting yet, so nothing was changed.');
   const { toTime, shiftDays } = action;
-  const toDate = action.toDate && comingDay(action.toDate, [action.said ?? input, input], snap.today);
+  const said = action.said ?? input;
+  const toDate = action.toDate && comingDay(action.toDate, [said.split(/\bto\b/i).at(-1) ?? said, said, input], snap.today);
   const destination = (name: string, iso: string) => {
     if (!toDate && !toTime && !shiftDays) throw new HttpError(422, `Say where to move ${name} to, so nothing was changed.`);
     const was = utcToZoned(new Date(iso), snap.tz);
@@ -497,10 +501,12 @@ function update(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAd
   };
   const { replaceNotes } = action;
   const added = action.notes ?? [];
+  const edit = { notes: added, replace: !!replaceNotes };
+  const edited = added.length || replaceNotes ? { noteEdits: [edit] } : {};
   const notesFor = (name: string, current: string | null): string | null | undefined => {
     if (!added.length && !replaceNotes) return undefined;
     if (replaceNotes && added.length && isTooLong(current)) throw new HttpError(422, `The notes on ${name} are too long to change here, so nothing was changed. Open it to edit them.`);
-    return (replaceNotes ? writeNotes(added) : addNotes(current, added)) || null;
+    return notesAfter(current, [edit]);
   };
   if (!added.length && !replaceNotes && Object.values(wanted).every((v) => v === undefined)) throw new HttpError(422, 'Say what to change, so nothing was changed.');
   const same = (name: string) => new HttpError(409, `${name} is already that way.`);
@@ -515,7 +521,7 @@ function update(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAd
       const start = nextStart(event, snap);
       return {
         action: 'update', type: 'event', id: event.id, title: set.title ?? event.title, date: utcToZoned(start, snap.tz).date,
-        startsAt: start.toISOString(), set, before, summary: describe(event.title, set),
+        startsAt: start.toISOString(), set, before, ...edited, summary: describe(event.title, set),
       };
     }),
     ...works.map((work): QuickAddEditPlan => {
@@ -526,11 +532,11 @@ function update(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAd
         title: work.title, duration_minutes: work.duration_minutes ?? null, notes: work.details, progress: work.progress,
       });
       if (!Object.keys(set).length) throw same(work.title);
-      const edited = set.title !== undefined || set.duration_minutes !== undefined || set.notes !== undefined ? editedFlag(work) : { set: {}, before: {} };
+      const flag = set.title !== undefined || set.duration_minutes !== undefined || set.notes !== undefined ? editedFlag(work) : { set: {}, before: {} };
       const due = new Date(work.due_at);
       return {
         action: 'update', type: 'coursework', id: work.id, title: set.title ?? work.title, date: utcToZoned(due, snap.tz).date,
-        startsAt: due.toISOString(), set: { ...set, ...edited.set }, before: { ...before, ...edited.before }, summary: describe(work.title, set),
+        startsAt: due.toISOString(), set: { ...set, ...flag.set }, before: { ...before, ...flag.before }, ...edited, summary: describe(work.title, set),
       };
     }),
   ];

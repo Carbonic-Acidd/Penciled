@@ -9,5 +9,5 @@ export function hueName(hex: string): string {
   return s < 0.2 ? 'gray' : HUES.find(([below]) => h < below)![1];
 }
 
-const COLOR_WORD = /\b(?:colou?r(?:ed)?|red|orange|yellow|green|blue|purple|pink|teal|mustard|slate|gr[ae]y|navy|violet|lavender|maroon|gold|turquoise|magenta)\b/i;
+const COLOR_WORD = /\b(?:colou?r(?:ed)?|red|orange|yellow|green|blue|purple|pink|teal|mustard|slate|gr[ae]y|navy|violet|lavender|maroon|gold|turquoise|magenta|brown|black|white|indigo|cyan)\b/i;
 export const namesColor = (text: string) => COLOR_WORD.test(text);

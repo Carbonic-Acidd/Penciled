@@ -377,6 +377,14 @@ describe('a weekday that has passed this week', () => {
     expect(got).toMatchObject({ date: '2027-01-18' });
   });
 
+  it('leaves the second half of a past sentence in the past, and moves by where it goes to', () => {
+    const input = 'i had lunch with sam monday and dinner with maya tuesday';
+    const dinner: PlanAction = { op: 'add_event', said: 'dinner with maya tuesday', title: 'Dinner', date: '2027-01-12' };
+    expect(run(dinner, saturday, input)[0]).toMatchObject({ date: '2027-01-12' });
+    const move: PlanAction = { op: 'move', said: 'move yesterday’s dentist to monday', target: target('event', ['dentist']), toDate: '2027-01-11' };
+    expect(run(move, saturday)[0]).toMatchObject({ date: '2027-01-18' });
+  });
+
   it('reads the same without Gemini', () => {
     const said = 'party monday this week 5pm';
     const [request] = parseRequests(said, saturday.now, tz);

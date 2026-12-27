@@ -219,6 +219,8 @@ function isPossible(a: PlanAction, today: string): boolean {
   return near && repeatEnds && (a.durationMinutes ?? 0) <= LONGEST_EVENT;
 }
 
+const SAYS_ZERO = /\b(?:0|zero|start(?:ed)?|scratch|progress|reset)\b/i;
+
 const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 export async function readPlan(text: string, snap: Snapshot): Promise<GeminiPlan | null> {
@@ -251,7 +253,7 @@ export async function readPlan(text: string, snap: Snapshot): Promise<GeminiPlan
     const lost = !ids.length && !!target?.ids?.length && !target.words;
     return {
       ...action,
-      ...(progress != null && (progress > 0 || target?.type === 'coursework') ? { progress } : {}),
+      ...(progress != null && (progress > 0 || (target?.type === 'coursework' && SAYS_ZERO.test(text))) ? { progress } : {}),
       said: kept,
       classId: refs.class.get(classId ?? '') ?? null,
       color: colorByName.get(color ?? '') ?? (toldColor || action.op === 'update' ? plain.get(color ?? '') : null) ?? null,

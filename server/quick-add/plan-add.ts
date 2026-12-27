@@ -3,7 +3,6 @@ import { snapToMeeting } from '../../shared/replace-class.js';
 import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
-import { namesColor } from './color-names.js';
 import { DAYS, type Snapshot } from './context.js';
 import { learnDefaults, matchSavedColor } from './learned-defaults.js';
 import { matchClass } from './match-class.js';
@@ -87,7 +86,7 @@ export function planAdd(
   const duration = pick(parsed.durationMinutes, learned.durationMinutes, 'duration', 60);
   const location = pick(parsed.location, learned.location, 'location', null);
   const title = splitLocation(parsed.title, location)?.title ?? parsed.title;
-  const told = namesColor(text) ? parsed.color : null;
+  const told = parsed.colorSaid ? parsed.color : null;
   const color = told ?? learned.color ?? parsed.color ?? matchSavedColor(title, saved) ?? null;
   if (color) filled.push('color');
   const start = zonedToUtc(date, time, tz);

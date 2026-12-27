@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNotes, combineNotes, writeNotes } from './notes.js';
+import { notesAfter, writeNotes } from './notes.js';
 
 describe('writeNotes', () => {
   it('keeps one thing as the sentence it is and lists several as bullets', () => {
@@ -15,20 +15,25 @@ describe('writeNotes', () => {
   it('keeps a dash or number that belongs to the note', () => expect(writeNotes(['-5 degrees out', '2 cakes'])).toBe('• -5 degrees out\n• 2 cakes'));
 });
 
-describe('addNotes', () => {
-  it('goes under what is there, joining a list that has started', () => {
-    expect(addNotes(null, ['Gate code 4412'])).toBe('Gate code 4412');
-    expect(addNotes('Gate code 4412', ['Park in back'])).toBe('Gate code 4412\nPark in back');
-    expect(addNotes('Gate code 4412', ['milk', 'eggs'])).toBe('Gate code 4412\n• milk\n• eggs');
-    expect(addNotes('• milk\n• eggs\n', ['candles'])).toBe('• milk\n• eggs\n• candles');
-  });
-});
+describe('notesAfter', () => {
+  const add = (...notes: string[]) => ({ notes, replace: false });
+  const replace = (...notes: string[]) => ({ notes, replace: true });
 
-describe('combineNotes', () => {
-  it('keeps both when one sentence adds to the same notes twice', () => {
-    expect(combineNotes('Old\nfirst', 'Old\nsecond', 'Old')).toBe('Old\nfirst\nsecond');
-    expect(combineNotes('first', 'second', null)).toBe('first\nsecond');
-    expect(combineNotes('• milk\n• eggs', 'candles', null)).toBe('• milk\n• eggs\n• candles');
-    expect(combineNotes('Old\nfirst', 'All new', 'Old')).toBe('All new');
+  it('adds under what is there, joining a list that has started', () => {
+    expect(notesAfter(null, [add('Gate code 4412')])).toBe('Gate code 4412');
+    expect(notesAfter('Gate code 4412', [add('Park in back')])).toBe('Gate code 4412\nPark in back');
+    expect(notesAfter('Gate code 4412', [add('milk', 'eggs')])).toBe('Gate code 4412\n• milk\n• eggs');
+    expect(notesAfter('• milk\n• eggs\n', [add('candles')])).toBe('• milk\n• eggs\n• candles');
+  });
+
+  it('replaces or clears', () => {
+    expect(notesAfter('Old', [replace('New')])).toBe('New');
+    expect(notesAfter('Old', [replace()])).toBeNull();
+  });
+
+  it('keeps every change when one sentence makes several', () => {
+    expect(notesAfter('Old', [add('first'), add('second')])).toBe('Old\nfirst\nsecond');
+    expect(notesAfter('Old', [replace(), add('Bring card')])).toBe('Bring card');
+    expect(notesAfter('Bring card', [add('Park in back'), replace('Bring card and forms')])).toBe('Bring card and forms\nPark in back');
   });
 });
