@@ -34,7 +34,6 @@
   90% { stroke-dasharray: 15 200; stroke-dashoffset: -85; }
   100% { stroke-dasharray: 10 200; stroke-dashoffset: -90; }
 }
-.photo-head .text-button { min-height: 44px; padding-inline: 8px; }
 .photo-list, .photo-panel > .btn { animation: fade var(--dur-slow) var(--ease); }
 .photo-list { list-style: none; margin: 0 0 12px; padding: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-block: var(--line) solid var(--rule); }
 .photo-list li + li { border-top: 1.5px solid var(--rule); }

@@ -127,7 +127,6 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
               <path pathLength={100} d="M3 7C7 2 12 2 17 6S28 11 34 6 45 2 51 6 62 10 68 6 79 1 85 6 96 11 102 6 113 2 119 6 130 10 136 6 143 3 147 5" />
             </svg>
           </div>
-          <button type="button" className="text-button" onClick={() => morphSheet(leave)}>Back</button>
         </div>
         {state.kind === 'found' && (
           <>
@@ -166,5 +165,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     </Toast>
   );
 
-  return { active: state.kind === 'reading' || state.kind === 'found', button, panel, toast, paste, abandon, dismiss };
+  const active = state.kind === 'reading' || state.kind === 'found';
+
+  return { active, startOver: () => void (active && morphSheet(leave)), button, panel, toast, paste, abandon, dismiss };
 }

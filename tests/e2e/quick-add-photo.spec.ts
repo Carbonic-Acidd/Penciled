@@ -189,8 +189,10 @@ test('add from a photo: failures say so beside the sentence, a pasted picture is
     await proofShot(page, 'photo-list-320');
     expect(await page.locator('.modal').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
-  await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByLabel('Quick add')).toBeVisible();
+  await expect(page.locator('.photo-panel').getByRole('button', { name: 'Back' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.modal')).toHaveCount(0);
+  await openAddSheet(page);
   if (phone(page)) {
     await proofShot(page, 'photo-button-320');
     const manual = (await page.locator('.add-manual').boundingBox())!;
@@ -248,15 +250,19 @@ test('add from a photo: pasting words, or pasting offline, is left alone', async
   expect(asked).toBe(0);
 });
 
-test('add from a photo: a reply that lands after Back shows nothing', async ({ page }) => {
+test('add from a photo: a reply that lands after Close shows nothing', async ({ page }) => {
   const { release, passed } = held();
   await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ json: { items: both } })));
   await signIn(page);
   await openAddSheet(page);
+  await page.getByLabel('Quick add').fill('half a sentence');
   const sent = page.waitForRequest(PHOTO_API);
   await choose(page);
   await sent;
-  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.modal')).toHaveCount(0);
+  await openAddSheet(page);
+  await expect(page.getByLabel('Quick add')).toHaveValue('half a sentence');
   const answered = page.waitForResponse(PHOTO_API);
   release();
   await (await answered).finished();
@@ -266,7 +272,7 @@ test('add from a photo: a reply that lands after Back shows nothing', async ({ p
   expect(await stored()).toEqual({ events: [], work: [] });
 });
 
-test('add from a photo: one sheet changes shape from the sentence to the photo to the list, and back', async ({ page }) => {
+test('add from a photo: one sheet changes shape from the sentence to the photo to the list', async ({ page }) => {
   const { release, passed } = held();
   await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ json: { items: both } })));
   await watchResizes(page);
@@ -298,53 +304,39 @@ test('add from a photo: one sheet changes shape from the sentence to the photo t
   await expect(page.getByRole('status').filter({ hasText: 'Here’s what I found' })).toBeVisible();
   const found = await sheetHeight(page);
   expect(await kept!.evaluate((el) => el.isConnected)).toBe(true);
-  await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByLabel('Quick add')).toBeVisible();
-  expect(await sheetHeight(page)).toBe(typing);
-  await expect(page.locator('.photo-panel')).toHaveCount(0);
   expect(await resizes(page)).toEqual([
     { sheet: 0, from: typing, to: reading },
     { sheet: 0, from: reading, to: found },
-    { sheet: 0, from: found, to: typing },
   ]);
 });
 
-test('add from a photo: Back while the sheet is still changing shape turns it around from where it is', async ({ page }) => {
-  await page.route(PHOTO_API, () => {});
+const failPhoto = async (page: Page) => {
+  const { release, passed } = held();
+  await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ status: 503, json: { error: 'busy' } })));
+  return release;
+};
+
+test('add from a photo: a failure while the sheet is still changing shape turns it around from where it is', async ({ page }) => {
+  const fail = await failPhoto(page);
   await watchResizes(page);
   await signIn(page);
   await openAddSheet(page);
-  const typing = await sheetHeight(page);
+  await sheetHeight(page);
   await slowSheet(page, true);
   await choose(page);
   await expect(thumb(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Back' }).click();
+  fail();
   await expect(page.locator('.add-sheet > [inert] .photo-scribble path')).toHaveAttribute('style', /stroke-dasharray: .+stroke-dashoffset: /);
   await slowSheet(page, false);
   await page.evaluate(() => (window as unknown as Seen).seen.last!.finish());
-  expect(await sheetHeight(page)).toBe(typing);
+  const typing = await sheetHeight(page);
   const [away, back] = await resizes(page);
-  expect(away.from).toBe(typing);
   expect(back.from).toBeLessThan(away.from);
   expect(back.from).toBeGreaterThan(away.to);
   expect(back.to).toBe(typing);
   await expect(page.locator('.photo-panel')).toHaveCount(0);
   await expect(page.locator('.add-sheet > [inert]')).toHaveCount(0);
   await page.getByLabel('Quick add').fill('still works');
-});
-
-test('add from a photo: Back from a scrolled list fades it where it was', async ({ page }) => {
-  await answerWith(page, Array.from({ length: 14 }, (_, i) => item({ title: `${TITLE} ${i}` })));
-  await watchResizes(page);
-  await signIn(page);
-  await openAddSheet(page);
-  await choose(page);
-  await expect(page.getByRole('button', { name: 'Add 14' })).toBeVisible();
-  await sheetHeight(page);
-  await page.locator('.photo-list').evaluate((el) => el.scrollTo(0, 120));
-  await slowSheet(page, true);
-  await page.getByRole('button', { name: 'Back' }).click();
-  expect(await page.locator('.add-sheet > [inert] .photo-list').evaluate((el) => el.scrollTop)).toBe(120);
 });
 
 const holdSentence = async (page: Page) => {
@@ -359,7 +351,7 @@ const holdSentence = async (page: Page) => {
 };
 
 test('add from a photo: a long sentence that comes back while a photo is read is made room for on the way back', async ({ page }) => {
-  await page.route(PHOTO_API, () => {});
+  const fail = await failPhoto(page);
   await watchResizes(page);
   await signIn(page);
   const release = await holdSentence(page);
@@ -368,7 +360,7 @@ test('add from a photo: a long sentence that comes back while a photo is read is
   await sheetHeight(page);
   release();
   await expect(page.getByLabel('Quick add')).toHaveValue(LONG);
-  await page.getByRole('button', { name: 'Back' }).click();
+  fail();
   await expect(page.getByLabel('Quick add')).toBeVisible();
   const typing = await sheetHeight(page);
   expect((await resizes(page)).at(-1)!.to).toBe(typing);
@@ -377,19 +369,42 @@ test('add from a photo: a long sentence that comes back while a photo is read is
 
 test('add from a photo: closing mid-change holds the sheet’s shape, and coming back lets it go on', async ({ page }) => {
   test.skip(!phone(page), 'the + carries the sheet on phones only');
-  await page.route(PHOTO_API, () => {});
+  const fail = await failPhoto(page);
   await watchResizes(page);
   await signIn(page);
   const release = await holdSentence(page);
   await atRest(page);
-  await slowSheet(page, true);
   await choose(page);
   await expect(thumb(page)).toBeVisible();
+  await sheetHeight(page);
+  await slowSheet(page, true);
+  fail();
+  await expect.poll(async () => (await resizes(page)).length).toBe(2);
   expect(await resizeState(page)).toBe('running');
   await page.getByRole('button', { name: 'Close' }).click();
   await expect.poll(() => resizeState(page)).toBe('paused');
   release();
   await expect.poll(() => resizeState(page)).toBe('running');
+  expect(await resizes(page)).toHaveLength(2);
+});
+
+test('add from a photo: a sentence that fails as a photo is closed comes back to quick add, not to the photo', async ({ page }) => {
+  test.skip(!phone(page), 'the + carries the sheet on phones only');
+  await page.route(PHOTO_API, () => {});
+  await watchResizes(page);
+  await signIn(page);
+  const release = await holdSentence(page);
+  await choose(page);
+  await expect(thumb(page)).toBeVisible();
+  await sheetHeight(page);
+  await slowSheet(page, true);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.modal-backdrop.leaving')).toHaveCount(1);
+  release();
+  await expect(page.getByLabel('Quick add')).toHaveValue(LONG);
+  await expect(page.locator('.photo-panel:not([inert])')).toHaveCount(0);
+  await expect(page.getByLabel('Quick add')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('I couldn’t find a date in that.');
 });
 
 test('add from a photo: with reduced motion the sheet switches at once and the line rests drawn', async ({ page }) => {
@@ -561,27 +576,21 @@ test('add from a photo: the edit fields fit a small phone, with the keys up too'
   await expect(editor(page).getByLabel('Location')).toBeInViewport({ ratio: 1 });
 });
 
-for (const leave of ['Back', 'Close']) {
-  test(`add from a photo: a save that fails after ${leave} is said in a toast`, async ({ page }) => {
-    const { release, passed } = held();
-    await answerWith(page, both);
-    await failCoursework(page, passed);
-    await signIn(page);
-    await openAddSheet(page);
-    await choose(page);
-    const sent = page.waitForRequest(isInsert('coursework'));
-    await page.getByRole('button', { name: 'Add 2' }).click();
-    await sent;
-    await page.getByRole('button', { name: leave }).click();
-    release();
-    if (leave === 'Back') {
-      await expect.poll(stored).toEqual({ events: [], work: [] });
-      await page.getByRole('button', { name: 'Close' }).click();
-    }
-    const toast = page.locator('.toast').filter({ hasText: 'from your photo' });
-    await expect(toast).toContainText('Couldn’t add those from your photo.');
-    await toast.hover();
-    await proofShot(page, `photo-save-failed-after-${leave.toLowerCase()}`);
-    await expect.poll(stored).toEqual({ events: [], work: [] });
-  });
-}
+test('add from a photo: a save that fails after Close is said in a toast', async ({ page }) => {
+  const { release, passed } = held();
+  await answerWith(page, both);
+  await failCoursework(page, passed);
+  await signIn(page);
+  await openAddSheet(page);
+  await choose(page);
+  const sent = page.waitForRequest(isInsert('coursework'));
+  await page.getByRole('button', { name: 'Add 2' }).click();
+  await sent;
+  await page.getByRole('button', { name: 'Close' }).click();
+  release();
+  const toast = page.locator('.toast').filter({ hasText: 'from your photo' });
+  await expect(toast).toContainText('Couldn’t add those from your photo.');
+  await toast.hover();
+  await proofShot(page, 'photo-save-failed-after-close');
+  await expect.poll(stored).toEqual({ events: [], work: [] });
+});

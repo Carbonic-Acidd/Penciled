@@ -44,11 +44,9 @@ export function morphSheet(update: () => void) {
   const pressed = button && boxIn(sheet, button);
   const said = sheet.querySelector<HTMLElement>('.photo-said');
   const line = sheet.querySelector<SVGPathElement>('.photo-scribble path');
-  const list = sheet.querySelector('.photo-list');
   const shown = said ? getComputedStyle(said).opacity : '';
   const inked = line && getComputedStyle(line);
   const drawn = { strokeDasharray: inked?.strokeDasharray ?? '', strokeDashoffset: inked?.strokeDashoffset ?? '' };
-  const scrolled = list?.scrollTop ?? 0;
   flushSync(update);
   const to = sheet.offsetHeight;
   const after = contents(sheet);
@@ -67,7 +65,6 @@ export function morphSheet(update: () => void) {
   for (const el of after) if (!before.some((b) => b.el === el)) el.animate([{ opacity: 0 }, { opacity: 1 }], IN);
   sheet.dataset.morphing = '';
   const restore = before.filter(({ el }) => !after.includes(el)).map(({ el, box, display }) => fadeOut(sheet, el, box, display));
-  if (list) list.scrollTop = scrolled;
   const { easing, ms } = spring(RESIZE_S);
   const resize = sheet.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: ms, easing });
   resizing = resize;
