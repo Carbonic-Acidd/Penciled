@@ -175,12 +175,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // max-height (.add-input) it scrolls. It fits again whenever its width changes (sheet opening, rotation, resize).
   const fitInput = useCallback(() => {
     const el = input.current;
-    if (!el) return;
+    if (!el?.offsetWidth) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
     el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : '';
   }, []);
-  useLayoutEffect(fitInput, [text, open, fitInput]);
+  useLayoutEffect(fitInput, [text, open, photo.active, fitInput]);
   useEffect(() => {
     const el = input.current;
     if (!open || !el) return;

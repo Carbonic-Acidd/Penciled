@@ -1,8 +1,9 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { CS_ID, DEV_USER_ID, NY, openAddSheet, phone, proofShot, service, signIn } from './helpers';
+import { atRest, CS_ID, DEV_USER_ID, NY, openAddSheet, phone, proofShot, service, signIn } from './helpers';
 
 const TITLE = 'E2E photo';
+const LONG = 'Lunch with Sam on Friday at noon, then the library until the problem set is finished and the poster is printed for Saturday';
 const PHOTO_API = /\/api\/quick-add\?photo$/;
 
 test.use({ serviceWorkers: 'block' });
@@ -65,16 +66,36 @@ const sizeOf = (page: Page, jpeg: string) => page.evaluate(async (data) => {
   return [bitmap.width, bitmap.height];
 }, jpeg);
 
-const highlights = (page: Page) => page.locator('.copied-highlight');
+const thumb = (page: Page) => page.locator('.photo-thumb img');
+const scribble = (page: Page) => page.locator('.photo-scribble path');
 
-const finishOf = (page: Page) => page.evaluate(() => new Promise<{ rows: number; ticks: number }>((resolve) => {
-  const count = (selector: string) => document.querySelectorAll(selector).length;
-  new MutationObserver((_, observer) => {
-    if (!count('.copied-done')) return;
-    observer.disconnect();
-    resolve({ rows: count('.copied-row:not(.copied-spare)'), ticks: count('.copied-tick') });
-  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-}));
+type Resize = { sheet: number; from: number; to: number };
+const watchResizes = (page: Page) => page.addInitScript(() => {
+  const sheets: Element[] = [];
+  const seen = { resizes: [] as Resize[], last: null as Animation | null, slow: false };
+  Object.assign(window, { seen });
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, options) {
+    const animation = animate.call(this, frames, options);
+    if (!this.matches('.add-sheet') || !Array.isArray(frames)) return animation;
+    if (seen.slow) Object.assign(animation, { currentTime: 100, playbackRate: 1e-7 });
+    if ('height' in frames[0]) {
+      if (!sheets.includes(this)) sheets.push(this);
+      seen.resizes.push({ sheet: sheets.indexOf(this), from: parseFloat(`${frames[0].height}`), to: parseFloat(`${frames[1].height}`) });
+      seen.last = animation;
+    }
+    return animation;
+  };
+});
+type Seen = { seen: { resizes: Resize[]; last: Animation | null; slow: boolean } };
+const resizes = (page: Page) => page.evaluate(() => (window as unknown as Seen).seen.resizes);
+const resizeState = (page: Page) => page.evaluate(() => (window as unknown as Seen).seen.last?.playState);
+const slowSheet = (page: Page, slow: boolean) => page.evaluate((to) => void ((window as unknown as Seen).seen.slow = to), slow);
+const sheetHeight = async (page: Page) => {
+  await atRest(page);
+  await expect(page.locator('.add-sheet[data-morphing]')).toHaveCount(0);
+  return page.locator('.add-sheet').evaluate((el: HTMLElement) => el.offsetHeight);
+};
 
 const row = (page: Page, title: string) => page.getByRole('checkbox', { name: new RegExp(`${TITLE} ${title}`) });
 
@@ -98,12 +119,10 @@ for (const theme of ['light', 'dark']) {
     await choose(page);
     await expect(page.getByRole('status').filter({ hasText: 'Reading your photo' })).toBeVisible();
     await expect(page.getByLabel('Quick add')).toBeHidden();
-    await expect(highlights(page)).toHaveCount(4);
+    await expect(thumb(page)).toBeVisible();
     if (process.env.PROOF_DIR) await page.waitForTimeout(3500);
-    await proofShot(page, `photo-reading-${theme}`, { still: false });
-    const finish = finishOf(page);
+    await shot('photo-reading');
     answer();
-    expect(await finish).toEqual({ rows: 4, ticks: 3 });
 
     const add = page.getByRole('button', { name: 'Add 3' });
     await expect(add).toBeVisible();
@@ -247,42 +266,134 @@ test('add from a photo: a reply that lands after Back shows nothing', async ({ p
   expect(await stored()).toEqual({ events: [], work: [] });
 });
 
-test('add from a photo: while it is read, the photo is marked line by line and copied onto a page that starts over', async ({ page }) => {
+test('add from a photo: one sheet changes shape from the sentence to the photo to the list, and back', async ({ page }) => {
   const { release, passed } = held();
-  await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ json: { items: [item({})] } })));
+  await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ json: { items: both } })));
+  await watchResizes(page);
+  await signIn(page);
+  await openAddSheet(page);
+  await page.getByLabel('Quick add').fill(LONG);
+  const typing = await sheetHeight(page);
+  await choose(page);
+  await expect(thumb(page)).toHaveAttribute('src', /^data:image\/jpeg/);
+  const reading = await sheetHeight(page);
+  await expect(scribble(page)).toHaveCSS('animation-direction', 'alternate');
+  await expect(scribble(page)).toHaveCSS('animation-iteration-count', 'infinite');
+  const kept = await thumb(page).elementHandle();
+  release();
+  await expect(page.getByRole('status').filter({ hasText: 'Here’s what I found' })).toBeVisible();
+  const found = await sheetHeight(page);
+  expect(await kept!.evaluate((el) => el.isConnected)).toBe(true);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByLabel('Quick add')).toBeVisible();
+  expect(await sheetHeight(page)).toBe(typing);
+  await expect(page.locator('.photo-panel')).toHaveCount(0);
+  expect(await resizes(page)).toEqual([
+    { sheet: 0, from: typing, to: reading },
+    { sheet: 0, from: reading, to: found },
+    { sheet: 0, from: found, to: typing },
+  ]);
+});
+
+test('add from a photo: Back while the sheet is still changing shape turns it around from where it is', async ({ page }) => {
+  await page.route(PHOTO_API, () => {});
+  await watchResizes(page);
+  await signIn(page);
+  await openAddSheet(page);
+  const typing = await sheetHeight(page);
+  await slowSheet(page, true);
+  await choose(page);
+  await expect(thumb(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.locator('.add-sheet > [inert] .photo-scribble path')).toHaveAttribute('style', /stroke-dashoffset: \d/);
+  await slowSheet(page, false);
+  await page.evaluate(() => (window as unknown as Seen).seen.last!.finish());
+  expect(await sheetHeight(page)).toBe(typing);
+  const [away, back] = await resizes(page);
+  expect(away.from).toBe(typing);
+  expect(back.from).toBeLessThan(away.from);
+  expect(back.from).toBeGreaterThan(away.to);
+  expect(back.to).toBe(typing);
+  await expect(page.locator('.photo-panel')).toHaveCount(0);
+  await expect(page.locator('.add-sheet > [inert]')).toHaveCount(0);
+  await page.getByLabel('Quick add').fill('still works');
+});
+
+test('add from a photo: Back from a scrolled list fades it where it was', async ({ page }) => {
+  await answerWith(page, Array.from({ length: 14 }, (_, i) => item({ title: `${TITLE} ${i}` })));
+  await watchResizes(page);
   await signIn(page);
   await openAddSheet(page);
   await choose(page);
-  const preview = page.locator('.copied-print img');
-  await expect(preview).toHaveAttribute('src', /^data:image\/jpeg/);
-  await expect(highlights(page)).toHaveCount(4);
-  const marks = () => highlights(page).evaluateAll((all) => all.map((el) => {
-    const { top, height } = (el as unknown as SVGElement).style;
-    return Math.round(parseFloat(top) + parseFloat(height) / 2);
-  }));
-  const before = await marks();
-  FLYER.slice(0, 4).forEach((_, i) => expect(Math.abs(before[i] - ((FLYER_TOP + i * FLYER_STEP - 50) / 2000) * 100)).toBeLessThan(3));
-  await page.locator('.copied-ink').evaluate((el) => el.getAnimations().forEach((a) => a.finish()));
-  await expect.poll(marks).not.toEqual(before);
-  const finish = finishOf(page);
-  release();
-  expect(await finish).toEqual({ rows: 1, ticks: 1 });
-  await expect(page.getByRole('button', { name: 'Add 1' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add 14' })).toBeVisible();
+  await sheetHeight(page);
+  await page.locator('.photo-list').evaluate((el) => el.scrollTo(0, 120));
+  await slowSheet(page, true);
+  await page.getByRole('button', { name: 'Back' }).click();
+  expect(await page.locator('.add-sheet > [inert] .photo-list').evaluate((el) => el.scrollTop)).toBe(120);
 });
 
-test('add from a photo: with reduced motion the page rests written, and the list comes without a wait', async ({ page }) => {
+const holdSentence = async (page: Page) => {
+  const { release, passed } = held();
+  await page.route(/\/api\/quick-add$/, async (route) => (await passed, route.fulfill({ status: 422, json: { error: 'I couldn’t find a date in that.' } })));
+  await openAddSheet(page);
+  await page.getByLabel('Quick add').fill(LONG);
+  await page.getByLabel('Quick add').press('Enter');
+  await expect(page.locator('.modal')).toHaveCount(0);
+  await openAddSheet(page);
+  return release;
+};
+
+test('add from a photo: a long sentence that comes back while a photo is read is made room for on the way back', async ({ page }) => {
+  await page.route(PHOTO_API, () => {});
+  await watchResizes(page);
+  await signIn(page);
+  const release = await holdSentence(page);
+  await choose(page);
+  await expect(thumb(page)).toBeVisible();
+  await sheetHeight(page);
+  release();
+  await expect(page.getByLabel('Quick add')).toHaveValue(LONG);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByLabel('Quick add')).toBeVisible();
+  const typing = await sheetHeight(page);
+  expect((await resizes(page)).at(-1)!.to).toBe(typing);
+  expect(await page.getByLabel('Quick add').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test('add from a photo: closing mid-change holds the sheet’s shape, and coming back lets it go on', async ({ page }) => {
+  test.skip(!phone(page), 'the + carries the sheet on phones only');
+  await page.route(PHOTO_API, () => {});
+  await watchResizes(page);
+  await signIn(page);
+  const release = await holdSentence(page);
+  await atRest(page);
+  await slowSheet(page, true);
+  await choose(page);
+  await expect(thumb(page)).toBeVisible();
+  expect(await resizeState(page)).toBe('running');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect.poll(() => resizeState(page)).toBe('paused');
+  release();
+  await expect.poll(() => resizeState(page)).toBe('running');
+});
+
+test('add from a photo: with reduced motion the sheet switches at once and the line rests drawn', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const { release, passed } = held();
   await page.route(PHOTO_API, async (route) => (await passed, route.fulfill({ json: { items: [item({})] } })));
+  await watchResizes(page);
   await signIn(page);
   await openAddSheet(page);
   await choose(page);
-  await expect(highlights(page)).toHaveCount(4);
-  await expect(page.locator('.copied-print')).toHaveCSS('opacity', '1');
-  expect(await page.locator('.copied-stage').evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect(thumb(page)).toBeVisible();
+  await atRest(page);
+  await expect(scribble(page)).toHaveCSS('stroke-dashoffset', '0px');
+  await expect(page.locator('.photo-said')).toHaveCSS('animation-name', 'none');
   await proofShot(page, 'photo-reading-reduced-motion');
   release();
   await expect(page.getByRole('button', { name: 'Add 1' })).toBeVisible();
+  expect(await resizes(page)).toEqual([]);
 });
 
 test('add from a photo: a double tap on Add writes once', async ({ page }) => {

@@ -3,11 +3,27 @@
 .add-sheet:has(.photo-failed) [aria-live] > .add-hint { display: none; }
 .add-sheet.photo-mode { display: flex; flex-direction: column; }
 .add-sheet.photo-mode > :not(.modal-grip, .modal-head, .photo-panel) { display: none; }
+.add-sheet[data-morphing] { position: relative; }
+.add-sheet[data-morphing] > :not(.photo-panel) { flex-shrink: 0; }
+.add-sheet[data-morphing] .photo-list { overflow: hidden; }
+.modal.add-sheet > [inert], .modal.add-sheet > [inert] * { animation: none; }
+@media (min-width: 760px) { .add-sheet[data-morphing] { overflow: clip; } }
 .photo-panel { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 .photo-panel:focus { outline: none; }
-.photo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.photo-head h3 { font-size: var(--text-sm); font-weight: 600; color: var(--ink-soft); }
+.photo-head { display: flex; align-items: center; gap: 12px; padding: 4px 0 14px; }
+.photo-thumb { flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 12px; overflow: hidden; background: var(--sheet-2); color: var(--ink-soft); box-shadow: 0 0 0 1px var(--rule); }
+.photo-thumb > * { grid-area: 1 / 1; }
+.photo-thumb img { width: 100%; height: 100%; object-fit: cover; animation: fade var(--dur) var(--ease); }
+.photo-said { flex: 1; min-width: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.25; animation: fade var(--dur) 200ms var(--ease) backwards; }
+@media (prefers-reduced-motion: reduce) { .photo-said { animation: none; } }
+.photo-said p { margin: 0; }
+.photo-said span { display: block; animation: fade var(--dur) var(--ease); }
+.photo-scribble { display: block; width: 150px; max-width: 100%; height: 12px; margin-top: 2px; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.photo-scribble path { stroke-dasharray: 100 104; stroke-dashoffset: 0; }
+.photo-scribble.reading path { animation: photo-scribble 1.3s ease-in-out infinite alternate; }
+@keyframes photo-scribble { from { stroke-dashoffset: 88; } }
 .photo-head .text-button { min-height: 44px; padding-inline: 8px; }
+.photo-list, .photo-panel > .btn { animation: fade var(--dur-slow) var(--ease); }
 .photo-list { list-style: none; margin: 0 0 12px; padding: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-block: var(--line) solid var(--rule); }
 .photo-list li + li { border-top: 1.5px solid var(--rule); }
 .photo-line { display: flex; align-items: flex-start; }

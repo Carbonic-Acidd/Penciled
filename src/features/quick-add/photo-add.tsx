@@ -5,23 +5,19 @@ import { Toast } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { useOnline } from '../../lib/online';
-import { reducedMotion } from '../../lib/use-media-query';
 import { loadPhotoContext, removePhotoItems, savePhotoDrafts, shrinkPhoto, type PhotoDraft } from './photo';
 import { PhotoListItem } from './photo-list-item';
-import { PhotoReading } from './photo-reading';
+import { morphSheet } from './sheet-morph';
 
 type Listed = { id: string; item: PhotoItem; checked: boolean };
 type State =
   | { kind: 'idle' }
   | { kind: 'failed'; message: string }
-  | { kind: 'reading'; photo: string | null; found: boolean[] | null }
-  | { kind: 'found'; context: PhotoContext; list: Listed[]; editing: string | null; saving: boolean; error: string };
+  | { kind: 'reading'; photo: string | null }
+  | { kind: 'found'; photo: string; context: PhotoContext; list: Listed[]; editing: string | null; saving: boolean; error: string };
 type Added = { kind: 'added'; drafts: PhotoDraft[] } | { kind: 'stuck'; message: string };
 
 const IDLE: State = { kind: 'idle' };
-const FINISH_MS = 430;
-
-const finish = () => new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : FINISH_MS));
 
 export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () => void; onAdded: () => void }) {
   const [state, setState] = useState<State>(IDLE);
@@ -40,19 +36,17 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
 
   async function read(file: Blob) {
     const mine = ++run.current;
-    const show = (next: State) => mine === run.current && setState(next);
+    const show = (next: State) => mine === run.current && morphSheet(() => setState(next));
     onStart();
-    setState({ kind: 'reading', photo: null, found: null });
+    show({ kind: 'reading', photo: null });
     try {
       const image = await shrinkPhoto(file);
-      show({ kind: 'reading', photo: image, found: null });
+      if (mine === run.current) setState({ kind: 'reading', photo: image });
       const { items } = photoDraftSchema.parse(await api('/api/quick-add?photo', { image }));
       if (!items.length) return show({ kind: 'failed', message: PHOTO_EMPTY });
       const context = await loadPhotoContext();
       const list = photoRows(items, context).map((row, i) => ({ id: crypto.randomUUID(), item: items[i], checked: row.state === 'ready' && !row.note }));
-      show({ kind: 'reading', photo: image, found: list.map((l) => l.checked) });
-      await finish();
-      show({ kind: 'found', context, list, editing: null, saving: false, error: '' });
+      show({ kind: 'found', photo: image, context, list, editing: null, saving: false, error: '' });
     } catch {
       show({ kind: 'failed', message: PHOTO_UNREADABLE });
     }
@@ -123,10 +117,19 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     panel = (
       <section className="photo-panel" aria-label="From your photo" tabIndex={-1} ref={takeFocus}>
         <div className="photo-head">
-          <h3>From your photo</h3>
-          <button type="button" className="text-button" onClick={leave}>Back</button>
+          <span className="photo-thumb" aria-hidden>
+            <Icon name="camera" size={18} />
+            {state.photo && <img src={`data:image/jpeg;base64,${state.photo}`} alt="" width={56} height={56} />}
+          </span>
+          <div className="photo-said">
+            <p role="status"><span key={state.kind}>{state.kind === 'reading' ? 'Reading your photo…' : 'Here’s what I found'}</span></p>
+            <svg className={`photo-scribble ${state.kind}`} viewBox="0 0 150 12" aria-hidden>
+              <path pathLength={100} d="M3 7C7 2 12 2 17 6S28 11 34 6 45 2 51 6 62 10 68 6 79 1 85 6 96 11 102 6 113 2 119 6 130 10 136 6 143 3 147 5" />
+            </svg>
+          </div>
+          <button type="button" className="text-button" onClick={() => morphSheet(leave)}>Back</button>
         </div>
-        {state.kind === 'reading' ? <PhotoReading photo={state.photo} found={state.found} /> : (
+        {state.kind === 'found' && (
           <>
             <ul className="photo-list">
               {state.list.map((listed, i) => {
