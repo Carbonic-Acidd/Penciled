@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { describeZone, findZones, zoneTime } from './zones';
 
 const find = (query: string, current = 'America/New_York', device = current) => findZones(query, { current, device });
@@ -26,6 +26,21 @@ describe('describeZone', () => {
   });
 });
 
+test('names an old US id without the browser resolving it', async () => {
+  const Real = Intl.DateTimeFormat;
+  vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locale, options) {
+    const format = new Real(locale, options);
+    const asGiven = { ...format.resolvedOptions(), timeZone: options?.timeZone ?? 'UTC' };
+    format.resolvedOptions = () => asGiven;
+    return format;
+  } as typeof Intl.DateTimeFormat);
+  vi.resetModules();
+  const fresh = await import('./zones');
+  expect(fresh.describeZone('US/Eastern')).toEqual({ city: 'New York', name: 'Eastern Time' });
+  expect(fresh.describeZone('US/Pacific').city).toBe('Los Angeles');
+  vi.restoreAllMocks();
+});
+
 test('the clock follows each zone through daylight saving and half hours', () => {
   expect(zoneTime(WINTER, 'America/New_York')).toBe('7:52am');
   expect(zoneTime(SUMMER, 'America/New_York')).toBe('8:52am');
@@ -51,6 +66,48 @@ describe('findZones', () => {
     ['São Paulo', 'America/Sao_Paulo'],
   ])('%s finds %s first', (query, id) => {
     expect(first(query).id).toBe(id);
+  });
+
+  test.each([
+    ['eastern', 'America/New_York'],
+    ['est', 'America/New_York'],
+    ['pst', 'America/Los_Angeles'],
+    ['central', 'America/Chicago'],
+    ['india', 'Asia/Calcutta'],
+    ['ist', 'Asia/Calcutta'],
+    ['utc', 'UTC'],
+    ['london', 'Europe/London'],
+    ['new york', 'America/New_York'],
+    ['boston', 'America/New_York'],
+    ['new delhi', 'Asia/Calcutta'],
+    ['arizona', 'America/Phoenix'],
+    ['texas', 'America/Chicago'],
+    ['florida', 'America/New_York'],
+    ['california', 'America/Los_Angeles'],
+    ['massachusetts', 'America/New_York'],
+    ['portland', 'America/Los_Angeles'],
+    ['washington', 'America/New_York'],
+    ['washington, d.c.', 'America/New_York'],
+    ['d.c.', 'America/New_York'],
+    ['us/eastern', 'America/New_York'],
+    ['america/new_york', 'America/New_York'],
+    ['asia/kolkata', 'Asia/Calcutta'],
+    ['istanbul', 'Europe/Istanbul'],
+    ['indiana', 'America/Indianapolis'],
+  ])('%s puts %s at the top', (query, id) => {
+    expect(first(query)?.id).toBe(id);
+  });
+
+  test('keeps Kolkata near the top while india is half typed', () => {
+    expect(find('indi').slice(0, 3).map((z) => z.city)).toContain('Kolkata');
+  });
+
+  test('shows one place once when the saved and device ids differ', () => {
+    for (const [current, device] of [['US/Eastern', 'America/New_York'], ['Asia/Calcutta', 'Asia/Kolkata'], ['America/New_York', 'US/Eastern']]) {
+      const { city } = describeZone(current);
+      expect(find('', current, device).filter((z) => z.city === city).map((z) => z.id)).toEqual([current]);
+      expect(find(city, current, device).filter((z) => z.city === city).map((z) => z.id)).toEqual([current]);
+    }
   });
 
   test('says which big city matched when the zone is named after another', () => {

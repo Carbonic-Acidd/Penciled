@@ -46,10 +46,11 @@ function ZoneSheet({ current, onPick, onClose }: { current: string; onPick: (zon
     setActive(i);
     document.getElementById(optionId(i))?.scrollIntoView({ block: 'nearest' });
   };
-  const onKeyDown = (e: KeyboardEvent) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || !shown.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
     e.preventDefault();
-    if (e.key === 'Enter') pick(shown[highlighted].id);
+    if (e.key === 'Enter' && ownKeys) e.currentTarget.blur();
+    else if (e.key === 'Enter') pick(shown[highlighted].id);
     else highlight(Math.min(Math.max(highlighted + (e.key === 'ArrowDown' ? 1 : -1), 0), shown.length - 1));
   };
 
@@ -88,7 +89,7 @@ function ZoneSheet({ current, onPick, onClose }: { current: string; onPick: (zon
                 {zone.city}
                 {zone.id === current && <><Icon name="check" size={16} /><span className="sr-only">, current</span></>}
               </span>
-              <span className="pref-sub">{[zone.name, zone.includes && `includes ${zone.includes}`, zone.id === deviceZone && 'this device'].filter(Boolean).join(', ')}</span>
+              <span className="pref-sub">{[zone.name, zone.includes && `includes ${zone.includes}`, zone.city === describeZone(deviceZone).city && 'this device'].filter(Boolean).join(', ')}</span>
             </span>
             <span className="zone-time">{zoneTime(now, zone.id)}</span>
           </li>

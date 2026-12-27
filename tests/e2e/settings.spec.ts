@@ -103,7 +103,12 @@ test('time zone: found by city or common name, stored as its IANA id, focus back
     await open();
     await proofShot(page, 'final-open');
     await search.fill('new_york');
-    await search.press('Enter');
+    if (phone(page)) {
+      await search.press('Enter');
+      await expect(search).not.toBeFocused();
+      await expect(sheet).toBeVisible();
+      await options.first().click();
+    } else await search.press('Enter');
     await expect(sheet).toHaveCount(0);
     await expect(row).toBeFocused();
     expect(saves).toBe(0);
