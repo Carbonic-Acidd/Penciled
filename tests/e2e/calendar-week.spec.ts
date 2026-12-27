@@ -108,14 +108,22 @@ test('checking off on a laptop: the box on an item marks it done without opening
       await expect.poll(isDone).toBe(false);
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }
+    await page.locator('.hg-block', { hasText: WORK }).focus();
     const math = await checkOff(page, 'MATH 2331');
     await expect(math).toHaveClass(/done/);
     await expect.poll(meetings).toEqual([{ occurrence_date: monday, occurrence_time: '10:30:00' }]);
     await expect(page.locator('.hg-block.done', { hasText: 'MATH 2331' })).toHaveCount(1);
+    await page.keyboard.press('x');
+    await expect.poll(meetings).toEqual([]);
+    expect(await isDone()).toBe(false);
+    await page.keyboard.press('x');
+    await expect.poll(meetings).toHaveLength(1);
     await checkOff(page, `${TITLE} weekly`);
     await expect.poll(async () => (await service.from('occurrence_completions').select('occurrence_date').eq('event_id', event!.id)).data).toEqual([{ occurrence_date: monday }]);
     await expect(await checkOff(page, `${TITLE} trip`)).toHaveClass(/done/);
     await page.mouse.move(0, 0);
+    await expect(page.locator(':focus + .tick:visible')).toHaveCount(1);
+    await page.locator(':focus').blur();
     await expect(page.locator('.tick:visible')).toHaveCount(0);
     await math.click({ position: { x: 20, y: 10 } });
     await expect(page.getByRole('dialog')).toBeVisible();
