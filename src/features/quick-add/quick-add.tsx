@@ -9,7 +9,7 @@ import { TOAST_MS, Toast, announce } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
-import { compose, dequeue, enqueue, flushOutbox, isMine, sendNow, takeBack, useHandedBack, useOutbox, type Queued } from '../../lib/outbox';
+import { compose, dequeue, enqueue, flushOutbox, isMine, outboxIdle, sendNow, takeBack, useHandedBack, useOutbox, type Queued } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
 import { WEEKDAY_NAMES, formatDate } from '../../lib/format';
 import { landItem } from '../../lib/land';
@@ -19,6 +19,7 @@ import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
 import { usePhotoAdd } from './photo-add';
+import { WAITING_CHANGED } from './use-waiting-adds';
 import { VoiceLine } from './voice-line';
 
 type Failed = { id: string; text: string; error: string; typedAt?: string };
@@ -112,7 +113,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [queuedAdd, setQueued] = useState<Queued | null>(null);
   // Only while it's still waiting: once sent (by whichever add sheet sends, the phone's + on a laptop too) it leaves.
   const outbox = useOutbox();
-  const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
+  const queued = outbox.find((q) => q.id === queuedAdd?.id) ?? null;
   const failed = useRef<Failed | null>(null);
   const [aside, setAside] = useState<Failed[]>([]);
   const handedBack = useHandedBack();
@@ -238,7 +239,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     const onVisible = () => document.visibilityState === 'visible' && isOnline() && flush();
     document.addEventListener('visibilitychange', onVisible);
     const off = onBackOnline(flush);
-    return () => (off(), document.removeEventListener('visibilitychange', onVisible));
+    const onWaitingChanged = () => isOnline() && void outboxIdle().then(flush);
+    window.addEventListener(WAITING_CHANGED, onWaitingChanged);
+    return () => (off(), window.removeEventListener(WAITING_CHANGED, onWaitingChanged), document.removeEventListener('visibilitychange', onVisible));
   }, [variant, flush]);
 
   const undoLink = params.get('undo');

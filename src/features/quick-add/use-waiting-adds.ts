@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { todayIn } from '../../../shared/time';
+import { formatDateTime, formatTime } from '../../lib/format';
+import { useOnline } from '../../lib/online';
+import { holdBack, letGo, putBackWaiting, removeWaiting, rewrite, useOutbox, useSendingId, type Queued, type WaitingChange } from '../../lib/outbox';
+
+export const WAITING_CHANGED = 'penciled:waiting-changed';
+const sendWhatIsReady = () => window.dispatchEvent(new Event(WAITING_CHANGED));
+
+export type WaitingRow =
+  | { kind: 'waiting' | 'sending' | 'removed'; add: Queued }
+  | { kind: 'editing'; add: Queued; draft: string };
+
+const oneLine = (text: string) => text.replace(/\s*\r?\n\s*/g, ' ');
+
+export function typedWhen(add: Queued, tz: string, now = new Date()): string {
+  const typedAt = new Date(add.typedAt);
+  return `Typed ${todayIn(tz, typedAt) === todayIn(tz, now) ? formatTime(typedAt, tz) : formatDateTime(typedAt, tz)}`;
+}
+
+export function waitingRows({ waiting, removed, sendingId, editing }: {
+  waiting: readonly Queued[];
+  removed: readonly Queued[];
+  sendingId: string | undefined;
+  editing: { id: string; draft: string } | null;
+}): WaitingRow[] {
+  const rows = waiting.map((add): WaitingRow => {
+    if (add.id === sendingId) return { kind: 'sending', add };
+    if (add.id === editing?.id) return { kind: 'editing', add, draft: editing.draft };
+    return { kind: 'waiting', add };
+  });
+  return [...rows, ...removed.map((add): WaitingRow => ({ kind: 'removed', add }))].sort((a, b) => a.add.typedAt.localeCompare(b.add.typedAt));
+}
+
+const countOf = (n: number) => (n === 0 ? 'Nothing is waiting.' : `${n} quick add${n === 1 ? '' : 's'} waiting.`);
+
+export function useWaitingAdds(onClose: () => void) {
+  const waiting = useOutbox();
+  const sendingId = useSendingId();
+  const online = useOnline();
+  const [removed, setRemoved] = useState<readonly Queued[]>([]);
+  const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null);
+  const [problem, setProblem] = useState('');
+  const [said, setSaid] = useState('');
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const heldId = useRef<string | null>(null);
+
+  const release = useCallback(() => {
+    if (!heldId.current) return;
+    letGo(heldId.current);
+    heldId.current = null;
+    sendWhatIsReady();
+  }, []);
+  useEffect(() => release, [release]);
+
+  function tellWhyNot(change: Exclude<WaitingChange, { kind: 'saved' }>) {
+    setProblem(change.kind === 'sending' ? 'That one is being added right now, so it can’t change here.' : 'That one already went in. Change it on the calendar.');
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    const { id, draft } = editing;
+    const text = draft.trim();
+    const add = waiting.find((q) => q.id === id);
+    if (!text) return;
+    if (add?.text === text) return cancelEdit();
+    const change = await rewrite(id, text);
+    release();
+    setEditing((now) => (now?.id === id ? null : now));
+    if (change.kind !== 'saved') return tellWhyNot(change);
+    setSaid(`Changed to “${text}”.`);
+    setFocusId(change.add.id);
+  }
+
+  function cancelEdit() {
+    if (!editing) return;
+    release();
+    setEditing(null);
+    setFocusId(editing.id);
+  }
+
+  async function startEdit(id: string) {
+    setProblem('');
+    setFocusId(null);
+    await saveEdit();
+    const add = waiting.find((q) => q.id === id);
+    if (!add || !holdBack(id)) return tellWhyNot({ kind: add ? 'sending' : 'gone' });
+    heldId.current = id;
+    setEditing({ id, draft: add.text });
+  }
+
+  async function remove(id: string) {
+    setProblem('');
+    const change = await removeWaiting(id);
+    if (change.kind !== 'saved') return tellWhyNot(change);
+    sendWhatIsReady();
+    setRemoved((list) => [...list, change.add]);
+    setSaid(`Removed “${change.add.text}”.`);
+    setFocusId(id);
+  }
+
+  async function undoRemove(add: Queued) {
+    const back = await putBackWaiting(add);
+    setRemoved((list) => list.filter((q) => q.id !== add.id));
+    if (!back) return;
+    sendWhatIsReady();
+    setSaid(`“${add.text}” is waiting again.`);
+    setFocusId(back.id);
+  }
+
+  async function close() {
+    await saveEdit();
+    onClose();
+  }
+
+  return {
+    rows: waitingRows({ waiting, removed, sendingId, editing }),
+    waitingCount: waiting.length,
+    online,
+    problem,
+    status: `${said} ${countOf(waiting.length)}`.trim(),
+    focusId,
+    startEdit,
+    setDraft: (draft: string) => setEditing((now) => now && { ...now, draft: oneLine(draft) }),
+    saveEdit,
+    cancelEdit,
+    remove,
+    undoRemove,
+    close,
+  };
+}

@@ -81,6 +81,69 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   expect((await events()).map((e) => e.title)).toEqual([TITLE]);
 });
 
+test('offline: a waiting quick add can be fixed, and another removed, before they go in', async ({ page, context }) => {
+  await signIn(page);
+  await expect(page.locator('.month .bar').first()).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.locator('.offline-tag.float')).toHaveText('Offline');
+  await expect(page.locator('.offline-tag button')).toHaveCount(0);
+  const add = async (sentence: string) => {
+    await page.locator('.fab').click();
+    await page.getByLabel('Quick add').fill(sentence);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(page.locator('.toast')).toContainText(`Waiting to add “${sentence}”`);
+  };
+  await add(`${TITLE} tomorrow at noon`);
+  await add(`${TITLE} party tomorrow at 6pm with everyone from the lab, bring the poster, the charger and the snacks for the whole evening`);
+
+  const tag = page.locator('.offline-tag.float').getByRole('button', { name: 'Offline · 2 waiting' });
+  await tag.click();
+  const sheet = page.getByRole('dialog', { name: 'Waiting to add' });
+  const rows = sheet.getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText(`${TITLE} tomorrow at noon`);
+  await expect(rows.first()).toContainText(/Typed \d+(:\d+)?[ap]m/);
+  await proofShot(page, 'waiting-two');
+
+  await sheet.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(tag).toBeFocused();
+  await tag.click();
+
+  await rows.first().getByRole('button', { name: /^Edit/ }).click();
+  const field = sheet.getByLabel('Quick add', { exact: true });
+  await field.fill('never mind');
+  await field.press('Escape');
+  await expect(rows.first()).toContainText(`${TITLE} tomorrow at noon`);
+  await rows.first().getByRole('button', { name: /^Edit/ }).click();
+  await field.fill(`${TITLE} moved tomorrow at 3pm`);
+  await proofShot(page, 'waiting-editing');
+  await field.press('Enter');
+  await expect(rows.first()).toContainText(`${TITLE} moved tomorrow at 3pm`);
+  await expect(rows.first().getByRole('button', { name: /^Edit/ })).toBeFocused();
+
+  await rows.nth(1).getByRole('button', { name: /^Remove/ }).click();
+  await rows.nth(1).getByRole('button', { name: /^Undo/ }).click();
+  await expect(rows.nth(1)).toContainText('Typed');
+  await rows.nth(1).getByRole('button', { name: /^Remove/ }).click();
+  await expect(sheet.getByRole('status')).toContainText('1 quick add waiting.');
+  await proofShot(page, 'waiting-removed');
+  expect(await events()).toEqual([]);
+
+  await rows.first().getByRole('button', { name: /^Edit/ }).click();
+  await context.setOffline(false);
+  await expect(page.locator('.offline-tag')).toHaveCount(0);
+  await field.fill(`${TITLE} moved tomorrow at 4pm`);
+  expect(await events()).toEqual([]);
+  await field.press('Enter');
+  await expect(sheet).toContainText('Nothing is waiting now.');
+  await expect.poll(async () => (await events()).map((e) => e.title)).toEqual([`${TITLE} moved`]);
+  const { data } = await service.from('events').select('starts_at').eq('user_id', DEV_USER_ID).eq('title', `${TITLE} moved`).single().throwOnError();
+  expect(new Date(data!.starts_at).toLocaleTimeString('en-US', { timeZone: 'America/New_York' })).toBe('4:00:00 PM');
+  await sheet.press('Escape');
+  await expect(page.locator('.toast')).toContainText(`Added ${TITLE} moved`);
+});
+
 test('offline: the logo shows in both themes', async ({ page, context }) => {
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -178,6 +241,29 @@ test.describe('without the service worker, so the route sees the request', () =>
     await context.setOffline(false);
     await expect(page.locator('.toast')).toContainText(`Added ${TITLE}`, { timeout: 15_000 });
     expect((await events()).map((e) => e.title)).toEqual([TITLE]);
+  });
+
+  test('fixing a waiting add that had gone in after all replaces it', async ({ page, context }) => {
+    await signIn(page);
+    await page.route('**/api/quick-add', async (route) => {
+      await route.fetch();
+      await route.abort('failed');
+    }, { times: 1 });
+    await page.locator('.fab').click();
+    await page.getByLabel('Quick add').fill(`${TITLE} tomorrow at noon`);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(page.locator('.toast')).toContainText('Waiting to add');
+    expect((await events()).map((e) => e.title)).toEqual([TITLE]);
+    await context.setOffline(true);
+
+    await page.locator('.offline-tag.float').getByRole('button').click();
+    const sheet = page.getByRole('dialog', { name: 'Waiting to add' });
+    await sheet.getByRole('button', { name: /^Edit/ }).click();
+    await sheet.getByLabel('Quick add', { exact: true }).fill(`${TITLE} fixed tomorrow at 3pm`);
+    await sheet.getByLabel('Quick add', { exact: true }).press('Enter');
+    await expect(sheet.getByRole('listitem')).toHaveCount(1);
+    await context.setOffline(false);
+    await expect.poll(async () => (await events()).map((e) => e.title)).toEqual([`${TITLE} fixed`]);
   });
 });
 

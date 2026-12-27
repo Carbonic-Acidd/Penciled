@@ -494,3 +494,26 @@ test('N does nothing while a popup is open', async ({ page }) => {
   await expect(page.getByLabel('Quick add')).toHaveCount(0);
   await page.keyboard.press('Escape');
 });
+
+test('offline: the waiting count opens the list from the keyboard, and closing it goes back there', async ({ page, context }) => {
+  await signIn(page);
+  await expect(page.locator('.month')).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.locator('.offline-tag').filter({ visible: true })).toHaveText('Offline');
+  await quickAdd(page, `${TITLE} waiting tomorrow 3pm`);
+  const count = page.getByRole('button', { name: 'Offline · 1 waiting' });
+  await count.press('Enter');
+  const sheet = page.getByRole('dialog', { name: 'Waiting to add' });
+  await expect(sheet.getByRole('listitem')).toContainText(`${TITLE} waiting tomorrow 3pm`);
+  await proofShot(page, 'waiting-one');
+  await sheet.getByRole('button', { name: /^Remove/ }).click();
+  await expect(sheet.getByRole('button', { name: /^Undo/ })).toBeFocused();
+  await expect(sheet).toContainText('Nothing is waiting now.');
+  await proofShot(page, 'waiting-none');
+  await sheet.press('Escape');
+  await expect(page.locator('.offline-tag').filter({ visible: true })).toHaveText('Offline');
+  await expect(page.locator('main h1')).toBeFocused();
+  await context.setOffline(false);
+  await outboxSent(page);
+  expect(await events()).toEqual([]);
+});

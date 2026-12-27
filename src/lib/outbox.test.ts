@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearOutbox, compose, dequeue, enqueue, flushOutbox, handedBack, isRetryable, isStuck, notIn, ownedBy, sendNow, startOutbox, stopOutbox, takeBack, waiting, type Queued } from './outbox';
+import { clearOutbox, compose, dequeue, enqueue, flushOutbox, handedBack, holdBack, isRetryable, isStuck, letGo, notIn, ownedBy, putBackWaiting, removeWaiting, rewrite, sendNow, startOutbox, stopOutbox, takeBack, waiting, type Queued } from './outbox';
 
 const device = vi.hoisted(() => new Map<string, Queued>());
 vi.mock('./idb', () => ({
@@ -126,7 +126,7 @@ describe('outbox', () => {
     const onSent = vi.fn();
     const send = vi.fn(async (_q: Queued) => 'ok');
     await flushOutbox(send, onSent, vi.fn());
-    expect(send.mock.calls).toEqual([[{ ...q, undone: true }]]);
+    expect(send.mock.calls).toEqual([[{ id: q.id, owner: q.owner, text: q.text, typedAt: q.typedAt, undone: true }]]);
     expect(onSent).not.toHaveBeenCalled();
     expect(device.size).toBe(0);
   });
@@ -355,8 +355,8 @@ describe('outbox', () => {
     const b = compose('B’s lunch');
     await enqueue(q);
     await enqueue(b);
-    expect(waiting()).toEqual([b]);
-    expect([...device.values()]).toEqual([b]);
+    expect(waiting()).toEqual([{ ...b, neverSent: true }]);
+    expect([...device.values()]).toEqual([{ ...b, neverSent: true }]);
   });
 
   it('an add still on its way when the session ends by itself waits for its own user, whoever signs in and out meanwhile', async () => {
@@ -368,7 +368,7 @@ describe('outbox', () => {
     await enqueue(q);
     expect(waiting()).toEqual([]);
     await startOutbox('user-a');
-    expect(waiting()).toEqual([q]);
+    expect(waiting()).toEqual([{ ...q, neverSent: true }]);
   });
 
   it('an answer that lands after its user left is told to no one', async () => {
@@ -399,5 +399,119 @@ describe('outbox', () => {
     expect(isRetryable(new TypeError('Failed to fetch'))).toBe(true);
     expect([401, 408, 429, 500, 503].every((s) => isRetryable(httpError(s)))).toBe(true);
     expect([400, 422].some((s) => isRetryable(httpError(s)))).toBe(false);
+  });
+});
+
+describe('fixing what is waiting', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 15, minute));
+  const offline = () => Promise.reject(new TypeError('Load failed'));
+  const texts = () => waiting().map((q) => q.text);
+  const sentBy = async () => {
+    const sent: [string, string, boolean][] = [];
+    await flushOutbox(async (q) => void sent.push([q.id, q.text, !!q.undone]), vi.fn(), vi.fn());
+    return sent;
+  };
+
+  it('new words keep the add’s id, time and place when it never left the device', async () => {
+    const first = await enqueue('lunch noon', at(0));
+    await enqueue('second', at(1));
+    expect(await rewrite(first.id, 'Lunch at 1pm')).toMatchObject({ kind: 'saved', add: { id: first.id, typedAt: first.typedAt } });
+    expect(texts()).toEqual(['Lunch at 1pm', 'second']);
+    expect(device.get(first.id)).toMatchObject({ text: 'Lunch at 1pm', typedAt: first.typedAt });
+  });
+
+  it('new words for one that may have gone in take the old one back and go under a new id', async () => {
+    const q = compose('lunch noon', at(0));
+    await expect(sendNow(q, offline)).rejects.toThrow();
+    await enqueue(q);
+    await enqueue('second', at(1));
+    await rewrite(q.id, 'Lunch at 1pm');
+    expect(texts()).toEqual(['Lunch at 1pm', 'second']);
+    const fixedId = waiting()[0].id;
+    expect(fixedId).not.toBe(q.id);
+    stopOutbox();
+    await startOutbox('user-a');
+    expect(texts()).toEqual(['Lunch at 1pm', 'second']);
+    expect(await sentBy()).toEqual([[q.id, 'lunch noon', true], [fixedId, 'Lunch at 1pm', false], [expect.any(String), 'second', false]]);
+  });
+
+  it('a retry that dropped, and an add saved before this version, both count as maybe sent', async () => {
+    const q = await enqueue('lunch noon', at(0));
+    await flushOutbox(offline, vi.fn(), vi.fn());
+    device.set('old', { id: 'old', owner: 'user-a', text: 'old add', typedAt: at(1).toISOString() });
+    stopOutbox();
+    await startOutbox('user-a');
+    await rewrite(q.id, 'Lunch at 1pm');
+    await rewrite('old', 'fixed old add');
+    expect(texts()).toEqual(['Lunch at 1pm', 'fixed old add']);
+    expect(device.get(q.id)?.undone).toBe(true);
+    expect(device.get('old')?.undone).toBe(true);
+  });
+
+  it('removing one that never left forgets it; Undo puts it back in its place', async () => {
+    const first = await enqueue('first', at(0));
+    await enqueue('second', at(1));
+    const removed = await removeWaiting(first.id);
+    expect(texts()).toEqual(['second']);
+    expect(device.has(first.id)).toBe(false);
+    if (removed.kind === 'saved') await putBackWaiting(removed.add);
+    expect(texts()).toEqual(['first', 'second']);
+    expect((await sentBy()).map(([id, text]) => [id === first.id, text])).toEqual([[true, 'first'], [false, 'second']]);
+  });
+
+  it('removing one that may have gone in still tells the server; Undo before that keeps it as it was', async () => {
+    const q = compose('lunch', at(0));
+    await expect(sendNow(q, offline)).rejects.toThrow();
+    await enqueue(q);
+    const removed = await removeWaiting(q.id);
+    expect(texts()).toEqual([]);
+    expect(device.get(q.id)?.undone).toBe(true);
+    if (removed.kind === 'saved') await putBackWaiting(removed.add);
+    expect(await sentBy()).toEqual([[q.id, 'lunch', false]]);
+  });
+
+  it('Undo after the server was told to drop it waits as a new add', async () => {
+    const q = compose('lunch', at(0));
+    await expect(sendNow(q, offline)).rejects.toThrow();
+    await enqueue(q);
+    const removed = await removeWaiting(q.id);
+    await sentBy();
+    if (removed.kind === 'saved') await putBackWaiting(removed.add);
+    expect(texts()).toEqual(['lunch']);
+    expect(waiting()[0].id).not.toBe(q.id);
+  });
+
+  it('one on its way can’t be changed, and one that went in is gone', async () => {
+    const q = await enqueue('lunch', at(0));
+    let answer = () => {};
+    const send = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+    const sent = flushOutbox(send, vi.fn(), vi.fn());
+    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    expect(device.get(q.id)?.neverSent).toBeUndefined();
+    expect(holdBack(q.id)).toBe(false);
+    expect(await rewrite(q.id, 'dinner')).toEqual({ kind: 'sending' });
+    expect(await removeWaiting(q.id)).toEqual({ kind: 'sending' });
+    answer();
+    await sent;
+    expect(await rewrite(q.id, 'dinner')).toEqual({ kind: 'gone' });
+    expect(device.size).toBe(0);
+  });
+
+  it('one being fixed is not sent until it’s let go', async () => {
+    const q = await enqueue('lunch', at(0));
+    await enqueue('second', at(1));
+    expect(holdBack(q.id)).toBe(true);
+    expect((await sentBy()).map(([, text]) => text)).toEqual(['second']);
+    await rewrite(q.id, 'dinner');
+    letGo(q.id);
+    expect((await sentBy()).map(([, text]) => text)).toEqual(['dinner']);
+  });
+
+  it('one that another tab already sent is gone, not brought back', async () => {
+    const q = await enqueue('lunch', at(0));
+    device.delete(q.id);
+    expect(await rewrite(q.id, 'dinner')).toEqual({ kind: 'gone' });
+    expect(texts()).toEqual([]);
+    expect(device.size).toBe(0);
   });
 });

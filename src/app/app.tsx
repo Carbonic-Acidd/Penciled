@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
@@ -15,6 +15,7 @@ import { SemesterPage } from '../features/classes/semester-page';
 import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
 import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAdd } from '../features/quick-add/quick-add';
+import { WaitingAdds } from '../features/quick-add/waiting-adds';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { Find } from '../features/search/find';
@@ -89,13 +90,15 @@ function useSavedData(userId: string | undefined): boolean {
 }
 
 /** A small, quiet tag while there's no connection: the screens show the saved copy and changes wait. */
-function OfflineTag({ className }: { className: string }) {
+function OfflineTag({ className, onSeeWaiting }: { className: string; onSeeWaiting: () => void }) {
   const online = useOnline();
   const waiting = useOutbox().length;
   if (online) return null;
   return (
     <span className={`offline-tag ${className}`} role="status" title="Showing what’s saved on this device. Quick adds wait until you’re back online.">
-      Offline{waiting > 0 && <span className="offline-waiting"> · {waiting} waiting</span>}
+      {waiting > 0
+        ? <button type="button" aria-haspopup="dialog" onClick={onSeeWaiting}>Offline<span className="offline-waiting"> · {waiting} waiting</span></button>
+        : 'Offline'}
     </span>
   );
 }
@@ -110,6 +113,9 @@ export function App() {
   useLiveRefresh(userId);
   usePageFocus();
   const { count: pending, news, clearNews } = usePendingReviewCount(userId);
+  const [seesWaiting, setSeesWaiting] = useState(false);
+  const seeWaiting = () => setSeesWaiting(true);
+  const closeWaiting = useCallback(() => setSeesWaiting(false), []);
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
   useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);
@@ -147,7 +153,7 @@ export function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={36} /><span className="wordmark display">penciled</span></div>
-        <OfflineTag className="side" />
+        <OfflineTag className="side" onSeeWaiting={seeWaiting} />
         {wide && <QuickAdd variant="sidebar" />}
         <nav aria-label="Main">
           {tabs.map((t, i) => {
@@ -162,7 +168,7 @@ export function App() {
         {wide && <DueSoon variant="side" />}
         <div className="side-foot"><ScratchPad variant="side" /></div>
       </aside>
-      <OfflineTag className="float" />
+      <OfflineTag className="float" onSeeWaiting={seeWaiting} />
       <main className="main" id="main" tabIndex={-1}>{page}</main>
       {!focus && (
         <nav className="tabbar" aria-label="Main">
@@ -178,6 +184,7 @@ export function App() {
         </nav>
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
+      {seesWaiting && <WaitingAdds onClose={closeWaiting} />}
       <PhoneKeyboard />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
