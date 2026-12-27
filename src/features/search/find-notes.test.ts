@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { matchNotes, PER_TAB, share } from './find-notes';
+
+const tab = (body: string, t: { id?: string; name?: string; color?: string | null } = {}) => ({ id: 'a', name: 'Gym', color: null, body, ...t });
+const titles = (query: string, body: string) => matchNotes([tab(body)], query).map((n) => n.title);
+
+describe('matching note lines', () => {
+  it('finds one result per matching line, ignoring case and accents', () => {
+    expect(titles('LOCKER', 'towel\nLocker 214\ncombo 3-9\nlöcker key')).toEqual(['Locker 214', 'löcker key']);
+  });
+
+  it('takes words from one line and the tab name together, never from two lines', () => {
+    expect(titles('gym locker', 'locker 214')).toEqual(['locker 214']);
+    expect(titles('locker combo', 'locker 214\ncombo 3-9')).toEqual([]);
+  });
+
+  it('puts matches at the start of a word before matches inside one', () => {
+    const tabs = [tab('padlock\nbike lock', {}), tab('lock the door', { id: 'b', name: 'Home' })];
+    expect(matchNotes(tabs, 'lock').map((n) => n.title)).toEqual(['bike lock', 'lock the door', 'padlock']);
+  });
+
+  it('finds a tab once when only its name matches', () => {
+    expect(matchNotes([tab('towel\nshoes', { color: '#84b4dc' })], 'gym')).toEqual([
+      { key: 'note:a', tabId: 'a', title: 'Gym', detail: 'Note', color: '#84b4dc', line: null, inside: false },
+    ]);
+  });
+
+  it('leaves the name out when a line under it matches', () => {
+    expect(titles('gym', 'gym bag\ntowel')).toEqual(['gym bag']);
+  });
+
+  it('says which line, and the note it is in', () => {
+    expect(matchNotes([tab('towel\n- locker 214')], 'locker')).toEqual([
+      { key: 'note:a:1', tabId: 'a', title: 'locker 214', detail: 'Gym', color: 'var(--rule)', line: { index: 1, text: '- locker 214' }, inside: false },
+    ]);
+  });
+
+  it('hides list and check markers, and never matches them', () => {
+    const body = '- towel\n* towel\n• towel';
+    expect(titles('towel', body)).toEqual(['towel', 'towel', 'towel']);
+    expect(titles('towel', '☐\u2002towel\n  ☒ towel\n✓ towel')).toEqual(['towel', 'towel', 'towel']);
+    expect(titles('towel', '12. towel\n3) towel\n- ☐\u2002towel')).toEqual(['towel', 'towel', 'towel']);
+    expect(titles('12', '12. towel')).toEqual([]);
+    expect(titles('2026', '2026. A year')).toEqual(['2026. A year']);
+  });
+
+  it(`shows at most ${PER_TAB} lines of a note and says how many are left`, () => {
+    const found = matchNotes([tab('milk 1\nmilk 2\nmilk 3\nmilk 4\nmilk 5')], 'milk');
+    expect(found.map((n) => n.title)).toEqual(['milk 1', 'milk 2', 'milk 3']);
+    expect(found.map((n) => n.detail)).toEqual(['Gym', 'Gym', 'Gym, 2 more lines']);
+    expect(matchNotes([tab('milk 1\nmilk 2\nmilk 3\nmilk 4')], 'milk')[2].detail).toBe('Gym, 1 more line');
+  });
+
+  it('starts a long line near the match', () => {
+    const line = `${'word '.repeat(30)}locker 214`;
+    const [title] = titles('locker', line);
+    expect(title).toMatch(/^…(word ){1,8}locker 214$/);
+  });
+
+  it('finds nothing for an empty query or an empty note', () => {
+    expect(titles(' ', 'locker')).toEqual([]);
+    expect(matchNotes([tab('')], 'locker')).toEqual([]);
+  });
+});
+
+describe('room in a long list', () => {
+  it('keeps half of it for notes when both run over, and gives either the rest', () => {
+    expect(share(80, 40, 50)).toEqual([25, 25]);
+    expect(share(80, 2, 50)).toEqual([48, 2]);
+    expect(share(3, 90, 50)).toEqual([3, 47]);
+    expect(share(3, 2, 50)).toEqual([3, 2]);
+  });
+});

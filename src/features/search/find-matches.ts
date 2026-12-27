@@ -32,7 +32,7 @@ export type Entry = {
 
 const EXAM_MINUTES = 60;
 const joined = (parts: (string | null | undefined)[]) => parts.filter(Boolean).join(', ');
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").toLowerCase();
+export const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").toLowerCase();
 const searchable = (parts: (string | null | undefined)[]) => fold(parts.filter(Boolean).join('\n'));
 
 function nextOrLast(event: EventRow, now: Date, tz: string): { occurrence: Occurrence | undefined; ended: boolean } {
@@ -116,7 +116,7 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
 
 type Hit = 'start' | 'inside' | null;
 
-function hit(text: string, word: string): Hit {
+export function hit(text: string, word: string): Hit {
   let found: Hit = null;
   for (let i = text.indexOf(word); i !== -1; i = text.indexOf(word, i + 1)) {
     if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return 'start';

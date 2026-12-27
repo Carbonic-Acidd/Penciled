@@ -17,7 +17,6 @@ import { EventFormPage } from '../features/events/event-form-page';
 import { QuickAdd } from '../features/quick-add/quick-add';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
-import { Find } from '../features/search/find';
 import { preloadCanvasSettings } from '../features/settings/canvas-settings';
 import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
@@ -28,6 +27,7 @@ import { Link, matchPath, usePath } from '../lib/router';
 import '../lib/sign-out';
 import { useProfileTheme } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
+import { FindWithNotes } from './find-with-notes';
 import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
@@ -37,7 +37,7 @@ type Route = [pattern: string, render: (params: Record<string, string>) => React
 
 // First match wins, so fixed paths come before :params.
 const routes: Route[] = [
-  ['/', () => <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />],
+  ['/', () => <CalendarPage tools={<><FindWithNotes /><ScratchPad variant="icon" /></>} />],
   ['/classes', () => <ClassesPage />],
   ['/classes/new', () => <ClassFormPage />],
   ['/classes/:id', (p) => <ClassPage key={p.id} id={p.id} />],

@@ -1,0 +1,12 @@
+.find-notes { border-top: 1px solid var(--rule); }
+.find-notes:first-child { border-top: none; }
+.find-notes ul { padding: 0; list-style: none; }
+.find-notes li:first-child { border-top: none; }
+.find-notes-heading { position: sticky; top: 0; z-index: 1; padding: 14px 2px 4px; background: var(--sheet); color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700; }
+.find-notes:first-child .find-notes-heading { padding-top: 0; }
+.find-list .note-result { scroll-margin-top: 36px; }
+.find-list .note-result .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.note-tile {
+  flex: none; align-self: center; display: grid; place-items: center; width: 28px; height: 32px;
+  border-radius: 3px 8px 3px 3px; background: color-mix(in srgb, var(--c) 55%, var(--sheet));
+}
