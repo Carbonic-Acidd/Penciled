@@ -7,7 +7,7 @@ export function useSwipe(onSwipe: (by: 1 | -1) => void) {
   return {
     onTouchStart: (e: TouchEvent) => {
       const inside = e.currentTarget.contains(e.target as Node);
-      start.current = inside ? { x: e.touches[0].clientX, y: e.touches[0].clientY, caret: caretIn(e.target) } : null;
+      start.current = inside && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, caret: caretIn(e.target) } : null;
     },
     onTouchEnd: (e: TouchEvent) => {
       const from = start.current;
