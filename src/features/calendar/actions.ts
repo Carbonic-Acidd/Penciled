@@ -38,7 +38,7 @@ export async function moveItem(item: CalendarItem, start: Date, edited = true): 
   if (error) throw error;
 }
 
-export async function resizeItem(item: CalendarItem, minutes: number | null, edited = true): Promise<void> {
+export async function resizeItem(item: CalendarItem, minutes: number | null, edited: boolean): Promise<void> {
   const { error } = item.type === 'event'
     ? await supabase.from('events').update({ duration_minutes: minutes ?? undefined, is_edited: edited }).eq('id', item.itemId)
     : await supabase.from('coursework').update({ duration_minutes: minutes, is_edited: edited }).eq('id', item.itemId);

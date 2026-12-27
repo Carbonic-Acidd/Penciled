@@ -93,7 +93,7 @@ function spanBars(items: CalendarItem[], days: string[], tz: string) {
 }
 
 type Drag = { item: CalendarItem; x: number; y: number; top: number; col: number; moved: boolean; toCol: number; toMin: number };
-type Stretch = { item: CalendarItem; date: string; fromY: number; endsAt: Date; phase: 'pressed' | 'pulling' | 'saving' };
+type Stretch = { item: CalendarItem; date: string; fromY: number; endsAt: Date; moved: boolean };
 type Pencil = { date: string; fromY: number; toY: number };
 
 /**
@@ -107,7 +107,7 @@ export function HourGrid(props: {
   tz: string;
   onOpen: (i: CalendarItem) => void;
   onMove: (i: CalendarItem, start: Date) => void;
-  onResize: (i: CalendarItem, endsAt: Date) => Promise<void>;
+  onResize: (i: CalendarItem, endsAt: Date) => void;
   onPencil: (date: string, start: string, end: string) => void;
   onDay?: (date: string) => void;
 }) {
@@ -138,14 +138,13 @@ export function HourGrid(props: {
   }, [days[0], days.length]);
 
   useEffect(() => {
-    const pulling = !!stretch && stretch.phase !== 'saving';
-    if (!drag && !pencil && !pulling) return;
+    if (!drag && !pencil && !stretch) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
-      if (drag || pulling) suppressClick.current = true;
+      if (drag || stretch) suppressClick.current = true;
       setDrag(null);
-      if (pulling) setStretch(null);
+      setStretch(null);
       setPencil(null);
     };
     window.addEventListener('keydown', onKey, true);
@@ -164,9 +163,8 @@ export function HourGrid(props: {
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
     e.stopPropagation();
     suppressClick.current = false;
-    if (stretch) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    setStretch({ item, date, fromY: gridY(e), endsAt: item.endsAt!, phase: 'pressed' });
+    setStretch({ item, date, fromY: gridY(e), endsAt: item.endsAt!, moved: false });
   }
   function startPencil(e: PointerEvent, date: string) {
     if (e.target !== e.currentTarget || e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey) return;
@@ -175,12 +173,12 @@ export function HourGrid(props: {
   }
   function move(e: PointerEvent) {
     if (pencil) setPencil(e.buttons ? { ...pencil, toY: gridY(e) } : null);
-    if (stretch && stretch.phase !== 'saving') {
+    if (stretch) {
       const dy = gridY(e) - stretch.fromY;
       if (!e.buttons) setStretch(null);
-      else if (stretch.phase === 'pulling' || Math.abs(dy) >= 4) {
+      else if (stretch.moved || Math.abs(dy) >= 4) {
         const { item, date } = stretch;
-        setStretch({ ...stretch, phase: 'pulling', endsAt: draggedEnd(item, { date, ...part(item, date, tz) }, (dy / HOUR) * 60, tz) });
+        setStretch({ ...stretch, moved: true, endsAt: draggedEnd(item, { date, ...part(item, date, tz) }, (dy / HOUR) * 60, tz) });
       }
     }
     if (!drag) return;
@@ -199,11 +197,10 @@ export function HourGrid(props: {
       keepScroll({ days: days.join(), scrollTop: scroller.current!.scrollTop });
       onPencil(pencil.date, hhmm(range.start), hhmm(range.end % DAY));
     }
-    if (stretch && stretch.phase !== 'saving') {
-      if (stretch.phase === 'pulling') swallowClick();
-      if (stretch.endsAt.getTime() === stretch.item.endsAt!.getTime()) return setStretch(null);
-      setStretch({ ...stretch, phase: 'saving' });
-      void onResize(stretch.item, stretch.endsAt).then(() => setStretch(null));
+    if (stretch) {
+      setStretch(null);
+      if (stretch.moved) swallowClick();
+      if (days.includes(stretch.date) && stretch.endsAt.getTime() !== stretch.item.endsAt!.getTime()) onResize(stretch.item, stretch.endsAt);
     }
     if (!drag) return;
     setDrag(null);
@@ -224,7 +221,7 @@ export function HourGrid(props: {
   // An exam cut off at midnight shows only its start; the end would read "12am".
   const time = (i: CalendarItem) => (i.isMarker ? `Due ${formatTime(i.startsAt, tz)}` : i.coursework && utcToZoned(i.endsAt!, tz).time === '00:00' ? formatTime(i.startsAt, tz) : `${formatTime(i.startsAt, tz)}–${formatTime(i.endsAt!, tz)}`);
   const dragging = drag?.moved ? drag : null;
-  const stretched = stretch && { ...stretch.item, endsAt: stretch.endsAt };
+  const stretched = stretch?.moved && { ...stretch.item, endsAt: stretch.endsAt };
   const pencilled = pencil && pencilRange(pencil.fromY, pencil.toY);
   return (
     <div className="hg" ref={scroller} style={{ '--days': days.length, '--hour': `${HOUR}px` } as CSSProperties}>
@@ -269,12 +266,12 @@ export function HourGrid(props: {
             <span key={h} style={{ top: y(h * 60) }}>{hourLabel(h)}</span>
           ))}
         </div>
-        <div className="hg-cols" ref={cols} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (setDrag(null), setPencil(null), setStretch((s) => (s?.phase === 'saving' ? s : null)))}>
+        <div className="hg-cols" ref={cols} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (setDrag(null), setPencil(null), setStretch(null))}>
           {days.map((date, c) => (
             <div key={date} className={`hg-col${date === today ? ' is-today' : ''}`} onPointerDown={(e) => startPencil(e, date)}>
-              {layout(timed[c].map((i) => (stretch?.phase === 'saving' && i.key === stretched?.key ? stretched : i)), date, tz).map((q) => {
-                const pulling = stretch?.phase === 'pulling' && stretch.date === date && stretch.item.key === q.item.key;
-                const p = pulling && stretched ? layout([stretched], date, tz)[0] : q;
+              {layout(timed[c], date, tz).map((q) => {
+                const pulling = stretched && stretch.date === date && stretched.key === q.item.key;
+                const p = pulling ? layout([stretched], date, tz)[0] : q;
                 const { item } = p;
                 const drags = canDrag(item) && !p.before;
                 const isNow = date === today && running.includes(item.key);

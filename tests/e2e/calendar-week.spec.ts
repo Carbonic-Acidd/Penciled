@@ -153,4 +153,45 @@ test.describe('dragging the end of a block', () => {
     await expect(page.locator('.modal')).toBeVisible();
     expect(await stored('events')).toEqual([{ duration_minutes: 80, is_edited: false }]);
   });
+
+  test('a second pull before the calendar has reloaded starts from the new length', async ({ page }) => {
+    await openLengthDay(page);
+    const time = block(page, `${TITLE} pottery`).locator('.hg-time');
+    let reload = () => {};
+    const held = new Promise<void>((done) => (reload = done));
+    await page.route('**/rest/v1/events?select=*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await pullEnd(page, `${TITLE} pottery`, 44);
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: 'Now ends at 4pm' })).toBeVisible();
+
+    await pullEnd(page, `${TITLE} pottery`, -32);
+    await expect(time).toHaveText('2pm–3:30pm');
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: 'Now ends at 3:30pm' })).toBeVisible();
+    await expect(page.locator('.modal')).toHaveCount(0);
+    await expect(time).toHaveText('2pm–3:30pm');
+    expect(await stored('events')).toEqual([{ duration_minutes: 90, is_edited: true }]);
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => stored('events')).toEqual([{ duration_minutes: 120, is_edited: true }]);
+    await expect(time).toHaveText('2pm–4pm');
+    reload();
+  });
+
+  test('turning to another day during a pull cancels it', async ({ page }) => {
+    await openLengthDay(page);
+    await pullEnd(page, `${TITLE} pottery`, 44);
+    await page.keyboard.press('ArrowRight');
+    await expect(block(page, `${TITLE} pottery`)).toHaveCount(0);
+    const saves: string[] = [];
+    page.on('request', (r) => r.method() === 'PATCH' && saves.push(r.url()));
+    await page.mouse.up();
+    await page.keyboard.press('ArrowLeft');
+    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2pm–3:20pm');
+    expect(saves).toEqual([]);
+    expect(await stored('events')).toEqual([{ duration_minutes: 80, is_edited: false }]);
+  });
 });

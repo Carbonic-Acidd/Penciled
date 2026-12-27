@@ -98,6 +98,16 @@ describe('draggedEnd', () => {
     expect(minutes(second, { date: '2026-11-01', start: 60, end: 150 }, -60)).toBe(30);
   });
 
+  it('stays in the same repeat of the hour the clocks go back', () => {
+    const night = event('2026-11-01', '00:30', 120);
+    const pull = (by: number) => minutes(night, { date: '2026-11-01', start: 30, end: 90 }, by);
+    expect(pull(15)).toBe(135);
+    expect(pull(-15)).toBe(105);
+    const early = event('2026-11-01', '00:30', 100);
+    expect(minutes(early, { date: '2026-11-01', start: 30, end: 70 }, 35)).toBe(135);
+    expect(minutes(event('2026-11-01', '00:30', 60), { date: '2026-11-01', start: 30, end: 90 }, 15)).toBe(75);
+  });
+
   it('changes the end of an overnight event on the day it ends', () => {
     expect(minutes(event('2026-03-09', '22:00', 240), { date: '2026-03-10', start: 0, end: 120 }, 30)).toBe(270);
     expect(minutes(event('2026-03-09', '22:00', 240), { date: '2026-03-10', start: 0, end: 120 }, -300)).toBe(135);

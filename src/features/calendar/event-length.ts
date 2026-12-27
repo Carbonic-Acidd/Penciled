@@ -24,7 +24,9 @@ export function draggedEnd(item: CalendarItem, part: { date: string; start: numb
   const minute = Math.abs(by) <= Math.abs(end + by - mark) ? end : Math.min(Math.max(mark, shortest), DAY);
   if (minute === end) return item.endsAt!;
   const wall = minute === DAY ? zonedToUtc(addDays(date, 1), '00:00', tz) : zonedToUtc(date, hhmm(minute), tz);
-  const endsAt = wall > item.startsAt ? wall : new Date(wall.getTime() + HOUR_MS);
+  const again = new Date(wall.getTime() + HOUR_MS);
+  const repeats = utcToZoned(again, tz).time === utcToZoned(wall, tz).time;
+  const endsAt = repeats && (minute > end ? wall : again) <= item.endsAt! ? again : wall;
   const cls = item.coursework && classOf(item);
   const nextClass = cls && classOccurrences(cls, date, date, tz).find((o) => o.startsAt >= item.endsAt!);
   return nextClass && nextClass.startsAt < endsAt ? nextClass.startsAt : endsAt;
