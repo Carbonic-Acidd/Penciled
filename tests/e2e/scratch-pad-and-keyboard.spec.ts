@@ -130,7 +130,7 @@ test('settings, scratch pad and keyboard add', async ({ page }) => {
     expect(s.y).toBeLessThan(e.y + e.height);
     await page.getByRole('button', { name: 'Create subscription link' }).click();
     await expect(page.locator('#ics .secret')).toContainText('/api/ics');
-    await expect(page.getByLabel('Time zone')).toHaveValue('America/New_York');
+    await expect(page.getByRole('button', { name: /^Time zone/ })).toContainText(/New York.*Eastern Time, \d/);
   });
 });
 
