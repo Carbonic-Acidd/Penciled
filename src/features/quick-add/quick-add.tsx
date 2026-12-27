@@ -152,7 +152,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   }, []);
   // A failed add brings the sheet back; if it is still on its way down, it turns around from where it is.
   const reopen = () => {
-    if (fab.current && isClosing()) morphOpen(fab.current.getBoundingClientRect());
+    if (fab.current && isClosing()) {
+      morphOpen(fab.current.getBoundingClientRect());
+      latest.current.startOver();
+    }
     setOpen(true);
   };
   const photo = usePhotoAdd(open, { onStart: () => voice.current?.cancel(), onAdded: shut });
@@ -175,12 +178,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // max-height (.add-input) it scrolls. It fits again whenever its width changes (sheet opening, rotation, resize).
   const fitInput = useCallback(() => {
     const el = input.current;
-    if (!el) return;
+    if (!el?.offsetWidth) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
     el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : '';
   }, []);
-  useLayoutEffect(fitInput, [text, open, fitInput]);
+  useLayoutEffect(fitInput, [text, open, photo.active, fitInput]);
   useEffect(() => {
     const el = input.current;
     if (!open || !el) return;
@@ -362,9 +365,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // The phone keyboard's callbacks stay the same function for the sheet's life, so typing never re-renders its keys.
   const mic = () => (listening ? voice.current?.stop() : listen());
   const typing = listening || !!text.trim();
-  const latest = useRef({ add, mic, typing, aside });
+  const { startOver } = photo;
+  const latest = useRef({ add, mic, typing, aside, startOver });
   useLayoutEffect(() => {
-    latest.current = { add, mic, typing, aside };
+    latest.current = { add, mic, typing, aside, startOver };
   });
   const typed = useCallback((t: string) => {
     setText(t);

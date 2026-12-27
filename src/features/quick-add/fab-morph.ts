@@ -6,6 +6,7 @@
 import { springAt } from '../../lib/spring';
 import { nudgeStatusBar } from '../../lib/status-bar';
 import { reducedMotion } from '../../lib/use-media-query';
+import { holdSheet, releaseSheet } from './sheet-morph';
 
 // Perceptual durations in seconds, as in SwiftUI's .spring(duration:); a sheet presents in about half a second.
 const OPEN_S = 0.5;
@@ -111,6 +112,7 @@ function play(p: Parts, ms: number, pose: (ms: number) => Pose, fill?: FillMode)
 export function morphOpen(fab: DOMRect) {
   const p = parts();
   if (!p) return;
+  releaseSheet();
   const interrupted = stop(p);
   const from = interrupted ?? closedPose(fab, p);
   leaving = null;
@@ -136,6 +138,7 @@ export function morphClose(fab: DOMRect): Promise<void> {
   if (leaving) return leaving.done;
   const p = parts();
   if (!p) return Promise.resolve();
+  holdSheet();
   if (p.sheet.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   const from = stop(p) ?? { sheetY: 0, x: 0, y: 0, scale: 1, turn: 0 };
   const to = closedPose(fab, p);
