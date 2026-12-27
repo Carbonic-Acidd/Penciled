@@ -161,8 +161,7 @@ export function rewrite(id: string, text: string): Promise<WaitingChange> {
     const fixed: Queued = { ...compose(text, new Date(old.typedAt)), neverSent: true };
     const undone: Queued = { ...old, undone: true };
     setQueue(queue.flatMap((q) => (q.id === id ? [undone, fixed] : [q])));
-    await idbPut('outbox', fixed);
-    await idbPut('outbox', undone);
+    await Promise.all([idbPut('outbox', fixed), idbPut('outbox', undone)]);
     return fixed;
   });
 }

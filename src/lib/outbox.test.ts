@@ -435,6 +435,16 @@ describe('fixing what is waiting', () => {
     expect(await sentBy()).toEqual([[q.id, 'lunch noon', true], [fixedId, 'Lunch at 1pm', false], [expect.any(String), 'second', false]]);
   });
 
+  it('the old words are never on the device beside the new ones without being taken back', async () => {
+    const q = compose('lunch noon', at(0));
+    await expect(sendNow(q, offline)).rejects.toThrow();
+    await enqueue(q);
+    const rewritten = rewrite(q.id, 'Lunch at 1pm');
+    while (device.size < 2) await Promise.resolve();
+    expect(device.get(q.id)?.undone).toBe(true);
+    await rewritten;
+  });
+
   it('a retry that dropped, and an add saved before this version, both count as maybe sent', async () => {
     const q = await enqueue('lunch noon', at(0));
     await flushOutbox(offline, vi.fn(), vi.fn());
