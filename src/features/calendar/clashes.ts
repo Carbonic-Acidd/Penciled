@@ -18,11 +18,12 @@ export const isPickableDate = (date: string) => /^(19|20|21)\d\d-\d\d-\d\d$/.tes
 const overlap = (a: Span, b: Span) => a.startsAt < b.endsAt && a.endsAt > b.startsAt;
 const isWholeDays = ({ startsAt, endsAt }: Span, tz: string) => isAllDay(startsAt, endsAt, tz) && [startsAt, endsAt].every((d) => utcToZoned(d, tz).time === '00:00');
 
-export function plannedTime(plan: Plan, tz: string): Occurrence | null {
+export function plannedTime(plan: Plan, tz: string, today: string): Occurrence | null {
   const length = plan.duration_minutes * 60_000;
   if (length <= 0 || length > LONGEST_MS) return null;
-  const from = utcToZoned(new Date(plan.starts_at), tz).date;
-  const first = eventOccurrences(plan, from, addDays(from, 6), tz)[0];
+  const start = utcToZoned(new Date(plan.starts_at), tz).date;
+  const from = plan.repeat === 'weekly' && start < today ? today : start;
+  const first = eventOccurrences(plan, from, addDays(from, 6), tz).find((o) => o.date >= from);
   return first && !isWholeDays(first, tz) ? first : null;
 }
 
@@ -32,10 +33,10 @@ export function takingTime({ data, from, to, tz, except }: { data: CalendarData;
 
 export const clashesWith = (time: Span, items: Taken[]) => items.filter((i) => overlap(time, i));
 
-export function clashLine({ time, clashes, weekly, tz }: { time: Occurrence; clashes: Taken[]; weekly: boolean; tz: string }): string {
+export function clashLine({ time, clashes, weekly, tz }: { time: Occurrence; clashes: Taken[]; weekly: 'First' | 'Next' | false; tz: string }): string {
   const [first, ...more] = clashes;
   const day = formatDate(time.date);
-  if (!first) return weekly ? `First on ${day}` : '';
+  if (!first) return weekly ? `${weekly} on ${day}` : '';
   const weekday = first.date === time.date ? '' : `${formatDate(first.date, { weekday: 'short' })} `;
   const when = isAllDay(first.startsAt, first.endsAt, tz) ? '' : `, ${weekday}${formatTime(first.startsAt, tz)}–${formatTime(first.endsAt, tz)}`;
   const rest = more.length === 1 ? ` and ${shortTitle(more[0])}` : more.length ? ` and ${more.length} more` : when;

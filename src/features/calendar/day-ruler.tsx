@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { addDays, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatTime, hhmm } from '../../lib/format';
 import { useProfile } from '../../lib/use-profile';
 import { clashesWith, clashLine, dayWindow, isPickableDate, plannedTime, takingTime, type Plan, type Span } from './clashes';
@@ -13,8 +13,9 @@ const LONG_DAY_MS = 16 * 3_600_000;
 
 export function DayRuler({ date, plan }: { date: string; plan: Plan | null }) {
   const tz = useProfile()?.timezone ?? 'America/New_York';
+  const today = todayIn(tz);
   const pickable = isPickableDate(date);
-  const time = pickable && plan ? plannedTime(plan, tz) : null;
+  const time = pickable && plan ? plannedTime(plan, tz, today) : null;
   const day = time?.date ?? (pickable ? date : ANY_DAY);
   const month = visibleRange('month', day);
   const lastDay = time ? utcToZoned(time.endsAt, tz).date : day;
@@ -29,7 +30,8 @@ export function DayRuler({ date, plan }: { date: string; plan: Plan | null }) {
   const opens = waiting ? open : shown.length + clashes.length > 0;
   if (opens !== open) setOpen(opens);
 
-  const line = time && current && !error ? clashLine({ time, clashes, weekly: plan?.repeat === 'weekly', tz }) : '';
+  const weekly = plan?.repeat === 'weekly' && (date < today ? 'Next' : 'First');
+  const line = time && opens && !waiting ? clashLine({ time, clashes, weekly, tz }) : '';
   const [said, setSaid] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => setSaid(line), SAY_AFTER_MS);

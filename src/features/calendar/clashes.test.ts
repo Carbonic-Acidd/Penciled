@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { zonedToUtc } from '../../../shared/time';
+import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import type { CalendarData } from './build-items';
 import { clashLine, clashesWith, dayWindow, isPickableDate, plannedTime, takingTime, type Plan } from './clashes';
 
@@ -24,9 +24,9 @@ const plan = (date: string, from: string, to: string, more: Partial<Plan> = {}, 
   const startsAt = zonedToUtc(date, from, NY);
   return { id: 'new', starts_at: startsAt.toISOString(), duration_minutes: (zonedToUtc(endDate, to, NY).getTime() - startsAt.getTime()) / 60_000, repeat: 'once', weekdays: [], repeat_until: null, timezone: NY, ...more };
 };
-const line = (p: Plan, data = calendar()) => {
-  const time = plannedTime(p, NY);
-  return time && clashLine({ time, clashes: clashesWith(time, takingTime({ data, from: time.date, to: '2027-04-30', tz: NY, except: p.id })), weekly: p.repeat === 'weekly', tz: NY }).replaceAll('\u202f', ' ');
+const line = (p: Plan, data = calendar(), today = '2027-01-01') => {
+  const time = plannedTime(p, NY, today);
+  return time && clashLine({ time, clashes: clashesWith(time, takingTime({ data, from: time.date, to: '2027-04-30', tz: NY, except: p.id })), weekly: p.repeat === 'weekly' && (today > utcToZoned(new Date(p.starts_at), NY).date ? 'Next' : 'First'), tz: NY }).replaceAll('\u202f', ' ');
 };
 const MON = '2027-01-11';
 const TUE = '2027-01-12';
@@ -97,7 +97,7 @@ describe('what a new time overlaps', () => {
   });
 });
 
-describe('a weekly event is checked on its first day only', () => {
+describe('a weekly event is checked on one day only', () => {
   it('names that day whether or not it overlaps', () => {
     expect(line(plan(MON, '13:00', '14:00', { repeat: 'weekly', weekdays: [1] }))).toBe('Mon, Jan 11 overlaps CS 3500, 11:45am–1:25pm');
     expect(line(plan(MON, '15:00', '16:00', { repeat: 'weekly', weekdays: [1] }))).toBe('First on Mon, Jan 11');
@@ -107,17 +107,29 @@ describe('a weekly event is checked on its first day only', () => {
     expect(line(plan(TUE, '13:00', '14:00', { repeat: 'weekly', weekdays: [4] }))).toBe('Thu, Jan 14 overlaps CS 3500, 11:45am–1:25pm');
   });
 
+  it('uses the next meeting, today included, once the series is under way', () => {
+    const club = plan('2026-09-07', '13:00', '14:00', { repeat: 'weekly', weekdays: [1] });
+    expect(line(club, calendar(), TUE)).toBe('Mon, Jan 18 overlaps CS 3500, 11:45am–1:25pm');
+    expect(line(club, calendar(), MON)).toBe('Mon, Jan 11 overlaps CS 3500, 11:45am–1:25pm');
+    expect(line(plan('2026-09-07', '15:00', '16:00', { repeat: 'weekly', weekdays: [1] }), calendar(), TUE)).toBe('Next on Mon, Jan 18');
+    expect(plannedTime(plan('2026-09-07', '22:00', '02:00', { repeat: 'weekly', weekdays: [1] }, '2026-09-08'), NY, TUE)?.date).toBe('2027-01-18');
+  });
+
+  it('checks a one-time event on its own day, past or not', () => {
+    expect(line(plan(MON, '13:00', '14:00'), calendar(), '2027-02-01')).toBe('Overlaps CS 3500, 11:45am–1:25pm');
+  });
+
   it('has nothing to check when it ends before it starts repeating', () => {
-    expect(plannedTime(plan(TUE, '13:00', '14:00', { repeat: 'weekly', weekdays: [4], repeat_until: '2027-01-13' }), NY)).toBeNull();
+    expect(plannedTime(plan(TUE, '13:00', '14:00', { repeat: 'weekly', weekdays: [4], repeat_until: '2027-01-13' }), NY, '2027-01-01')).toBeNull();
   });
 });
 
 describe('a time that cannot be checked', () => {
   it('is none at all when the end is not after the start, for whole days, or past a month', () => {
-    expect(plannedTime(plan(MON, '14:00', '13:00'), NY)).toBeNull();
-    expect(plannedTime(plan(MON, '14:00', '14:00'), NY)).toBeNull();
-    expect(plannedTime(plan(MON, '00:00', '00:00', {}, '2027-01-13'), NY)).toBeNull();
-    expect(plannedTime(plan(MON, '09:00', '09:00', {}, '2027-03-13'), NY)).toBeNull();
+    expect(plannedTime(plan(MON, '14:00', '13:00'), NY, '2027-01-01')).toBeNull();
+    expect(plannedTime(plan(MON, '14:00', '14:00'), NY, '2027-01-01')).toBeNull();
+    expect(plannedTime(plan(MON, '00:00', '00:00', {}, '2027-01-13'), NY, '2027-01-01')).toBeNull();
+    expect(plannedTime(plan(MON, '09:00', '09:00', {}, '2027-03-13'), NY, '2027-01-01')).toBeNull();
   });
 
   it.each([['', false], ['0002-01-11', false], ['20270-01-11', false], ['garbage', false], [MON, true]])('date %j is pickable: %s', (date, expected) => {

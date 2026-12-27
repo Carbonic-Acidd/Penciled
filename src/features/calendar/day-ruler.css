@@ -1,6 +1,6 @@
 .day-ruler { display: grid; grid-template-rows: 1fr; margin-bottom: 12px; transition: grid-template-rows var(--dur) var(--ease), margin-bottom var(--dur) var(--ease); }
 .day-ruler.closed { grid-template-rows: 0fr; margin-bottom: 0; }
-.day-ruler-body { min-height: 0; overflow: hidden; transition: visibility var(--dur); }
+.day-ruler-body { min-height: 0; margin-right: -16px; padding-right: 16px; overflow: hidden; transition: visibility var(--dur); }
 .day-ruler.closed .day-ruler-body { visibility: hidden; }
 .day-ruler-track { position: relative; height: 48px; margin: 3px 0; border-bottom: 1.5px solid var(--graphite); }
 .day-ruler-track > *, .day-ruler-hours > * { position: absolute; left: calc(var(--from) * 100%); transition: left var(--dur) var(--ease), width var(--dur) var(--ease); }

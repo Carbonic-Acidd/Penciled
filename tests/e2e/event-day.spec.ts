@@ -78,6 +78,12 @@ test('event form: shows the picked day, says what the new time overlaps, and sti
     await page.getByRole('button', { name: 'Weekly', exact: true }).click();
     await expect(line(page)).toHaveText(/^Mon, \w+ \d+ overlaps CS 3500/);
     await proofShot(page, 'event-day-weekly');
+    await field(page, 'Starts').fill(FREE_DAY);
+    await expect(closed(page)).toHaveCount(1);
+    await expect(page.locator('.day-ruler [role=status]')).toBeEmpty();
+    await page.waitForTimeout(1_000);
+    await expect(page.locator('.day-ruler [role=status]')).toBeEmpty();
+    await field(page, 'Starts').fill(MONDAY);
     await page.getByRole('button', { name: 'Once', exact: true }).click();
   });
 
@@ -96,6 +102,19 @@ test('event form: an edited event never overlaps itself, but does overlap types 
   await expect(line(page)).toHaveText(/^First on Mon, /);
   await field(page, 'Start').fill('13:00');
   await expect(line(page)).toHaveText(/overlaps CS 3500, 11:45am–1:25pm$/);
+});
+
+test('event form: a weekly event under way shows its next meeting, with every hour label whole', async ({ page }) => {
+  const id = await addEvent({ starts_at: at(addDays(MONDAY, -70), '21:30'), duration_minutes: 80, repeat: 'weekly', weekdays: [1] });
+  await signIn(page);
+  await page.goto(`/events/${id}`);
+  await expect(line(page)).toHaveText(`Next on ${new Date(`${MONDAY}T12:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`);
+  await expect(blocks(page)).toHaveText(['MATH 2331', 'CS 3500']);
+  await atRest(page);
+  const label = (await page.locator('.day-ruler-hours span', { hasText: '10pm' }).boundingBox())!;
+  const clip = (await page.locator('.day-ruler-body').boundingBox())!;
+  expect(label.x + label.width).toBeLessThanOrEqual(clip.x + clip.width);
+  await proofShot(page, 'event-day-next');
 });
 
 test('event form: a day that can’t be loaded shows nothing, and the event still saves', async ({ page }) => {
