@@ -1,7 +1,15 @@
 .cal-head { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 4px 0 6px; }
 @media (max-width: 759px) { .cal-tools { order: 1; } .cal-nav { order: 2; } }
-.cal-h1 { margin-right: auto; min-width: 0; font-size: var(--text-2xl); line-height: 1.1; letter-spacing: -0.03em; }
+.cal-title { margin-right: auto; min-width: 0; }
+.cal-h1 { font-size: var(--text-2xl); line-height: 1.1; letter-spacing: -0.03em; }
 .cal-h1 .year { font-weight: 400; color: var(--ink-faint); }
+.cal-day { width: fit-content; margin: 3px 0 0; font-size: var(--text-sm); font-weight: 600; line-height: 24px; white-space: nowrap; color: var(--ink-soft); }
+.cal-day.marked { position: relative; isolation: isolate; margin-left: -2px; padding: 0 9px 0 8px; font-size: var(--text-md); font-weight: 800; color: var(--ink); }
+.cal-day.marked::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; background: var(--marker);
+  clip-path: polygon(0.6% 14%, 3% 4%, 34% 9%, 70% 0, 99.4% 7%, 100% 30%, 99% 94%, 62% 90%, 28% 100%, 1% 93%, 0 62%);
+  transform-origin: left center; animation: draw-line var(--dur-slow) var(--ease-draw) both;
+}
 .cal-tools { display: flex; align-items: center; gap: 2px; margin-right: -8px; }
 .cal-tools .menu-dot { position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 1.5px var(--outline), 0 0 0 2px var(--paper); }
 .cal-nav { display: flex; align-items: center; gap: 4px; width: 100%; margin: 8px 0 12px; }
@@ -29,9 +37,18 @@
 @media (min-width: 760px) {
   .cal-head { flex-wrap: nowrap; gap: 12px; margin-bottom: 16px; }
   .cal-h1 { font-size: 2.25rem; }
+  .cal-day { font-size: var(--text-md); }
+  .cal-day.marked { font-size: var(--text-lg); }
   .cal-nav { width: auto; margin: 0; }
   .cal-nav .spacer { display: none; }
   .cal-nav .seg { margin-right: 8px; }
   .cal-tools { margin-right: -6px; }
   .scratch-trigger { display: none !important; }
+}
+@media (min-width: 760px) and (max-width: 1099px) {
+  .cal-head { flex-wrap: wrap; gap: 8px 0; }
+  .cal-title { width: 100%; }
+  .cal-nav { margin-right: auto; }
+  .cal-nav .seg { margin-right: 0; }
+  .cal-nav .seg button { padding: 0 10px; }
 }

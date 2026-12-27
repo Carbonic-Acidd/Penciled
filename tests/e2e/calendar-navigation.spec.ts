@@ -1,8 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
+import { formatDate } from '../../src/lib/format';
 import { keepSignedIn, NY, phone, proofShot, signIn, signInWithForm, startClean } from './helpers';
 
 test.beforeEach(startClean);
+
+const longDay = (date: string, month: 'long' | 'short' = 'long') => formatDate(date, { weekday: 'long', month, day: 'numeric' });
 
 test('sign in and move around the calendar', async ({ page }) => {
   await signInWithForm(page);
@@ -151,9 +154,11 @@ test('today moves to the new day at midnight while the calendar stays open', asy
   const named = (date: string) => new RegExp(`^${new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}, today`);
   const current = page.locator('[aria-current="date"]');
   await expect(current).toHaveAttribute('aria-label', named(addDays(today, -1)));
+  await expect(page.locator('.cal-day .sr-only')).toHaveText(`Today is ${longDay(addDays(today, -1))}`);
   await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
   await page.clock.fastForward(90_000);
   await expect(current).toHaveAttribute('aria-label', named(today));
+  await expect(page.locator('.cal-day .sr-only')).toHaveText(`Today is ${longDay(today)}`);
 });
 
 test('month: this month’s past days are crossed off, yesterday’s last, and no other month is', async ({ page }) => {
@@ -179,4 +184,65 @@ test('month: this month’s past days are crossed off, yesterday’s last, and n
   await page.goto('/');
   await expect(page.locator('.month-cell.today')).toBeVisible();
   await expect(page.locator('.month-cell.passed')).toHaveCount(0);
+});
+
+test('today’s day is at the top of the month and week, highlighted there and named as today anywhere else', async ({ page }) => {
+  const wednesday = '2026-09-30';
+  const day = page.locator('.cal-day');
+  const title = page.getByRole('heading', { level: 1 });
+  const highlight = () => day.evaluate((el) => getComputedStyle(el, '::before').content !== 'none');
+  await signIn(page);
+  await page.clock.setFixedTime(zonedToUtc(wednesday, '23:59', NY));
+  await page.goto('/');
+  await expect(title).toHaveText('September 2026');
+  await expect(day.locator('.sr-only')).toHaveText(`Today is ${longDay(wednesday)}`);
+  await expect(day.locator('[aria-hidden]')).toHaveText('Wednesday 30');
+  expect(await highlight()).toBe(true);
+  await proofShot(page, 'day-1-month');
+
+  await page.getByRole('button', { name: 'Previous' }).click();
+  await expect(title).toHaveText('August 2026');
+  await expect(day).toHaveText(`Today is ${longDay(wednesday, 'short')}`);
+  expect(await highlight()).toBe(false);
+  await proofShot(page, 'day-2-another-month');
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  expect(await highlight()).toBe(true);
+
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await expect(title).toHaveText('Sep 27 – Oct 3');
+  await expect(day.locator('[aria-hidden]')).toHaveText('Wednesday 30');
+  await proofShot(page, 'day-3-week');
+
+  await page.getByRole('button', { name: 'Day', exact: true }).click();
+  await expect(title).toHaveText('Wed, Sep 30');
+  await expect(day).toHaveCount(0);
+});
+
+test('the calendar’s header keeps its height and fits its row as the months turn', async ({ page }) => {
+  await signIn(page);
+  await page.clock.setFixedTime(zonedToUtc('2026-09-30', '12:00', NY));
+  for (const width of phone(page) ? [360, 390] : [760, 1024, 1100, 1180, 1280]) {
+    await page.setViewportSize({ width, height: 820 });
+    const heights = new Set<number>();
+    for (const date of ['2026-09-30', '2026-08-01', '2026-11-01', '2027-05-01']) {
+      await page.goto(`/?view=month&date=${date}`);
+      await expect(page.locator('.cal-day')).toBeVisible();
+      const { height, wide, overlaps } = await page.locator('.cal-head').evaluate((head) => {
+        const words = [...head.querySelectorAll('.cal-h1, .cal-day:not(.marked), .cal-day [aria-hidden]')].map((el) => {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          return text.getBoundingClientRect();
+        });
+        const controls = [...head.querySelectorAll('.cal-nav, .cal-tools')].map((el) => el.getBoundingClientRect());
+        return {
+          height: head.clientHeight,
+          wide: document.documentElement.scrollWidth > innerWidth,
+          overlaps: words.some((w) => controls.some((c) => c.left < w.right && c.right > w.left && c.top < w.bottom && c.bottom > w.top)),
+        };
+      });
+      heights.add(height);
+      expect({ width, date, wide, overlaps }).toEqual({ width, date, wide: false, overlaps: false });
+    }
+    expect([...heights], `header heights at ${width}px`).toHaveLength(1);
+  }
 });

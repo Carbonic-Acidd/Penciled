@@ -217,7 +217,17 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} {...swipe}>
       {!wide && <PullMark />}
       <header className="cal-head">
-        <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
+        <div className="cal-title">
+          <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
+          {view !== 'day' && (showsToday ? (
+            <p className="cal-day marked">
+              <span className="sr-only">Today is {formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+              <span aria-hidden>{formatDate(today, { weekday: 'long' })} {Number(today.slice(8))}</span>
+            </p>
+          ) : (
+            <p className="cal-day">Today is {formatDate(today, { weekday: 'long', month: 'short', day: 'numeric' })}</p>
+          ))}
+        </div>
         <div className="cal-nav">
           <div className="seg" role="group" aria-label="View">
             {(['month', 'week', 'day'] as View[]).map((v) => (
