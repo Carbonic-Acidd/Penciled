@@ -13,7 +13,7 @@ import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
 import { newEventTimes, savedEventPath } from './new-event';
-import { withScheme } from './with-scheme';
+import { withScheme } from '../../lib/with-scheme';
 
 type State = {
   title: string;

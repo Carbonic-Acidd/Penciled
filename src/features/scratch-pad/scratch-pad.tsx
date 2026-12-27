@@ -8,6 +8,7 @@ import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
+import { NoteLinks } from './note-links';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 import { useUndo } from './use-undo';
@@ -128,6 +129,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
               onKeyDown={offline ? undefined : typing.onKeyDown}
             />
           </PadTabs>
+          <NoteLinks key={selected.id} body={selected.body} />
           <div className="pad-foot">
             <div className="pad-removed" aria-live="polite">
               {removed && !offline && <>Deleted {removed.name}. <button ref={undoDelete} type="button" className="text-button" data-keeps-keys onClick={() => undoRemove(removed)}>Undo</button></>}
