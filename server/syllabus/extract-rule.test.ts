@@ -66,6 +66,20 @@ describe('extractRule', () => {
     ]);
   });
 
+  it('keeps an exam number out of the date beside it', () => {
+    const { exams } = extractRule([
+      'Exam 1 Sept. 24 at 6:30pm', 'Midterm 2 November 12 7:00 PM', 'Exam 3 October 8 7:00-9:00 PM', 'Exam 4 Sept 28', 'Exam 12/2 6:30pm', 'Exam 12 October 7:00 PM',
+    ].join('\n'), '2027-09-08');
+    expect(exams).toEqual([
+      { title: 'Exam 1', date: '2027-09-24', time: '18:30', durationMinutes: null },
+      { title: 'Midterm 2', date: '2027-11-12', time: '19:00', durationMinutes: null },
+      { title: 'Exam 3', date: '2027-10-08', time: '19:00', durationMinutes: 120 },
+      { title: 'Exam 4', date: '2027-09-28', time: null, durationMinutes: null },
+      { title: 'Exam', date: '2027-12-02', time: '18:30', durationMinutes: null },
+      { title: 'Exam', date: '2027-10-12', time: '19:00', durationMinutes: null },
+    ]);
+  });
+
   it('returns empty results for text with nothing in it', () => {
     expect(extractRule('Welcome to the course!', '2027-01-07')).toEqual({ teacher: null, teacherEmail: null, teacherPhone: null, officeHours: [], exams: [], coursework: [] });
   });

@@ -58,6 +58,9 @@ function officeHours(lines: string[]): OfficeHours {
   return out;
 }
 
+const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
+const NUMBER = `(?:\\s*\\d+(?![\\d/])(?!\\s+${MONTH}(?![a-z.])(?!\\s*\\d{1,2}(?![\\d:]))))?`;
+const EXAM_NAME = new RegExp(`\\b(?:midterm(?:\\s+exam)?${NUMBER}|final exam|final|exam${NUMBER}|test${NUMBER})\\b`, 'i');
 const LABEL_COLON = /:(?!(?<=\d:)\d\d(?![\d/]))/;
 const EXAM_WORD = /\b(midterm|exam|test)\b/i;
 const COURSEWORK = /\b(homework|hw|assignment|problem set|pset|paper|essay|lab report|quiz|project|presentation|proposal)\b(?:\s*#?\d+)?/i;
@@ -72,7 +75,8 @@ function exams(lines: string[], reference: Date, mine: (line: string) => boolean
 
     const colon = line.search(LABEL_COLON);
     const head = colon > 0 && /\b(midterm|final|exam|test)\b/i.test(line.slice(0, colon)) ? line.slice(0, colon).trim() : null;
-    const rest = head ? line.slice(colon + 1) : line;
+    const keyword = line.match(EXAM_NAME)![0];
+    const rest = head ? line.slice(colon + 1) : line.replace(keyword, ' ');
     const result = chrono.parse(rest, reference, { forwardDate: true })[0];
     if (!result || !result.start.isCertain('day') || !result.start.isCertain('month')) continue;
     const s = result.start;
@@ -82,7 +86,6 @@ function exams(lines: string[], reference: Date, mine: (line: string) => boolean
     const stated = rest.match(/(\d+(?:\.\d+)?)\s*(minutes|mins?|hours?|hrs?)\b/i);
     if (stated) durationMinutes = Math.round(Number(stated[1]) * (/^h/i.test(stated[2]) ? 60 : 1));
     else if (result.end?.isCertain('hour')) durationMinutes = Math.round((result.end.date().getTime() - s.date().getTime()) / 60_000) || null;
-    const keyword = line.match(/\b(midterm(?:\s+exam)?(?:\s*\d+)?|final exam|final|exam(?:\s*\d+)?|test(?:\s*\d+)?)\b/i)![0];
     const title = head ?? keyword[0].toUpperCase() + keyword.slice(1);
     if (!out.some((e) => e.date === date && e.title === title)) out.push({ title, date, time, durationMinutes });
   }
@@ -177,7 +180,6 @@ const KIND = /\b(lecture|recitation|lab)s?\b/i;
 const LEAD = /\b[A-Z]{2,5}\s?\d{4}[A-Z]?\b|\b(?:lecture|recitation|lab|class|discussion|seminar|studio)s?\b|[^a-z0-9]/gi;
 const OFFICE_HOURS = /office\s+hours?/i;
 const DUE_WORD = /\b(?:midterms?|finals?|exams?|tests?|quiz(?:zes)?|due)\b/i;
-const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
 // A calendar date: "February 18", "Feb. 18th", "18 Feb", "2/18".
 const DATED = new RegExp(`\\b${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?![a-z])|\\b\\d{1,2}/\\d{1,2}\\b`, 'i');
 const PLURAL_DAY = /\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/i;
