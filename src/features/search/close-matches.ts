@@ -10,6 +10,7 @@ type Part = { text: string; chunk: number };
 type Step = { parts: Part[]; cost: number; inside: boolean; meant: string | null };
 
 const PREFIX_LETTERS = 5;
+const MOST_WORDS = 12;
 const NOT_A_WORD = /[^\p{L}\p{M}\p{N}'’]+/u;
 const hasDigit = (text: string) => /\p{N}/u.test(text);
 const nearCache = new WeakMap<Entry, Near>();
@@ -43,7 +44,8 @@ function prefixCost(said: string, word: string): number {
   if (word.startsWith(said)) return 0;
   const budget = said.length >= 8 ? 2 : 1;
   let best = Infinity;
-  for (let length = said.length - budget; length <= Math.min(word.length - 1, said.length + budget); length++) {
+  const shortest = said.length === PREFIX_LETTERS ? said.length + 1 : said.length - budget;
+  for (let length = shortest; length <= Math.min(word.length - 1, said.length + budget); length++) {
     best = Math.min(best, editDistance(said, word.slice(0, length)));
   }
   return best <= budget ? best : Infinity;
@@ -97,9 +99,24 @@ function matcher() {
 const total = (steps: Step[]) => steps.reduce((sum, step) => sum + step.cost, 0);
 const cheaper = (a: Step[] | null, b: Step[] | null) => (a && b ? (total(b) < total(a) ? b : a) : (a ?? b));
 
+const inWord = (char: string | undefined) => char !== undefined && /[\p{L}\p{N}]/u.test(char);
+
+function hasNumber(text: string, said: string): boolean {
+  for (let i = text.indexOf(said); i !== -1; i = text.indexOf(said, i + 1)) {
+    if (!inWord(text[i - 1]) && !inWord(text[i + said.length])) return true;
+  }
+  return false;
+}
+
+function sureHit(text: string, said: string) {
+  if (hasDigit(said)) return hasNumber(text, said) ? 'start' : null;
+  const found = hit(text, said);
+  return said.length === 1 && found === 'inside' ? null : found;
+}
+
 function cover(entry: Entry, parts: Part[], match: ReturnType<typeof matcher>): Step[] | null {
   const near = nearOf(entry);
-  const found = parts.map((part) => hit(entry.text, part.text));
+  const found = parts.map((part) => sureHit(entry.text, part.text));
   const from: (Step[] | null)[] = [];
   from[parts.length] = [];
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -139,7 +156,7 @@ export function findEntries(entries: Entry[], query: string): Found {
   const exact = matchEntries(entries, query);
   const typed = query.split(/\s+/).filter(Boolean);
   const parts = typed.flatMap((word, chunk) => fold(word).split(NOT_A_WORD).filter(Boolean).map((text) => ({ text, chunk })));
-  if (exact.length || !parts.length) return { kind: 'exact', found: exact };
+  if (exact.length || parts.length > MOST_WORDS || !parts.some((part) => part.text.length > 1)) return { kind: 'exact', found: exact };
   const match = matcher();
   const close = entries
     .flatMap((entry) => {

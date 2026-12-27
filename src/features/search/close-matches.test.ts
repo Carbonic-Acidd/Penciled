@@ -98,6 +98,35 @@ describe('numbers', () => {
   });
 });
 
+describe('punctuation around a number or a letter', () => {
+  const dorm = { classes: [math], coursework: [work('Problem set 9'), work('Problem set 1'), work('Problem set 3')], events: [event('Homework 2', { location: 'Dodge 070' }), event('Homework 7')] };
+
+  it('does not turn it into part of another number', () => {
+    expect(titles('homework #7', dorm)).toEqual(['Homework 7']);
+    expect(titles('problem set #3', dorm)).toEqual(['Problem set 3']);
+    expect(titles('problme set 3', dorm)).toEqual(['Problem set 3']);
+    expect(titles('problem set #4', dorm)).toEqual([]);
+  });
+
+  it('does not guess from one letter alone', () => {
+    expect(titles('c#', { events: [event('Coffee club')] })).toEqual([]);
+    expect(titles('a.', dorm)).toEqual([]);
+    expect(titles('problme s', homework)).toEqual(['Problem set 9: eigenvalues', 'Problem set 1']);
+  });
+});
+
+describe('guessing stays in bounds', () => {
+  it('leaves five-letter words that only start alike apart', () => {
+    const data = { events: [event('Shelter volunteering'), event('Planning night')] };
+    for (const query of ['shelf', 'plane', 'plant']) expect(titles(query, data)).toEqual([]);
+  });
+
+  it('does not guess for a pasted page', () => {
+    expect(find(`barkda ${'night '.repeat(400)}`, social)).toEqual({ kind: 'exact', found: [] });
+    expect(titles('barkda nigt', social)).toEqual(['Barkada night']);
+  });
+});
+
 describe('spacing', () => {
   it('joins and splits words', () => {
     expect(titles('problemset 9', homework)).toEqual(['Problem set 9: eigenvalues']);
