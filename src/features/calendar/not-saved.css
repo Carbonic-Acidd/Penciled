@@ -33,7 +33,7 @@
   content: ''; position: absolute; top: -11px; left: 50%; width: 84px; height: 22px; margin-left: -42px; rotate: -3deg;
   background: var(--marker-strip); clip-path: polygon(0 8%, 6% 30%, 1% 52%, 7% 74%, 2% 100%, 98% 92%, 93% 70%, 100% 46%, 94% 24%, 99% 0);
 }
-.not-saved strong { display: block; margin-bottom: 6px; color: var(--ink); font-size: var(--text-lg); line-height: 1.3; }
+.not-saved h2 { margin: 0 0 6px; color: var(--ink); font-size: var(--text-lg); line-height: 1.3; }
 .not-saved p { margin: 4px 0 0; }
 .not-saved .btn { margin-top: 14px; }
 @media (max-width: 999px) {

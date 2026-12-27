@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { addDays, todayIn } from '../../../shared/time';
-import { findCached, FRESH_MS, saveAhead, settled } from '../../lib/cache';
+import { findCached, saveAhead, settled } from '../../lib/cache';
 import { onDataChanged } from '../../lib/data-events';
+import { useProfile } from '../../lib/use-profile';
 import { loadRange } from './load-range';
 import { shiftMonth, visibleRange } from './range';
 
@@ -11,6 +12,7 @@ const AHEAD = 'calendar-ahead';
 const MONTHS_BACK = 1;
 const MONTHS_AHEAD = 5;
 const QUIET_MS = 5000;
+const AT_MOST_EVERY_MS = 60_000;
 
 export function aheadRange(today: string): DateSpan {
   return { from: visibleRange('month', shiftMonth(today, -MONTHS_BACK)).from, to: visibleRange('month', shiftMonth(today, MONTHS_AHEAD)).to };
@@ -38,10 +40,11 @@ export function savedAhead(tz: string): DateSpan | null {
   return wholeMonths({ from, to });
 }
 
-export function useSaveAhead(tz: string | undefined, ready: boolean): void {
+export function useSaveAhead(): void {
+  const tz = useProfile()?.timezone;
   const month = tz && todayIn(tz).slice(0, 7);
   useEffect(() => {
-    if (!tz || !month || !ready) return;
+    if (!tz || !month) return;
     const span = aheadRange(`${month}-01`);
     const key = aheadKey(tz, span);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +54,7 @@ export function useSaveAhead(tz: string | undefined, ready: boolean): void {
       timer = setTimeout(async () => {
         await settled();
         if (stopped) return;
-        const again = await saveAhead(key, () => loadRange({ ...span, tz }), FRESH_MS);
+        const again = await saveAhead(key, () => loadRange({ ...span, tz }), AT_MOST_EVERY_MS);
         if (again && !stopped) plan(again);
       }, wait);
     };
@@ -62,5 +65,5 @@ export function useSaveAhead(tz: string | undefined, ready: boolean): void {
       clearTimeout(timer);
       off();
     };
-  }, [tz, month, ready]);
+  }, [tz, month]);
 }

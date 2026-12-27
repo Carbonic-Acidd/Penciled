@@ -291,6 +291,14 @@ describe('a range saved ahead', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('never waits longer than asked when the device clock was set back', async () => {
+    vi.spyOn(Date, 'now').mockReturnValueOnce(Date.now() + 86_400_000);
+    await saveAhead(AHEAD, async () => 'semester', 60_000);
+    vi.restoreAllMocks();
+    invalidateAll();
+    expect(await saveAhead(AHEAD, async () => 'semester', 60_000)).toBeLessThanOrEqual(60_000);
+  });
+
   it('is asked for again when something changed while it was loading', async () => {
     const d = deferred<string>();
     const saving = saveAhead(AHEAD, () => d.promise, 60_000);

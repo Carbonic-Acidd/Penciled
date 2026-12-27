@@ -22,10 +22,10 @@ import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
 import { MonthView } from './month-view';
-import { NotSaved } from './not-saved';
+import { NOT_SAVED_YET, NotSaved } from './not-saved';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
-import { savedAhead, useSaveAhead } from './saved-ahead';
+import { savedAhead } from './saved-ahead';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
 
@@ -62,7 +62,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
   const { data, error, notSaved } = useCalendarData(from, to, profile?.timezone);
-  useSaveAhead(profile?.timezone, !!data);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   // Done / not done shows on the item itself; screen readers hear it here instead of in a toast.
@@ -256,6 +255,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
         </p>
       )}
       {error && <p className="error">{error}</p>}
+      <p className="sr-only" role="status">{notSaved && NOT_SAVED_YET}</p>
       {notSaved ? (
         <>
           <NotSaved view={view} from={from} to={to} month={anchor.slice(0, 7)} today={today} saved={savedAhead(tz)} />

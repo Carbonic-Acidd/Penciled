@@ -44,12 +44,14 @@ function BackToSaved({ view, from, saved }: { view: View; from: string; saved: D
   );
 }
 
+export const NOT_SAVED_YET = 'You’re offline, and this isn’t saved yet.';
+
 export function NotSaved({ saved, ...page }: { view: View; from: string; to: string; month: string; today: string; saved: DateSpan | null }) {
   return (
     <div className={`unsaved unsaved-${page.view}`}>
       <UnfinishedPage {...page} />
-      <section className="not-saved" role="status">
-        <strong>{saved && page.from < saved.from ? 'You’re offline, and this is too far back.' : 'You’re offline, and this isn’t saved yet.'}</strong>
+      <section className="not-saved">
+        <h2>{saved && page.from < saved.from ? 'You’re offline, and this is too far back.' : NOT_SAVED_YET}</h2>
         <p>{saved ? `This device has ${monthYear(saved.from)} to ${monthYear(saved.to)}.` : 'Open the calendar online once to keep it on this device.'}</p>
         <p>It fills in when you’re back online.</p>
         {saved && <BackToSaved view={page.view} from={page.from} saved={saved} />}

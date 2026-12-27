@@ -256,7 +256,7 @@ export async function saveAhead(key: string, fetch: () => Promise<unknown>, fres
   const startedAt = Date.now();
   if (e.json !== undefined) {
     if (!e.stale) return 0;
-    const age = startedAt - e.snap.at;
+    const age = Math.max(0, startedAt - e.snap.at);
     if (age < freshMs) return freshMs - age;
   }
   const { gen } = e;

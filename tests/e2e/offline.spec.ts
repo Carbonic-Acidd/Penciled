@@ -134,6 +134,30 @@ test('offline: months never opened show what was saved ahead, and past that the 
   await expect(page.locator('.not-saved')).toHaveCount(0);
 });
 
+test('offline: a change made on another page reaches the months saved ahead', async ({ page }) => {
+  const now = new Date();
+  const soon = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 3, 15, 17));
+  const ahead = () => page.evaluate(() => new Promise<string>((resolve) => {
+    const req = indexedDB.open('penciled');
+    req.onsuccess = () => {
+      const all = req.result.transaction('entries').objectStore('entries').getAll();
+      all.onsuccess = () => resolve(JSON.stringify(all.result.filter((e) => e.key.startsWith('calendar-ahead:'))));
+    };
+  }));
+  await page.clock.install();
+  await signIn(page);
+  await page.getByRole('link', { name: 'Classes' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Classes' })).toBeVisible();
+  await page.clock.runFor(6000);
+  await expect.poll(async () => (await ahead()).length).toBeGreaterThan(10);
+
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} made elsewhere`, starts_at: soon.toISOString() }).throwOnError();
+  await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  await page.clock.runFor(6000);
+  await page.clock.runFor(60_000);
+  await expect.poll(ahead).toContain(`${TITLE} made elsewhere`);
+});
+
 test('offline: the logo shows in both themes', async ({ page, context }) => {
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);
