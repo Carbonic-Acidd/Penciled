@@ -33,9 +33,10 @@ export function MonthView(props: {
   byDate: Map<string, CalendarItem[]>;
   tz: string;
   onOpen: (i: CalendarItem) => void;
+  onToggle: (i: CalendarItem) => void;
   onDay: (date: string) => void;
 }) {
-  const { from, to, month, today, selected, compact, byDate, tz, onOpen, onDay } = props;
+  const { from, to, month, today, selected, compact, byDate, tz, onOpen, onToggle, onDay } = props;
   const dates = dateRange(from, to);
   // Phone: one Tab stop for the whole grid (the selected day, else today, else the 1st); arrow keys move the day.
   const stop = [selected, today, `${month}-01`].find((d) => d && dates.includes(d));
@@ -82,7 +83,7 @@ export function MonthView(props: {
               {Number(date.slice(8))}
             </button>
             {items.slice(0, MAX_PER_DAY).map((i) => (
-              <ItemChip key={i.key} item={i} date={date} tz={tz} onOpen={onOpen} />
+              <ItemChip key={i.key} item={i} date={date} tz={tz} onOpen={onOpen} onToggle={onToggle} />
             ))}
             {items.length > MAX_PER_DAY && (
               <button type="button" className="more" aria-label={`${items.length - MAX_PER_DAY} more on ${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}`} onClick={() => onDay(date)}>+{items.length - MAX_PER_DAY} more</button>

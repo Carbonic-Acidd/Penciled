@@ -171,6 +171,10 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       markFailed(item, done);
     }
   }
+  function checkOff(item: CalendarItem) {
+    if (!item.isCompleted) markRecent('struck', item.key);
+    void swipeDone(item, !item.isCompleted);
+  }
   async function move(item: CalendarItem, start: Date) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
@@ -256,12 +260,12 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {view === 'month' ? (
         wide ? (
           <>
-            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onDay={(d) => go('day', d)} />
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={checkOff} onDay={(d) => go('day', d)} />
             {start}
           </>
         ) : (
           <>
-            <MonthView compact from={from} to={to} month={anchor.slice(0, 7)} today={today} selected={anchor} byDate={byDate} tz={tz} onOpen={open} onDay={(d) => go('month', d, true)} />
+            <MonthView compact from={from} to={to} month={anchor.slice(0, 7)} today={today} selected={anchor} byDate={byDate} tz={tz} onOpen={open} onToggle={checkOff} onDay={(d) => go('month', d, true)} />
             {start}
             <DueSoon variant="home" />
             <Agenda className="agenda" days={agendaDays} today={today} byDate={byDate} tz={tz} onOpen={open} onToggle={swipeDone} onDay={(d) => go('day', d)} />
@@ -274,6 +278,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
+          onToggle={checkOff}
           onMove={move}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
