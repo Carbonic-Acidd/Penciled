@@ -52,7 +52,8 @@ test('deleting a weekly event goes back to its week and Undo brings back every c
   expect(asked).toEqual([]);
 });
 
-test('a second delete keeps the first one’s Undo, and Ctrl+Z brings both back', async ({ page }) => {
+test('a second delete keeps the first one’s Undo, and Ctrl+Z brings both back, with reduced motion too', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const asked = noQuestions(page);
   await cleanWork();
   const title = `${TITLE} dentist`;
