@@ -9,6 +9,7 @@ import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate } from '../../lib/format';
 import { Link, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { dayLabel, localDue, meetingLabel, nextMeeting, splitName } from './class-info';
 import { newClassFromSyllabus } from './class-form-page';
@@ -138,8 +139,8 @@ function SemesterTabs({ semesters, selectedId, hasArchived }: { semesters: Semes
 export function ClassesPage() {
   const tz = useProfile()?.timezone;
   const picked = useSearchParams().get('semester');
-  // `now`: when the classes were loaded, for "Next class" and "Overdue".
-  const { data: semesters, error: loadError, at: now } = useSemesters();
+  const now = useNow().getTime();
+  const { data: semesters, error: loadError } = useSemesters();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(emptySemester);
   const [error, setError] = useState('');

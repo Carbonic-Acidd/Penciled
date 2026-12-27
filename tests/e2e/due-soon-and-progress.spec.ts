@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, NY, phone, pullSheet, service, signIn, startClean, WORK } from './helpers';
+import { cleanWork, DEV_USER_ID, firstClassId, keepSignedIn, NY, phone, proofShot, pullSheet, service, signIn, startClean, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -85,6 +85,35 @@ test('project progress on the class page: a failed save puts the saved value bac
     await control.getByRole('button', { name: '50%' }).click();
     await expect(sheet.getByRole('alert')).toHaveCount(0);
     await expect.poll(progress).toBe(50);
+  } finally {
+    await cleanWork();
+  }
+});
+
+test('left open overnight, Due soon moves on to the new day', async ({ page }) => {
+  await cleanWork();
+  const today = todayIn(NY);
+  const tomorrow = addDays(today, 1);
+  const work = (title: string, date: string, time: string) => ({ user_id: DEV_USER_ID, class_id: classId, kind: 'assignment', title, due_at: zonedToUtc(date, time, NY).toISOString() });
+  const classId = await firstClassId();
+  await service.from('coursework').insert([work(WORK, tomorrow, '23:59'), work(`${WORK} next week`, addDays(tomorrow, 7), '12:00')]).throwOnError();
+  try {
+    await signIn(page);
+    await keepSignedIn(page);
+    await page.clock.install({ time: zonedToUtc(today, '20:00', NY) });
+    await page.goto('/');
+    const due = page.getByRole('region', { name: 'Due soon' });
+    const row = due.getByRole('button', { name: new RegExp(`^${WORK}(?! next week)`) });
+    await expect(row).toContainText('Tomorrow, 11:59pm');
+    await expect(due.getByText(`${WORK} next week`)).toHaveCount(0);
+
+    await page.clock.fastForward('12:00:00');
+    await expect(row).toContainText('Today, 11:59pm');
+    await expect(due.getByText(`${WORK} next week`)).toBeVisible();
+    await proofShot(page, 'due-soon-next-morning');
+
+    await page.clock.fastForward('16:30:00');
+    await expect(row).toContainText('Overdue');
   } finally {
     await cleanWork();
   }
