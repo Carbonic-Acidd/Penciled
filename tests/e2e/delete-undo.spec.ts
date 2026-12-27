@@ -168,3 +168,92 @@ test('the item stays under the eraser until it is rubbed out, though it is alrea
   await expect(page.locator('.day-view, .hg-cols').first()).toBeVisible();
   await expect(shown(page, title)).toHaveCount(0);
 });
+
+test('an Undo that lands though its answer is lost shows the item, and a still-deleted one stays gone', async ({ page }) => {
+  const [title, other] = [`${TITLE} landed`, `${TITLE} other`];
+  const event = await addEvent({ title, starts_at: at('15:00') });
+  const second = await addEvent({ title: other, starts_at: at('17:00') });
+  let reaches = false;
+  await signIn(page);
+  await page.goto(`/?view=day&date=${today}`);
+  await page.route(/\/rest\/v1\/events/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    if (reaches) await route.fetch();
+    await route.abort();
+  });
+  await openForm(page, title);
+  await page.getByRole('button', { name: 'Delete event' }).click();
+  await toastOf(page).getByRole('button', { name: 'Undo' }).click();
+  const stuck = toastOf(page).filter({ hasText: 'Couldn’t undo' });
+  await expect(stuck).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await expect(shown(page, title)).toHaveCount(0);
+
+  await test.step('a delete while that toast is up keeps its own Undo', async () => {
+    await stuck.getByRole('button', { name: 'Try again' }).focus();
+    await openForm(page, other);
+    await page.getByRole('button', { name: 'Delete event' }).click();
+    const deleted = toastOf(page).filter({ hasText: `Deleted ${other}` });
+    await expect(deleted).toBeVisible();
+    await expect(stuck).toBeVisible();
+    reaches = true;
+    await deleted.getByRole('button', { name: 'Undo' }).click();
+    await expect(shown(page, other).first()).toBeVisible();
+    expect(await eventRow(second.id)).toEqual(second);
+    expect(await eventRow(event.id)).toBeNull();
+    await expect(shown(page, title)).toHaveCount(0);
+  });
+
+  await stuck.getByRole('button', { name: 'Try again' }).click();
+  await expect(shown(page, title).first()).toBeVisible();
+  expect(await eventRow(event.id)).toEqual(event);
+});
+
+test('Delete waits for Save, and Undo keeps an edit made elsewhere just before the delete', async ({ page }) => {
+  const title = `${TITLE} two devices`;
+  const event = await addEvent({ title, starts_at: at('15:00') });
+  await signIn(page);
+  await page.goto(`/?view=day&date=${today}`);
+  await openForm(page, title);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/rest\/v1\/events/, async (route) => {
+    const method = route.request().method();
+    if (method === 'PATCH') await held;
+    if (method === 'DELETE') await service.from('events').update({ notes: 'From the laptop' }).eq('id', event.id).throwOnError();
+    await route.fallback();
+  });
+  await page.getByLabel('Title').fill(`${title} saved`);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Delete event' })).toBeDisabled();
+  answer();
+  await openForm(page, `${title} saved`);
+  await page.getByRole('button', { name: 'Delete event' }).click();
+  await toastOf(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(shown(page, title).first()).toBeVisible();
+  expect(await eventRow(event.id)).toMatchObject({ title: `${title} saved`, notes: 'From the laptop' });
+});
+
+test('offline, a failed Undo waits; back online, its time starts over', async ({ page }) => {
+  const title = `${TITLE} underground`;
+  await addEvent({ title, starts_at: at('15:00') });
+  await page.clock.install();
+  await signIn(page);
+  await page.goto(`/?view=day&date=${today}`);
+  await openForm(page, title);
+  await page.getByRole('button', { name: 'Delete event' }).click();
+  const undo = toastOf(page).getByRole('button', { name: 'Undo' });
+  await undo.focus();
+  await page.context().setOffline(true);
+  await undo.click();
+  const stuck = toastOf(page).filter({ hasText: 'Couldn’t undo' });
+  await expect(stuck).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(61_000);
+  await expect(stuck).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(page.locator('.offline-tag')).toHaveCount(0);
+  await expect(stuck).toBeVisible();
+  await page.clock.fastForward(61_000);
+  await expect(stuck).toHaveCount(0);
+});

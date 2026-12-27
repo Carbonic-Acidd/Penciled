@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { readDeletion, type Deletion } from '../../shared/delete-undo';
 import type { ItemTable } from '../../shared/quick-add-undo';
 import { utcToZoned } from '../../shared/time';
@@ -9,8 +9,7 @@ import { supabase } from '../lib/supabase';
 import { useFinish } from './form-bar';
 import { Icon } from './icon';
 
-export function DeleteButton({ table, id, kind, tz, fail }: { table: ItemTable; id: string; kind: string; tz: string; fail: (message: string) => void }) {
-  const [busy, setBusy] = useState(false);
+export function DeleteButton({ table, id, kind, tz, busy, setBusy, fail }: { table: ItemTable; id: string; kind: string; tz: string; busy: boolean; setBusy: (busy: boolean) => void; fail: (message: string) => void }) {
   const params = useSearchParams();
   const finish = useFinish();
   const deletion = useRef<Deletion>(null);
@@ -20,7 +19,8 @@ export function DeleteButton({ table, id, kind, tz, fail }: { table: ItemTable; 
     setBusy(true);
     try {
       deletion.current = (await readDeletion(supabase, table, id)) ?? deletion.current;
-      await supabase.from(table).delete().eq('id', id).throwOnError();
+      const { data: row } = await supabase.from(table).delete().eq('id', id).select('*').maybeSingle().throwOnError();
+      if (row && deletion.current) deletion.current = { ...deletion.current, rows: { ...deletion.current.rows, [table]: [row] } };
     } catch (e) {
       console.error(e);
       return fail(`Couldn’t delete the ${kind}. Check your connection and try again.`);

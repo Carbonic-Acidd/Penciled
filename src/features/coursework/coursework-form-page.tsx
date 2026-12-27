@@ -206,7 +206,7 @@ function CourseworkForm({ id }: { id?: string }) {
         </div>
       )}
       {error && <p ref={errorRef} className="error" role="alert" tabIndex={-1}>{error}</p>}
-      {id && <DeleteButton table="coursework" id={id} kind={state.kind} tz={tz} fail={fail} />}
+      {id && <DeleteButton table="coursework" id={id} kind={state.kind} tz={tz} busy={busy} setBusy={setBusy} fail={fail} />}
     </form>
   );
 }

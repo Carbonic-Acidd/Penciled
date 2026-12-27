@@ -178,7 +178,7 @@ function EventForm({ id }: { id?: string }) {
         </div>
       )}
       {error && <p ref={errorRef} id="event-form-error" className="error" role="alert" tabIndex={-1}>{error}</p>}
-      {id && <DeleteButton table="events" id={id} kind="event" tz={tz} fail={fail} />}
+      {id && <DeleteButton table="events" id={id} kind="event" tz={tz} busy={busy} setBusy={setBusy} fail={fail} />}
     </form>
   );
 }

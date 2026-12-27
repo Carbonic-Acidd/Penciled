@@ -50,7 +50,7 @@ type Props = {
   action?: { label: string; onClick: () => void };
   /** The action button's fill; the yellow accent when unset. */
   color?: string;
-  lane?: 'inbox' | 'handed-back';
+  lane?: 'inbox' | 'handed-back' | 'stuck';
   ms?: number;
 };
 
