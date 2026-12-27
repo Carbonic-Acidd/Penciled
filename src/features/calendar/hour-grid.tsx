@@ -37,7 +37,7 @@ const minutesOf = (d: Date, tz: string) => {
 };
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 /** Classes and weekly events are series; moving one occurrence would move them all. */
-const canDrag = (i: CalendarItem) => i.type !== 'class' && i.event?.repeat !== 'weekly';
+export const canDrag = (i: CalendarItem) => i.type !== 'class' && i.event?.repeat !== 'weekly';
 
 type Placed = { item: CalendarItem; top: number; bottom: number; lane: number; lanes: number; before: boolean; after: boolean };
 

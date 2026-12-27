@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, NY, phone, service, signIn, startClean, TITLE, WORK } from './helpers';
+import { cleanWork, DEV_USER_ID, firstClassId, MATH_ID, NY, phone, proofShot, service, signIn, startClean, TITLE, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -57,6 +57,148 @@ test('week view: dragging 11:59pm work to another day keeps its time', async ({ 
       const { data } = await service.from('coursework').select('due_at').eq('id', work!.id).single();
       return data && new Date(data.due_at).toISOString();
     }).toBe(zonedToUtc(other, '23:59', NY).toISOString());
+  } finally {
+    await cleanWork();
+  }
+});
+
+const day = (page: Page, date: string) => page.locator(`.month-cell[data-date="${date}"]`);
+
+async function lift(page: Page, title: string, from: string, to: string) {
+  await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+  await day(page, from).locator('.chip', { hasText: title }).hover();
+  await page.mouse.down();
+  await day(page, to).hover({ position: { x: 70, y: 60 }, force: true });
+}
+
+async function openMonth(page: Page, date: string) {
+  await signIn(page);
+  await page.goto(`/?view=month&date=${date}`);
+}
+
+test('month view: dragging 11:59pm work across a clock change keeps its time, and Undo puts it back', async ({ page }) => {
+  test.skip(phone(page), 'the phone month has no titles to drag');
+  await cleanWork();
+  const due = (date: string) => zonedToUtc(date, '23:59', NY).toISOString();
+  const { data: work } = await service.from('coursework')
+    .insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: due('2031-03-07'), source: 'quick_add' })
+    .select('id').single();
+  const stored = async () => {
+    const { data } = await service.from('coursework').select('due_at, is_edited').eq('id', work!.id).single();
+    return data && [new Date(data.due_at).toISOString(), data.is_edited];
+  };
+  const chip = (date: string) => day(page, date).locator('.chip:not(.month-ghost)', { hasText: WORK });
+  const ghost = page.locator('.month-ghost');
+  const toast = page.locator('.toast', { hasText: 'Moved' });
+  try {
+    await openMonth(page, '2031-03-01');
+    await lift(page, WORK, '2031-03-07', '2031-03-10');
+    await expect(day(page, '2031-03-10').locator('.month-ghost')).toHaveText(WORK);
+    await proofShot(page, 'month-drag');
+    await page.keyboard.press('Escape');
+    await expect(ghost).toHaveCount(0);
+    await day(page, '2031-03-07').hover();
+    await page.mouse.up();
+
+    await lift(page, WORK, '2031-03-07', '2031-03-10');
+    await chip('2031-03-07').hover();
+    await expect(ghost).toHaveCount(0);
+    await page.mouse.up();
+    await lift(page, WORK, '2031-03-07', '2031-03-10');
+    await page.getByRole('heading', { level: 1 }).hover();
+    await expect(ghost).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(toast).toHaveCount(0);
+    expect(await stored()).toEqual([due('2031-03-07'), false]);
+
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/rest/v1/coursework*', async (route) => {
+      if (route.request().method() === 'PATCH') await held;
+      await route.continue();
+    });
+    await lift(page, WORK, '2031-03-07', '2031-04-02');
+    await page.mouse.up();
+    await expect(chip('2031-04-02')).toBeVisible();
+    await expect(chip('2031-03-07')).toHaveCount(0);
+    answer();
+    await expect(toast).toContainText('Moved to Wed, Apr 2, 11:59pm');
+    expect(await stored()).toEqual([due('2031-04-02'), true]);
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await expect(chip('2031-03-07')).toBeVisible();
+    await expect.poll(stored).toEqual([due('2031-03-07'), false]);
+
+    await chip('2031-03-07').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await lift(page, WORK, '2031-03-07', '2031-03-10');
+    await expect(ghost).toBeVisible();
+    await cleanWork();
+    await expect(ghost).toHaveCount(0);
+    await page.mouse.up();
+    await expect(toast).toHaveCount(0);
+  } finally {
+    await cleanWork();
+  }
+});
+
+test('month view: a long event moves by the days dragged, a weekly one stays put, and nothing moves offline', async ({ page, context }) => {
+  test.skip(phone(page), 'the phone month has no titles to drag');
+  const ev = (title: string, date: string, duration_minutes: number, repeat: 'once' | 'weekly') =>
+    ({ user_id: DEV_USER_ID, title, starts_at: zonedToUtc(date, '09:00', NY).toISOString(), duration_minutes, repeat, weekdays: repeat === 'weekly' ? [weekdayOf(date)] : [], source: 'manual' as const });
+  await service.from('events').insert([ev(`${TITLE} trip`, '2031-03-04', 2 * 1440, 'once'), ev(`${TITLE} weekly`, '2031-03-05', 60, 'weekly')]);
+  try {
+    await openMonth(page, '2031-03-01');
+    await lift(page, `${TITLE} weekly`, '2031-03-05', '2031-03-13');
+    await expect(page.locator('.month-ghost')).toHaveCount(0);
+    await page.mouse.up();
+
+    await lift(page, `${TITLE} trip`, '2031-03-05', '2031-03-13');
+    for (const date of ['2031-03-12', '2031-03-13', '2031-03-14']) await expect(day(page, date).locator('.month-ghost')).toHaveCount(1);
+    await expect(page.locator('.month-ghost')).toHaveCount(3);
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: 'Moved' })).toContainText('Moved to Wed, Mar 12, 9am');
+    const { data } = await service.from('events').select('title, starts_at, duration_minutes').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`).order('title');
+    expect(data!.map((e) => [e.title, new Date(e.starts_at).toISOString(), e.duration_minutes])).toEqual([
+      [`${TITLE} trip`, zonedToUtc('2031-03-12', '09:00', NY).toISOString(), 2880],
+      [`${TITLE} weekly`, zonedToUtc('2031-03-05', '09:00', NY).toISOString(), 60],
+    ]);
+
+    await context.setOffline(true);
+    await lift(page, `${TITLE} trip`, '2031-03-13', '2031-03-20');
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: 'You’re offline' })).toBeVisible();
+    await expect(day(page, '2031-03-13').locator('.chip', { hasText: 'trip' })).toBeVisible();
+  } finally {
+    await startClean();
+  }
+});
+
+test('month view: a quiz in class moves at the class’s time, and Undo gives back the time it was saved with', async ({ page }) => {
+  test.skip(phone(page), 'the phone month has no titles to drag');
+  await cleanWork();
+  let from = addDays(todayIn(NY), 1);
+  while (![1, 3, 4].includes(weekdayOf(from))) from = addDays(from, 1);
+  const to = addDays(from, 1);
+  const { data: quiz } = await service.from('coursework')
+    .insert({ user_id: DEV_USER_ID, class_id: MATH_ID, kind: 'quiz', title: WORK, due_at: zonedToUtc(from, '10:40', NY).toISOString(), source: 'manual' })
+    .select('id').single();
+  const stored = async () => {
+    const { data } = await service.from('coursework').select('due_at').eq('id', quiz!.id).single();
+    return data && new Date(data.due_at).toISOString();
+  };
+  try {
+    await openMonth(page, from);
+    await lift(page, WORK, from, to);
+    await page.mouse.up();
+    const toast = page.locator('.toast', { hasText: 'Moved' });
+    await expect(toast).toContainText('10:30am');
+    expect(await stored()).toBe(zonedToUtc(to, '10:30', NY).toISOString());
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(stored).toBe(zonedToUtc(from, '10:40', NY).toISOString());
   } finally {
     await cleanWork();
   }

@@ -17,6 +17,9 @@
 .month-cell .day-num { font-weight: 800; }
 .more { border: none; background: none; padding: 2px 6px; font-size: var(--text-xs); font-weight: 600; color: var(--ink-soft); }
 
+.month-ghost { outline: 2px dashed var(--c); outline-offset: -1px; box-shadow: none; }
+.month.dragging, .month.dragging * { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+
 /* Month grid (phone: bars and dots, select a day) */
 .month.compact .month-head { text-align: center; padding: 8px 0 4px; border-bottom: none; }
 .month.compact .month-cell {

@@ -129,6 +129,22 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
   return items.filter((i) => !hidden.includes(i.type)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
 }
 
+export function shiftDays(item: CalendarItem, days: number, tz: string): CalendarItem {
+  const { date, time } = utcToZoned(item.startsAt, tz);
+  const to = addDays(date, days);
+  const startsAt = zonedToUtc(to, time, tz);
+  return { ...item, date: to, startsAt, endsAt: item.endsAt && new Date(startsAt.getTime() + item.endsAt.getTime() - item.startsAt.getTime()) };
+}
+
+export type Place = { start: Date; edited: boolean };
+
+export function placeItem(data: CalendarData, item: CalendarItem, { start, edited }: Place): CalendarData {
+  const at = start.toISOString();
+  return item.type === 'event'
+    ? { ...data, events: data.events.map((e) => (e.id === item.itemId ? { ...e, starts_at: at, is_edited: edited } : e)) }
+    : { ...data, coursework: data.coursework.map((c) => (c.id === item.itemId ? { ...c, due_at: at, is_edited: edited } : c)) };
+}
+
 /** Local dates an item covers within [from, to]; multi-day events appear on each day. */
 export function itemDates(item: CalendarItem, from: string, to: string, tz: string): string[] {
   const last = item.endsAt ? utcToZoned(new Date(item.endsAt.getTime() - 1), tz).date : item.date;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { zonedToUtc } from '../../../shared/time';
-import { buildItems, groupByDate, isAllDay, type CalendarData } from './build-items';
+import { buildItems, groupByDate, isAllDay, itemDates, placeItem, shiftDays, type CalendarData } from './build-items';
 
 const NY = 'America/New_York';
 const base = { user_id: 'u', created_at: '', updated_at: '' };
@@ -183,5 +183,39 @@ describe('a weekly event from another timezone', () => {
     const items = buildItems({ ...data, classes: [], coursework: [], events: [{ ...nightly, starts_at: '2026-03-02T00:00:00Z' }], completions: [] }, '2026-03-08', '2026-03-08', 'Europe/London');
     expect(items).toHaveLength(2);
     expect(new Set(items.map((i) => i.key)).size).toBe(2);
+  });
+});
+
+describe('moving an item to another day', () => {
+  const quizInClass: CalendarData = { ...data, coursework: [{ ...data.coursework[0], kind: 'quiz', title: 'Quiz', due_at: '2026-03-09T14:40:00Z' }] };
+  const find = (from: CalendarData, title: string) => buildItems(from, '2026-02-22', '2026-04-04', NY).find((i) => i.title === title)!;
+
+  it('keeps 11:59pm on the day it lands on, across the clock change both ways', () => {
+    const hw = find(data, 'HW 5');
+    expect(shiftDays(hw, -3, NY)).toMatchObject({ date: '2026-03-06', startsAt: new Date('2026-03-07T04:59:00Z'), endsAt: null });
+    expect(shiftDays(shiftDays(hw, -3, NY), 3, NY)).toMatchObject({ date: '2026-03-09', startsAt: hw.startsAt });
+  });
+
+  it('shifts every day of a longer event and keeps its length', () => {
+    const trip = shiftDays(find(data, 'Trip'), 10, NY);
+    expect(itemDates(trip, '2026-03-01', '2026-03-31', NY)).toEqual(['2026-03-16', '2026-03-17', '2026-03-18']);
+    expect(trip.startsAt).toEqual(new Date('2026-03-16T18:00:00Z'));
+    expect(trip.endsAt).toEqual(new Date('2026-03-18T18:00:00Z'));
+  });
+
+  it('gives a quiz in a class meeting the time it is drawn at, and brings the class back', () => {
+    const quiz = find(quizInClass, 'Quiz');
+    const { startsAt } = shiftDays(quiz, 4, NY);
+    expect(startsAt).toEqual(zonedToUtc('2026-03-13', '10:30', NY));
+    const after = placeItem(quizInClass, quiz, { start: startsAt, edited: true });
+    expect(find(after, 'Quiz')).toMatchObject({ date: '2026-03-13', coursework: { is_edited: true } });
+    expect(buildItems(after, '2026-03-09', '2026-03-09', NY).map((i) => i.title)).toEqual(['Algebra']);
+  });
+
+  it('places only the item that moved', () => {
+    const start = zonedToUtc('2026-03-20', '14:00', NY);
+    const after = placeItem(data, find(data, 'Trip'), { start, edited: true });
+    expect(after.coursework).toEqual(data.coursework);
+    expect(find(after, 'Trip')).toMatchObject({ date: '2026-03-20', startsAt: start });
   });
 });
