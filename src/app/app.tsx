@@ -89,13 +89,19 @@ function useSavedData(userId: string | undefined): boolean {
   return !!userId && ready === userId;
 }
 
+function OfflineStatus() {
+  const online = useOnline();
+  const waiting = useOutbox().length;
+  return online ? null : <div className="sr-only" role="status">Offline{waiting > 0 && `, ${waiting} waiting`}</div>;
+}
+
 /** A small, quiet tag while there's no connection: the screens show the saved copy and changes wait. */
 function OfflineTag({ className, onSeeWaiting }: { className: string; onSeeWaiting: () => void }) {
   const online = useOnline();
   const waiting = useOutbox().length;
   if (online) return null;
   return (
-    <span className={`offline-tag ${className}`} role="status" title="Showing what’s saved on this device. Quick adds wait until you’re back online.">
+    <span className={`offline-tag ${className}`} title="Showing what’s saved on this device. Quick adds wait until you’re back online.">
       {waiting > 0
         ? <button type="button" aria-haspopup="dialog" onClick={onSeeWaiting}>Offline<span className="offline-waiting"> · {waiting} waiting</span></button>
         : 'Offline'}
@@ -107,7 +113,6 @@ export function App() {
   const session = useSession();
   const userId = session?.user.id;
   const saved = useSavedData(userId);
-  useEffect(() => announce(''), [userId]);
   const path = usePath();
   useSyncOnOpen(!!session);
   useLiveRefresh(userId);
@@ -115,6 +120,10 @@ export function App() {
   const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const [seesWaiting, setSeesWaiting] = useState(false);
   const seeWaiting = () => setSeesWaiting(true);
+  useEffect(() => {
+    announce('');
+    setSeesWaiting(false);
+  }, [userId]);
   const closeWaiting = useCallback(() => setSeesWaiting(false), []);
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
@@ -168,6 +177,7 @@ export function App() {
         {wide && <DueSoon variant="side" />}
         <div className="side-foot"><ScratchPad variant="side" /></div>
       </aside>
+      <OfflineStatus />
       <OfflineTag className="float" onSeeWaiting={seeWaiting} />
       <main className="main" id="main" tabIndex={-1}>{page}</main>
       {!focus && (

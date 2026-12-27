@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react';
-import { idbAll, idbDelete, idbPut } from './idb';
+import { idbDelete, idbPut, idbRead } from './idb';
 import { isNetworkError } from './online';
 
 /** A quick add typed with no connection, waiting on the device (IndexedDB) to be sent. */
 export type Queued = { id: string; owner: string; text: string; typedAt: string; undone?: true; tries?: number; error?: string; refused?: true; neverSent?: true };
-export type WaitingChange = { kind: 'saved'; add: Queued } | { kind: 'sending' } | { kind: 'gone' };
+export type WaitingChange = { kind: 'saved'; add: Queued } | { kind: 'sending' } | { kind: 'gone' } | { kind: 'failed' };
 
 let owner: string | null = null;
 let queue: readonly Queued[] = [];
@@ -36,8 +36,9 @@ const takenBackFirst = (a: Queued, b: Queued) => byTyped(a, b) || Number(!!b.und
 
 export const ownedBy = (all: readonly Queued[], userId: string): Queued[] => all.filter((q) => q.owner === userId).sort(takenBackFirst);
 
-async function stored(userId: string): Promise<Queued[]> {
-  return ownedBy(await idbAll<Queued>('outbox'), userId);
+async function stored(userId: string): Promise<Queued[] | undefined> {
+  const all = await idbRead<Queued>('outbox');
+  return all && ownedBy(all, userId);
 }
 
 /** Loads the signed-in user's waiting adds. */
@@ -47,7 +48,7 @@ export async function startOutbox(userId: string): Promise<void> {
   setQueue([]);
   const list = await stored(userId);
   if (owner !== userId) return;
-  setQueue(list);
+  setQueue(list ?? []);
 }
 
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
@@ -129,58 +130,70 @@ export const letGo = (id: string) => void held.delete(id);
 
 export const outboxIdle = (): Promise<void> => flushing ?? Promise.resolve();
 
-async function isSendingInAnotherTab(id: string): Promise<boolean> {
-  const names = new Set((await tabLocks()?.query())?.held?.map((lock) => lock.name));
-  return names.has(sendingLock(id)) || (!flushing && names.has(OUTBOX_LOCK));
+let sendsNow = false;
+let lastChange: Promise<unknown> = Promise.resolve();
+
+async function unlessAnotherTabSends(id: string, work: () => Promise<WaitingChange>): Promise<WaitingChange> {
+  const locks = tabLocks();
+  if (!locks) return work();
+  if ((await locks.query()).held?.some((lock) => lock.name === sendingLock(id))) return { kind: 'sending' };
+  if (sendsNow) return work();
+  return locks.request(OUTBOX_LOCK, { ifAvailable: true }, async (lock): Promise<WaitingChange> => (lock || sendsNow ? work() : { kind: 'sending' }));
 }
 
-async function changeWaiting(id: string, save: (onDevice: Queued) => Promise<Queued>): Promise<WaitingChange> {
+async function changeWaiting(id: string, save: (old: Queued) => Promise<Queued | undefined>): Promise<WaitingChange> {
   const wasHeld = held.has(id);
   if (!holdBack(id)) return { kind: sendingAgain === id ? 'sending' : 'gone' };
-  try {
-    if (await isSendingInAnotherTab(id)) return { kind: 'sending' };
-    const onDevice = (await idbAll<Queued>('outbox')).find((q) => q.id === id);
-    if (!onDevice || onDevice.undone || !find(id)) {
+  const changing = lastChange.then(() => unlessAnotherTabSends(id, async () => {
+    const onDevice = await idbRead<Queued>('outbox');
+    const inMemory = find(id);
+    const old = onDevice ? onDevice.find((q) => q.id === id) : inMemory;
+    if (!old || old.undone || !inMemory) {
       setQueue(queue.filter((q) => q.id !== id));
       return { kind: 'gone' };
     }
-    return { kind: 'saved', add: await save(onDevice) };
+    const add = await save(old);
+    return add ? { kind: 'saved', add } : { kind: 'failed' };
+  }));
+  lastChange = changing.catch(() => {});
+  try {
+    return await changing;
   } finally {
     if (!wasHeld) letGo(id);
   }
 }
 
+async function keep(...changed: Queued[]): Promise<boolean> {
+  if (!(await idbPut('outbox', ...changed))) return false;
+  const mine = changed.filter(isMine);
+  setQueue([...queue.filter((q) => !mine.some((x) => x.id === q.id)), ...mine].sort(takenBackFirst));
+  return true;
+}
+
+const asNew = (old: Queued, text = old.text): Queued => ({ ...compose(text, new Date(old.typedAt)), neverSent: true });
+
 export function rewrite(id: string, text: string): Promise<WaitingChange> {
   return changeWaiting(id, async (old) => {
-    if (old.neverSent) {
-      const kept: Queued = { ...old, text };
-      setQueue(queue.map((q) => (q.id === id ? kept : q)));
-      await idbPut('outbox', kept);
-      return kept;
-    }
-    const fixed: Queued = { ...compose(text, new Date(old.typedAt)), neverSent: true };
-    const undone: Queued = { ...old, undone: true };
-    setQueue(queue.flatMap((q) => (q.id === id ? [undone, fixed] : [q])));
-    await Promise.all([idbPut('outbox', fixed), idbPut('outbox', undone)]);
-    return fixed;
+    if (old.text === text) return old;
+    const fixed: Queued = old.neverSent ? { ...old, text } : asNew(old, text);
+    const isKept = await (old.neverSent ? keep(fixed) : keep({ ...old, undone: true }, fixed));
+    return isKept ? fixed : undefined;
   });
 }
 
 export function removeWaiting(id: string): Promise<WaitingChange> {
   return changeWaiting(id, async (old) => {
-    await (old.neverSent ? dequeue(id) : takeBack(id));
+    if (!old.neverSent) return (await keep({ ...old, undone: true })) ? old : undefined;
+    if (!(await idbDelete('outbox', id))) return undefined;
+    setQueue(queue.filter((q) => q.id !== id));
     return old;
   });
 }
 
 export async function putBackWaiting(removed: Queued): Promise<Queued | undefined> {
   if (!isMine(removed)) return undefined;
-  const takenBack = find(removed.id);
-  const isUntouched = removed.neverSent || (takenBack?.undone && sendingAgain !== removed.id);
-  const back: Queued = isUntouched ? removed : { ...compose(removed.text, new Date(removed.typedAt)), neverSent: true };
-  setQueue([...queue.filter((q) => q.id !== back.id), back].sort(takenBackFirst));
-  await idbPut('outbox', back);
-  return back;
+  const back = removed.neverSent ? removed : asNew(removed);
+  return (await keep(back)) ? back : undefined;
 }
 
 export async function takeBack(id: string): Promise<void> {
@@ -194,7 +207,7 @@ export async function takeBack(id: string): Promise<void> {
 /** Drops every waiting add, on the device too: sign-out. */
 export async function clearOutbox(): Promise<void> {
   for (const [id, by] of typedBy) if (by === owner) typedBy.delete(id);
-  const mine = [...queue, ...(owner ? await stored(owner) : [])];
+  const mine = [...queue, ...((owner && (await stored(owner))) || [])];
   stopOutbox();
   await Promise.all(mine.map((q) => idbDelete('outbox', q.id)));
 }
@@ -231,10 +244,11 @@ async function sendAgain<T>(q: Queued, send: (q: Queued) => Promise<T>): Promise
 }
 
 async function change(id: string, changes: Partial<Queued>): Promise<Queued | undefined> {
-  const isOnDevice = (await idbAll<Queued>('outbox')).some((x) => x.id === id);
+  const onDevice = await idbRead<Queued>('outbox');
+  const isSentElsewhere = onDevice && !onDevice.some((x) => x.id === id);
   const q = find(id);
   if (!q) return undefined;
-  if (!isOnDevice) {
+  if (isSentElsewhere) {
     setQueue(queue.filter((x) => x !== q));
     return undefined;
   }
@@ -264,12 +278,12 @@ export function flushOutbox<T>(
       if (owner && typeof indexedDB !== 'undefined') {
         const userId = owner;
         let before: readonly Queued[];
-        let list: Queued[];
+        let list: Queued[] | undefined;
         do {
           before = queue;
           list = await stored(userId);
         } while (owner === userId && queue !== before);
-        if (owner === userId) setQueue(list);
+        if (owner === userId && list) setQueue(list);
       }
       const unsent = queue.filter((q) => !q.refused);
       const todo = [...unsent.filter((q) => !isStuck(q)), ...unsent.filter(isStuck)].map((q) => q.id);
@@ -312,7 +326,15 @@ export function flushOutbox<T>(
     };
     try {
       const locks = tabLocks();
-      await (locks ? locks.request(OUTBOX_LOCK, run) : run());
+      const runInTurn = async () => {
+        sendsNow = true;
+        try {
+          await run();
+        } finally {
+          sendsNow = false;
+        }
+      };
+      await (locks ? locks.request(OUTBOX_LOCK, runInTurn) : runInTurn());
     } finally {
       flushing = null;
     }

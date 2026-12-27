@@ -144,6 +144,53 @@ test('offline: a waiting quick add can be fixed, and another removed, before the
   await expect(page.locator('.toast')).toContainText(`Added ${TITLE} moved`);
 });
 
+test('offline: switching, clearing or leaving an edit loses no waiting add and no focus', async ({ page, context }) => {
+  await signIn(page);
+  await expect(page.locator('.month .bar').first()).toBeVisible();
+  await page.getByRole('link', { name: 'Classes' }).filter({ visible: true }).click();
+  await page.getByRole('link', { name: 'Calendar' }).filter({ visible: true }).click();
+  await context.setOffline(true);
+  await expect(page.locator('.offline-tag.float')).toHaveText('Offline');
+  for (const name of ['one', 'two', 'three']) {
+    await page.locator('.fab').click();
+    await page.getByLabel('Quick add').fill(`${TITLE} ${name} tomorrow at noon`);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(page.locator('.toast')).toContainText(`${name} tomorrow`);
+  }
+  const tag = page.locator('.offline-tag.float').getByRole('button');
+  await expect(tag).toHaveText('Offline · 3 waiting');
+  await tag.click();
+  const sheet = page.getByRole('dialog', { name: 'Waiting to add' });
+  const rows = sheet.getByRole('listitem');
+  const field = sheet.getByLabel('Quick add', { exact: true });
+  const edit = (n: number) => rows.nth(n).getByRole('button', { name: /^Edit/ });
+
+  await edit(1).click();
+  await field.fill(`${TITLE} two fixed tomorrow at noon`);
+  await edit(2).click();
+  await expect(rows.nth(1)).toContainText('two fixed');
+  await expect(field).toHaveValue(`${TITLE} three tomorrow at noon`);
+  await expect(field).toBeFocused();
+
+  await field.fill('');
+  await edit(0).click();
+  await expect(rows.nth(2)).toContainText(`${TITLE} three tomorrow at noon`);
+  await field.press('Escape');
+
+  await rows.nth(2).getByRole('button', { name: /^Remove/ }).click();
+  const undo = rows.nth(2).getByRole('button', { name: /^Undo/ });
+  await expect(undo).toBeFocused();
+  await undo.click();
+  await expect(edit(2)).toBeFocused();
+
+  await edit(0).click();
+  await field.fill(`${TITLE} one fixed tomorrow at noon`);
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await context.setOffline(false);
+  await expect.poll(async () => (await events()).map((e) => e.title).sort()).toEqual([`${TITLE} one fixed`, `${TITLE} three`, `${TITLE} two fixed`]);
+});
+
 test('offline: the logo shows in both themes', async ({ page, context }) => {
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);

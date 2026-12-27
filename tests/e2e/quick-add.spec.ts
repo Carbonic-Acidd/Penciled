@@ -502,6 +502,8 @@ test('offline: the waiting count opens the list from the keyboard, and closing i
   await expect(page.locator('.offline-tag').filter({ visible: true })).toHaveText('Offline');
   await quickAdd(page, `${TITLE} waiting tomorrow 3pm`);
   const count = page.getByRole('button', { name: 'Offline · 1 waiting' });
+  await expect(page.getByRole('status').filter({ hasText: 'Offline, 1 waiting' })).toHaveCount(1);
+  await expect(page.getByRole('status').getByRole('button')).toHaveCount(0);
   await count.press('Enter');
   const sheet = page.getByRole('dialog', { name: 'Waiting to add' });
   await expect(sheet.getByRole('listitem')).toContainText(`${TITLE} waiting tomorrow 3pm`);
@@ -510,6 +512,10 @@ test('offline: the waiting count opens the list from the keyboard, and closing i
   await expect(sheet.getByRole('button', { name: /^Undo/ })).toBeFocused();
   await expect(sheet).toContainText('Nothing is waiting now.');
   await proofShot(page, 'waiting-none');
+  await sheet.getByRole('button', { name: /^Undo/ }).evaluate((undo: HTMLButtonElement) => (undo.click(), undo.click()));
+  await expect(sheet.getByRole('button', { name: /^Edit/ })).toBeFocused();
+  await expect(sheet.getByRole('listitem')).toHaveCount(1);
+  await sheet.getByRole('button', { name: /^Remove/ }).click();
   await sheet.press('Escape');
   await expect(page.locator('.offline-tag').filter({ visible: true })).toHaveText('Offline');
   await expect(page.locator('main h1')).toBeFocused();

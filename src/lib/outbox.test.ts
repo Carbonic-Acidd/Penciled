@@ -2,16 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearOutbox, compose, dequeue, enqueue, flushOutbox, handedBack, holdBack, isRetryable, isStuck, letGo, notIn, ownedBy, putBackWaiting, removeWaiting, rewrite, sendNow, startOutbox, stopOutbox, takeBack, waiting, type Queued } from './outbox';
 
 const device = vi.hoisted(() => new Map<string, Queued>());
+const broken = vi.hoisted(() => ({ reads: false, writes: false }));
 vi.mock('./idb', () => ({
-  idbAll: async () => [...device.values()],
-  idbPut: async (_store: string, q: Queued) => void device.set(q.id, q),
-  idbDelete: async (_store: string, id: string) => void device.delete(id),
+  idbRead: async () => (broken.reads ? undefined : [...device.values()]),
+  idbPut: async (_store: string, ...all: Queued[]) => !broken.writes && all.every((q) => device.set(q.id, q)),
+  idbDelete: async (_store: string, id: string) => !broken.writes && (device.delete(id), true),
   idbClear: async () => device.clear(),
 }));
 
 const httpError = (status: number, message = 'Nope') => Object.assign(new Error(message), { status });
 
 beforeEach(async () => {
+  Object.assign(broken, { reads: false, writes: false });
   device.clear();
   await clearOutbox();
   await startOutbox('user-a');
@@ -469,7 +471,7 @@ describe('fixing what is waiting', () => {
     expect((await sentBy()).map(([id, text]) => [id === first.id, text])).toEqual([[true, 'first'], [false, 'second']]);
   });
 
-  it('removing one that may have gone in still tells the server; Undo before that keeps it as it was', async () => {
+  it('removing one that may have gone in still tells the server; Undo adds it again under a new id', async () => {
     const q = compose('lunch', at(0));
     await expect(sendNow(q, offline)).rejects.toThrow();
     await enqueue(q);
@@ -477,7 +479,9 @@ describe('fixing what is waiting', () => {
     expect(texts()).toEqual([]);
     expect(device.get(q.id)?.undone).toBe(true);
     if (removed.kind === 'saved') await putBackWaiting(removed.add);
-    expect(await sentBy()).toEqual([[q.id, 'lunch', false]]);
+    const [again] = waiting();
+    expect(again.id).not.toBe(q.id);
+    expect(await sentBy()).toEqual([[q.id, 'lunch', true], [again.id, 'lunch', false]]);
   });
 
   it('Undo after the server was told to drop it waits as a new add', async () => {
@@ -523,5 +527,83 @@ describe('fixing what is waiting', () => {
     expect(await rewrite(q.id, 'dinner')).toEqual({ kind: 'gone' });
     expect(texts()).toEqual([]);
     expect(device.size).toBe(0);
+  });
+
+  it('Undo after a taking back whose answer was lost doesn’t reuse the id the server already answered', async () => {
+    const q = compose('lunch', at(0));
+    await expect(sendNow(q, offline)).rejects.toThrow();
+    await enqueue(q);
+    const removed = await removeWaiting(q.id);
+    await flushOutbox(offline, vi.fn(), vi.fn());
+    if (removed.kind === 'saved') await putBackWaiting(removed.add);
+    expect(waiting().map((x) => [x.text, x.id === q.id])).toEqual([['lunch', false]]);
+  });
+
+  it('a device that can’t be read doesn’t count as already sent', async () => {
+    const q = await enqueue('lunch', at(0));
+    await enqueue('second', at(1));
+    broken.reads = true;
+    expect(await rewrite(q.id, 'dinner')).toMatchObject({ kind: 'saved', add: { id: q.id } });
+    expect(texts()).toEqual(['dinner', 'second']);
+    vi.stubGlobal('indexedDB', {});
+    try {
+      expect((await sentBy()).map(([, text]) => text)).toEqual(['dinner', 'second']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a change the device can’t keep is reported and changes nothing', async () => {
+    const neverSent = await enqueue('lunch', at(0));
+    const maybeSent = compose('second', at(1));
+    await expect(sendNow(maybeSent, offline)).rejects.toThrow();
+    await enqueue(maybeSent);
+    const removed = await removeWaiting((await enqueue('third', at(2))).id);
+    broken.writes = true;
+    for (const { id } of [neverSent, maybeSent]) {
+      expect(await rewrite(id, 'dinner')).toEqual({ kind: 'failed' });
+      expect(await removeWaiting(id)).toEqual({ kind: 'failed' });
+    }
+    expect(removed.kind === 'saved' && await putBackWaiting(removed.add)).toBeUndefined();
+    expect(texts()).toEqual(['lunch', 'second']);
+  });
+
+  it('one that another tab may be sending can’t be changed, even while this tab waits its turn to send', async () => {
+    const holding = new Set<string>();
+    const waitingFor = new Map<string, (() => void)[]>();
+    const request = async (name: string, ...rest: unknown[]) => {
+      const work = rest.at(-1) as (lock: object | null) => Promise<unknown>;
+      if (holding.has(name)) {
+        if (rest.length > 1) return work(null);
+        await new Promise<void>((resolve) => waitingFor.set(name, [...(waitingFor.get(name) ?? []), resolve]));
+      }
+      holding.add(name);
+      try {
+        return await work({});
+      } finally {
+        holding.delete(name);
+        waitingFor.get(name)?.shift()?.();
+      }
+    };
+    vi.stubGlobal('navigator', { locks: { request, query: async () => ({ held: [...holding].map((name) => ({ name })) }) } });
+    try {
+      const q = await enqueue('lunch', at(0));
+      await enqueue('second', at(1));
+      let otherTabDone = () => {};
+      const otherTab = request('penciled-outbox', () => new Promise<void>((resolve) => (otherTabDone = resolve)));
+      const sent = sentBy();
+      expect(await rewrite(q.id, 'dinner')).toEqual({ kind: 'sending' });
+      expect(await removeWaiting(q.id)).toEqual({ kind: 'sending' });
+      otherTabDone();
+      await otherTab;
+      expect((await sent).map(([, text]) => text)).toEqual(['lunch', 'second']);
+      await enqueue('third', at(2));
+      const fourth = await enqueue('fourth', at(3));
+      const changes = await Promise.all([rewrite(waiting()[0].id, 'dinner'), removeWaiting(fourth.id)]);
+      expect(changes.map((c) => c.kind)).toEqual(['saved', 'saved']);
+      expect(texts()).toEqual(['dinner']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

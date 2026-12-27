@@ -20,9 +20,9 @@ function open(): Promise<IDBDatabase | null> {
   return db;
 }
 
-async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest | void): Promise<T | undefined> {
+async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest | void, withoutDevice?: T): Promise<T | undefined> {
   const d = await open();
-  if (!d) return undefined;
+  if (!d) return withoutDevice;
   return new Promise((resolve) => {
     try {
       const tx = d.transaction(store, mode);
@@ -36,7 +36,11 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBO
   });
 }
 
-export const idbAll = async <T>(store: StoreName) => (await run<T[]>(store, 'readonly', (s) => s.getAll())) ?? [];
-export const idbPut = (store: StoreName, value: unknown) => run(store, 'readwrite', (s) => void s.put(value));
-export const idbDelete = (store: StoreName, key: string) => run(store, 'readwrite', (s) => void s.delete(key));
+const isKept = async (store: StoreName, change: (s: IDBObjectStore) => void) =>
+  (await run<number>(store, 'readwrite', (s) => (change(s), s.count()), 0)) !== undefined;
+
+export const idbRead = <T>(store: StoreName) => run<T[]>(store, 'readonly', (s) => s.getAll());
+export const idbAll = async <T>(store: StoreName) => (await idbRead<T>(store)) ?? [];
+export const idbPut = (store: StoreName, ...values: unknown[]) => isKept(store, (s) => values.forEach((v) => s.put(v)));
+export const idbDelete = (store: StoreName, key: string) => isKept(store, (s) => s.delete(key));
 export const idbClear = (store: StoreName) => run(store, 'readwrite', (s) => void s.clear());
