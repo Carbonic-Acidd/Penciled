@@ -81,6 +81,49 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   expect((await events()).map((e) => e.title)).toEqual([TITLE]);
 });
 
+test('offline: months never opened show what was saved ahead, and past that the calendar says so', async ({ page, context }) => {
+  const now = new Date();
+  const inMonths = (months: number, day: number) => new Date(Date.UTC(now.getFullYear(), now.getMonth() + months, day, 17));
+  const dateOf = (d: Date) => d.toISOString().slice(0, 10);
+  const [soon, far] = [inMonths(2, 15), inMonths(9, 15)];
+  await service.from('events').insert([
+    { user_id: DEV_USER_ID, title: `${TITLE} saved ahead`, starts_at: soon.toISOString() },
+    { user_id: DEV_USER_ID, title: `${TITLE} far off`, starts_at: far.toISOString() },
+  ]).throwOnError();
+
+  await signIn(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect.poll(async () => (await saved(page)).filter((k) => k.startsWith('calendar-ahead:')).length, { timeout: 20_000 }).toBe(1);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('.month .bar').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const day = page.locator(`.month-cell[data-date="${dateOf(soon)}"]`);
+  await expect(day.locator('.bar').first()).toBeVisible();
+  await day.click();
+  await expect(page.locator('.agenda-item', { hasText: `${TITLE} saved ahead` })).toBeVisible();
+  await proofShot(page, 'saved-ahead-month');
+  for (const view of ['Week', 'Day']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(page.locator('.agenda-item', { hasText: `${TITLE} saved ahead` })).toBeVisible();
+  }
+
+  for (const view of ['month', 'week', 'day']) {
+    await page.goto(`/?view=${view}&date=${dateOf(far)}`);
+    await expect(page.locator('.not-saved')).toContainText('You’re offline');
+    await expect(page.locator('.not-saved')).toContainText(dateOf(inMonths(6, 0)).slice(0, 4));
+    await expect(page.locator('.month, .agenda-day, .page.sketching')).toHaveCount(0);
+    await proofShot(page, `not-saved-${view}`);
+  }
+
+  await context.setOffline(false);
+  await expect(page.locator('.agenda-item', { hasText: `${TITLE} far off` })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.not-saved')).toHaveCount(0);
+});
+
 test('offline: the logo shows in both themes', async ({ page, context }) => {
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);

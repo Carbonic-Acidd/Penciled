@@ -244,11 +244,32 @@ export function subscribe(key: string, listener: () => void): () => void {
 
 export const read = <T,>(key: string): Snapshot<T> => (entries.get(key)?.snap ?? EMPTY) as Snapshot<T>;
 
-/** The most recently used key with data that passes `match` (a saved calendar month covering the week asked for). */
-export function findCached<T>(match: (key: string) => boolean): T | undefined {
-  let best: Entry | undefined;
-  for (const [k, e] of entries) if (e.json !== undefined && match(k) && (!best || e.usedAt > best.usedAt)) best = e;
-  return best?.snap.data as T | undefined;
+export function findCached<T>(match: (key: string) => boolean): { key: string; data: T } | undefined {
+  let best: { key: string; entry: Entry } | undefined;
+  for (const [key, entry] of entries) if (entry.json !== undefined && match(key) && (!best || entry.snap.at > best.entry.snap.at)) best = { key, entry };
+  return best && { key: best.key, data: best.entry.snap.data as T };
+}
+
+export async function saveAhead(key: string, fetch: () => Promise<unknown>, freshMs: number): Promise<number> {
+  if (!owner || !isOnline()) return 0;
+  const e = entry(key);
+  const startedAt = Date.now();
+  if (e.json !== undefined) {
+    if (!e.stale) return 0;
+    const age = startedAt - e.snap.at;
+    if (age < freshMs) return freshMs - age;
+  }
+  const { gen } = e;
+  try {
+    const data = await fetch();
+    if (entries.get(key) !== e) return 0;
+    Object.assign(e, { snap: { data, error: null, at: startedAt }, json: JSON.stringify(data), stale: e.gen !== gen, fetchedAt: startedAt, usedAt: startedAt, keep: 1 });
+    emit(key);
+    save(key, e);
+    return e.stale ? freshMs : 0;
+  } catch {
+    return freshMs;
+  }
 }
 
 /** A fetcher's error for a row that no longer exists: the cached copy is dropped rather than shown. */
