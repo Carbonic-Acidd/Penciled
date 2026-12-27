@@ -46,7 +46,8 @@ export function morphSheet(update: () => void) {
   const line = sheet.querySelector<SVGPathElement>('.photo-scribble path');
   const list = sheet.querySelector('.photo-list');
   const shown = said ? getComputedStyle(said).opacity : '';
-  const drawn = line ? getComputedStyle(line).strokeDashoffset : '';
+  const inked = line && getComputedStyle(line);
+  const drawn = { strokeDasharray: inked?.strokeDasharray ?? '', strokeDashoffset: inked?.strokeDashoffset ?? '' };
   const scrolled = list?.scrollTop ?? 0;
   flushSync(update);
   const to = sheet.offsetHeight;
@@ -61,8 +62,8 @@ export function morphSheet(update: () => void) {
   }
   if (said && line && !line.isConnected) {
     said.style.opacity = shown;
-    line.style.strokeDashoffset = drawn;
-  } else line?.animate([{ strokeDashoffset: drawn }, { strokeDashoffset: '0' }], { duration: 400, easing: 'ease-out' });
+    Object.assign(line.style, drawn);
+  } else line?.animate([drawn, { strokeDasharray: '100 200', strokeDashoffset: '0' }], { duration: 400, easing: 'ease-out' });
   for (const el of after) if (!before.some((b) => b.el === el)) el.animate([{ opacity: 0 }, { opacity: 1 }], IN);
   sheet.dataset.morphing = '';
   const restore = before.filter(({ el }) => !after.includes(el)).map(({ el, box, display }) => fadeOut(sheet, el, box, display));

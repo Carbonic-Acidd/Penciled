@@ -279,6 +279,20 @@ test('add from a photo: one sheet changes shape from the sentence to the photo t
   const reading = await sheetHeight(page);
   await expect(scribble(page)).toHaveCSS('animation-direction', 'alternate');
   await expect(scribble(page)).toHaveCSS('animation-iteration-count', 'infinite');
+  const inked = await scribble(page).evaluate((el) => {
+    const [slide] = el.getAnimations();
+    const lasts = Number(slide.effect!.getTiming().duration);
+    slide.pause();
+    const ends = [0, 0.5, 1, 1.5].map((at) => {
+      slide.currentTime = at * lasts;
+      const { strokeDasharray, strokeDashoffset } = getComputedStyle(el);
+      const from = 0 - parseFloat(strokeDashoffset);
+      return [from, from + parseFloat(strokeDasharray)].map(Math.round);
+    });
+    slide.play();
+    return ends;
+  });
+  expect(inked).toEqual([[0, 10], [18, 82], [90, 100], [18, 82]]);
   const kept = await thumb(page).elementHandle();
   release();
   await expect(page.getByRole('status').filter({ hasText: 'Here’s what I found' })).toBeVisible();
@@ -305,7 +319,7 @@ test('add from a photo: Back while the sheet is still changing shape turns it ar
   await choose(page);
   await expect(thumb(page)).toBeVisible();
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.locator('.add-sheet > [inert] .photo-scribble path')).toHaveAttribute('style', /stroke-dashoffset: \d/);
+  await expect(page.locator('.add-sheet > [inert] .photo-scribble path')).toHaveAttribute('style', /stroke-dasharray: .+stroke-dashoffset: /);
   await slowSheet(page, false);
   await page.evaluate(() => (window as unknown as Seen).seen.last!.finish());
   expect(await sheetHeight(page)).toBe(typing);
