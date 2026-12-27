@@ -96,26 +96,27 @@ export function LineMargin({ field, tabId, body, offline, lineAdd }: Props) {
               <Chip mark={sending ? 'sending' : 'added'} />
             </span>
           )}
-          <button
-            key={tabId}
-            type="button"
-            className="line-add"
-            hidden={!placed.sentence}
-            style={{ transform: `translateY(${placed.top}px)` }}
-            data-keeps-keys
-            aria-label={offline ? 'Add this line to the calendar (offline)' : LABEL[mark]}
-            title={LABEL[mark]}
-            aria-disabled={off}
-            aria-busy={mark === 'sending'}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              if (off || !line.sentence) return;
-              setWashing(line);
-              send(line);
-            }}
-          >
-            <Chip mark={mark} />
-          </button>
+          {placed.sentence && (
+            <button
+              key={tabId}
+              type="button"
+              className="line-add"
+              style={{ transform: `translateY(${placed.top}px)` }}
+              data-keeps-keys
+              aria-label={offline ? 'Add this line to the calendar (offline)' : LABEL[mark]}
+              title={LABEL[mark]}
+              aria-disabled={off}
+              aria-busy={mark === 'sending'}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (off) return;
+                setWashing(line);
+                send(line);
+              }}
+            >
+              <Chip mark={mark} />
+            </button>
+          )}
         </div>
       </div>
     </>

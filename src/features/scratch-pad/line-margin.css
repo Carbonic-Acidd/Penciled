@@ -7,7 +7,6 @@
   position: absolute; top: -8px; right: 0; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
   border: none; background: none; pointer-events: auto; transition: transform var(--dur) var(--ease);
 }
-.line-add[hidden] { display: grid; visibility: hidden; }
 .line-stamp { pointer-events: none; }
 .line-add[aria-disabled='true'] { cursor: default; }
 .line-add:focus-visible { outline-offset: -5px; border-radius: 50%; }

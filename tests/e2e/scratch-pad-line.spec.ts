@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { clearPadTabs, DEV_USER_ID, NY, phone, proofShot, pullSheet, service, signIn } from './helpers';
+import { atRest, clearPadTabs, DEV_USER_ID, NY, phone, proofShot, pullSheet, service, signIn } from './helpers';
 
 const LINE = 'E2E line';
 const LONG = 'ask whether the study group for the linear algebra midterm still meets on the second floor of the library';
@@ -25,6 +25,7 @@ async function start(page: Page, ...bodies: string[]) {
   await signIn(page);
   await openPad(page);
   await expect(note(page)).toBeFocused();
+  await atRest(page);
 }
 
 const caretAfter = (page: Page, text: string) => note(page).evaluate((el: HTMLTextAreaElement, text) => {
@@ -119,6 +120,8 @@ test('an empty line or a lone bullet has no control', async ({ page }) => {
   await expect(control(page)).toBeVisible();
   await caretAfter(page, 'errands\n');
   await expect(control(page)).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(pad(page).locator(':focus')).toHaveCount(1);
   await caretAfter(page, '- ');
   await expect(control(page)).toBeHidden();
   await caretAfter(page, 'last');
