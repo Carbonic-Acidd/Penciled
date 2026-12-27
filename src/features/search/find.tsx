@@ -128,7 +128,7 @@ function FindSheet({ onClose }: { onClose: () => void }) {
             if ('kind' in entry) return <DayResult key={entry.key} row={entry} tz={tz!} now={now} {...shared} />;
             return (
               <Fragment key={entry.key}>
-                {i === days.length && days.length > 1 && <li className="find-others" role="presentation" aria-hidden>Other matches</li>}
+                {i === days.length && days[0]?.kind === 'day' && <li className="find-others" role="presentation" aria-hidden>Other matches</li>}
                 <li id={shared.id} role="option" aria-selected={shared.selected} className={`agenda-item${entry.done ? ' done' : ''}`} style={{ '--c': entry.color } as CSSProperties} onClick={shared.onClick}>
                   <span className="edge" />
                   <span className="agenda-open">

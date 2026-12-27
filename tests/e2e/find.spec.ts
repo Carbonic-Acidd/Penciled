@@ -266,15 +266,18 @@ test('find: what is on the typed day is not listed again as a match', async ({ p
   await expect(results(page).filter({ hasText: 'E2E find sunday brunch' })).toHaveCount(1);
 });
 
-test('find: a day with nothing says so', async ({ page }) => {
+test('find: a day with nothing says so, apart from what the words match', async ({ page }) => {
+  const title = 'E2E find jan 2 2019 recap';
+  expect((await service.from('events').insert({ user_id: DEV_USER_ID, title, starts_at: new Date().toISOString() })).error).toBeNull();
   await signIn(page);
   await openFind(page);
   await field(page).fill('jan 2 2019');
-  await expect(results(page)).toHaveCount(1);
-  await expect(results(page)).toContainText('Nothing planned');
-  await expect(sheet(page).getByRole('status')).toHaveText('1 result');
+  await expect(results(page)).toHaveCount(2);
+  await expect(results(page).first()).toContainText('Nothing planned');
+  await expect(sheet(page).getByText('Other matches')).toBeVisible();
+  await expect(sheet(page).getByRole('status')).toHaveText('2 results');
   await proofShot(page, 'find-nothing-planned');
-  await results(page).click();
+  await results(page).first().click();
   await expect(page).toHaveURL(/view=day&date=2019-01-02$/);
 });
 

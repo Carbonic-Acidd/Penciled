@@ -10,7 +10,12 @@ const MONTH = new Map([...MONTHS.map((name, i) => [name, i] as const), ...short(
 const WEEKDAY = new Map([...WEEKDAYS.map((name, i) => [name, i] as const), ...short(WEEKDAYS), ['tues', 2], ['weds', 3], ['thur', 4], ['thurs', 4]]);
 const FROM_TODAY = new Map([['today', 0], ['tonight', 0], ['tomorrow', 1], ['tmrw', 1], ['tmr', 1], ['yesterday', -1]]);
 
+const FIRST_YEAR = 1970;
+const LAST_YEAR = 2199;
+const inRange = (year: number) => year >= FIRST_YEAR && year <= LAST_YEAR;
+
 function real(year: number, month: number, day: number): string | null {
+  if (!inRange(year)) return null;
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   const date = `${year}-${pad(month)}-${pad(day)}`;
   return addDays(date, 0) === date ? date : null;
@@ -40,7 +45,6 @@ export function findDay(query: string, today: string): Found | null {
 
   const offset = FROM_TODAY.get(text);
   if (offset !== undefined) return day(addDays(today, offset));
-  if (text === 'next week') return day(addDays(today, 7 - weekdayOf(today)));
   if ((m = /^in (\d{1,3}) (day|week)s?$/.exec(text))) return day(addDays(today, Number(m[1]) * (m[2] === 'week' ? 7 : 1)));
   if ((m = /^(?:(this|next|last|on) )?([a-z]+)$/.exec(text)) && WEEKDAY.has(m[2])) return day(weekday(m[1], WEEKDAY.get(m[2])!, today));
   if ((m = /^(\d{4})-(\d\d?)-(\d\d?)$/.exec(text))) return day(real(Number(m[1]), Number(m[2]), Number(m[3])));
@@ -51,7 +55,8 @@ export function findDay(query: string, today: string): Found | null {
     const month = MONTH.get(m[1])! + 1;
     const away = (y: number) => Math.abs((y - year) * 12 + month - thisMonth);
     const nearest = [year - 1, year, year + 1].sort((a, b) => away(a) - away(b))[0];
-    return { kind: 'month', month: `${m[2] ?? nearest}-${pad(month)}` };
+    const given = Number(m[2] ?? nearest);
+    return inRange(given) ? { kind: 'month', month: `${given}-${pad(month)}` } : null;
   }
   return null;
 }

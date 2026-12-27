@@ -28,14 +28,15 @@ describe('a day typed into Find', () => {
     ['mar 20 2026', '2026-03-20'], ['mar 20, 2027', '2027-03-20'], ['20 march 2028', '2028-03-20'],
     ['3/20', '2027-03-20'], ['03/20', '2027-03-20'], ['3/20/27', '2027-03-20'], ['3/20/2027', '2027-03-20'], ['12/31', '2026-12-31'], ['2027-03-20', '2027-03-20'],
     ['feb 29', '2028-02-29'], ['2/29', '2028-02-29'], ['feb 29 2028', '2028-02-29'],
-    ['in 1 day', '2026-12-28'], ['in 3 days', '2026-12-30'], ['in 2 weeks', '2027-01-10'], ['in 1 week', '2027-01-03'], ['next week', '2027-01-03'],
+    ['in 1 day', '2026-12-28'], ['in 3 days', '2026-12-30'], ['in 2 weeks', '2027-01-10'], ['in 1 week', '2027-01-03'],
     ['  TMRW  ', '2026-12-28'], ['Mar. 20,  2027.', '2027-03-20'], ['Next   Friday', '2027-01-01'], ['FRI.', '2027-01-01'],
   ])('%s is %s', (query, date) => expect(day(query)).toBe(date));
 
   it.each([
-    '', ' ', 'friday lunch', 'lunch friday', 'next', 'week', 'last week', 'this week', 'next month', 'on mar 20', 'fridays', 'frid', 'tom', 'constructor', 'toString',
+    '', ' ', 'friday lunch', 'lunch friday', 'next', 'week', 'last week', 'this week', 'next week', 'next month', 'on mar 20', 'fridays', 'frid', 'tom', 'constructor', 'toString',
     'marino', 'ma', 'march madness', 'feb 30', 'feb 29 2027', '2/29/27', '2027-02-29', '2027-02-30', 'apr 31', '13/45', '13/1', '0/5', '3/0', 'jan 0', 'jan 32', '32 jan', '2027-13-01',
     '3/20/7', '3/20/027', '3/', '3-20', '3.20', '20', '2027', 'mar 20 27', 'in days', 'in 3 months', '3 days', 'mar 20th lunch',
+    '9999-12-31', '0000-01-01', '12/31/9999', 'march 9999', 'march 0001',
   ])('%j is no day', (query) => expect(findDay(query, TODAY)).toBeNull());
 
   it('counts a bare weekday from today, and "last" from before it', () => {
@@ -60,7 +61,6 @@ describe('a day typed into Find', () => {
     expect(day('in 1 week', '2027-03-10')).toBe('2027-03-17');
     expect(day('tomorrow', '2026-11-01')).toBe('2026-11-02');
     expect(day('yesterday', '2026-11-02')).toBe('2026-11-01');
-    expect(day('next week', '2027-03-10')).toBe('2027-03-14');
   });
 
   it('reads a bare month as the nearest one, this month first', () => {
