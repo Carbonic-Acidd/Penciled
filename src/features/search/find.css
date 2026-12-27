@@ -5,6 +5,10 @@
 .find-list .agenda-item:first-child { border-top: none; }
 .find-list .agenda-item:last-child { border-bottom: none; }
 .find-list .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-heading .agenda-open { align-items: center; }
+.find-heading .icon { flex: none; color: var(--ink-soft); }
+.find-list .find-planned { min-height: 44px; }
+.find-others { padding: 16px 2px 4px; border-top: 1px solid var(--rule); color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700; }
 .find-note { margin: 12px 2px 0; color: var(--ink-soft); font-size: var(--text-md); overflow-wrap: anywhere; }
 @media (max-width: 759px) {
   .find-sheet > input { order: 1; }

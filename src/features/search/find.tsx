@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { selectAll } from '../../../shared/select-all';
+import type { CalendarData } from '../../lib/build-items';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { useCached } from '../../lib/cache';
@@ -8,17 +9,18 @@ import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
-import { buildEntries, matchEntries, type Entry, type FindData } from './find-matches';
+import { DayResult, dayRows } from './day-result';
+import { buildEntries, matchEntries } from './find-matches';
 
 const SHOWN = 50;
 const optionId = (i: number) => `find-option-${i}`;
 
-async function loadEverything(): Promise<FindData> {
+async function loadEverything(): Promise<CalendarData> {
   const [classes, coursework, events, completions] = await Promise.all([
-    selectAll((from, to) => supabase.from('classes').select('id, name, location, color, start_date, end_date, class_patterns(kind, weekdays, start_time, end_time, location)').order('id').range(from, to)),
-    selectAll((from, to) => supabase.from('coursework').select('id, class_id, kind, title, due_at, duration_minutes, details, is_completed').order('id').range(from, to)),
-    selectAll((from, to) => supabase.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, color, location, notes, is_completed').order('id').range(from, to)),
-    selectAll((from, to) => supabase.from('occurrence_completions').select('event_id, occurrence_date').not('event_id', 'is', null).order('id').range(from, to)),
+    selectAll((from, to) => supabase.from('classes').select('*, class_patterns(*)').order('id').range(from, to)),
+    selectAll((from, to) => supabase.from('coursework').select('*').order('id').range(from, to)),
+    selectAll((from, to) => supabase.from('events').select('*').order('id').range(from, to)),
+    selectAll((from, to) => supabase.from('occurrence_completions').select('*').order('id').range(from, to)),
   ]);
   return { classes, coursework, events, completions };
 }
@@ -50,7 +52,7 @@ export function Find() {
 function FindSheet({ onClose }: { onClose: () => void }) {
   const tz = useProfile()?.timezone;
   const view = useSearchParams().get('view') ?? 'month';
-  const { data, error } = useCached('find', loadEverything, { keep: 1 });
+  const { data, error } = useCached('find:days', loadEverything, { keep: 1 });
   const gone = useHiddenItems();
   const ownKeys = useMediaQuery(OWN_KEYS);
   const [now] = useState(() => new Date());
@@ -60,12 +62,17 @@ function FindSheet({ onClose }: { onClose: () => void }) {
 
   const entries = useMemo(() => (data && tz ? buildEntries(data, { tz, now, view }) : null), [data, tz, now, view]);
   const found = useMemo(() => matchEntries(entries ?? [], query).filter((e) => !gone.has(e.id)), [entries, query, gone]);
-  const shown = found.slice(0, SHOWN);
+  const days = useMemo(() => (data && tz ? dayRows(query, data, { tz, now, view, gone }) : []), [data, tz, query, now, view, gone]);
+  const all = useMemo(() => {
+    const listed = new Set(days.map((row) => row.kind === 'item' && row.item.key));
+    return [...days, ...found.filter((entry) => !listed.has(entry.key))];
+  }, [days, found]);
+  const shown = all.slice(0, SHOWN);
   const current = Math.min(active, shown.length - 1);
 
-  const visit = (entry: Entry) => {
+  const visit = ({ href }: { href: string }) => {
     onClose();
-    navigate(entry.href);
+    navigate(href);
   };
   const search = (text: string) => {
     setQuery(text);
@@ -85,11 +92,11 @@ function FindSheet({ onClose }: { onClose: () => void }) {
 
   const asked = query.trim();
   const problem = !entries && error;
-  const count = `${found.length} result${found.length === 1 ? '' : 's'}`;
+  const count = `${all.length} result${all.length === 1 ? '' : 's'}`;
   const note = problem || (asked && (
     !entries ? 'Loading…'
-      : !found.length ? `Nothing matches “${asked}”.`
-        : found.length > SHOWN ? `First ${SHOWN} of ${found.length}. Type more to narrow it down.` : ''
+      : !all.length ? `Nothing matches “${asked}”.`
+        : all.length > SHOWN ? `First ${SHOWN} of ${all.length}. Type more to narrow it down.` : ''
   ));
 
   return (
@@ -102,7 +109,7 @@ function FindSheet({ onClose }: { onClose: () => void }) {
         aria-controls="find-list"
         aria-autocomplete="list"
         aria-activedescendant={shown.length ? optionId(current) : undefined}
-        placeholder="Class, coursework or event…"
+        placeholder="Class, coursework, event or day…"
         autoFocus
         autoComplete="off"
         autoCapitalize="none"
@@ -116,17 +123,24 @@ function FindSheet({ onClose }: { onClose: () => void }) {
       />
       {shown.length > 0 && (
         <ul id="find-list" ref={list} className="find-list" role="listbox" aria-label="Results">
-          {shown.map((entry, i) => (
-            <li key={entry.key} id={optionId(i)} role="option" aria-selected={i === current} className={`agenda-item${entry.done ? ' done' : ''}`} style={{ '--c': entry.color } as CSSProperties} onClick={() => visit(entry)}>
-              <span className="edge" />
-              <span className="agenda-open">
-                <span className="what">
-                  <span className="title"><span className="ink">{entry.title}</span>{entry.done && <span className="sr-only">, done</span>}</span>
-                  <span className="meta">{entry.detail}</span>
-                </span>
-              </span>
-            </li>
-          ))}
+          {shown.map((entry, i) => {
+            const shared = { id: optionId(i), selected: i === current, onClick: () => visit(entry) };
+            if ('kind' in entry) return <DayResult key={entry.key} row={entry} tz={tz!} now={now} {...shared} />;
+            return (
+              <Fragment key={entry.key}>
+                {i === days.length && days.length > 1 && <li className="find-others" role="presentation" aria-hidden>Other matches</li>}
+                <li id={shared.id} role="option" aria-selected={shared.selected} className={`agenda-item${entry.done ? ' done' : ''}`} style={{ '--c': entry.color } as CSSProperties} onClick={shared.onClick}>
+                  <span className="edge" />
+                  <span className="agenda-open">
+                    <span className="what">
+                      <span className="title"><span className="ink">{entry.title}</span>{entry.done && <span className="sr-only">, done</span>}</span>
+                      <span className="meta">{entry.detail}</span>
+                    </span>
+                  </span>
+                </li>
+              </Fragment>
+            );
+          })}
         </ul>
       )}
       <p className={note ? 'find-note' : 'sr-only'} role="status">{note || (asked && count)}</p>

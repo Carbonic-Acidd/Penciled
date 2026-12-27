@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addDays, todayIn, zonedToUtc } from '../../shared/time';
+import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { copyId, DEV_USER_ID, MATH_ID, phone, proofShot, service, signIn } from './helpers';
 
 const TZ = 'America/New_York';
@@ -7,6 +7,20 @@ const AHEAD = copyId('fd000000-0000-4000-8000-000000000001');
 const DONE = copyId('fd000000-0000-4000-8000-000000000002');
 const BULK = 'E2E find old lunch';
 const dueOn = () => addDays(todayIn(TZ), 45);
+const busyOn = () => addDays(todayIn(TZ), 300);
+const findSunday = () => addDays(todayIn(TZ), (7 - weekdayOf(todayIn(TZ))) % 7);
+const typed = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}/${date.slice(0, 4)}`;
+
+async function fillBusyDay() {
+  const at = (days: number, time: string) => zonedToUtc(addDays(busyOn(), days), time, TZ).toISOString();
+  const event = { user_id: DEV_USER_ID, duration_minutes: 60, color: '#2563eb', is_completed: false };
+  const { error } = await service.from('events').insert([
+    { ...event, title: 'E2E find trip to see the whole family before finals start', starts_at: at(-1, '00:00'), duration_minutes: 4320 },
+    { ...event, title: 'E2E find dentist', starts_at: at(0, '09:50') },
+    { ...event, title: 'E2E find lunch', starts_at: at(0, '12:30'), is_completed: true },
+  ]);
+  expect(error).toBeNull();
+}
 
 const trigger = (page: Page) => page.getByRole('button', { name: 'Find', exact: true });
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Find' });
@@ -24,7 +38,7 @@ const savedKeys = (page: Page) => page.evaluate(() => new Promise<string[]>((res
 
 async function clean() {
   await service.from('coursework').delete().in('id', [AHEAD, DONE]);
-  await service.from('events').delete().eq('user_id', DEV_USER_ID).eq('title', BULK);
+  await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', 'E2E find%');
   await service.from('profiles').update({ hidden_types: [] }).eq('user_id', DEV_USER_ID);
 }
 
@@ -192,6 +206,16 @@ test('find: looks past the first 1000 rows and says when it shows only some', as
 
 test('find: works offline from the saved copy, and says so when there is none', async ({ page, context }) => {
   await signIn(page);
+  await page.evaluate((owner) => new Promise<void>((resolve) => {
+    const request = indexedDB.open('penciled');
+    request.onsuccess = () => {
+      const write = request.result.transaction('entries', 'readwrite');
+      write.objectStore('entries').put({ key: 'find', owner, data: { classes: [] }, at: 1, usedAt: 1 });
+      write.oncomplete = () => resolve();
+    };
+  }), DEV_USER_ID);
+  await page.reload();
+  await expect(page.locator('.month')).toBeVisible();
   await context.setOffline(true);
   await openFind(page);
   await expect(sheet(page).getByRole('status')).toContainText('You’re offline');
@@ -200,10 +224,87 @@ test('find: works offline from the saved copy, and says so when there is none', 
   await openFind(page);
   await field(page).fill('eigen');
   await expect(results(page)).toHaveCount(1);
-  await expect.poll(() => savedKeys(page)).toContain('find');
+  await expect.poll(() => savedKeys(page)).toContain('find:days');
+  await expect.poll(() => savedKeys(page)).not.toContain('find');
   await field(page).press('Escape');
   await context.setOffline(true);
   await openFind(page);
   await field(page).fill('eigen');
   await expect(results(page)).toHaveCount(1);
+});
+
+test('find: a typed day lists what is on it, and opens an item or the day', async ({ page }) => {
+  await fillBusyDay();
+  await signIn(page);
+  await openFind(page);
+  await field(page).fill(typed(busyOn()));
+  const heading = results(page).first();
+  await expect(heading.locator('.when')).toContainText(String(Number(busyOn().slice(8))));
+  for (const title of ['E2E find trip', 'E2E find dentist', 'E2E find lunch']) await expect(results(page).filter({ hasText: title })).toHaveCount(1);
+  await expect(results(page).filter({ hasText: 'E2E find lunch' })).toHaveClass(/done/);
+  await expect(results(page).filter({ hasText: 'E2E find dentist' })).toContainText('9:50am');
+  await expect(sheet(page).getByRole('status')).toHaveText(`${await results(page).count()} results`);
+  await results(page).filter({ hasText: 'E2E find dentist' }).click();
+  await expect(page).toHaveURL(new RegExp(`date=${busyOn()}&open=event:`));
+  const item = page.getByRole('dialog', { name: 'E2E find dentist' });
+  await expect(item).toBeVisible();
+  await item.press('Escape');
+  await expect(item).toHaveCount(0);
+  await openFind(page);
+  await field(page).fill(typed(busyOn()));
+  await heading.click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`view=day&date=${busyOn()}$`));
+});
+
+test('find: what is on the typed day is not listed again as a match', async ({ page }) => {
+  const sunday = findSunday();
+  expect((await service.from('events').insert({ user_id: DEV_USER_ID, title: 'E2E find sunday brunch', starts_at: zonedToUtc(sunday, '11:00', TZ).toISOString() })).error).toBeNull();
+  await signIn(page);
+  await openFind(page);
+  await field(page).fill('sunday');
+  await expect(results(page).filter({ hasText: 'E2E find sunday brunch' })).toHaveCount(1);
+});
+
+test('find: a day with nothing says so', async ({ page }) => {
+  await signIn(page);
+  await openFind(page);
+  await field(page).fill('jan 2 2019');
+  await expect(results(page)).toHaveCount(1);
+  await expect(results(page)).toContainText('Nothing planned');
+  await expect(sheet(page).getByRole('status')).toHaveText('1 result');
+  await proofShot(page, 'find-nothing-planned');
+  await results(page).click();
+  await expect(page).toHaveURL(/view=day&date=2019-01-02$/);
+});
+
+test('find: words that are not a day search as before, and a month leads its matches', async ({ page }) => {
+  expect((await service.from('events').insert({ user_id: DEV_USER_ID, title: 'E2E find friday lunch', starts_at: new Date().toISOString() })).error).toBeNull();
+  await signIn(page);
+  await openFind(page);
+  await field(page).fill('friday lunch');
+  await expect(results(page)).toHaveCount(1);
+  await expect(results(page)).toContainText('E2E find friday lunch');
+  await field(page).fill('mar');
+  await expect(results(page).first()).toContainText(/^March \d{4}$/);
+  await expect(results(page).filter({ hasText: 'Marino' }).first()).toBeVisible();
+  await proofShot(page, 'find-month');
+  await results(page).first().click();
+  await expect(page).toHaveURL(/view=month&date=\d{4}-03-01$/);
+});
+
+test('find: Enter opens a typed day on a laptop, arrows move past it', async ({ page }) => {
+  test.skip(phone(page), 'the keyboard is for laptops');
+  await fillBusyDay();
+  await signIn(page);
+  await page.keyboard.press('/');
+  await page.keyboard.type(typed(busyOn()));
+  const chosen = sheet(page).getByRole('option', { selected: true });
+  await expect(chosen.locator('.when')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(chosen).toContainText('E2E find trip');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`view=day&date=${busyOn()}$`));
 });
