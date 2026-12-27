@@ -47,6 +47,7 @@ export function useMonthDrag({ byDate, tz, onMove }: { byDate: Map<string, Calen
     ghost: drag ? landing(drag) : undefined,
     grab,
     grid: {
+      onPointerDownCapture: () => void (swallowClick.current = false),
       onPointerMove: (e: PointerEvent) => {
         if (!drag) return;
         if (!e.buttons) return setDrag(null);
