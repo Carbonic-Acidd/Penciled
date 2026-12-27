@@ -123,7 +123,7 @@ test.describe('marking done offline', () => {
     await expect(item(page, `${WORK} reading`).locator('.wait-mark.waiting')).toBeVisible();
     await proofShot(page, 'done-offline-waiting');
     await item(page, `${WORK} essay`).getByRole('button').click();
-    await expect(page.getByRole('dialog')).toContainText('This saves, and editing comes back, when you’re online.');
+    await expect(page.getByRole('dialog')).toContainText('This saves when you’re back online.');
     await proofShot(page, 'done-offline-sheet');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);

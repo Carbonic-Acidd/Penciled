@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /** What a write says while there's no connection (forms, the item popup). */
 export const OFFLINE_EDIT = 'You’re offline. Editing comes back when you are.';
-export const OFFLINE_WAITING = 'You’re offline. This saves, and editing comes back, when you’re online.';
+export const OFFLINE_WAITING = 'You’re offline. This saves when you’re back online.';
 
 // Online or not, from three signals: navigator.onLine and its events (airplane mode, no network), and whether our
 // own requests get through (an iPhone on Wi-Fi with no internet still says onLine). Every app request goes through
