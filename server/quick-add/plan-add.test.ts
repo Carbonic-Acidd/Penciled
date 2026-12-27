@@ -29,6 +29,19 @@ describe('planAdd', () => {
     expect(add({ title: 'Exercise', date: '2027-01-15', time: '08:00' })).toMatchObject({ color: '#00aa00', filled: ['color'] });
   });
 
+  it('matches a saved color by name when Gemini picked none', () => {
+    const party = { ...snap, saved: [{ name: 'Party!', hex: '#9333EA' }] };
+    const birthday = parse({ title: 'Birthday party', date: '2027-01-19', color: null });
+    expect(planAdd('birthday party for tuesday', birthday, birthday, party, false)).toMatchObject({ color: '#9333ea' });
+  });
+
+  it('takes a color said in the sentence over the one used before', () => {
+    const past = { ...snap, past: [{ ...snap.past[0], title: 'Trivia', color: '#111111' }] };
+    const trivia = parse({ title: 'Trivia', date: '2027-01-19', color: '#7c3aed' });
+    expect(planAdd('trivia tuesday in purple', trivia, trivia, past, false)).toMatchObject({ color: '#7c3aed' });
+    expect(planAdd('trivia tuesday', trivia, trivia, past, false)).toMatchObject({ color: '#111111' });
+  });
+
   it('splits a place off the title', () => {
     expect(add({ title: 'Party at Nates', location: 'Nates', date: '2027-01-15', time: '20:00' })).toMatchObject({ title: 'Party', location: 'Nates' });
   });

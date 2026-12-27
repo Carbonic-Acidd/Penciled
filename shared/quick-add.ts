@@ -24,6 +24,7 @@ export type QuickAddParse = {
   location: string | null;
   /** Only Gemini sets this: the hex of the saved color or past event color it picked (it answers by name). */
   color?: string | null;
+  notes?: string | null;
   until?: string | null;
   every?: boolean;
   deletes?: boolean;
@@ -54,6 +55,7 @@ export type QuickAddAddPlan = {
   durationMinutes: number | null;
   location: string | null;
   color: string | null;
+  notes?: string | null;
   class: { id: string; name: string } | null;
   filled: string[];
   repeat?: { weekdays: number[]; until: string | null } | null;
@@ -88,6 +90,7 @@ export type EditFields = {
   duration_minutes?: number | null;
   location?: string | null;
   color?: string | null;
+  notes?: string | null;
   progress?: number | null;
   is_edited?: boolean;
 };
@@ -220,6 +223,8 @@ export const planActionSchema = z.object({
   durationMinutes: maybe(z.number().int().positive()),
   location: maybe(z.string().min(1)),
   color: maybe(z.string()),
+  notes: maybe(z.array(z.string()).max(MAX_REQUESTS)),
+  replaceNotes: maybe(z.boolean()),
   repeatWeekdays: maybe(z.array(z.number().int().min(0).max(6)).min(1).max(7)),
   repeatUntil: maybe(day),
   toDate: maybe(day),
@@ -249,6 +254,7 @@ const rowValuesSchema = z.object({
   duration_minutes: z.number().nullable().optional(),
   location: z.string().nullable().optional(),
   color: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
   progress: z.number().nullable().optional(),
   is_edited: z.boolean().optional(),
   is_completed: z.boolean().optional(),

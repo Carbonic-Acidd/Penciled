@@ -17,11 +17,11 @@ const cls = {
 };
 const dentist = {
   id: 'event-dentist', ref: 'e1', title: 'Dentist', starts_at: at('2027-01-12', '15:00'), duration_minutes: 60, repeat: 'once', weekdays: [],
-  repeat_until: null, is_completed: false, location: null, color: null, source: 'manual', is_edited: false,
+  repeat_until: null, is_completed: false, location: null, color: null, notes: null, source: 'manual', is_edited: false,
 };
 const hw = {
   id: 'work-hw', ref: 'w1', title: 'HW 4', kind: 'assignment', class_id: 'class-diff', due_at: at('2027-01-15', '23:59'), is_completed: false,
-  progress: null, source: 'manual', is_edited: false,
+  progress: null, details: null, source: 'manual', is_edited: false,
 };
 const snap: Snapshot = {
   tz, today: '2027-01-12', now: new Date(at('2027-01-12', '10:15')), semester: { start_date: '2027-01-11', end_date: '2027-04-28' },
@@ -57,6 +57,20 @@ describe('readPlan', () => {
   it('answers a color by name with its hex, and an unknown name with none', async () => {
     const plan = await read(answer({ op: 'add_event', said: 'x', title: 'Gym', color: 'Exercise' }, { op: 'add_event', said: 'x', title: 'Gym', color: '#16a34a' }));
     expect(plan?.actions.map((a) => a.color)).toEqual(['#16a34a', null]);
+  });
+
+  it('offers plain colors too, but gives a new event one only when a color was said', async () => {
+    const gym = { op: 'add_event', said: 'x', title: 'Gym', color: 'Purple' };
+    expect((await read(answer(gym)))?.actions[0].color).toBeNull();
+    expect((await read(answer({ ...gym, said: 'purple gym' }), 'purple gym'))?.actions[0].color).toBe('#7c3aed');
+    const recolor = { op: 'update', said: 'x', target: { type: 'event', ids: ['e1'] }, color: 'Red' };
+    expect((await read(answer(recolor)))?.actions[0].color).toBe('#dc2626');
+  });
+
+  it('ignores a filler 0% on an event, and keeps it on coursework', async () => {
+    const update = (type: string, id: string) => ({ op: 'update', said: 'x', target: { type, ids: [id] }, title: 'New', progress: 0 });
+    const plan = await read(answer(update('event', 'e1'), update('coursework', 'w1')));
+    expect(plan?.actions.map((a) => a.progress)).toEqual([undefined, 0]);
   });
 
   it('returns null for a date or time that does not exist', async () => {
@@ -124,7 +138,7 @@ describe('readPlan', () => {
     expect(pdf).toBeUndefined();
     expect(options).toMatchObject({ model: 'gemini-bigger' });
     expect(schema).toMatchObject({ propertyOrdering: ['reading', 'assumptions', 'actions'] });
-    expect(schema).toHaveProperty('properties.actions.items.properties.color.enum', ['Exercise']);
+    expect(schema).toHaveProperty('properties.actions.items.properties.color.enum', ['Exercise', 'Blue', 'Green', 'Pink', 'Orange', 'Purple', 'Teal', 'Mustard', 'Slate', 'Red', 'Yellow']);
   });
 
   it('shows worked examples that are themselves valid answers', () => {

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { QUICK_ADD_KINDS, QUICK_ADD_OPS, quickAddPlanSchema, stripTrigger, type GeminiPlan, type PlanAction, type PlanTarget } from '../../shared/quick-add.js';
 import { daysBetween } from '../../shared/time.js';
 import { geminiJson } from '../gemini.js';
+import { namesColor, PLAIN_COLORS } from './color-names.js';
 import { inView, renderSnapshot, type Snapshot } from './context.js';
 
 const TIMEOUT_MS = 45_000;
@@ -62,6 +63,15 @@ export const EXAMPLES: Example[] = [
     { op: 'delete', said: 'delete my dentist appointment', target: { type: 'event', ids: ['e7'] } },
     { op: 'delete', said: 'remove fundies hw 5', target: { type: 'coursework', ids: ['w5'] } },
   ]),
+  example('add bday party for maya on monday, bring a gift and a card', 'Add Maya’s birthday party. Today is Tue Jan 12, so this week’s Monday is gone and Monday is Jan 18.', [
+    { op: 'add_event', said: 'add bday party for maya on monday, bring a gift and a card', title: 'Maya’s birthday party', date: '2027-01-18', color: 'Party!', notes: ['Bring a gift', 'Bring a card'] },
+  ]),
+  example('make the dentist purple and add a note that i need to bring my insurance card', 'Turn the dentist purple, like the saved color Party!, and add one note.', [
+    { op: 'update', said: 'make the dentist purple and add a note that i need to bring my insurance card', target: { type: 'event', ids: ['e7'] }, color: 'Party!', notes: ['Bring my insurance card'] },
+  ]),
+  example('take the shin guards off my club soccer notes', 'Keep the other two notes on club soccer.', [
+    { op: 'update', said: 'take the shin guards off my club soccer notes', target: { type: 'event', ids: ['e3'] }, notes: ['Water bottle', 'Cleats'], replaceNotes: true },
+  ]),
   example('asdf', 'Not a calendar request.', [{ op: 'unclear', said: 'asdf', reason: 'No activity, item or day in it.' }]),
 ];
 
@@ -74,14 +84,17 @@ const ROLE = [
 
 const LANGUAGE = [
   'Actions, one per thing asked (a list of items under one verb is one action each; up to 100):',
-  '- add_event: title, date, time, durationMinutes, location, color; weekly repeats use repeatWeekdays (0=Sun … 6=Sat) and repeatUntil.',
-  '- add_coursework: classId, kind (assignment|quiz|exam|project), title, date, time.',
+  '- add_event: title, date, time, durationMinutes, location, color, notes; weekly repeats use repeatWeekdays (0=Sun … 6=Sat) and repeatUntil.',
+  '- add_coursework: classId, kind (assignment|quiz|exam|project), title, date, time, notes.',
   '- mark_done: target. Cancel or skip a class meeting or event, or finish coursework.',
   '- delete: target. Take an item off the calendar for good. Only when the sentence says "delete" or "remove".',
   '- undo_done: target. Something marked done or canceled is back on.',
   '- move: target, plus toDate and/or toTime, or shiftDays.',
-  '- update: target, plus any of title, location, durationMinutes, color, progress (0-100, projects).',
+  '- update: target, plus any of title, location, durationMinutes, color, notes, replaceNotes, progress (0-100, projects).',
   '- unclear: reason. Not a calendar request, or something this planner cannot do.',
+  'notes: what they want written on the item, one entry per separate thing: a list ("milk, eggs and candles") is an entry each, a sentence is',
+  'one entry, whole. Their own words, spelled properly, nothing added. New notes go under the old ones. replaceNotes: true only to change or',
+  'take out old notes: then notes is everything that should be left, and no notes clears them.',
   'target: type class|event|coursework; ids: refs from the calendar; words: what the sentence called it; from/to: the date range meant',
   '(both the same for one day; leave out when no day is meant); weekdays: only these days in the range; time: a meeting time said ("my 2pm");',
   'all: true for every matching occurrence in the range, false for just the nearest one.',
@@ -92,10 +105,18 @@ const RULES = [
   'Rules:',
   '- Always make your best guess and never ask a question. Put anything you had to guess in "assumptions", short, one per guess.',
   '- Point at existing items by ref whenever one fits. Never invent a ref. If nothing fits, leave ids empty and fill words.',
-  '- Take every date from the date table; do not work dates out yourself. Weeks start Sunday.',
+  '- Take every date from the lines below; do not work dates out yourself. Weeks start Sunday.',
+  '- A weekday for a plan ("monday", "for monday", "this monday") is that day in "Coming days", never one that has passed, even when it is in',
+  '  this calendar week. "next monday" is the one in next week. Look back only for "last" or the past tense ("i had lunch with sam monday").',
   '- A bare "the 17th" is the nearest 17th in the direction the sentence points (past tense looks back, plans look ahead).',
   '- "no class", "snow day", "no school" with no class named means every class.',
   '- Canceling or finishing something already on the calendar is mark_done, never a new event.',
+  '- "add", "i have" or just a name and a day is a new item, even when one with that name is on another day: never move or mark the old one.',
+  '- Adding, changing or removing notes, a color or a place on an item that exists is update, never a new item and never delete.',
+  '- Notes for an item added in the same sentence go in that same action. Put all the notes for one item in one action.',
+  '- Every add_event gets a color when a saved color fits what the event is, by its name or meaning: a birthday or a night out fits "Party!",',
+  '  a gym session fits "Exercise". Leave color out when none fits. Do not copy a color from other events.',
+  '- When they name a color ("make it purple"), use the saved color that looks like it; if there is none, the plain color closest to it.',
   '- Without the word "delete" or "remove" ("cancel", "skip", "get rid of", "take off"), it is mark_done, never delete.',
   '- Only fill fields the sentence gives or clearly implies. Do not invent durations, locations or times.',
   '- Titles: the name only, spelled properly, without dates, times or the place.',
@@ -125,7 +146,9 @@ function responseSchema(colors: string[]) {
     classId: text, date: text, time: text,
     durationMinutes: whole,
     location: text,
-    ...(colors.length ? { color: { type: 'STRING', enum: colors } } : {}),
+    color: { type: 'STRING', enum: colors },
+    notes: { type: 'ARRAY', items: text },
+    replaceNotes: { type: 'BOOLEAN' },
     repeatWeekdays: weekdays,
     repeatUntil: text, toDate: text, toTime: text,
     shiftDays: whole,
@@ -154,7 +177,7 @@ function buildPrompt(input: string, snap: Snapshot): string {
     '',
     'Worked examples, from a different, made-up calendar (today Tue 2027-01-12; c1 CS 3500 OOD Tue Fri, c2 MATH 2341 Diff Eq Mon Wed Thu,',
     'c3 PHYS 1151 Mon Wed Thu, c4 CS 2510 Fundies 2; w4 w5 w6 Fundies HW 4 5 6, w9 Physics lab report, w12 Physics Midterm 1, w20 Capstone project;',
-    'e3 Club soccer weekly Tue Thu 21:00, e7 Dentist Tue Jan 12 15:00; semester ends 2027-04-28). Never reuse their refs or dates:',
+    'e3 Club soccer weekly Tue Thu 21:00, notes "• Water bottle\\n• Shin guards\\n• Cleats", e7 Dentist Tue Jan 12 15:00; saved color Party! (purple); semester ends 2027-04-28). Never reuse their refs or dates:',
     ...EXAMPLES.map((e) => `"${e.sentence}" → ${JSON.stringify(e.answer)}`),
     '',
     'The student’s real calendar:',
@@ -202,7 +225,10 @@ export async function readPlan(text: string, snap: Snapshot): Promise<GeminiPlan
   const colorByName = new Map<string, string>(
     snap.saved.flatMap((c) => (c.name.trim() ? [[c.name.replace(/\s+/g, ' ').trim(), c.hex.toLowerCase()] as const] : [])),
   );
-  const raw = await geminiJson(buildPrompt(text, snap), responseSchema([...colorByName.keys()]), undefined, {
+  const savedNames = new Set([...colorByName.keys()].map((name) => name.toLowerCase()));
+  const plain = new Map([...PLAIN_COLORS].filter(([name]) => !savedNames.has(name.toLowerCase())));
+  const toldColor = namesColor(text);
+  const raw = await geminiJson(buildPrompt(text, snap), responseSchema([...colorByName.keys(), ...plain.keys()]), undefined, {
     model: process.env.GEMINI_QUICK_ADD_MODEL,
     timeoutMs: TIMEOUT_MS,
   });
@@ -218,16 +244,17 @@ export async function readPlan(text: string, snap: Snapshot): Promise<GeminiPlan
   const refs = { class: byRef(view.classes), event: byRef(view.events), coursework: byRef(view.coursework) };
   const typed = new Set(wordsOf(text));
 
-  const checked = ({ target, said, classId, color, repeatUntil, ...action }: PlanAction): PlanAction => {
+  const checked = ({ target, said, classId, color, repeatUntil, progress, ...action }: PlanAction): PlanAction => {
     const saidWords = wordsOf(said ?? '');
     const kept = saidWords.length && saidWords.every((w) => typed.has(w)) ? said : null;
     const ids = (target?.ids ?? []).flatMap((ref) => refs[target!.type].get(ref) ?? []);
     const lost = !ids.length && !!target?.ids?.length && !target.words;
     return {
       ...action,
+      ...(progress != null && (progress > 0 || target?.type === 'coursework') ? { progress } : {}),
       said: kept,
       classId: refs.class.get(classId ?? '') ?? null,
-      color: colorByName.get(color ?? '') ?? null,
+      color: colorByName.get(color ?? '') ?? (toldColor || action.op === 'update' ? plain.get(color ?? '') : null) ?? null,
       ...(repeatUntil && repeatUntil >= (action.date ?? snap.today) ? { repeatUntil } : {}),
       ...(target ? { target: { ...target, ids, ...(lost && (kept ?? action.title) ? { words: kept ?? action.title } : {}) } } : {}),
     };

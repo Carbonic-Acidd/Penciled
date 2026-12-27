@@ -98,7 +98,7 @@ async function insertAdded(db: Db, userId: string, plans: Added[], undo: QuickAd
     undo.push(...events.map((p) => ({ undo: 'delete' as const, table: 'events' as const, id: p.id, date: p.repeat ? EVERY_WEEK : p.date })));
     check(await db.from('events').insert(events.map((p) => ({
       id: p.id, user_id: userId, title: p.title, starts_at: p.startsAt, duration_minutes: p.durationMinutes ?? 60,
-      location: p.location, color: p.color, source: 'quick_add',
+      location: p.location, color: p.color, notes: p.notes ?? null, source: 'quick_add',
       repeat: p.repeat ? 'weekly' : 'once', weekdays: p.repeat?.weekdays ?? [], repeat_until: p.repeat?.until ?? null,
     }))));
   }
@@ -106,7 +106,7 @@ async function insertAdded(db: Db, userId: string, plans: Added[], undo: QuickAd
     undo.push(...work.map((p) => ({ undo: 'delete' as const, table: 'coursework' as const, id: p.id, date: p.date })));
     check(await db.from('coursework').insert(work.map((p) => ({
       id: p.id, user_id: userId, class_id: p.class!.id, kind: p.kind, title: p.title, due_at: p.startsAt,
-      duration_minutes: p.durationMinutes, source: 'quick_add',
+      duration_minutes: p.durationMinutes, details: p.notes ?? null, source: 'quick_add',
     }))));
   }
 }

@@ -6,8 +6,10 @@ import { classOccurrences, eventOccurrences, type Occurrence } from '../../share
 import { replacesMeeting, snapToMeeting } from '../../shared/replace-class.js';
 import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
-import type { SnapClass, SnapEvent, SnapWork, Snapshot } from './context.js';
+import { comingDay } from './coming-day.js';
+import { isTooLong, type SnapClass, type SnapEvent, type SnapWork, type Snapshot } from './context.js';
 import { matchClass } from './match-class.js';
+import { addNotes, writeNotes } from './notes.js';
 import { detectKind, doneFallback, isDoneSentence, parseRule, saysDelete } from './parse-rule.js';
 import type { QuickAddRequest } from './parser.js';
 import { planAdd, summarize } from './plan-add.js';
@@ -26,7 +28,7 @@ export function resolveAction(action: PlanAction, snap: Snapshot, input: string)
     case 'undo_done':
       return undoDone(action, targetOf(action), snap);
     case 'move':
-      return move(action, targetOf(action), snap);
+      return move(action, targetOf(action), snap, input);
     case 'update':
       return update(action, targetOf(action), snap);
     case 'delete':
@@ -51,7 +53,8 @@ export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, 
       parsed = asAdd;
     }
   }
-  return [planAdd(said, parsed, rule, snap, rulesOnly)];
+  const date = parsed.date && comingDay(parsed.date, [said], snap.today);
+  return [planAdd(said, { ...parsed, date }, rule, snap, rulesOnly)];
 }
 
 function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAddPlan {
@@ -63,11 +66,12 @@ function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAdd
     title,
     kind: coursework ? (action.kind && action.kind !== 'event' ? action.kind : 'assignment') : 'event',
     classId: action.classId ?? null,
-    date: action.date ?? snap.today,
+    date: comingDay(action.date ?? snap.today, [action.said ?? input, input], snap.today, action.repeatWeekdays ?? []),
     time: action.time ?? null,
     durationMinutes: action.durationMinutes ?? null,
     location: action.location ?? null,
     color: action.color ?? null,
+    notes: writeNotes(action.notes ?? []) || null,
   };
   const rule = readRule(action.said ?? input, snap.now, snap.tz);
   const repeat = !coursework && action.repeatWeekdays?.length ? { weekdays: action.repeatWeekdays, until: action.repeatUntil ?? null } : null;
@@ -396,11 +400,12 @@ const workLabel = (work: SnapWork, snap: Snapshot) => {
 const editedFlag = (item: { source: string; is_edited: boolean }): { set: EditFields; before: EditFields } =>
   IMPORTED.includes(item.source) ? { set: { is_edited: true }, before: { is_edited: item.is_edited } } : { set: {}, before: {} };
 
-function move(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAddEditPlan[] {
+function move(action: PlanAction, target: PlanTarget, snap: Snapshot, input: string): QuickAddEditPlan[] {
   if (target.type === 'class') throw new HttpError(422, 'Penciled can’t move a class meeting yet, so nothing was changed.');
   const { events, works, classes } = locate(action, target, snap);
   if (classes.length) throw new HttpError(422, 'Penciled can’t move a class meeting yet, so nothing was changed.');
-  const { toDate, toTime, shiftDays } = action;
+  const { toTime, shiftDays } = action;
+  const toDate = action.toDate && comingDay(action.toDate, [action.said ?? input, input], snap.today);
   const destination = (name: string, iso: string) => {
     if (!toDate && !toTime && !shiftDays) throw new HttpError(422, `Say where to move ${name} to, so nothing was changed.`);
     const was = utcToZoned(new Date(iso), snap.tz);
@@ -456,7 +461,7 @@ function changes(wanted: EditFields, current: EditFields) {
     set[key] = wanted[key];
     before[key] = current[key];
   };
-  for (const key of ['title', 'location', 'duration_minutes', 'color', 'progress'] as const) keep(key);
+  for (const key of ['title', 'location', 'duration_minutes', 'color', 'notes', 'progress'] as const) keep(key);
   return { set, before };
 }
 
@@ -467,6 +472,7 @@ function describe(title: string, set: EditFields): string {
     set.location && `at ${set.location}`,
     set.duration_minutes && `${set.duration_minutes} min`,
     set.color && 'new color',
+    set.notes !== undefined && (set.notes ? 'notes updated' : 'notes cleared'),
     set.progress != null && `${set.progress}%`,
   ].filter(Boolean);
   return `${title}: ${parts.join(', ')}`;
@@ -489,14 +495,21 @@ function update(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAd
     color: action.color ?? undefined,
     progress: action.progress ?? undefined,
   };
-  if (Object.values(wanted).every((v) => v === undefined)) throw new HttpError(422, 'Say what to change, so nothing was changed.');
+  const { replaceNotes } = action;
+  const added = action.notes ?? [];
+  const notesFor = (name: string, current: string | null): string | null | undefined => {
+    if (!added.length && !replaceNotes) return undefined;
+    if (replaceNotes && added.length && isTooLong(current)) throw new HttpError(422, `The notes on ${name} are too long to change here, so nothing was changed. Open it to edit them.`);
+    return (replaceNotes ? writeNotes(added) : addNotes(current, added)) || null;
+  };
+  if (!added.length && !replaceNotes && Object.values(wanted).every((v) => v === undefined)) throw new HttpError(422, 'Say what to change, so nothing was changed.');
   const same = (name: string) => new HttpError(409, `${name} is already that way.`);
 
   return [
     ...events.map((event): QuickAddEditPlan => {
       if (wanted.progress !== undefined) throw new HttpError(422, 'Only projects have progress, so nothing was changed.');
-      const { set, before } = changes(wanted, {
-        title: event.title, location: event.location, duration_minutes: event.duration_minutes, color: event.color,
+      const { set, before } = changes({ ...wanted, notes: notesFor(event.title, event.notes) }, {
+        title: event.title, location: event.location, duration_minutes: event.duration_minutes, color: event.color, notes: event.notes,
       });
       if (!Object.keys(set).length) throw same(event.title);
       const start = nextStart(event, snap);
@@ -509,9 +522,11 @@ function update(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAd
       if (wanted.progress !== undefined && work.kind !== 'project') throw new HttpError(422, 'Only projects have progress, so nothing was changed.');
       if (wanted.location !== undefined || wanted.color !== undefined) throw new HttpError(422, 'Only events have a place or their own color, so nothing was changed.');
       if (wanted.duration_minutes !== undefined && work.kind !== 'exam') throw new HttpError(422, 'Only events and exams have a length, so nothing was changed.');
-      const { set, before } = changes(wanted, { title: work.title, duration_minutes: work.duration_minutes ?? null, progress: work.progress });
+      const { set, before } = changes({ ...wanted, notes: notesFor(work.title, work.details) }, {
+        title: work.title, duration_minutes: work.duration_minutes ?? null, notes: work.details, progress: work.progress,
+      });
       if (!Object.keys(set).length) throw same(work.title);
-      const edited = set.title !== undefined || set.duration_minutes !== undefined ? editedFlag(work) : { set: {}, before: {} };
+      const edited = set.title !== undefined || set.duration_minutes !== undefined || set.notes !== undefined ? editedFlag(work) : { set: {}, before: {} };
       const due = new Date(work.due_at);
       return {
         action: 'update', type: 'coursework', id: work.id, title: set.title ?? work.title, date: utcToZoned(due, snap.tz).date,

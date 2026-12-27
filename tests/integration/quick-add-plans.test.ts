@@ -307,6 +307,38 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     expect((await workRow(capstone.id)).progress).toBe(20);
   });
 
+  it('adds notes and a color to an event and notes to coursework, and Undo puts both back', async () => {
+    const dentist = await event('ZQ Dentist', '2027-01-20', '15:00');
+    const essay = await work(classes.ood, 'ZQ Essay', '2027-01-22', '23:59');
+    await service.from('events').update({ notes: 'Room 210' }).eq('id', dentist.id);
+    const before = await state();
+    const text = 'make the dentist blue, add notes to it: bring my card, the forms and a book, and note on the essay that it is 4 pages';
+    const result = await say(text, (ref) => [
+      { op: 'update', said: 'make the dentist blue', target: { type: 'event', ids: [ref(dentist.id)] }, color: 'Blue' },
+      { op: 'update', said: 'bring my card, the forms', target: { type: 'event', ids: [ref(dentist.id)] }, notes: ['My card', 'The forms'] },
+      { op: 'update', said: 'and a book', target: { type: 'event', ids: [ref(dentist.id)] }, notes: ['A book'] },
+      { op: 'update', said: 'note on the essay that it is 4 pages', target: { type: 'coursework', ids: [ref(essay.id)] }, notes: ['It is 4 pages'] },
+    ]);
+    expect(await eventRow(dentist.id)).toMatchObject({ color: '#2563eb', notes: 'Room 210\n• My card\n• The forms\n• A book' });
+    expect(await workRow(essay.id)).toMatchObject({ details: 'It is 4 pages' });
+    expect(quickAddResultSchema.parse(result).undo).toEqual(result.undo);
+    await undoRestores(result, before);
+  });
+
+  it('adds an event with its notes and saved color on the Monday coming up', async () => {
+    const color = ok(await service.from('saved_colors').insert({ user_id: DEV_USER_ID, name: 'ZQ Party!', hex: '#9333ea' }).select('id').single())!;
+    try {
+      const text = 'zq party for monday, bring cake and candles';
+      const now = at('2027-01-16', '14:00');
+      const result = await say(text, () => [{ op: 'add_event', said: text, title: 'ZQ party', date: '2027-01-11', time: '19:00', notes: ['Bring cake', 'Bring candles'] }], now);
+      const row = await eventRow(result.id);
+      expect(row).toMatchObject({ color: '#9333ea', notes: '• Bring cake\n• Bring candles' });
+      expect(utcToZoned(new Date(row.starts_at), TZ)).toMatchObject({ date: '2027-01-18', time: '19:00' });
+    } finally {
+      await service.from('saved_colors').delete().eq('id', color.id);
+    }
+  });
+
   it('never touches another user’s row named by id', async () => {
     const theirs = await event('ZQ private thing', '2027-01-13', '12:00', { user_id: OTHER_USER_ID });
     const before = await state();

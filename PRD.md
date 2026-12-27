@@ -23,7 +23,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 2. **Capture first.** When a sentence is unclear, make the best guess and make it easy to undo, rather than asking questions.
 3. **Nothing imported lands unreviewed.** Canvas and syllabus items wait in the Inbox until the student approves them, because the calendar has to be one they trust. Quick adds land right away, with Undo. A quick add deletes something only when it says "delete" or "remove"; any other word ("cancel", "finished", "get rid of") marks it done.
 4. **Done is visible.** Done items stay on the calendar, faded, and drop out of the subscription feed.
-5. **Predictable over clever.** Guesses come from the student's own history and show in the confirmation, so a wrong one is easy to spot.
+5. **Predictable over clever.** Guesses come from the student's own history and show in the confirmation, so a wrong one is easy to spot. A weekday means the next one coming, unless the sentence looks back ("last Monday", "I had lunch Monday").
 6. **Pencil on paper.** The look comes from the hand-drawn logo: cream paper, charcoal ink, one pencil yellow.
 
 ## Hard limits

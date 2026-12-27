@@ -20,7 +20,7 @@ const classes = [
   klass('c4', 'fund', 'CS 2510 Fundamentals of Computer Science 2', [2, 5], '09:50', '11:30'),
 ];
 const work = (ref: string, id: string, title: string, kind: string, class_id: string, due_at: string, more: Partial<SnapWork> = {}): SnapWork => ({
-  ref, id, title, kind, class_id, due_at, is_completed: false, duration_minutes: null, progress: null, source: 'manual', is_edited: false, ...more,
+  ref, id, title, kind, class_id, due_at, is_completed: false, duration_minutes: null, progress: null, details: null, source: 'manual', is_edited: false, ...more,
 });
 const coursework = [
   work('w4', 'hw4', 'HW 4', 'assignment', 'fund', at('2027-01-15', '23:59')),
@@ -33,7 +33,7 @@ const coursework = [
 ];
 const event = (ref: string, id: string, title: string, starts_at: string, more: Partial<SnapEvent> = {}): SnapEvent => ({
   ref, id, title, starts_at, duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null, is_completed: false,
-  location: null, color: null, source: 'quick_add', is_edited: false, ...more,
+  location: null, color: null, notes: null, source: 'quick_add', is_edited: false, ...more,
 });
 const events = [
   event('e3', 'soccer', 'Club soccer', at('2027-01-12', '21:00'), { repeat: 'weekly', weekdays: [2, 4], repeat_until: '2027-04-30', duration_minutes: 90 }),
@@ -335,12 +335,61 @@ describe('update', () => {
     expect(refusal(() => update('event', 'dentist', {}))).toMatch(/^422 Say what to change/);
   });
 
+  it('adds notes under the ones already there, a sentence as it is and a list as bullets', () => {
+    expect(update('event', 'dentist', { notes: ['Bring my insurance card'] })[0]).toMatchObject({
+      set: { notes: 'Bring my insurance card' }, before: { notes: null }, summary: 'Dentist: notes updated',
+    });
+    const noted = make({ events: events.map((e) => ({ ...e, notes: 'Room 210' })) });
+    const change = (o: Partial<PlanAction>) => run({ op: 'update', target: target('event', ['dentist']), ...o }, noted)[0];
+    expect(change({ notes: ['milk', 'eggs'] })).toMatchObject({ set: { notes: 'Room 210\n• milk\n• eggs' }, before: { notes: 'Room 210' } });
+    expect(change({ notes: ['Room 300'], replaceNotes: true })).toMatchObject({ set: { notes: 'Room 300' } });
+    expect(change({ replaceNotes: true })).toMatchObject({ set: { notes: null }, summary: 'Dentist: notes cleared' });
+  });
+
+  it('puts coursework notes in its details and marks Canvas work edited', () => {
+    expect(update('coursework', 'mid', { notes: ['Chapters 1 to 4'] })[0]).toMatchObject({ set: { notes: 'Chapters 1 to 4', is_edited: true }, before: { notes: null, is_edited: false } });
+  });
+
+  it('never rewrites notes the assistant could not see', () => {
+    const long = make({ events: events.map((e) => ({ ...e, notes: 'x'.repeat(501) })) });
+    const change = (o: Partial<PlanAction>) => run({ op: 'update', target: target('event', ['dentist']), ...o }, long);
+    expect(refusal(() => change({ notes: ['short'], replaceNotes: true }))).toMatch(/^422 The notes on Dentist are too long/);
+    expect(change({ notes: ['short'] })[0]).toMatchObject({ set: { notes: `${'x'.repeat(501)}\nshort` } });
+  });
+
   it('marks a Canvas title change as edited', () => {
     expect(update('coursework', 'mid', { title: 'Midterm A' })[0]).toMatchObject({ set: { title: 'Midterm A', is_edited: true }, before: { title: 'Midterm 1', is_edited: false } });
   });
 });
 
+describe('a weekday that has passed this week', () => {
+  const saturday = make({ today: '2027-01-16', now: zonedToUtc('2027-01-16', '14:00', tz) });
+  const party = (said: string, o: Partial<PlanAction> = {}) => run({ op: 'add_event', said, title: 'Party', date: '2027-01-11', time: '17:00', ...o }, saturday)[0];
+
+  it('adds to the one coming up, unless the sentence looks back', () => {
+    expect(party('add party for monday')).toMatchObject({ date: '2027-01-18', startsAt: at('2027-01-18', '17:00') });
+    expect(party('party last monday')).toMatchObject({ date: '2027-01-11' });
+    expect(party('party every monday', { repeatWeekdays: [1] })).toMatchObject({ date: '2027-01-18', repeat: { weekdays: [1] } });
+  });
+
+  it('moves to the one coming up', () => {
+    const got = run({ op: 'move', said: 'move the dentist to monday', target: target('event', ['dentist']), toDate: '2027-01-11' }, saturday)[0];
+    expect(got).toMatchObject({ date: '2027-01-18' });
+  });
+
+  it('reads the same without Gemini', () => {
+    const said = 'party monday this week 5pm';
+    const [request] = parseRequests(said, saturday.now, tz);
+    expect(planRuleRequest(request, saturday, true)[0]).toMatchObject({ date: '2027-01-18', time: '17:00' });
+  });
+});
+
 describe('add and unclear', () => {
+  it('writes notes on a new event and new coursework', () => {
+    expect(run({ op: 'add_event', title: 'Potluck', date: '2027-01-15', notes: ['Plates', 'Cups'] })[0]).toMatchObject({ notes: '• Plates\n• Cups' });
+    expect(run({ op: 'add_coursework', classId: 'deq', kind: 'exam', title: 'Exam 2', date: '2027-01-20', notes: ['One page of notes allowed'] })[0]).toMatchObject({ notes: 'One page of notes allowed' });
+  });
+
   it('adds a weekly event with and without an end', () => {
     const base: PlanAction = { op: 'add_event', title: 'Gym', time: '07:00', date: '2027-01-13', repeatWeekdays: [1, 3, 5] };
     expect(run(base)[0]).toMatchObject({ action: 'add', repeat: { weekdays: [1, 3, 5], until: '2027-04-21' } });
