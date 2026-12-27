@@ -28,8 +28,9 @@ function open(name: DatabaseName): Promise<IDBDatabase | null> {
   return opening;
 }
 
-async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest | void): Promise<T | undefined> {
-  const d = await open(DATABASE_OF[store]);
+async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest | void, canReopen = true): Promise<T | undefined> {
+  const name = DATABASE_OF[store];
+  const d = await open(name);
   if (!d) return undefined;
   return new Promise((resolve) => {
     try {
@@ -38,6 +39,8 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBO
       tx.oncomplete = () => resolve(req?.result as T);
       tx.onerror = tx.onabort = () => (console.warn('IndexedDB', tx.error), resolve(undefined));
     } catch (e) {
+      opened.delete(name);
+      if (canReopen) return resolve(run<T>(store, mode, work, false));
       console.warn('IndexedDB', e);
       resolve(undefined);
     }
