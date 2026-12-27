@@ -198,6 +198,37 @@ test('offline: switching, clearing or leaving an edit loses no waiting add and n
   await expect.poll(async () => (await events()).map((e) => e.title).sort()).toEqual([`${TITLE} one fixed`, `${TITLE} three`, `${TITLE} two fixed`]);
 });
 
+test('leaving an edit while another tab is sending still saves the new words', async ({ page, context }) => {
+  await signIn(page);
+  await expect(page.locator('.month .bar').first()).toBeVisible();
+  await page.getByRole('link', { name: 'Classes' }).filter({ visible: true }).click();
+  await page.getByRole('link', { name: 'Calendar' }).filter({ visible: true }).click();
+  await context.setOffline(true);
+  await expect(page.locator('.offline-tag.float')).toHaveText('Offline');
+  await page.locator('.fab').click();
+  await page.getByLabel('Quick add').fill(`${TITLE} tomorrow at noon`);
+  await page.getByLabel('Quick add').press('Enter');
+  const otherTab = await context.newPage();
+  await context.setOffline(false);
+  await otherTab.goto('/favicon.ico');
+  await context.setOffline(true);
+  await otherTab.evaluate(() => new Promise<void>((held) => {
+    void navigator.locks.request('penciled-outbox', () => new Promise<void>((resolve) => {
+      window.addEventListener('blur', () => resolve(), { once: true });
+      held();
+    }));
+  }));
+  await page.locator('.offline-tag.float').getByRole('button').click();
+  const sheet = page.getByRole('dialog', { name: 'Waiting to add' });
+  await sheet.getByRole('button', { name: /^Edit/ }).click();
+  await sheet.getByLabel('Quick add', { exact: true }).fill(`${TITLE} fixed tomorrow at noon`);
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await context.setOffline(false);
+  await otherTab.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect.poll(async () => (await events()).map((e) => e.title)).toEqual([`${TITLE} fixed`]);
+});
+
 test('offline: the logo shows in both themes', async ({ page, context }) => {
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);

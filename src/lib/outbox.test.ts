@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearOutbox, compose, dequeue, enqueue, flushOutbox, handedBack, holdBack, isRetryable, isStuck, letGo, notIn, ownedBy, putBackWaiting, removeWaiting, rewrite, sendNow, startOutbox, stopOutbox, takeBack, waiting, type Queued } from './outbox';
 
 const device = vi.hoisted(() => new Map<string, Queued>());
@@ -521,11 +521,16 @@ describe('fixing what is waiting', () => {
     expect((await sentBy()).map(([, text]) => text)).toEqual(['dinner']);
   });
 
-  it('one that another tab already sent is gone, not brought back', async () => {
-    const q = await enqueue('lunch', at(0));
-    device.delete(q.id);
-    expect(await rewrite(q.id, 'dinner')).toEqual({ kind: 'gone' });
+  it('one that another tab already sent, or removed, can’t be removed here', async () => {
+    const sent = await enqueue('lunch', at(0));
+    const removed = await enqueue('second', at(1));
+    device.delete(sent.id);
+    device.set(removed.id, { ...removed, undone: true });
+    expect(await removeWaiting(sent.id)).toEqual({ kind: 'gone' });
+    expect(await removeWaiting(removed.id)).toEqual({ kind: 'gone' });
     expect(texts()).toEqual([]);
+    expect(device.get(removed.id)?.undone).toBe(true);
+    device.delete(removed.id);
     expect(device.size).toBe(0);
   });
 
@@ -568,42 +573,79 @@ describe('fixing what is waiting', () => {
     expect(texts()).toEqual(['lunch', 'second']);
   });
 
-  it('one that another tab may be sending can’t be changed, even while this tab waits its turn to send', async () => {
-    const holding = new Set<string>();
-    const waitingFor = new Map<string, (() => void)[]>();
-    const request = async (name: string, ...rest: unknown[]) => {
-      const work = rest.at(-1) as (lock: object | null) => Promise<unknown>;
-      if (holding.has(name)) {
-        if (rest.length > 1) return work(null);
-        await new Promise<void>((resolve) => waitingFor.set(name, [...(waitingFor.get(name) ?? []), resolve]));
-      }
-      holding.add(name);
-      try {
-        return await work({});
-      } finally {
-        holding.delete(name);
-        waitingFor.get(name)?.shift()?.();
-      }
-    };
-    vi.stubGlobal('navigator', { locks: { request, query: async () => ({ held: [...holding].map((name) => ({ name })) }) } });
-    try {
-      const q = await enqueue('lunch', at(0));
-      await enqueue('second', at(1));
-      let otherTabDone = () => {};
-      const otherTab = request('penciled-outbox', () => new Promise<void>((resolve) => (otherTabDone = resolve)));
+  describe('while another tab holds the outbox', () => {
+    let otherTabDone = () => {};
+    beforeEach(() => {
+      const holding = new Set<string>();
+      const inLine = new Map<string, (() => void)[]>();
+      const request = async (name: string, ...rest: unknown[]) => {
+        const work = rest.at(-1) as (lock: object | null) => Promise<unknown>;
+        if (holding.has(name)) {
+          if (rest.length > 1) return work(null);
+          await new Promise<void>((resolve) => inLine.set(name, [...(inLine.get(name) ?? []), resolve]));
+        }
+        holding.add(name);
+        try {
+          return await work({});
+        } finally {
+          const next = inLine.get(name)?.shift();
+          if (!next) holding.delete(name);
+          next?.();
+        }
+      };
+      vi.stubGlobal('navigator', { locks: { request, query: async () => ({ held: [...holding].map((name) => ({ name })) }) } });
+      vi.stubGlobal('indexedDB', {});
+      void request('penciled-outbox', () => new Promise<void>((resolve) => (otherTabDone = resolve)));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('a change waits its turn and is kept, with this tab’s own send in line too', async () => {
+      const [first, second, third] = [await enqueue('first', at(0)), await enqueue('second', at(1)), await enqueue('third', at(2))];
+      const changes = Promise.all([rewrite(first.id, 'dinner'), removeWaiting(second.id)]);
+      const undo = takeBack(third.id);
+      expect(texts()).toEqual(['first', 'second']);
       const sent = sentBy();
-      expect(await rewrite(q.id, 'dinner')).toEqual({ kind: 'sending' });
-      expect(await removeWaiting(q.id)).toEqual({ kind: 'sending' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(device.get(third.id)?.undone).toBeUndefined();
       otherTabDone();
-      await otherTab;
-      expect((await sent).map(([, text]) => text)).toEqual(['lunch', 'second']);
-      await enqueue('third', at(2));
-      const fourth = await enqueue('fourth', at(3));
-      const changes = await Promise.all([rewrite(waiting()[0].id, 'dinner'), removeWaiting(fourth.id)]);
-      expect(changes.map((c) => c.kind)).toEqual(['saved', 'saved']);
+      expect((await changes).map((c) => c.kind)).toEqual(['saved', 'saved']);
+      await undo;
+      expect([...(await sent), ...(await sentBy())].map(([, text, undone]) => [text, undone])).toEqual(expect.arrayContaining([['dinner', false], ['third', true]]));
+      expect(device.size).toBe(0);
+    });
+
+    it('one that went in meanwhile is taken back for its new words or its Undo, and can’t be removed', async () => {
+      const [first, second, third] = [await enqueue('first', at(0)), await enqueue('second', at(1)), await enqueue('third', at(2))];
+      const changes = Promise.all([rewrite(first.id, 'dinner'), removeWaiting(second.id)]);
+      const undo = takeBack(third.id);
+      device.clear();
+      otherTabDone();
+      expect((await changes).map((c) => c.kind)).toEqual(['saved', 'gone']);
+      await undo;
       expect(texts()).toEqual(['dinner']);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+      expect((await sentBy()).map(([id, text, undone]) => [id === first.id, text, undone])).toEqual([[true, 'first', true], [false, 'dinner', false], [false, 'third', true]]);
+    });
+
+    it('one the server refused meanwhile is taken back too', async () => {
+      const q = await enqueue('lunch', at(0));
+      const changing = rewrite(q.id, 'dinner');
+      device.set(q.id, { id: q.id, owner: q.owner, text: q.text, typedAt: q.typedAt, refused: true, error: 'Nope' });
+      otherTabDone();
+      await changing;
+      expect((await sentBy()).map(([, text, undone]) => [text, undone])).toEqual([['lunch', true], ['dinner', false]]);
+      expect(device.size).toBe(0);
+    });
+
+    it('one being fixed stays in the list when another tab sends it, until it’s let go', async () => {
+      const q = await enqueue('lunch', at(0));
+      holdBack(q.id);
+      device.clear();
+      otherTabDone();
+      expect(await sentBy()).toEqual([]);
+      expect(texts()).toEqual(['lunch']);
+      letGo(q.id);
+      expect(await sentBy()).toEqual([]);
+      expect(texts()).toEqual([]);
+    });
   });
 });

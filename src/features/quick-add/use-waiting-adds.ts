@@ -11,6 +11,8 @@ export type WaitingRow =
   | { kind: 'waiting' | 'sending' | 'removed'; add: Queued }
   | { kind: 'editing'; add: Queued; draft: string };
 
+type Draft = { kept: false } | { kept: true; id?: string };
+
 const oneLine = (text: string) => text.replace(/\s*\r?\n\s*/g, ' ');
 
 export function typedWhen(add: Queued, tz: string, now = new Date()): string {
@@ -62,7 +64,8 @@ export function useWaitingAdds(onClose: () => void) {
     if (heldId.current && edit && text) void rewrite(edit.id, text).then(release, release);
     else release();
   }, [release]);
-  const puttingBack = useRef(new Set<string>());
+  const saving = useRef<Promise<Draft> | null>(null);
+  const busy = useRef(new Set<string>());
 
   function tellWhyNot(change: Exclude<WaitingChange, { kind: 'saved' }>) {
     setProblem({
@@ -72,7 +75,12 @@ export function useWaitingAdds(onClose: () => void) {
     }[change.kind]);
   }
 
-  async function keepDraft(): Promise<{ kept: false } | { kept: true; id?: string }> {
+  function keepDraft(): Promise<Draft> {
+    saving.current ??= writeDraft().finally(() => (saving.current = null));
+    return saving.current;
+  }
+
+  async function writeDraft(): Promise<Draft> {
     if (!editing) return { kept: true };
     const { id, draft } = editing;
     const text = draft.trim();
@@ -124,9 +132,11 @@ export function useWaitingAdds(onClose: () => void) {
   }
 
   async function remove(id: string) {
+    if (busy.current.has(id)) return;
+    busy.current.add(id);
     setProblem('');
     setFocusId(null);
-    const change = await removeWaiting(id);
+    const change = await removeWaiting(id).finally(() => busy.current.delete(id));
     if (change.kind !== 'saved') return tellWhyNot(change);
     sendWhatIsReady();
     setRemoved((list) => [...list, change.add]);
@@ -135,11 +145,11 @@ export function useWaitingAdds(onClose: () => void) {
   }
 
   async function undoRemove(add: Queued) {
-    if (puttingBack.current.has(add.id)) return;
-    puttingBack.current.add(add.id);
+    if (busy.current.has(add.id)) return;
+    busy.current.add(add.id);
     setProblem('');
     setFocusId(null);
-    const back = await putBackWaiting(add).finally(() => puttingBack.current.delete(add.id));
+    const back = await putBackWaiting(add).finally(() => busy.current.delete(add.id));
     if (!back) return tellWhyNot({ kind: 'failed' });
     setRemoved((list) => list.filter((q) => q.id !== add.id));
     sendWhatIsReady();
@@ -159,7 +169,7 @@ export function useWaitingAdds(onClose: () => void) {
     status: `${said} ${countOf(waiting.length)}`.trim(),
     focusId,
     startEdit,
-    setDraft: (draft: string) => setEditing((now) => now && { ...now, draft: oneLine(draft) }),
+    setDraft: (draft: string) => !saving.current && setEditing((now) => now && { ...now, draft: oneLine(draft) }),
     saveEdit,
     cancelEdit,
     remove,
