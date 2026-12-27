@@ -181,7 +181,7 @@ test('month: this month’s past days are crossed off, yesterday’s last, and n
   await expect(page.locator('.month-cell.passed')).toHaveCount(0);
 });
 
-test('two fingers on the phone calendar zoom it without turning the month; one finger still turns it', async ({ page }) => {
+test('zooming the phone calendar with two fingers never turns the month; one finger still turns it', async ({ page }) => {
   test.skip(!phone(page), 'touch only');
   await signIn(page);
   const heading = page.getByRole('heading', { level: 1 });
@@ -221,5 +221,13 @@ test('two fingers on the phone calendar zoom it without turning the month; one f
     expect(await page.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1);
     await expect(heading).toHaveText(month);
     await proofShot(page, 'pinched-month');
+  });
+
+  await test.step('one finger dragging the zoomed page around', async () => {
+    await touch('touchStart', left);
+    for (let x = 140; x <= 280; x += 20) await touch('touchMove', { ...left, x });
+    await touch('touchEnd');
+    await settled();
+    await expect(heading).toHaveText(month);
   });
 });
