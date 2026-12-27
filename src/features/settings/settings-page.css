@@ -32,5 +32,7 @@
 .saved-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 4px; padding: 0; list-style: none; }
 .saved-color { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: var(--text-sm); font-weight: 600; }
 .saved-color .color-dot { width: 26px; height: 26px; }
+.saved-color.drawn:not(.erasing) { animation: erase-out var(--dur-slow) var(--ease) reverse; }
+@media (prefers-reduced-motion: reduce) { .saved-color.drawn:not(.erasing) { animation: none; } }
 .saved-color-remove { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; }
 .saved-color-remove:hover { background: var(--sheet-2); color: var(--danger); }

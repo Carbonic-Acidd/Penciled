@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { DEV_USER_ID, openAddSheet, service, signIn, startClean } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { DEV_USER_ID, openAddSheet, proofShot, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -72,5 +72,119 @@ test('light and dark: light by default, the choice follows the account', async (
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   } finally {
     await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+  }
+});
+
+const UNDO_COLORS = [['E2E Coral', '#e11d48'], ['E2E Teal', '#0d9488'], ['E2E Plum', '#86198f']] as const;
+const cleanColors = () => service.from('saved_colors').delete().eq('user_id', DEV_USER_ID).like('name', 'E2E %');
+const colorRows = async (name: string) => (await service.from('saved_colors').select('*').eq('user_id', DEV_USER_ID).eq('name', name)).data;
+const chipNames = (page: Page) => page.locator('.saved-color').allInnerTexts();
+const removeColor = (page: Page, name: string) => page.getByRole('button', { name: `Remove ${name}` });
+
+async function openColors(page: Page) {
+  await cleanColors();
+  await service.from('saved_colors').insert(UNDO_COLORS.map(([name, hex], i) => ({ user_id: DEV_USER_ID, name, hex, created_at: `2030-01-0${i + 1}T12:00:00.123456+00:00` })));
+  await signIn(page);
+  await page.goto('/settings');
+  await expect(removeColor(page, 'E2E Plum')).toBeVisible();
+}
+
+test('a removed saved color comes back with Undo, the same row in the same place', async ({ page }) => {
+  try {
+    await openColors(page);
+    const before = await chipNames(page);
+    const [coral, teal] = [await colorRows('E2E Coral'), await colorRows('E2E Teal')];
+    const toast = page.locator('.toast');
+    const undo = toast.getByRole('button', { name: 'Undo' });
+
+    await removeColor(page, 'E2E Teal').click();
+    await expect(toast).toContainText('Removed E2E Teal');
+    await expect(removeColor(page, 'E2E Teal')).toHaveCount(0);
+    await expect(removeColor(page, 'E2E Plum')).toBeFocused();
+    expect(await colorRows('E2E Teal')).toEqual([]);
+    await toast.hover();
+    await proofShot(page, 'final-removed');
+    await undo.click();
+    await expect(removeColor(page, 'E2E Teal')).toBeFocused();
+    expect(await chipNames(page)).toEqual(before);
+    expect(await colorRows('E2E Teal')).toEqual(teal);
+    await expect(toast).toHaveCount(0);
+    await proofShot(page, 'final-restored');
+
+    await removeColor(page, 'E2E Coral').click();
+    await expect(removeColor(page, 'E2E Coral')).toHaveCount(0);
+    await removeColor(page, 'E2E Teal').click();
+    await expect(toast).toContainText('Removed E2E Teal');
+    await page.keyboard.press('Control+z');
+    await expect(toast).toContainText('Removed E2E Coral');
+    expect(await colorRows('E2E Teal')).toEqual(teal);
+    expect(await colorRows('E2E Coral')).toEqual([]);
+    await page.keyboard.press('Control+z');
+    await expect(toast).toHaveCount(0);
+    expect(await colorRows('E2E Coral')).toEqual(coral);
+    expect(await chipNames(page)).toEqual(before);
+
+    await removeColor(page, 'E2E Coral').click();
+    await expect(toast).toContainText('Removed E2E Coral');
+    await removeColor(page, 'E2E Teal').click();
+    await expect(toast).toContainText('Removed E2E Teal');
+    await service.from('saved_colors').insert({ user_id: DEV_USER_ID, name: 'e2e teal', hex: '#000000' });
+    await undo.click();
+    await expect(toast).toContainText('You already have a color named e2e teal. Removed E2E Coral');
+    await toast.hover();
+    await proofShot(page, 'final-name-taken');
+    expect(await colorRows('E2E Teal')).toEqual([]);
+    await undo.click();
+    await expect(removeColor(page, 'E2E Coral')).toBeVisible();
+    expect(await colorRows('E2E Coral')).toEqual(coral);
+
+    await removeColor(page, 'E2E Plum').click();
+    await expect(undo).toBeVisible();
+    await page.getByRole('link', { name: 'Calendar' }).first().click();
+    await expect(toast).toHaveCount(0);
+  } finally {
+    await cleanColors();
+    await service.from('saved_colors').delete().eq('user_id', DEV_USER_ID).eq('name', 'e2e teal');
+  }
+});
+
+test('a saved color that fails to go or come back says so and is not lost', async ({ page }) => {
+  try {
+    await openColors(page);
+    const plum = await colorRows('E2E Plum');
+    const colors = '**/rest/v1/saved_colors*';
+    const fail = (method: string) => page.route(colors, (r) => (r.request().method() === method ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fallback()));
+
+    await fail('DELETE');
+    await removeColor(page, 'E2E Plum').click();
+    await expect(page.getByRole('alert')).toHaveText('Couldn’t remove this color. Check your connection and try again.');
+    await expect(removeColor(page, 'E2E Plum')).toBeVisible();
+    await expect(page.locator('.saved-color.erasing')).toHaveCount(0);
+    await expect(page.locator('.toast')).toHaveCount(0);
+    await proofShot(page, 'final-remove-failed');
+
+    await page.unroute(colors);
+    await removeColor(page, 'E2E Plum').click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await fail('POST');
+    const undo = page.locator('.toast').getByRole('button', { name: 'Undo' });
+    await undo.click();
+    await expect(page.locator('.toast')).toContainText('Couldn’t bring back E2E Plum. Check your connection and try again.');
+    expect(await colorRows('E2E Plum')).toEqual([]);
+
+    await page.unroute(colors);
+    await page.route(colors, (r) => r.abort('internetdisconnected'));
+    await undo.click();
+    await expect(page.locator('.toast')).toContainText('You’re offline. Editing comes back when you are.');
+    await removeColor(page, 'E2E Teal').click();
+    await expect(page.getByRole('alert')).toHaveText('You’re offline. Editing comes back when you are.');
+    await expect(removeColor(page, 'E2E Teal')).toBeVisible();
+
+    await page.unroute(colors);
+    await undo.click();
+    await expect(removeColor(page, 'E2E Plum')).toBeVisible();
+    expect(await colorRows('E2E Plum')).toEqual(plum);
+  } finally {
+    await cleanColors();
   }
 });

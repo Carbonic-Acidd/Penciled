@@ -3,16 +3,13 @@ import { useEffect, useState } from 'react';
 import { CanvasSettings } from './canvas-settings';
 import { CopyBlock } from './copy-block';
 import { NotificationSettings } from './notification-settings';
-import { ColorWheel, useColorWheel } from '../../components/color-picker';
-import { Icon } from '../../components/icon';
+import { SavedColors } from './saved-colors';
 import { Squiggle } from '../../components/squiggle';
 import { api } from '../../lib/api';
-import { erase } from '../../lib/erase';
 import { isOnline } from '../../lib/online';
 import { signOut } from '../../lib/sign-out';
 import { supabase } from '../../lib/supabase';
 import { updateProfile, useProfile } from '../../lib/use-profile';
-import { useSavedColors } from '../../lib/use-saved-colors';
 
 const zones = Intl.supportedValuesOf('timeZone');
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -79,8 +76,6 @@ function QuickAddRow() {
 
 export function SettingsPage() {
   const profile = useProfile();
-  const { colors, save, remove } = useSavedColors();
-  const { open: addingColor, setOpen: setAddingColor, toggle: addColor, panel: wheelPanel, close: closeWheel } = useColorWheel();
   const [email, setEmail] = useState('');
   const [themeError, setThemeError] = useState('');
   const [zoneError, setZoneError] = useState('');
@@ -96,12 +91,6 @@ export function SettingsPage() {
   }
   // From the saved session, not the server, so it shows offline too.
   useEffect(() => void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? '')), []);
-  async function removeColor(id: string, row: Element | null) {
-    await erase(row);
-    // remove() reloads the list but doesn't throw; if the delete failed the row is still mounted, so bring it back
-    // (on the next frame, after React has unmounted it on success).
-    await remove(id).finally(() => requestAnimationFrame(() => row?.isConnected && row.classList.remove('erasing')));
-  }
 
   if (!profile) return <Squiggle />;
   return (
@@ -143,26 +132,7 @@ export function SettingsPage() {
             </label>
             {zoneError && <p className="error" role="alert">{zoneError}</p>}
             <NotificationSettings />
-            <div className="pref-item">
-              <div className="pref-row">
-                <span className="pref-label">Saved colors</span>
-                <button ref={addColor} type="button" className="btn small" aria-expanded={addingColor} onClick={() => setAddingColor(!addingColor)}>Add a color</button>
-              </div>
-              {addingColor && <ColorWheel panel={wheelPanel} onCancel={closeWheel} onSave={(name, hex) => save(name, hex).then(closeWheel)} />}
-              {colors.length ? (
-                <ul className="saved-colors">
-                  {colors.map((c) => (
-                    <li key={c.id} className="saved-color">
-                      <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
-                      <span>{c.name}</span>
-                      <button type="button" className="saved-color-remove" aria-label={`Remove ${c.name}`} onClick={(e) => void removeColor(c.id, e.currentTarget.closest('li'))}><Icon name="close" size={14} /></button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="setting-text">Colors you save show up here and whenever you pick a color for a class or event.</p>
-              )}
-            </div>
+            <SavedColors />
           </section>
           <section className="card setting-card">
             <div className="card-head"><h2 className="card-title">Account</h2></div>
