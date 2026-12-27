@@ -7,8 +7,9 @@ import { Modal } from '../../components/modal';
 import { ProgressControl } from '../../components/progress-control';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
-import { OFFLINE_EDIT, useOnline } from '../../lib/online';
+import { OFFLINE_EDIT, OFFLINE_WAITING, useOnline } from '../../lib/online';
 import { navigate } from '../../lib/router';
+import { WaitMark } from '../../components/wait-mark';
 import { saveDone } from '../../lib/save-done';
 import { supabase } from '../../lib/supabase';
 import { saveInOrder } from '../../lib/waiting-marks';
@@ -47,6 +48,7 @@ export function CourseworkSheet({ work, isWaiting, color, tz, onClose }: { work:
         <h2 className="item-title">{work.title}</h2>
         <div className="item-when">{when}</div>
       </div>
+      <WaitMark waiting={isWaiting} done={work.is_completed} />
     </div>
   );
 
@@ -65,7 +67,7 @@ export function CourseworkSheet({ work, isWaiting, color, tz, onClose }: { work:
         }} />
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
+      {offline && <p className="offline-note" role="status">{isWaiting ? OFFLINE_WAITING : OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
         <button type="button" className={`btn block done-btn${work.is_completed ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
           <Icon name="check" />{work.is_completed ? 'Mark not done' : 'Mark done'}

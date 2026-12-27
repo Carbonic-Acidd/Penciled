@@ -119,13 +119,30 @@ test.describe('marking done offline', () => {
     await expect(item(page, `${WORK} essay`)).toContainText('waiting to save');
     await expect(item(page, `${WORK} reading`)).not.toHaveClass(/done/);
     await expect(item(page, `${WORK} reading`)).toHaveClass(/waiting/);
+    await expect(item(page, `${WORK} essay`).locator('.wait-mark.waiting')).toBeVisible();
+    await expect(item(page, `${WORK} reading`).locator('.wait-mark.waiting')).toBeVisible();
     await proofShot(page, 'done-offline-waiting');
+    await item(page, `${WORK} essay`).getByRole('button').click();
+    await expect(page.getByRole('dialog')).toContainText('This saves, and editing comes back, when you’re online.');
+    await proofShot(page, 'done-offline-sheet');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    for (const view of ['week', 'month']) {
+      await page.goto(day.replace('view=day', `view=${view}`));
+      await expect(page.locator('.wait-mark.waiting')).toHaveCount(2);
+      await proofShot(page, `done-offline-${view}`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/classes/${CS_ID}`);
     await expect(page.getByRole('button', { name: new RegExp(`${WORK} reading`) })).toBeVisible();
     await expect(page.getByRole('button', { name: new RegExp(`${WORK} essay`) })).toHaveCount(0);
     expect([await isDone(`${WORK} essay`), await isDone(`${WORK} reading`)]).toEqual([false, true]);
 
+    await page.goto(day);
+    await expect(page.locator('.wait-mark.waiting')).toHaveCount(2);
     await context.setOffline(false);
+    await expect(page.locator('.wait-mark')).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(async () => [await isDone(`${WORK} essay`), await isDone(`${WORK} reading`)], { timeout: 15_000 }).toEqual([true, false]);
     await page.goto(day);
     await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);

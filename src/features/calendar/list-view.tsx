@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { addDays, utcToZoned } from '../../../shared/time';
+import { WaitMark } from '../../components/wait-mark';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, type CalendarItem } from './build-items';
@@ -75,6 +76,7 @@ export function Agenda(props: {
                         : [i.endsAt && !(i.coursework && utcToZoned(i.endsAt, tz).time === '00:00') && (isAllDay(i.startsAt, i.endsAt, tz) ? `until ${formatDateTime(i.endsAt, tz)}` : `until ${formatTime(i.endsAt, tz)}`), i.location].filter(Boolean).join(', ')}
                     </span>
                   </span>
+                  <WaitMark waiting={i.isWaiting} done={i.isCompleted} />
                 </button>
               </SwipeRow>
             )), at?.gap, time)}

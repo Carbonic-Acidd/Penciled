@@ -1,8 +1,10 @@
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { addDays, dateRange } from '../../../shared/time';
 import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
+import { useWaitState } from '../../lib/use-wait-state';
 import type { CalendarItem } from './build-items';
 import { ItemChip } from './item-chip';
+import '../../components/wait-mark.css';
 import { markShape, packMarks, type MarkShape } from './month-marks';
 
 const MAX_PER_DAY = 4;
@@ -17,6 +19,11 @@ const countLabel = (items: CalendarItem[]) => NOUNS.map(([shape, one, many]) => 
   const n = items.filter((i) => markShape(i) === shape).length;
   return n ? `, ${n} ${n === 1 ? one : many}` : '';
 }).join('');
+
+function Mark({ item, shape }: { item: CalendarItem; shape: MarkShape }) {
+  const state = useWaitState(!!item.isWaiting, item.isCompleted);
+  return <span className={`${shape}${item.isCompleted ? ' done' : ''}${state ? ` ${state}` : ''}`} style={color(item)} data-item-id={item.itemId} />;
+}
 
 /**
  * Laptop: a grid of titled chips; the day number opens that day.
@@ -66,10 +73,10 @@ export function MonthView(props: {
                 {/* Rows are positions, so a mark that moves to another row slides there instead of fading. */}
                 {rows.map((row, n) => (
                   <span key={n} className="mark-row">
-                    {row.map((i) => <span key={i.key} className={`${markShape(i)}${i.isCompleted ? ' done' : ''}${i.isWaiting ? ' waiting' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
+                    {row.map((i) => <Mark key={i.key} item={i} shape={markShape(i)} />)}
                   </span>
                 ))}
-                {bars.map((i) => <span key={i.key} className={`bar${i.isCompleted ? ' done' : ''}${i.isWaiting ? ' waiting' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
+                {bars.map((i) => <Mark key={i.key} item={i} shape="bar" />)}
                 {more > 0 && <span className="more-marks">+{more}</span>}
               </span>
             </button>

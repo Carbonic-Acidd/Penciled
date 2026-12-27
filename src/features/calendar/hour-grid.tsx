@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
+import { WaitMark } from '../../components/wait-mark';
 import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
@@ -228,6 +229,7 @@ export function HourGrid(props: {
             onClick={() => onOpen(item)}
           >
             <span className="ink">{item.title}</span>
+            <WaitMark waiting={item.isWaiting} done={item.isCompleted} />
           </button>
         ))}
       </div>
@@ -263,6 +265,7 @@ export function HourGrid(props: {
                     <span className="hg-title"><span className="ink">{item.title}</span></span>
                     <span className="hg-time">{time(item)}</span>
                     {item.location && <span className="hg-meta">{item.location}</span>}
+                    <WaitMark waiting={item.isWaiting} done={item.isCompleted} />
                   </button>
                 );
               })}

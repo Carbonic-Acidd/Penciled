@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { WaitMark } from '../../components/wait-mark';
 import { formatDate, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import type { CalendarItem } from './build-items';
@@ -24,6 +25,7 @@ export function ItemChip({ item, date, tz, onOpen }: {
   return (
     <button type="button" className={`chip${item.isCompleted ? ' done' : ''}${item.isWaiting ? ' waiting' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}`} data-item-id={item.itemId} style={{ '--c': item.color } as CSSProperties} onClick={() => onOpen(item)} title={item.title} aria-label={item.isWaiting ? `${label}, waiting to save` : label}>
       <span className="chip-text"><span className="ink">{title}</span></span>
+      <WaitMark waiting={item.isWaiting} done={item.isCompleted} />
     </button>
   );
 }

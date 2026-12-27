@@ -10,6 +10,7 @@ import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { WaitMark } from '../../components/wait-mark';
 import { useWaitingMarks } from '../../lib/waiting-marks';
 import { splitName } from './class-info';
 import { semesterDates } from './classes-page';
@@ -187,6 +188,7 @@ export function ClassPage({ id }: { id: string }) {
                             {w.is_completed ? `Done. Was due ${formatDate(local.date, { month: 'short', day: 'numeric', ...(local.date.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) })}` : workMeta(w, tz)}
                           </span>
                         </span>
+                        <WaitMark waiting={isWaiting(w.id)} done={w.is_completed} />
                         <span className={`work-kind kind-${w.kind}`}>{COURSEWORK_LABELS[w.kind] ?? w.kind}</span>
                       </button>
                     </li>
