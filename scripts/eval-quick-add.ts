@@ -93,8 +93,8 @@ const saturday: Snapshot = {
 };
 const adds = (want: Partial<Omit<Extract<QuickAddPlan, { action: 'add' }>, 'action'>>) => (plans: QuickAddPlan[]) =>
   plans.length === 1 && plans[0].action === 'add' && Object.entries(want).every(([key, value]) => (plans[0] as Record<string, unknown>)[key] === value);
-const edits = (id: string, check: (set: Extract<QuickAddPlan, { action: 'update' | 'move' }>['set']) => boolean) => (plans: QuickAddPlan[]) =>
-  plans.length === 1 && (plans[0].action === 'update' || plans[0].action === 'move') && plans[0].id === id && check(plans[0].set);
+const edits = (id: string, check: (set: Extract<QuickAddPlan, { action: 'move' | 'update' }>['set']) => boolean) => (plans: QuickAddPlan[]) =>
+  plans.length > 0 && plans.every((p) => p.action === 'update' && p.id === id) && check(Object.assign({}, ...plans.map((p) => (p.action === 'update' ? p.set : {}))));
 const lines = (notes: string | null | undefined) => notes?.split('\n') ?? [];
 const isList = (notes: string | null | undefined, count: number) => lines(notes).length === count && lines(notes).every((line) => line.startsWith('• '));
 const saturdayCases: [string, (plans: QuickAddPlan[]) => boolean][] = [

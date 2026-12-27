@@ -66,8 +66,10 @@ export const EXAMPLES: Example[] = [
   example('add bday party for maya on monday, bring a gift and a card', 'Add Maya’s birthday party. Today is Tue Jan 12, so this week’s Monday is gone and Monday is Jan 18.', [
     { op: 'add_event', said: 'add bday party for maya on monday, bring a gift and a card', title: 'Maya’s birthday party', date: '2027-01-18', color: 'Party!', notes: ['Bring a gift', 'Bring a card'] },
   ]),
-  example('make the dentist purple and add a note that i need to bring my insurance card', 'Turn the dentist purple, like the saved color Party!, and add one note.', [
-    { op: 'update', said: 'make the dentist purple and add a note that i need to bring my insurance card', target: { type: 'event', ids: ['e7'] }, color: 'Party!', notes: ['Bring my insurance card'] },
+  example('make the dentist purple, its at 40 park st now, and add a note that i need to bring my insurance card', 'Three changes to the dentist: purple like the saved color Party!, a new place and a note.', [
+    { op: 'update', said: 'make the dentist purple', target: { type: 'event', ids: ['e7'] }, color: 'Party!' },
+    { op: 'update', said: 'its at 40 park st now', target: { type: 'event', ids: ['e7'] }, location: '40 Park St' },
+    { op: 'update', said: 'add a note that i need to bring my insurance card', target: { type: 'event', ids: ['e7'] }, notes: ['Bring my insurance card'] },
   ]),
   example('take the shin guards off my club soccer notes', 'Keep the other two notes on club soccer.', [
     { op: 'update', said: 'take the shin guards off my club soccer notes', target: { type: 'event', ids: ['e3'] }, notes: ['Water bottle', 'Cleats'], replaceNotes: true },
@@ -113,7 +115,9 @@ const RULES = [
   '- Canceling or finishing something already on the calendar is mark_done, never a new event.',
   '- "add", "i have" or just a name and a day is a new item, even when one with that name is on another day: never move or mark the old one.',
   '- Adding, changing or removing notes, a color or a place on an item that exists is update, never a new item and never delete.',
-  '- A new day or time for an item that exists is move. When the place or anything else changes too, add an update action next to the move.',
+  '- When they change several things about one item, write one action for each, even when it is the same item: "make it blue and its at the',
+  '  library now" is an update with the color and another update with the location.',
+  '- A new day or time for an item that exists is move.',
   '- notes only when they ask for a note or give something to remember. An address, room or building is location, never notes.',
   '- Notes for an item added in the same sentence go in that same action. Put all the notes for one item in one action.',
   '- Every add_event gets a color when a saved color fits what the event is, by its name or meaning: a birthday or a night out fits "Party!",',
