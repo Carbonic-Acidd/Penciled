@@ -28,8 +28,9 @@ import { Link, matchPath, usePath } from '../lib/router';
 import '../lib/sign-out';
 import { useProfileTheme } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
+import { startMarks } from '../lib/waiting-marks';
 import { PhoneKeyboard } from './phone-keyboard';
-import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
+import { useLiveRefresh, useSaveWaitingMarks, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
 import { InboxNotice } from './inbox-notice';
 
@@ -81,7 +82,7 @@ function useSavedData(userId: string | undefined): boolean {
   useEffect(() => {
     if (!userId) return;
     let live = true;
-    void Promise.all([startCache(userId), startOutbox(userId)]).then(() => live && setReady(userId));
+    void Promise.all([startCache(userId), startOutbox(userId), startMarks(userId)]).then(() => live && setReady(userId));
     void navigator.storage?.persist?.().catch(() => {});
     return () => void (live = false);
   }, [userId]);
@@ -108,6 +109,7 @@ export function App() {
   const path = usePath();
   useSyncOnOpen(!!session);
   useLiveRefresh(userId);
+  useSaveWaitingMarks(saved);
   usePageFocus();
   const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const onInbox = path.startsWith('/review');

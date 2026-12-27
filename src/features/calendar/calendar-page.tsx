@@ -13,10 +13,12 @@ import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
+import { saveDone } from '../../lib/save-done';
 import { useSwipe } from '../../lib/use-swipe';
-import { moveItem, setCompleted } from './actions';
+import { dismissRefused, saveInOrder, useRefusedMarks, useWaitingMarks, waitingMarks } from '../../lib/waiting-marks';
+import { doneChange, moveItem } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
-import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
+import { doneMarks, markDone, remark, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
@@ -91,11 +93,12 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   // An erased quick add leaves at once, before its delete is back from the server.
   const gone = useHiddenItems();
   const marks = useDoneMarks();
+  const waiting = useWaitingMarks();
   const everything = useMemo(
     () => (data ? buildItems(data, from, to, tz) : [])
       .filter((i) => !gone.has(i.itemId))
-      .map((i) => ({ ...i, isCompleted: marks.get(i.key)?.done ?? i.isCompleted })),
-    [data, from, to, tz, gone, marks],
+      .map((i) => ({ ...i, isCompleted: waiting.get(i.key)?.done ?? marks.get(i.key)?.done ?? i.isCompleted, isWaiting: waiting.get(i.key)?.isWaiting })),
+    [data, from, to, tz, gone, marks, waiting],
   );
   const items = useMemo(() => everything.filter((i) => !hidden.includes(i.type)), [everything, hidden]);
   const byDate = useMemo(() => groupByDate(items, from, to, tz), [items, from, to, tz]);
@@ -145,13 +148,18 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     if (isOnline()) await settled();
   });
 
-  const markFailed = (item: CalendarItem, done: boolean) => setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
-  const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
+  const markFailed = useCallback((item: Pick<CalendarItem, 'title'>, done: boolean) => setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` }), []);
+  const refused = useRefusedMarks()[0];
+  useEffect(() => {
+    if (!refused) return;
+    markFailed(refused, refused.done);
+    dismissRefused();
+  }, [refused, markFailed]);
+  const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}${waitingMarks().get(item.key)?.isWaiting ? ', waiting to save' : ''}`);
   async function complete(item: CalendarItem, done: boolean) {
-    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     const mark = doneMarks().get(item.key);
     try {
-      await saveInOrder(item.key, () => setCompleted(item, done));
+      await saveInOrder(item.key, () => saveDone(doneChange(item, done)));
     } catch {
       return markFailed(item, done);
     }
@@ -163,9 +171,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     sayMarked(item, done);
   }
   async function swipeDone(item: CalendarItem, done: boolean) {
-    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
-      await markDone(item.key, done, () => setCompleted(item, done));
+      await markDone(item.key, done, () => saveDone(doneChange(item, done)));
       sayMarked(item, done);
     } catch {
       markFailed(item, done);

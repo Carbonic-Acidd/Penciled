@@ -1,27 +1,35 @@
 // A few lines over IndexedDB: the saved copy of what the screens showed (cache.ts) and quick adds waiting for a
 // connection (outbox.ts). Every call resolves, never throws: without IndexedDB (private mode, storage evicted or
 // full) the app simply works from the network.
-export type StoreName = 'entries' | 'outbox';
+const DATABASES = {
+  penciled: { entries: 'key', outbox: 'id' },
+  'penciled-marks': { marks: 'id' },
+} as const;
+type DatabaseName = keyof typeof DATABASES;
+export type StoreName = 'entries' | 'outbox' | 'marks';
+const DATABASE_OF: Record<StoreName, DatabaseName> = { entries: 'penciled', outbox: 'penciled', marks: 'penciled-marks' };
 
-let db: Promise<IDBDatabase | null> | null = null;
+const opened = new Map<DatabaseName, Promise<IDBDatabase | null>>();
 
-function open(): Promise<IDBDatabase | null> {
-  db ??= new Promise((resolve) => {
+function open(name: DatabaseName): Promise<IDBDatabase | null> {
+  const already = opened.get(name);
+  if (already) return already;
+  const opening = new Promise<IDBDatabase | null>((resolve) => {
     if (typeof indexedDB === 'undefined') return resolve(null);
-    const req = indexedDB.open('penciled', 1);
+    const req = indexedDB.open(name, 1);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore('entries', { keyPath: 'key' });
-      req.result.createObjectStore('outbox', { keyPath: 'id' });
+      for (const [store, keyPath] of Object.entries(DATABASES[name])) req.result.createObjectStore(store, { keyPath });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => resolve(null);
     req.onblocked = () => resolve(null);
   });
-  return db;
+  opened.set(name, opening);
+  return opening;
 }
 
 async function run<T>(store: StoreName, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest | void): Promise<T | undefined> {
-  const d = await open();
+  const d = await open(DATABASE_OF[store]);
   if (!d) return undefined;
   return new Promise((resolve) => {
     try {

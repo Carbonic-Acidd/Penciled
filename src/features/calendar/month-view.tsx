@@ -66,10 +66,10 @@ export function MonthView(props: {
                 {/* Rows are positions, so a mark that moves to another row slides there instead of fading. */}
                 {rows.map((row, n) => (
                   <span key={n} className="mark-row">
-                    {row.map((i) => <span key={i.key} className={`${markShape(i)}${i.isCompleted ? ' done' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
+                    {row.map((i) => <span key={i.key} className={`${markShape(i)}${i.isCompleted ? ' done' : ''}${i.isWaiting ? ' waiting' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
                   </span>
                 ))}
-                {bars.map((i) => <span key={i.key} className={`bar${i.isCompleted ? ' done' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
+                {bars.map((i) => <span key={i.key} className={`bar${i.isCompleted ? ' done' : ''}${i.isWaiting ? ' waiting' : ''}`} style={color(i)} data-item-id={i.itemId} />)}
                 {more > 0 && <span className="more-marks">+{more}</span>}
               </span>
             </button>

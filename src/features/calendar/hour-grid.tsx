@@ -221,10 +221,10 @@ export function HourGrid(props: {
             key={item.key}
             type="button"
             data-item-id={item.itemId}
-            className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
+            className={`hg-span${item.isCompleted ? ' done' : ''}${item.isWaiting ? ' waiting' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
             style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
             title={item.title}
-            aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}`}
+            aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}${item.isWaiting ? ', waiting to save' : ''}`}
             onClick={() => onOpen(item)}
           >
             <span className="ink">{item.title}</span>
@@ -244,7 +244,7 @@ export function HourGrid(props: {
                 const { item } = p;
                 const drags = canDrag(item) && !p.before;
                 const isNow = date === today && running.includes(item.key);
-                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
+                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isWaiting ? ' waiting' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
                 const style = {
                   '--c': item.color,
                   top: y(p.top),
@@ -257,7 +257,7 @@ export function HourGrid(props: {
                 // The after-midnight part of an overnight event names the day it started on.
                 const from = p.before ? `from ${formatDate(item.date, { weekday: 'short' })}` : '';
                 const label = [item.title, isNow && 'now', day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
-                  item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
+                  item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue', item.isWaiting && 'waiting to save'].filter(Boolean).join(', ');
                 return (
                   <button key={item.key} type="button" className={cls} data-item-id={item.itemId} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
                     <span className="hg-title"><span className="ink">{item.title}</span></span>

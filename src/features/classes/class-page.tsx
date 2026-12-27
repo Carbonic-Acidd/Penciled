@@ -10,6 +10,7 @@ import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { useWaitingMarks } from '../../lib/waiting-marks';
 import { splitName } from './class-info';
 import { semesterDates } from './classes-page';
 import { CourseworkSheet } from './coursework-sheet';
@@ -77,7 +78,8 @@ export function ClassPage({ id }: { id: string }) {
   // Shared cache, saved on the device for offline. `now`: when it was loaded, for "Overdue" and the week groups.
   const { data, error, at: now, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
   const cls = data?.cls;
-  const coursework = data?.coursework ?? [];
+  const waiting = useWaitingMarks();
+  const coursework = (data?.coursework ?? []).map((w) => ({ ...w, is_completed: waiting.get(`coursework:${w.id}`)?.done ?? w.is_completed }));
   // The syllabus link is signed for an hour, so it's asked for each visit rather than cached.
   const syllabusPath = cls?.syllabus_path;
   const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);
@@ -95,6 +97,7 @@ export function ClassPage({ id }: { id: string }) {
   const titleEnd = title.slice(titleHead.length);
   const meetings = cls.class_patterns.filter((p) => p.kind === 'meeting');
   const officeHours = cls.class_patterns.filter((p) => p.kind === 'office_hours');
+  const isWaiting = (workId: string) => waiting.get(`coursework:${workId}`)?.isWaiting;
   const todoCount = coursework.filter((w) => !w.is_completed).length;
   const groups = groupWork(coursework, showDone, tz, now);
   const opened = coursework.find((w) => w.id === openId);
@@ -171,14 +174,14 @@ export function ClassPage({ id }: { id: string }) {
                   const local = utcToZoned(new Date(w.due_at), tz);
                   const overdue = g.title === 'Overdue';
                   return (
-                    <li key={w.id} className={w.is_completed ? 'done' : undefined}>
+                    <li key={w.id} className={`${w.is_completed ? 'done' : ''}${isWaiting(w.id) ? ' waiting' : ''}`}>
                       <button type="button" className="work-row" onClick={() => setOpenId(w.id)}>
                         <span className="work-date" aria-hidden>
                           <span className="work-month">{formatDate(local.date, { month: 'short' })}</span>
                           <span className="work-day">{Number(local.date.slice(8))}</span>
                         </span>
                         <span className="work-main">
-                          <span className="work-title">{w.title}</span>
+                          <span className="work-title">{w.title}{isWaiting(w.id) && <span className="sr-only">, waiting to save</span>}</span>
                           <span className="work-meta">
                             {overdue && <span className="overdue">Overdue. </span>}
                             {w.is_completed ? `Done. Was due ${formatDate(local.date, { month: 'short', day: 'numeric', ...(local.date.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) })}` : workMeta(w, tz)}
@@ -192,7 +195,7 @@ export function ClassPage({ id }: { id: string }) {
               </ul>
             </div>
           ))}
-          {opened && <CourseworkSheet work={opened} color={cls.color} tz={tz} onClose={() => setOpenId(null)} />}
+          {opened && <CourseworkSheet work={opened} isWaiting={isWaiting(opened.id)} color={cls.color} tz={tz} onClose={() => setOpenId(null)} />}
           {!groups.length && <p className="work-empty">{showDone ? 'Nothing done yet.' : 'Nothing to do for this class.'}</p>}
         </section>
       </div>

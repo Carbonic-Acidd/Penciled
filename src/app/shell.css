@@ -101,3 +101,4 @@
 @media (min-width: 760px) { .offline-tag.float { display: none; } }
 /* What can't be done offline, said where it would be done (the item sheet). */
 .offline-note { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-sm); }
+.chip.waiting, .agenda-item.waiting .what, .hg-block.waiting, .hg-span.waiting, .item-head.waiting, .work-list .waiting .work-main { outline: 1px dashed var(--graphite); outline-offset: -1px; }

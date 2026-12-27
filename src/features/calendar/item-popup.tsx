@@ -28,7 +28,6 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // Offline the item still opens (from the saved copy), but nothing on it can change.
   const offline = !useOnline();
   const locked = busy || offline;
   const headRef = useRef<HTMLDivElement>(null);
@@ -83,10 +82,10 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
   const head = (
-    <div ref={headRef} className={`item-head${item.isCompleted || striking ? ' done' : ''}${striking ? ' striking' : ''}`} style={{ '--c': item.color } as CSSProperties}>
+    <div ref={headRef} className={`item-head${item.isCompleted || striking ? ' done' : ''}${item.isWaiting ? ' waiting' : ''}${striking ? ' striking' : ''}`} style={{ '--c': item.color } as CSSProperties}>
       <span className="edge" />
       <div>
-        <div className="item-kind">{TYPE_LABEL[item.type]}{item.isCompleted && ', done'}</div>
+        <div className="item-kind">{TYPE_LABEL[item.type]}{item.isCompleted && ', done'}{item.isWaiting && ', waiting to save'}</div>
         <h2 className="item-title"><span className="ink">{item.title}</span></h2>
         <div className="item-when">{when}</div>
       </div>
@@ -129,7 +128,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
       {error && <p className="error" role="alert">{error}</p>}
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
-        <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={locked} onClick={toggleDone}>
+        <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
           <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
         </button>
         <div className="secondary">

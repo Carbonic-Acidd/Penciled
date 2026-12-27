@@ -62,13 +62,13 @@ export function Agenda(props: {
               )}
             </h2>
             {withNowGap(items.map((i) => (
-              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}${at?.running.includes(i.key) ? ' is-now' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} done={i.isCompleted} onSwipe={(done) => onToggle(i, done)}>
+              <SwipeRow key={i.key} className={`agenda-item${i.isWaiting ? ' waiting' : ''}${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}${at?.running.includes(i.key) ? ' is-now' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} done={i.isCompleted} onSwipe={(done) => onToggle(i, done)}>
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
                   {/* The part of an overnight item after midnight starts at 12am; a span of days is all day. */}
                   <span className="agenda-time">{i.date < date ? (isAllDay(i.startsAt, i.endsAt, tz) ? 'All day' : '12am') : formatTime(i.startsAt, tz)}{at?.running.includes(i.key) && <span className="sr-only">, now </span>}</span>
                   <span className="what">
-                    <span className="title"><span className="ink">{i.title}</span>{i.isCompleted && <span className="sr-only">, done</span>}</span>
+                    <span className="title"><span className="ink">{i.title}</span>{i.isCompleted && <span className="sr-only">, done</span>}{i.isWaiting && <span className="sr-only">, waiting to save</span>}</span>
                     <span className="meta">
                       {i.isMarker
                         ? `${KIND[i.type]} due${i.cls ? `, ${i.cls.name}` : ''}`

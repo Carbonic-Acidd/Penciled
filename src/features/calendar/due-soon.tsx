@@ -7,6 +7,7 @@ import { formatDate, formatTime } from '../../lib/format';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { useWaitingMarks } from '../../lib/waiting-marks';
 import { DEFAULT_COLOR } from './build-items';
 import { useDoneMarks } from './done-marks';
 
@@ -40,9 +41,11 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const loaded = useCached(tz ? `due-soon:${tz}` : null, load, { keep: 1 }).data;
   const gone = useHiddenItems();
   const marks = useDoneMarks();
+  const waiting = useWaitingMarks();
+  const isDone = (id: string) => (waiting.get(`coursework:${id}`) ?? marks.get(`coursework:${id}`))?.done;
   const from = tz && zonedToUtc(addDays(today!, -OVERDUE_DAYS), '00:00', tz).toISOString();
   const until = tz && zonedToUtc(addDays(today!, AHEAD_DAYS + 1), '00:00', tz).toISOString();
-  const items = loaded && loaded.filter((i) => !gone.has(i.id) && !marks.get(`coursework:${i.id}`)?.done && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
+  const items = loaded && loaded.filter((i) => !gone.has(i.id) && !isDone(i.id) && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
 
   const section = useRef<HTMLElement>(null);
   const height = useRef(0);
