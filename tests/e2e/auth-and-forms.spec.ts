@@ -140,7 +140,6 @@ test('login: a wrong password is refused, a new account signs up, sign out retur
 });
 
 test('coursework form: create, edit and delete an assignment', async ({ page }) => {
-  page.on('dialog', (d) => d.accept());
   await cleanWork();
   const { data: cls } = await service.from('classes').select('id').eq('user_id', DEV_USER_ID).order('name').limit(1).single();
   const due = addDays(todayIn('America/New_York'), 1);

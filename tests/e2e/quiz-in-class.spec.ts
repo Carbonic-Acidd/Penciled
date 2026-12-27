@@ -5,7 +5,6 @@ import { cleanWork, DEV_USER_ID, item, MATH_ID, NY, service, signIn, startClean,
 test.beforeEach(startClean);
 
 test('a quiz in class takes the class’s place; deleting it brings the class back', async ({ page }) => {
-  page.on('dialog', (d) => d.accept());
   await cleanWork();
   // The next day MATH 2331 meets (Mon/Wed/Thu 10:30–11:35); the quiz says 10:40, a time inside class.
   let day = addDays(todayIn(NY), 1);

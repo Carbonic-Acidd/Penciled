@@ -5,7 +5,6 @@ import { DEV_USER_ID, NY, openAddSheet, OTHER_USER_ID, service, signIn, startCle
 test.beforeEach(startClean);
 
 test('add, edit, complete and delete an item', async ({ page }) => {
-  page.on('dialog', (d) => d.accept());
   await signIn(page);
 
   await test.step('add with a sentence', async () => {
@@ -37,7 +36,6 @@ test('add, edit, complete and delete an item', async ({ page }) => {
   await test.step('Cancel asks before dropping unsaved changes', async () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Edit' }).click();
     await page.getByLabel('Title').fill(`${TITLE} not saved`);
-    page.removeAllListeners('dialog');
     let asked = '';
     page.once('dialog', (d) => ((asked = d.message()), void d.dismiss()));
     await page.getByRole('button', { name: 'Cancel' }).click();
@@ -46,7 +44,6 @@ test('add, edit, complete and delete an item', async ({ page }) => {
     page.once('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page).not.toHaveURL(/\/events\//);
-    page.on('dialog', (d) => d.accept());
   });
 
   await test.step('delete it', async () => {
@@ -54,7 +51,6 @@ test('add, edit, complete and delete an item', async ({ page }) => {
     if (!(await popup.isVisible())) await page.getByRole('button', { name: new RegExp(`${TITLE} edited`) }).first().click();
     await popup.getByRole('button', { name: 'Edit' }).click();
     await page.getByRole('button', { name: /Delete event/ }).click();
-    // The form navigates back only after the delete went through.
     await expect(page).not.toHaveURL(/\/events\//);
     await expect(page.getByRole('button', { name: new RegExp(`${TITLE} edited`) })).toHaveCount(0);
     const { count } = await service.from('events').select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
