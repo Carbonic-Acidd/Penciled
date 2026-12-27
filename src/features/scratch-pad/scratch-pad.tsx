@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
@@ -8,8 +8,11 @@ import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
+import { LineMargin } from './line-margin';
+import { LineResult } from './line-result';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
+import { useLineAdd } from './use-line-add';
 import { useUndo } from './use-undo';
 
 const LAST_TAB = 'penciled.scratch-tab';
@@ -29,8 +32,13 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const offline = !useOnline();
   const selected = tabs.find((t) => t.id === selectedId) ?? tabs[0];
   const typing = useUndo(selected, text);
+  const lineAdd = useLineAdd(userId, () => setRemoved(null));
+  const tabOfMissed = lineAdd.missed?.tabId ?? '';
 
   useEffect(() => (userId ? () => void flushTabs(userId) : undefined), [userId]);
+
+  const showingLines = useEffectEvent(() => lineAdd.showing());
+  useEffect(() => (open ? showingLines() : undefined), [open]);
 
   useLayoutEffect(() => {
     const el = text.current;
@@ -57,6 +65,21 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   function close() {
     if (userId) void flushTabs(userId);
     setOpen(false);
+  }
+
+  function undoLine(e: MouseEvent<HTMLButtonElement>) {
+    const el = text.current;
+    if (el && e.currentTarget === document.activeElement) {
+      const { selectionStart, selectionEnd } = el;
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(selectionStart, selectionEnd);
+    }
+    lineAdd.undo();
+  }
+
+  function openMissed(tabId: string) {
+    localStorage.setItem(LAST_TAB, tabId);
+    openPad();
   }
 
   function selectAndType(tab: ScratchTab, from?: 'next' | 'prev') {
@@ -86,6 +109,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     const at = tabs.indexOf(tab);
     select(tabs[at + 1] ?? tabs[at - 1]);
     removeTab(tab);
+    lineAdd.dismiss();
     flushSync(() => setRemoved(tab));
     undoDelete.current?.focus();
   }
@@ -112,26 +136,30 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
           </div>
         </>}>
           <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} onMove={(id, to) => moveTab(tabs, id, to)}>
-            <textarea
-              ref={text}
-              className="scratch"
-              data-from={turn}
-              {...swipe}
-              aria-label="Scratch pad"
-              placeholder="Anything to remember…"
-              autoFocus
-              inputMode={ownKeys ? 'none' : undefined}
-              onFocus={(e) => caretToEnd(e.currentTarget)}
-              value={selected.body}
-              readOnly={offline}
-              onChange={(e) => typing.type(e.target.value)}
-              onKeyDown={offline ? undefined : typing.onKeyDown}
-            />
+            <div className="scratch-page">
+              <textarea
+                ref={text}
+                className="scratch"
+                data-from={turn}
+                {...swipe}
+                aria-label="Scratch pad"
+                placeholder="Anything to remember…"
+                autoFocus
+                inputMode={ownKeys ? 'none' : undefined}
+                onFocus={(e) => caretToEnd(e.currentTarget)}
+                value={selected.body}
+                readOnly={offline}
+                onChange={(e) => typing.type(e.target.value)}
+                onKeyDown={offline ? undefined : typing.onKeyDown}
+              />
+              <LineMargin field={text} tabId={selected.id} body={selected.body} offline={offline} lineAdd={lineAdd} />
+            </div>
           </PadTabs>
           <div className="pad-foot">
             <div className="pad-removed" aria-live="polite">
               {removed && !offline && <>Deleted {removed.name}. <button ref={undoDelete} type="button" className="text-button" data-keeps-keys onClick={() => undoRemove(removed)}>Undo</button></>}
             </div>
+            <LineResult note={lineAdd.note} offline={offline} onUndo={undoLine} />
             <p className="save-state" role="status">{status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved. Check your connection.' : offline ? OFFLINE_EDIT : 'Saved'}</p>
           </div>
         </Modal>
@@ -139,6 +167,11 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
       {variant === 'side' && failure && failure !== told && !open && (
         <Toast onClose={() => setTold(failure)} action={{ label: 'Open', onClick: openPad }}>
           <span>Your note couldn’t be saved. Open it to try again.</span>
+        </Toast>
+      )}
+      {variant === 'side' && lineAdd.missed && !open && (
+        <Toast lane="handed-back" onClose={lineAdd.seen} action={{ label: 'Open', onClick: () => openMissed(tabOfMissed) }}>
+          <span>{lineAdd.missed.message}</span>
         </Toast>
       )}
     </>
