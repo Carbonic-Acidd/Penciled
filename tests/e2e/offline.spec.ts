@@ -239,11 +239,11 @@ test('a new version never reloads the app in view: it swaps in once the app is o
       await expect(page.locator('.token-issued')).toBeVisible();
     });
     await test.step('a flipped past-due chip and an edit in the Inbox are still there', async () => {
-      await page.getByRole('link', { name: /^Inbox/ }).first().click();
       await service.from('review_items').insert({
         user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: CS_ID, external_key: WAITING_ITEM, fingerprint: WAITING_ITEM,
         payload: { title: `${TITLE} essay`, kind: 'assignment', class_id: CS_ID, due_at: new Date(Date.now() - 3 * 864e5).toISOString() },
       }).throwOnError();
+      await page.getByRole('link', { name: /^Inbox/ }).first().click();
       const card = page.locator('.review-item').first();
       const chip = card.locator('.done-chip');
       await chip.click();
