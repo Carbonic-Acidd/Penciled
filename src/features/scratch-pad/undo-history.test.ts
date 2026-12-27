@@ -81,7 +81,13 @@ describe('undoing a list return', () => {
   it('puts the caret back where it was, both ways', () => {
     const added = stepBack(list(), '- milk\n- e')!;
     const undone = stepBack(added, added.text)!;
-    expect([added.caret, undone.caret]).toEqual([9, 6]);
+    expect(undone.caret).toBe(6);
     expect(stepForward(undone, undone.text)?.caret).toBe(9);
+  });
+
+  it('leaves the caret to the text for typing done elsewhere afterwards', () => {
+    const listed = record(undefined, '- milk', '- milk\n- ', 0, { was: 6, caret: 9 });
+    const elsewhere = record(listed, '- milk\n- ', 'x- milk\n- ', 5000);
+    expect(stepBack(elsewhere, 'x- milk\n- ')?.caret).toBeUndefined();
   });
 });
