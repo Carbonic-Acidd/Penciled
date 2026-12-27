@@ -28,11 +28,13 @@ export type Entry = {
   at: number;
   past: boolean;
   text: string;
+  near: string;
 };
 
 const EXAM_MINUTES = 60;
 const joined = (parts: (string | null | undefined)[]) => parts.filter(Boolean).join(', ');
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").toLowerCase();
+export const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").toLowerCase();
+const lines = (parts: (string | null | undefined)[]) => parts.filter(Boolean).join('\n');
 const searchable = (parts: (string | null | undefined)[]) => fold(parts.filter(Boolean).join('\n'));
 
 function nextOrLast(event: EventRow, now: Date, tz: string): { occurrence: Occurrence | undefined; ended: boolean } {
@@ -68,6 +70,7 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
       at: (next?.startsAt ?? (past ? zonedToUtc(cls.end_date, '23:59', tz) : now)).getTime(),
       past,
       text: searchable([cls.name, cls.location, ...cls.patterns.map((p) => p.location)]),
+      near: lines([cls.name, cls.location, ...cls.patterns.map((p) => p.location)]),
     };
   };
 
@@ -88,6 +91,7 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
       at: at.getTime(),
       past: endsAt < now,
       text: searchable([work.title, cls?.name, work.details]),
+      near: lines([work.title, cls?.name]),
     };
   };
 
@@ -108,6 +112,7 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
       at: occurrence.startsAt.getTime(),
       past: occurrence.endsAt < now,
       text: searchable([event.title, event.location, event.notes]),
+      near: lines([event.title, event.location]),
     }];
   };
 
@@ -116,7 +121,7 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
 
 type Hit = 'start' | 'inside' | null;
 
-function hit(text: string, word: string): Hit {
+export function hit(text: string, word: string): Hit {
   let found: Hit = null;
   for (let i = text.indexOf(word); i !== -1; i = text.indexOf(word, i + 1)) {
     if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return 'start';
@@ -124,6 +129,8 @@ function hit(text: string, word: string): Hit {
   }
   return found;
 }
+
+export const byDate = (a: Entry, b: Entry) => Number(a.past) - Number(b.past) || (a.past ? b.at - a.at : a.at - b.at);
 
 export function matchEntries(entries: Entry[], query: string): Entry[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
@@ -135,7 +142,6 @@ export function matchEntries(entries: Entry[], query: string): Entry[] {
     })
     .sort((a, b) =>
       Number(a.inside) - Number(b.inside)
-      || Number(a.entry.past) - Number(b.entry.past)
-      || (a.entry.past ? b.entry.at - a.entry.at : a.entry.at - b.entry.at))
+      || byDate(a.entry, b.entry))
     .map(({ entry }) => entry);
 }

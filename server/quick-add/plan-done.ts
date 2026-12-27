@@ -3,7 +3,8 @@ import { classOccurrences, eventOccurrences, type Occurrence, type RecurringClas
 import { replacesMeeting } from '../../shared/replace-class.js';
 import { addDays, dateRange, daysBetween, utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
-import { GENERIC_EVENT_WORDS, isTypo, matchTitle, NEUTRAL_WORDS, STOP_WORDS, SUBJECT_WORDS, tokens, WEAK_WORDS, wordSimilarity } from './fuzzy.js';
+import { GENERIC_EVENT_WORDS, matchTitle, NEUTRAL_WORDS, STOP_WORDS, SUBJECT_WORDS, tokens, WEAK_WORDS, wordSimilarity } from './fuzzy.js';
+import { isTypo } from '../../shared/typo.js';
 import { classMatchScore, rankClasses, withoutClassNumbers } from './match-class.js';
 import { dateReadings, detectKind, isEmptyDoneTitle, normalizeWords, parseRule } from './parse-rule.js';
 import type { DateSpan } from './span.js';

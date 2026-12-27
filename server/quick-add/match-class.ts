@@ -1,4 +1,5 @@
-import { isShortFor, isTypo, shorteningsOf, tokens } from './fuzzy.js';
+import { isTypo } from '../../shared/typo.js';
+import { isShortFor, shorteningsOf, tokens } from './fuzzy.js';
 
 const GENERIC_WORDS = new Set(['intro', 'introduction', 'first', 'year', 'design', 'object', 'oriented', 'fundamentals', 'principles', 'class', 'course', 'section']);
 /** Name words an acronym skips ("Differential Equations and Linear Algebra" → DELA). */

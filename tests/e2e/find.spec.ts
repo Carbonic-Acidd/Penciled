@@ -115,6 +115,33 @@ test('find: says when nothing matches, and never finds another user’s event', 
   await expect(trigger(page)).toBeFocused();
 });
 
+test('find: a typo finds the closest match and says it guessed', async ({ page }) => {
+  await signIn(page);
+  await openFind(page);
+  await field(page).fill('eigenvlaues');
+  await expect(results(page)).toHaveCount(1);
+  await expect(results(page)).toContainText('Problem set 9');
+  await expect(sheet(page).getByRole('status')).toHaveText('Showing “eigenvalues”. 1 result.');
+  await proofShot(page, 'find-typo');
+  await field(page).fill('problemset');
+  await expect(results(page)).toHaveCount(2);
+  await field(page).fill('barkda');
+  await expect(results(page)).toHaveCount(1);
+  await expect(results(page)).toContainText('Barkada');
+  await field(page).fill('eigen');
+  await expect(sheet(page).getByRole('status')).toHaveText('1 result');
+});
+
+test('find: a wrong number is never guessed', async ({ page }) => {
+  await signIn(page);
+  await openFind(page);
+  await field(page).fill('problme set 9');
+  await expect(results(page)).toContainText('Problem set 9');
+  await field(page).fill('problme set 8');
+  await expect(results(page)).toHaveCount(0);
+  await expect(sheet(page).getByRole('status')).toHaveText('Nothing matches “problme set 8”.');
+});
+
 test('find: / opens it on a laptop, arrows choose and Enter opens', async ({ page }) => {
   test.skip(phone(page), 'the shortcut is for laptops');
   await signIn(page);

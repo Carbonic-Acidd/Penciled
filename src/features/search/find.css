@@ -6,6 +6,8 @@
 .find-list .agenda-item:last-child { border-bottom: none; }
 .find-list .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-note { margin: 12px 2px 0; color: var(--ink-soft); font-size: var(--text-md); overflow-wrap: anywhere; }
+.find-fix { display: inline-block; max-width: 100%; color: var(--ink); font-weight: 800; }
+.pencil-line.find-fix::after { left: 0; right: 0; bottom: -4px; }
 @media (max-width: 759px) {
   .find-sheet > input { order: 1; }
   .find-list { margin: 0 -20px 12px; }
@@ -15,4 +17,5 @@
   .modal-backdrop:has(> .find-sheet) { align-items: flex-start; padding-top: 12dvh; }
   .find-sheet { max-height: 76dvh; }
   .find-list [aria-selected='true'] { background: var(--sheet-2); border-radius: var(--r-chip); }
+  .find-sheet:has(> .find-guess) > .find-list { order: 1; margin-top: 4px; }
 }

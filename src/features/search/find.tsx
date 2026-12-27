@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { selectAll } from '../../../shared/select-all';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
@@ -8,7 +8,8 @@ import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
-import { buildEntries, matchEntries, type Entry, type FindData } from './find-matches';
+import { findEntries, type Guess } from './close-matches';
+import { buildEntries, type Entry, type FindData } from './find-matches';
 
 const SHOWN = 50;
 const optionId = (i: number) => `find-option-${i}`;
@@ -47,6 +48,10 @@ export function Find() {
   );
 }
 
+function GuessNote({ words }: { words: Guess[] }) {
+  return <>Showing “{words.map((word, i) => <Fragment key={i}>{i > 0 && ' '}{word.meant ? <span className="pencil-line find-fix">{word.meant}</span> : word.typed}</Fragment>)}”.</>;
+}
+
 function FindSheet({ onClose }: { onClose: () => void }) {
   const tz = useProfile()?.timezone;
   const view = useSearchParams().get('view') ?? 'month';
@@ -59,7 +64,9 @@ function FindSheet({ onClose }: { onClose: () => void }) {
   const list = useRef<HTMLUListElement>(null);
 
   const entries = useMemo(() => (data && tz ? buildEntries(data, { tz, now, view }) : null), [data, tz, now, view]);
-  const found = useMemo(() => matchEntries(entries ?? [], query).filter((e) => !gone.has(e.id)), [entries, query, gone]);
+  const result = useMemo(() => findEntries((entries ?? []).filter((e) => !gone.has(e.id)), query), [entries, query, gone]);
+  const { found } = result;
+  const guessed = result.kind === 'close' ? result.words : null;
   const shown = found.slice(0, SHOWN);
   const current = Math.min(active, shown.length - 1);
 
@@ -129,7 +136,9 @@ function FindSheet({ onClose }: { onClose: () => void }) {
           ))}
         </ul>
       )}
-      <p className={note ? 'find-note' : 'sr-only'} role="status">{note || (asked && count)}</p>
+      <p className={guessed ? 'find-note find-guess' : note ? 'find-note' : 'sr-only'} role="status">
+        {guessed ? <><GuessNote words={guessed} /><span className="sr-only"> {count}.</span>{note && ` ${note}`}</> : note || (asked && count)}
+      </p>
     </Modal>
   );
 }

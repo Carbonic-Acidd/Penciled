@@ -1,7 +1,7 @@
 import * as chrono from 'chrono-node';
 import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
 import { addDays, daysBetween, pad, utcToZoned, weekdayOf } from '../../shared/time.js';
-import { editDistance, isTypo } from './fuzzy.js';
+import { editDistance, isTypo } from '../../shared/typo.js';
 import { missingDay } from './missing-day.js';
 import { endsAtNoon, readTimeRange, spellOutTwelve } from './time-range.js';
 
