@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { addDays, dateRange, todayIn } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
@@ -14,9 +14,11 @@ export function MoveDays({ item, tz, disabled, onPick }: {
   const today = todayIn(tz);
   const [first, setFirst] = useState(() => firstDayShown(item.date, today));
   const [picked, setPicked] = useState(item.date);
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(() => group.current?.focus({ preventScroll: true }), []);
   const last = addDays(first, DAYS_SHOWN - 1);
   return (
-    <div className="move-days" role="group" aria-label="Move to" style={{ '--c': item.color } as CSSProperties}>
+    <div ref={group} tabIndex={-1} className="move-days" role="group" aria-label="Move to" style={{ '--c': item.color } as CSSProperties}>
       <div className="move-weeks">
         <button type="button" className="icon-button" aria-label="Earlier weeks" onClick={() => setFirst(addDays(first, -DAYS_SHOWN))}><Icon name="left" /></button>
         <span aria-live="polite">{formatDate(first, { month: 'short', day: 'numeric' })} – {formatDate(last, { month: 'short', day: 'numeric' })}</span>

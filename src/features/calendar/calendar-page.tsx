@@ -300,7 +300,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
         />
       )}
       {selected && (
-        <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onMove={(date) => move(selected, movedTo(selected, date, tz)).then(closeItem)} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
+        <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onMove={(date) => move(selected, movedTo(selected, date, tz))} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
       )}
       <p className="sr-only" role="status">{said}</p>
       {toast && (

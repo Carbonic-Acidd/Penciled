@@ -115,3 +115,28 @@ test('classes and weekly events have no Move; offline it is off, and a failed sa
   await expect(page.locator('.toast')).toContainText(`Couldn’t move ${TITLE} once`);
   await expect(item(page, `${TITLE} once`)).toBeVisible();
 });
+
+test('the keyboard goes from Move into the days, and a slow save never closes the next popup', async ({ page }) => {
+  const wednesday = addDays(sunday, 10);
+  const evening = (title: string, time: string) => ({ user_id: DEV_USER_ID, title: `${TITLE} ${title}`, starts_at: at(wednesday, time) });
+  await service.from('events').insert([evening('first', '18:00'), evening('second', '20:00')]).throwOnError();
+  await signIn(page);
+  await open(page, wednesday, `${TITLE} first`);
+  await moveButton(page).press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(popup(page).getByRole('button', { name: 'Earlier weeks' })).toBeFocused();
+
+  let letItSave = () => {};
+  const held = new Promise<void>((resolve) => (letItSave = resolve));
+  await page.route('**/rest/v1/events?*', async (route) => {
+    if (route.request().method() === 'PATCH') await held;
+    await route.fallback();
+  });
+  await day(page, addDays(wednesday, 1)).click();
+  await popup(page).press('Escape');
+  await expect(popup(page)).toHaveCount(0);
+  await item(page, `${TITLE} second`).first().click();
+  letItSave();
+  await expect(item(page, `${TITLE} first`)).toHaveCount(0);
+  await expect(popup(page)).toContainText(`${TITLE} second`);
+});

@@ -91,6 +91,10 @@ describe('movedTo with an exam or quiz in a class meeting', () => {
     expect(placed(work('exam', '2026-09-14', '19:00', 120), '2026-09-16')).toEqual(['2026-09-16', '19:00', undefined]);
     expect(placed(work('exam', '2026-12-12', '09:00', 120), '2026-09-16')).toEqual(['2026-09-16', '09:00', undefined]);
   });
+
+  it('takes the class’s place when its own time runs into the meeting, as quick add does', () => {
+    expect(placed(work('exam', '2026-09-18', '11:00', 60), '2026-09-14')).toEqual(['2026-09-14', '11:45', 100]);
+  });
 });
 
 it('only one-off events and coursework can move', () => {

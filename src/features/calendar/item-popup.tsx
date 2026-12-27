@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
@@ -35,6 +35,11 @@ export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, on
   const offline = !useOnline();
   const locked = busy || offline;
   const [moving, setMoving] = useState(false);
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => void (isOpen.current = false);
+  }, []);
   const headRef = useRef<HTMLDivElement>(null);
   // Mark done: the pencil strikes the title on the sheet first, then it closes.
   const [striking, setStriking] = useState(false);
@@ -50,7 +55,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, on
     }
   });
 
-  async function run(action: () => Promise<void>, after?: () => void) {
+  async function run(action: () => Promise<void>, after?: () => unknown) {
     setBusy(true);
     setError('');
     try {
@@ -134,7 +139,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, on
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
         {moving ? (
-          <MoveDays item={item} tz={tz} disabled={locked} onPick={(date) => run(() => onMove(date))} />
+          <MoveDays item={item} tz={tz} disabled={locked} onPick={(date) => run(() => onMove(date), () => isOpen.current && onClose())} />
         ) : (
           <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={locked} onClick={toggleDone}>
             <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
