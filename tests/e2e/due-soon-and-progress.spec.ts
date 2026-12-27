@@ -107,12 +107,14 @@ test('left open overnight, Due soon moves on to the new day', async ({ page }) =
     await expect(row).toContainText('Tomorrow, 11:59pm');
     await expect(due.getByText(`${WORK} next week`)).toHaveCount(0);
 
-    await page.clock.fastForward('12:00:00');
+    await page.clock.setSystemTime(zonedToUtc(tomorrow, '08:00', NY));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(row).toContainText('Today, 11:59pm');
     await expect(due.getByText(`${WORK} next week`)).toBeVisible();
     await proofShot(page, 'due-soon-next-morning');
 
-    await page.clock.fastForward('16:30:00');
+    await page.clock.setSystemTime(zonedToUtc(addDays(tomorrow, 1), '00:30', NY));
+    await page.clock.fastForward('01:00');
     await expect(row).toContainText('Overdue');
   } finally {
     await cleanWork();

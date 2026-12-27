@@ -187,6 +187,13 @@ export function revalidate(key: string): Promise<void> {
   return promise;
 }
 
+export function refetch(key: string): Promise<void> {
+  const e = entry(key);
+  e.stale = true;
+  e.gen++;
+  return revalidate(key);
+}
+
 /** Marks every key stale; the ones on screen are fetched again now. */
 export function invalidateAll(): void {
   for (const e of entries.values()) {
@@ -279,7 +286,7 @@ export function useCached<T>(key: string | null, fetch: () => Promise<T>, option
   const snap = useSyncExternalStore(sub, () => (key ? read<T>(key) : EMPTY));
   const { keep } = options;
   useEffect(() => (key ? watch(key, () => latest.current(), { keep }) : undefined), [key, keep]);
-  const reload = useCallback(() => (key ? revalidate(key) : Promise.resolve()), [key]);
+  const reload = useCallback(() => (key ? refetch(key) : Promise.resolve()), [key]);
   return { data: snap.data, error: snap.error, reload };
 }
 
