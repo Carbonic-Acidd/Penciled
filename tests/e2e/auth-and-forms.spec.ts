@@ -1036,3 +1036,56 @@ test('forms: focus stays in place when the pressed button disappears', async ({ 
     await cleanTagged();
   }
 });
+
+test('forms: emptying an extra field to type something else keeps the field and the caret', async ({ page }) => {
+  const TITLE = 'E2E emptied field';
+  const starts = zonedToUtc(addDays(todayIn('America/New_York'), 2), '15:00', 'America/New_York').toISOString();
+  const [{ data: event }, { data: work }, { data: cls }] = await Promise.all([
+    service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: starts, location: 'Old room', notes: 'Old notes', link: 'https://old.example' }).select('id').single().throwOnError(),
+    service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: TITLE, due_at: starts, details: 'Old details' }).select('id').single().throwOnError(),
+    service.from('classes').select('semester_id, start_date, end_date').eq('id', CS_ID).single().throwOnError(),
+  ]);
+  const { data: solo } = await service.from('classes').insert({ user_id: DEV_USER_ID, ...cls!, name: TITLE, teacher: 'Old teacher' }).select('id').single().throwOnError();
+  await service.from('class_patterns').insert([
+    { user_id: DEV_USER_ID, class_id: solo!.id, kind: 'meeting', weekdays: [1], start_time: '09:00', end_time: '10:00' },
+    { user_id: DEV_USER_ID, class_id: solo!.id, kind: 'office_hours', weekdays: [2], start_time: '09:00', end_time: '10:00', location: 'Old office' },
+  ]).throwOnError();
+  const retype = async (label: string, text: string, field = page.getByRole('textbox', { name: label, exact: true })) => {
+    await field.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await expect(field).toBeFocused();
+    await proofShot(page, `emptied-${label.toLowerCase().replace(/\W+/g, '-')}`);
+    await page.keyboard.type(text);
+    await expect(field).toHaveValue(text);
+  };
+  const save = async () => {
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  };
+  try {
+    await signIn(page);
+    await page.goto(`/events/${event!.id}`);
+    await retype('Location', 'New room');
+    await retype('Notes', 'New notes');
+    await retype('Link', 'https://new.example');
+    await save();
+    expect((await service.from('events').select('location, notes, link').eq('id', event!.id).single()).data).toEqual({ location: 'New room', notes: 'New notes', link: 'https://new.example' });
+
+    await page.goto(`/coursework/${work!.id}`);
+    await retype('Details', 'New details');
+    await save();
+    expect((await service.from('coursework').select('details').eq('id', work!.id).single()).data).toEqual({ details: 'New details' });
+
+    await page.goto(`/classes/${solo!.id}/edit`);
+    await retype('Teacher’s name', 'New teacher');
+    await retype('Location', 'New office', page.getByRole('group', { name: 'Office hours 1' }).getByLabel('Location'));
+    await save();
+    expect((await service.from('classes').select('teacher, class_patterns(kind, location)').eq('id', solo!.id).single()).data)
+      .toMatchObject({ teacher: 'New teacher', class_patterns: expect.arrayContaining([{ kind: 'office_hours', location: 'New office' }]) });
+  } finally {
+    await service.from('events').delete().eq('user_id', DEV_USER_ID).eq('title', TITLE);
+    await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', TITLE);
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', TITLE);
+  }
+});
