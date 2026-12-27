@@ -3,7 +3,8 @@ import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
-import { nowAt, useNow } from './now';
+import { useNow } from '../../lib/use-now';
+import { nowAt } from './now';
 
 const HOUR = 64; // px per hour
 const DAY = 24 * 60;

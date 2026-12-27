@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { DEV_USER_ID, openAddSheet, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, NY, openAddSheet, phone, proofShot, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -72,5 +72,69 @@ test('light and dark: light by default, the choice follows the account', async (
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   } finally {
     await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+  }
+});
+
+test('time zone: found by city or common name, stored as its IANA id, focus back on the row', async ({ page }) => {
+  const setZone = (timezone: string) => service.from('profiles').update({ timezone }).eq('user_id', DEV_USER_ID);
+  const stored = async () => (await service.from('profiles').select('timezone').eq('user_id', DEV_USER_ID).single()).data?.timezone;
+  await setZone(NY);
+  try {
+    await signIn(page);
+    await page.goto('/settings');
+    const row = page.getByRole('button', { name: /^Time zone/ });
+    await expect(row).toContainText(/New York\s*Eastern Time, \d{1,2}(:\d\d)?[ap]m/);
+    await proofShot(page, 'final-rest');
+
+    const sheet = page.getByRole('dialog', { name: 'Time zone' });
+    const search = sheet.getByRole('combobox', { name: 'Search time zones' });
+    const options = sheet.getByRole('option');
+    const open = async () => {
+      if (phone(page)) await row.click();
+      else {
+        await row.focus();
+        await page.keyboard.press('Enter');
+      }
+      await expect(search).toBeFocused();
+    };
+
+    let saves = 0;
+    page.on('request', (r) => void (r.method() === 'PATCH' && r.url().includes('/profiles') && saves++));
+    await open();
+    await proofShot(page, 'final-open');
+    await search.fill('new_york');
+    await search.press('Enter');
+    await expect(sheet).toHaveCount(0);
+    await expect(row).toBeFocused();
+    expect(saves).toBe(0);
+
+    await open();
+    await search.fill('zzzz');
+    await expect(sheet.getByRole('status')).toHaveText('Nothing matches “zzzz”. Try a big city near you.');
+    await expect(options).toHaveCount(0);
+    await proofShot(page, 'final-no-match');
+    await search.press('Escape');
+    await expect(row).toBeFocused();
+
+    await open();
+    await search.fill('boston');
+    await expect(options.first()).toContainText(/New York.*Eastern Time, includes Boston/);
+    await proofShot(page, 'final-alias');
+    await search.fill('pacific');
+    await expect(options.first()).toContainText(/Los Angeles.*Pacific Time.*\d[ap]m/);
+    await proofShot(page, 'final-search');
+    if (phone(page)) await options.first().click();
+    else {
+      await search.press('ArrowDown');
+      await search.press('ArrowUp');
+      await search.press('Enter');
+    }
+    await expect(sheet).toHaveCount(0);
+    await expect(row).toContainText(/Los Angeles\s*Pacific Time/);
+    await expect(row).toBeFocused();
+    await expect.poll(stored).toBe('America/Los_Angeles');
+    await proofShot(page, 'final-picked');
+  } finally {
+    await setZone(NY);
   }
 });

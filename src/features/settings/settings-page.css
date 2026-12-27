@@ -21,7 +21,6 @@
 .pref-row > .btn { flex: none; }
 .pref-row .seg { flex: 0 1 280px; display: flex; }
 .pref-row .seg button { flex: 1; min-height: 38px; }
-.pref-row select { flex: 0 1 280px; min-width: 0; min-height: 44px; padding-top: 6px; padding-bottom: 6px; font-size: var(--text-sm); }
 .pref-item > .setting-text, .token-issued { padding-bottom: 4px; }
 .pref-item:last-child { padding-bottom: 0; }
 /* Phone: a row with a long explanation puts its button underneath. */

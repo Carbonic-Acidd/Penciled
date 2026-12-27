@@ -6,6 +6,7 @@ import { NotificationSettings } from './notification-settings';
 import { ColorWheel, useColorWheel } from '../../components/color-picker';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
+import { TimeZonePicker } from './time-zone-picker';
 import { api } from '../../lib/api';
 import { erase } from '../../lib/erase';
 import { isOnline } from '../../lib/online';
@@ -13,18 +14,6 @@ import { signOut } from '../../lib/sign-out';
 import { supabase } from '../../lib/supabase';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
-
-const zones = Intl.supportedValuesOf('timeZone');
-const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-/** "America/New_York (Eastern Time)"; only for the few suggested zones, so the long list stays fast. */
-function zoneLabel(zone: string) {
-  try {
-    const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts().find((p) => p.type === 'timeZoneName')?.value;
-    return name && name !== zone ? `${zone} (${name})` : zone;
-  } catch {
-    return zone;
-  }
-}
 
 /** The calendar subscription: a Create button; the new link is shown once below (only its token's hash is stored). */
 function IcsReset() {
@@ -130,17 +119,7 @@ export function SettingsPage() {
               </div>
             </div>
             {themeError && <p className="error" role="alert">{themeError}</p>}
-            <label className="pref-row">
-              <span className="pref-label">Time zone</span>
-              <select value={profile.timezone} onChange={(e) => setZone(e.target.value)}>
-                <optgroup label="Suggested">
-                  {[...new Set([profile.timezone, deviceZone])].map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
-                </optgroup>
-                <optgroup label="All time zones">
-                  {zones.map((z) => <option key={z}>{z}</option>)}
-                </optgroup>
-              </select>
-            </label>
+            <TimeZonePicker value={profile.timezone} onPick={setZone} />
             {zoneError && <p className="error" role="alert">{zoneError}</p>}
             <NotificationSettings />
             <div className="pref-item">
