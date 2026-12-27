@@ -11,6 +11,7 @@ import { erase } from '../../lib/erase';
 import { isOnline } from '../../lib/online';
 import { signOut } from '../../lib/sign-out';
 import { supabase } from '../../lib/supabase';
+import { themeChoice, type ThemeChoice } from '../../lib/theme';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
 
@@ -25,6 +26,12 @@ function zoneLabel(zone: string) {
     return zone;
   }
 }
+
+const THEMES: { value: ThemeChoice; label: string; name?: string }[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'auto', label: 'Auto', name: 'Auto, match this device' },
+];
 
 /** The calendar subscription: a Create button; the new link is shown once below (only its token's hash is stored). */
 function IcsReset() {
@@ -85,7 +92,7 @@ export function SettingsPage() {
   const [themeError, setThemeError] = useState('');
   const [zoneError, setZoneError] = useState('');
   const failed = (e: Error) => (isOnline() ? 'Couldn’t save this. Check your connection and try again.' : e.message);
-  function setTheme(theme: 'light' | 'dark') {
+  function setTheme(theme: ThemeChoice) {
     setThemeError('');
     // updateProfile applies it right away; a failed save (or offline) puts it back and says so.
     updateProfile({ theme }).catch((e: Error) => setThemeError(failed(e)));
@@ -122,10 +129,13 @@ export function SettingsPage() {
           <section className="card setting-card">
             <div className="card-head"><h2 className="card-title">Preferences</h2></div>
             <div className="pref-row">
-              <span className="pref-label">Appearance</span>
+              <span className="pref-label">
+                Appearance
+                {profile.theme === 'auto' && <span className="pref-sub">Follows device</span>}
+              </span>
               <div className="seg" role="group" aria-label="Appearance">
-                {(['light', 'dark'] as const).map((t) => (
-                  <button key={t} type="button" aria-pressed={(profile.theme ?? document.documentElement.dataset.theme ?? 'light') === t} onClick={() => setTheme(t)}>{t === 'light' ? 'Light' : 'Dark'}</button>
+                {THEMES.map(({ value, label, name }) => (
+                  <button key={value} type="button" aria-label={name} aria-pressed={themeChoice(profile.theme ?? document.documentElement.dataset.theme) === value} onClick={() => setTheme(value)}>{label}</button>
                 ))}
               </div>
             </div>

@@ -4,6 +4,8 @@ import { read, revalidate, setCached, useCached } from './cache';
 import { isOnline, OFFLINE_EDIT } from './online';
 import { nudgeStatusBar } from './status-bar';
 import { supabase } from './supabase';
+import { DEVICE_DARK, resolveTheme, themeChoice } from './theme';
+import { useMediaQuery } from './use-media-query';
 
 export type Profile = Tables<'profiles'>;
 
@@ -13,10 +15,11 @@ const KEY = 'profile';
 
 /** Light or dark on <html> (styles.css keys off data-theme) and the browser bar, mirrored for index.html's pre-paint script. */
 function applyTheme(theme: string) {
-  const dark = theme === 'dark';
+  const choice = themeChoice(theme);
+  const dark = resolveTheme(choice, matchMedia(DEVICE_DARK).matches) === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#252523' : '#FCF8EC');
-  localStorage.setItem('penciled-theme', dark ? 'dark' : 'light');
+  localStorage.setItem('penciled-theme', choice);
   nudgeStatusBar(); // the strip changed color with no fade: have the iPhone status bar read it
 }
 
@@ -46,8 +49,9 @@ export function useProfile(): Profile | null {
 /** Keeps the page's light or dark in step with the profile (mounted once, by the app). */
 export function useProfileTheme(): void {
   const theme = useProfile()?.theme;
+  const deviceDark = useMediaQuery(DEVICE_DARK);
   // No column yet (migration not applied): keep the local choice.
-  useEffect(() => void (theme && applyTheme(theme)), [theme]);
+  useEffect(() => void (theme && applyTheme(theme)), [theme, deviceDark]);
 }
 
 /**

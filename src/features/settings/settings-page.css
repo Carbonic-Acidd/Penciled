@@ -28,6 +28,7 @@
 @media (max-width: 559px) {
   .pref-item .pref-row { flex-wrap: wrap; }
   .pref-item .pref-label:has(.pref-sub) { flex-basis: 100%; }
+  .pref-row .seg button { min-height: 44px; }
 }
 .saved-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 4px; padding: 0; list-style: none; }
 .saved-color { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: var(--text-sm); font-weight: 600; }

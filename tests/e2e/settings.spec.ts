@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { DEV_USER_ID, openAddSheet, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, openAddSheet, proofShot, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -73,4 +73,64 @@ test('light and dark: light by default, the choice follows the account', async (
   } finally {
     await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
   }
+});
+
+test.describe('appearance set to Auto', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('follows the device live and before first paint, and Light and Dark still win', async ({ page }) => {
+    const stored = async () => (await service.from('profiles').select('theme').eq('user_id', DEV_USER_ID).single()).data?.theme;
+    const html = page.locator('html');
+    const bar = page.locator('meta[name="theme-color"]');
+    const shows = async (theme: 'light' | 'dark') => {
+      await expect(html).toHaveAttribute('data-theme', theme);
+      await expect(bar).toHaveAttribute('content', theme === 'dark' ? '#252523' : '#FCF8EC');
+    };
+    await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+    try {
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await signIn(page);
+      await shows('light');
+      await page.goto('/settings');
+      const appearance = page.getByRole('group', { name: 'Appearance' });
+      const auto = appearance.getByRole('button', { name: 'Auto, match this device' });
+      await auto.click();
+      await expect(auto).toHaveAttribute('aria-pressed', 'true');
+      await shows('dark');
+      await expect.poll(stored).toBe('auto');
+      await proofShot(page, 'auto-dark-device');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await shows('light');
+      await expect(auto).toHaveAttribute('aria-pressed', 'true');
+      await proofShot(page, 'auto-light-device');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await shows('dark');
+
+      await page.route('**/*.js', (r) => r.abort());
+      await page.reload();
+      await shows('dark');
+      await page.unroute('**/*.js');
+      await page.reload();
+      await expect(auto).toHaveAttribute('aria-pressed', 'true');
+      await shows('dark');
+
+      await appearance.getByRole('button', { name: 'Light' }).click();
+      await shows('light');
+      await expect.poll(stored).toBe('light');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await appearance.getByRole('button', { name: 'Dark' }).click();
+      await shows('dark');
+      await expect.poll(stored).toBe('dark');
+
+      await auto.click();
+      await expect.poll(stored).toBe('auto');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await shows('dark');
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await shows('light');
+      expect(await page.evaluate(() => localStorage.getItem('penciled-theme'))).toBe('light');
+    } finally {
+      await service.from('profiles').update({ theme: 'light' }).eq('user_id', DEV_USER_ID);
+    }
+  });
 });

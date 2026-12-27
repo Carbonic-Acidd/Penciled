@@ -11,7 +11,8 @@
     <meta name="theme-color" content="#FCF8EC" />
     <script>
       // Before first paint, so a dark choice never flashes light. src/lib/use-profile.ts keeps this in step with the account.
-      if (localStorage.getItem('penciled-theme') === 'dark') {
+      var theme = localStorage.getItem('penciled-theme');
+      if (theme === 'dark' || (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) {
         document.documentElement.dataset.theme = 'dark';
         document.querySelector('meta[name="theme-color"]').content = '#252523';
       }
