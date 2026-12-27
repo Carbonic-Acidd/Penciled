@@ -173,7 +173,7 @@ export function isDoneSentence(text: string): boolean {
   return doneCue(text) !== null;
 }
 
-const LEAD_IN = /^(i\s+have|i've\s+got|i\s+got|i've|there's|there\s+is)\s+((a|an|my)\s+)?/i;
+const LEAD_IN = /^(i\s+have|i've\s+got|i\s+got|i've|there's|there\s+is|(?:(?:i['’]?m|i\s+am|we['’]?re|we\s+are)\s+)?going\s+on(?=\s+(?:an?|my|our)\s))\s+((a|an|my|our)\s+)?/i;
 const FILLER = new Set('um umm uh uhh hmm hm erm er ah oh ok okay like so yeah yes hey hi hello the a an and i you well'.split(' '));
 const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].flatMap((r) => [r, [...r].reverse().join('')]);
 /** Keyboard mashing: 4+ neighbouring keys ("asdf", "hjkl") or 5+ letters with no vowel ("sdfgx"). */

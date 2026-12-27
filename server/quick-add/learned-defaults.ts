@@ -1,4 +1,4 @@
-import { utcToZoned } from '../../shared/time.js';
+import { utcToZoned, wholeDays } from '../../shared/time.js';
 
 export type PastEvent = { title: string; starts_at: string; duration_minutes: number; location: string | null; color: string | null };
 export type Learned = { location?: string; durationMinutes?: number; time?: string; color?: string };
@@ -71,10 +71,14 @@ export function learnDefaults(title: string, past: PastEvent[], tz: string): Lea
   const key = normalizeTitle(title);
   const matches = past.filter((e) => normalizeTitle(e.title) === key).slice(0, 10);
   if (!matches.length) return {};
-  const times = new Set(matches.map((e) => utcToZoned(new Date(e.starts_at), tz).time));
+  const timed = matches.filter((e) => {
+    const start = new Date(e.starts_at);
+    return !wholeDays(start, new Date(start.getTime() + e.duration_minutes * 60_000), tz);
+  });
+  const times = new Set(timed.map((e) => utcToZoned(new Date(e.starts_at), tz).time));
   return {
     location: mostCommon(matches.map((e) => e.location).filter((l): l is string => !!l)),
-    durationMinutes: mostCommon(matches.map((e) => e.duration_minutes)),
+    durationMinutes: mostCommon(timed.map((e) => e.duration_minutes)),
     color: mostCommon(matches.map((e) => e.color).filter((c): c is string => !!c)),
     time: times.size === 1 ? [...times][0] : undefined,
   };

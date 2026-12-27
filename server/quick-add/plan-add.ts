@@ -1,6 +1,6 @@
-import { UNCLEAR_MESSAGE, type QuickAddAddPlan, type QuickAddParse } from '../../shared/quick-add.js';
+import { MAX_SPAN_DAYS, UNCLEAR_MESSAGE, type QuickAddAddPlan, type QuickAddParse } from '../../shared/quick-add.js';
 import { snapToMeeting } from '../../shared/replace-class.js';
-import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
+import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, wholeDayTimes, zonedToUtc, type DaySpan } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { DAYS, type Snapshot } from './context.js';
@@ -24,6 +24,15 @@ export function summarize(
     time = !b ? a : a.slice(-2) === b.slice(-2) ? `${a.slice(0, -2)}–${b}` : `${a}–${b}`;
   }
   return [item.title, item.location && `at ${item.location}`, item.due && 'due', day, time].filter(Boolean).join(' ');
+}
+
+export function daysLabel({ from, to }: DaySpan, today: string): string {
+  const isNear = (date: string) => date >= today && daysBetween(today, date) <= 6;
+  if (from === to && from === today) return 'today';
+  const near = isNear(from) && isNear(to);
+  const name = (date: string) => (near ? DAYS[weekdayOf(date)] : shortDay(date));
+  if (from === to) return name(from);
+  return `${name(from)}–${!near && from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : name(to)}`;
 }
 
 const REPEAT_DAYS = 120;
@@ -79,19 +88,37 @@ export function planAdd(
 
   const hour = Number(utcToZoned(now, tz).time.slice(0, 2)) + 1;
   const nextHour = `${String(hour % 24).padStart(2, '0')}:00`;
-  const series = repeat ? weekly(repeat, parsed.date ?? today, snap) : null;
+  const from = parsed.date ?? today;
+  const days = { from, to: !repeat && parsed.until && parsed.until > from ? parsed.until : from };
+  const eachDay = !repeat && !parsed.allDay && days.to > from ? { weekdays: dateRange(from, addDays(from, 6)).filter((d) => d <= days.to).map(weekdayOf), until: days.to } : null;
+  const series = repeat || eachDay ? weekly((repeat ?? eachDay)!, from, snap) : null;
   const time = pick(parsed.time, learned.time, 'time', nextHour);
   const day = series?.date ?? parsed.date ?? today;
   const date = !series && hour === 24 && parsed.time === null && time === nextHour && day === today ? addDays(today, 1) : day;
   const duration = pick(parsed.durationMinutes, learned.durationMinutes, 'duration', 60);
+  if (parsed.allDay) filled.length = 0;
   const location = pick(parsed.location, learned.location, 'location', null);
   const title = splitLocation(parsed.title, location)?.title ?? parsed.title;
   const color = learned.color ?? (parsed.color !== undefined ? parsed.color : matchSavedColor(title, saved)) ?? null;
   if (color) filled.push('color');
+  if (parsed.allDay) {
+    if (daysBetween(days.from, days.to) >= MAX_SPAN_DAYS) throw new HttpError(422, `That’s more than ${MAX_SPAN_DAYS} days, so nothing was added.`);
+    const span = series ? { from: date, to: date } : days;
+    const { startsAt, minutes } = wholeDayTimes(span, tz);
+    const when = series ? `${series.repeat.weekdays.map((d) => DAYS[d]).join(', ')}, all day until ${shortDay(series.repeat.until)}` : `${daysLabel(span, today)}, all day`;
+    return {
+      action: 'add', type: 'event', title, kind: 'event', date: span.from, time: '00:00', startsAt: startsAt.toISOString(),
+      durationMinutes: minutes, location, color, class: null, filled, ...(series ? { repeat: series.repeat } : {}),
+      summary: [title, location && `at ${location}`, when].filter(Boolean).join(' '),
+    };
+  }
   const start = zonedToUtc(date, time, tz);
   const end = new Date(start.getTime() + duration * 60_000);
-  const summary = series
-    ? `${summarize({ title: [title, location && `at ${location}`, series.repeat.weekdays.map((d) => DAYS[d]).join(', ')].filter(Boolean).join(' '), date: today, start, end }, today, tz)} until ${shortDay(series.repeat.until)}`
+  const named = [title, location && `at ${location}`].filter(Boolean).join(' ');
+  const summary = eachDay
+    ? summarize({ title: `${named} ${daysLabel(days, today)}`, date: today, start, end }, today, tz)
+    : series
+    ? `${summarize({ title: `${named} ${series.repeat.weekdays.map((d) => DAYS[d]).join(', ')}`, date: today, start, end }, today, tz)} until ${shortDay(series.repeat.until)}`
     : summarize({ title, date, location, start, end }, today, tz);
   return {
     action: 'add', type: 'event', title, kind: 'event', date, time, startsAt: start.toISOString(),

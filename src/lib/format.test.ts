@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatDate, formatDateTime, formatTime, keepLength, timeAgo } from './format';
+import { formatDate, formatDateTime, formatStretch, formatTime, keepLength, timeAgo } from './format';
 
 describe('time formatting', () => {
   it('reads like 2pm / 11:45am, matching class times', () => {
@@ -52,5 +52,16 @@ describe('formatting many dates', () => {
   it('still says a half-typed date is invalid instead of throwing', () => {
     expect(formatDate('')).toBe('Invalid Date');
     expect(formatDateTime(new Date(NaN), 'America/New_York')).toBe('Invalid Date');
+  });
+});
+
+describe('formatStretch', () => {
+  const tz = 'America/New_York';
+  it('names whole days without their midnights', () => {
+    expect(formatStretch(new Date('2027-01-04T05:00:00Z'), new Date('2027-01-09T05:00:00Z'), tz)).toBe('Mon, Jan 4 – Fri, Jan 8, all day');
+    expect(formatStretch(new Date('2027-03-14T05:00:00Z'), new Date('2027-03-15T04:00:00Z'), tz)).toBe('Sun, Mar 14, all day');
+  });
+  it('keeps the clock times of a long timed event', () => {
+    expect(formatStretch(new Date('2027-01-04T14:00:00Z'), new Date('2027-01-06T22:00:00Z'), tz)).toBe('Mon, Jan 4, 9am – Wed, Jan 6, 5pm');
   });
 });

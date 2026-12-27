@@ -1,4 +1,4 @@
-import { formatInstant, pad } from '../../shared/time';
+import { formatInstant, pad, wholeDays, type DaySpan } from '../../shared/time';
 
 // Display formatting in the user's timezone. Times read '11:45am' / '2pm' everywhere, like formatWallTime.
 
@@ -14,6 +14,13 @@ export function formatDate(date: string, opts: Intl.DateTimeFormatOptions = { we
 
 export function formatDateTime(instant: Date, tz: string): string {
   return compact(formatInstant(instant, { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+}
+
+export const formatDays = ({ from, to }: DaySpan) => (from === to ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`);
+
+export function formatStretch(start: Date, end: Date, tz: string): string {
+  const days = wholeDays(start, end, tz);
+  return days ? `${formatDays(days)}, all day` : `${formatDateTime(start, tz)} – ${formatDateTime(end, tz)}`;
 }
 
 export function formatDuration(minutes: number): string {

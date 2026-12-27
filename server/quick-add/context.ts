@@ -1,5 +1,5 @@
 import { eventOccurrences, shownDate, weeklyIn } from '../../shared/recurrence.js';
-import { addDays, dateRange, todayIn, utcToZoned, weekdayOf } from '../../shared/time.js';
+import { addDays, dateRange, todayIn, utcToZoned, weekdayOf, wholeDays } from '../../shared/time.js';
 import type { Db } from '../supabase.js';
 import type { learnDefaults } from './learned-defaults.js';
 import { spanLabel, type CurrentClass, type DoneCompletion, type DoneCoursework, type DoneEvent } from './plan-done.js';
@@ -136,13 +136,16 @@ export function renderSnapshot(snap: Snapshot): string {
   });
   const events = view.events.map((e) => {
     const place = e.location ? ` at ${oneLine(e.location)}` : '';
+    const start = new Date(e.starts_at);
+    const days = wholeDays(start, new Date(start.getTime() + e.duration_minutes * 60_000), tz);
+    if (days && e.repeat !== 'weekly') return `${e.ref} ${oneLine(e.title)} ${days.from}${days.to > days.from ? ` to ${days.to}` : ''} all day${place}${e.is_completed ? ', done' : ''}`;
     if (e.repeat !== 'weekly') return `${e.ref} ${oneLine(e.title)} ${local(e.starts_at)} ${e.duration_minutes}min${place}${e.is_completed ? ', done' : ''}`;
     const first = utcToZoned(new Date(e.starts_at), tz);
     const starts = first.date > today ? ` from ${first.date}` : '';
     const next = eventOccurrences(e, today, addDays(today, 7), tz)[0]?.startsAt ?? new Date(e.starts_at);
     const repeats = weeklyIn(e, tz, next);
     const until = repeats.until ? ` until ${repeats.until}` : '';
-    return `${e.ref} ${oneLine(e.title)} weekly ${weekdayList(repeats.weekdays)} ${utcToZoned(next, tz).time} ${e.duration_minutes}min${starts}${until}${place}`;
+    return `${e.ref} ${oneLine(e.title)} weekly ${weekdayList(repeats.weekdays)} ${days ? 'all day' : `${utcToZoned(next, tz).time} ${e.duration_minutes}min`}${starts}${until}${place}`;
   });
 
   return [

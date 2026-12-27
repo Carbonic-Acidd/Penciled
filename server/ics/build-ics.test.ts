@@ -73,6 +73,21 @@ describe('buildIcs: events and coursework', () => {
     expect(e).toContain('DESCRIPTION:Line 1\\nLine 2');
   });
 
+  it('all-day events are dates, with the day after the last one as the end', () => {
+    const trip = { ...ev, title: 'Ski trip', starts_at: '2027-01-04T05:00:00Z', duration_minutes: 5 * 1440, repeat: 'once', weekdays: [], repeat_until: null };
+    const [e] = events(buildIcs({ ...base, classes: [], events: [trip] }));
+    expect(e).toContain('DTSTART;VALUE=DATE:20270104');
+    expect(e).toContain('DTEND;VALUE=DATE:20270109');
+    expect(e).not.toContain('DURATION');
+    const off = { ...ev, title: 'No work', starts_at: '2027-01-08T05:00:00Z', duration_minutes: 1440, weekdays: [5], repeat_until: '2027-02-05' };
+    const [weekly] = events(buildIcs({ ...base, classes: [], events: [off], completions: [{ class_id: null, event_id: 'e1', occurrence_date: '2027-01-15' }] }));
+    expect(weekly).toContain('DTSTART;VALUE=DATE:20270108');
+    expect(weekly).toContain('DTEND;VALUE=DATE:20270109');
+    expect(weekly).toContain('RRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20270205');
+    expect(weekly).not.toContain('UNTIL=20270205T');
+    expect(weekly).toContain('EXDATE;VALUE=DATE:20270115');
+  });
+
   it('leaves out completed one-off events and coursework', () => {
     const once = { ...ev, id: 'e2', title: 'Done thing', repeat: 'once', weekdays: [], repeat_until: null, is_completed: true };
     const cw = { id: 'w1', title: 'HW 1', kind: 'assignment', due_at: '2026-03-10T03:59:00Z', duration_minutes: null, details: null, canvas_url: null, is_completed: true };
@@ -180,9 +195,9 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
 
   it('a weekly event and a class that start at midnight stop on their end date', () => {
     const meetings = (ev: string) => {
-      const [, start] = ev.match(/DTSTART;TZID=America\/New_York:(\d{8})T000000/)!;
+      const [, start] = ev.match(/DTSTART;(?:TZID=America\/New_York|VALUE=DATE):(\d{8})(?:T000000)?/)!;
       const [, days, until] = ev.match(/BYDAY=([A-Z,]+);UNTIL=(\w+)/)!;
-      const iso = until.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z');
+      const iso = until.length === 8 ? zonedToUtc(until.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'), '00:00', NY).toISOString() : until.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z');
       const first = start.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
       return dateRange(first, addDays(first, 60)).filter((d) =>
         days.split(',').includes(['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][weekdayOf(d)]) && zonedToUtc(d, '00:00', NY).getTime() <= Date.parse(iso));
@@ -190,6 +205,7 @@ describe('buildIcs: New York around the 2027 daylight-saving changes', () => {
     const event = { id: 'e1', title: 'Break', starts_at: '2027-03-08T05:00:00Z', duration_minutes: 1440, repeat: 'weekly', weekdays: [1, 2, 3, 4, 5], repeat_until: '2027-03-17', timezone: null, location: null, notes: null, link: null, is_completed: false };
     const days = ['2027-03-08', '2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12', '2027-03-15', '2027-03-16', '2027-03-17'];
     expect(meetings(one({ classes: [], events: [event] }))).toEqual(days);
+    expect(meetings(one({ classes: [], events: [{ ...event, duration_minutes: 60 }] }))).toEqual(days);
     expect(meetings(one({ classes: [cls('2027-03-08', '2027-03-17', [1, 2, 3, 4, 5], '00:00:00', '01:00:00')] }))).toEqual(days);
   });
 

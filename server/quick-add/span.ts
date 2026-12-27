@@ -1,8 +1,8 @@
 import type { QuickAddParse } from '../../shared/quick-add.js';
-import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time.js';
+import { addDays, todayIn, weekdayOf, zonedToUtc, type DaySpan } from '../../shared/time.js';
 import { dateReadings, isPastTense, normalizeWords, parseRule } from './parse-rule.js';
 
-export type DateSpan = { from: string; to: string };
+export type DateSpan = DaySpan;
 
 const WEEKDAY = '(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|wed|thurs|thur|thu|fri|sat)';
 const MONTH = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\.?';
@@ -79,14 +79,14 @@ const weekOf: Reader = (context) => {
 };
 
 const range: Reader = (context) => {
-  const end = `(${DAY}|(?<=${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\s*(?:-|–|to|through|thru)\\s*)\\d{1,2}(?!\\d|\\s*(?:[:ap]|h)))`;
+  const end = `(${DAY}|(?<=${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\s*(?:-|–|to|through|thru)\\s*)\\d{1,2}(?!\\d|[ap]\\b|\\s*(?::|[ap]\\.?m\\b|h(?:rs?|ours?)?\\b)))`;
   const joined = `(?:\\bfrom\\s+)?(?<![\\p{L}\\p{N}/])(${DAY})\\s*(?:\\bthrough\\b|\\bthru\\b|\\bto\\b|\\btill\\b|\\buntil\\b|-|–)\\s*${end}`;
   const between = `\\bbetween\\s+(${DAY})\\s+and\\s+${end}`;
   for (const source of [joined, between]) {
-    const m = match(context.text, `(?:${WHICH_WEEK}\\s+)?(?:${source})(?:\\s+${WHICH_WEEK})?`);
+    const m = match(context.text, `(?:${WHICH_WEEK}\\s+)?(?:${source})(?:,?\\s+(20\\d\\d)\\b)?(?:\\s+${WHICH_WEEK})?`);
     if (!m) continue;
-    const span = pickReading(rangeSpans(m[2], m[3], m[1] ?? m[4], context), context);
-    if (span && span.from < span.to) return located(m, span);
+    const span = pickReading(rangeSpans(m[2], m[3], m[1] ?? m[5], context), context);
+    if (span && span.from < span.to && (!m[4] || span.to.startsWith(m[4]))) return located(m, span);
   }
   return null;
 };
@@ -153,20 +153,57 @@ function readWords(typed: string) {
   return { normalized, typedIndex };
 }
 
-export function readSpan(text: string, now: Date, tz: string): (DateSpan & { rest: string }) | null {
+type ReadOptions = { readers?: Reader[]; past?: boolean };
+type FoundSpan = DateSpan & { rest: string; before: string; after: string };
+
+function findSpan(text: string, now: Date, tz: string, { readers = READERS, past = isPastTense(text) }: ReadOptions = {}): FoundSpan | null {
   const { normalized, typedIndex } = readWords(text);
-  const context: Context = { text: normalized, now, tz, today: todayIn(tz, now), past: isPastTense(text) };
-  for (const read of READERS) {
+  const context: Context = { text: normalized, now, tz, today: todayIn(tz, now), past };
+  for (const read of readers) {
     const found = read(context);
     if (!found) continue;
     const before = text.slice(0, typedIndex(found.start)).replace(/(?:\s*\b(?:for|on|during|over|in|the))+\s*$/i, '');
-    const rest = `${before} ${text.slice(typedIndex(found.end))}`.replace(/\s+/g, ' ').trim();
-    return { from: found.from, to: found.to, rest };
+    const after = text.slice(typedIndex(found.end));
+    const rest = `${before} ${after}`.replace(/\s+/g, ' ').trim();
+    return { from: found.from, to: found.to, rest, before, after };
   }
   return null;
 }
 
 const EVERY = /\b(?:all|every|whole|entire|classes|clases|lectures|labs|recitations|sections|seminars|meetings)\b/i;
+
+export function readSpan(text: string, now: Date, tz: string): (DateSpan & { rest: string }) | null {
+  const span = findSpan(text, now, tz);
+  return span && { from: span.from, to: span.to, rest: span.rest };
+}
+
+const ALL_DAY = /\ball[\s-]day(?:\s+long)?\b/i;
+export const EACH_DAY = /\b(?:every\s*day|each\s+day|daily)\b/i;
+const WHOLE_STRETCH = /\b(?:all|whole|entire)\s+(?:of\s+)?(?:(?:the|this|next|last|coming)\s+)?(?:week|weekend)\b|\bfor\s+the\s+next\s+\S+\s+days\b/i;
+const SOME_TIME_IN = /\bbetween\b|\bdue\b/i;
+
+const CLOCK = '(?:\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m?\\b\\.?|\\d{1,2}:\\d\\d|noon|midnight)';
+const ENDS_WITH_CLOCK = new RegExp(`\\b${CLOCK}\\s*$`, 'i');
+const STARTS_WITH_CLOCK = new RegExp(`^[\\s,]*(?:at\\s+)?${CLOCK}`, 'i');
+const isOneLongEvent = ({ before, after }: FoundSpan) => ENDS_WITH_CLOCK.test(before) && STARTS_WITH_CLOCK.test(after);
+const isAddress = ({ before }: FoundSpan) => /\bat\s*$/i.test(before);
+const BARE_HOURS = /(?<!\b(?:chapters?|ch|pages?|pp|problems?|questions?|exercises?|sections?|units?|lectures?|weeks?|hw|homeworks?|labs?|rooms?)\.?\s*)(?<![\d/-])\b(1[0-2]|[1-9])\s*[-–]\s*(1[0-2]|[1-9])\b(?![\d/:-])/i;
+
+function readDays(text: string, now: Date, tz: string): QuickAddParse | null {
+  const saysAllDay = ALL_DAY.test(text);
+  const namesEveryDay = saysAllDay || EACH_DAY.test(text) || WHOLE_STRETCH.test(text);
+  const plain = text.replace(ALL_DAY, ' ').replace(EACH_DAY, ' ').replace(/\s+/g, ' ').trim();
+  const span = SOME_TIME_IN.test(text) ? null : findSpan(plain, now, tz, { readers: namesEveryDay ? READERS : [range], past: false });
+  if (span ? isOneLongEvent(span) || isAddress(span) : !saysAllDay) return null;
+  const said = (span?.rest ?? plain).replace(/\s+[,;]\s*/g, ' ');
+  const rest = parseRule(span ? said.replace(BARE_HOURS, '$1 to $2') : said, now, tz);
+  if (rest.intent !== 'add') return null;
+  const timed = rest.time !== null || rest.durationMinutes !== null;
+  if (!span) return timed ? null : { ...rest, date: rest.date ?? todayIn(tz, now), allDay: true };
+  const today = todayIn(tz, now);
+  const date = span.from < today && span.to >= today ? today : span.from;
+  return { ...rest, date, until: span.to, ...(timed ? {} : { allDay: true }) };
+}
 
 export function readRule(text: string, now: Date, tz: string): QuickAddParse {
   const every = EVERY.test(normalizeWords(text)) ? { every: true } : {};
@@ -177,5 +214,5 @@ export function readRule(text: string, now: Date, tz: string): QuickAddParse {
     const rest = parseRule(span.rest, now, tz);
     if (rest.intent === 'done') return { ...rest, date: span.from, until: span.to, ...every };
   }
-  return parse.intent === 'done' ? { ...parse, ...every } : parse;
+  return parse.intent === 'done' ? { ...parse, ...every } : (readDays(text, now, tz) ?? parse);
 }

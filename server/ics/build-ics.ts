@@ -2,7 +2,7 @@ import type { Tables } from '../../shared/database.types.js';
 import { completedDates, type CompletionRow } from '../../shared/completion.js';
 import type { Occurrence } from '../../shared/recurrence.js';
 import { replacedMeetings, slotSpan } from '../../shared/replace-class.js';
-import { addDays, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
+import { addDays, daysBetween, utcToZoned, weekdayOf, wholeDays, zonedToUtc } from '../../shared/time.js';
 import { vtimezone } from './vtimezone.js';
 
 // RFC 5545 feed. Recurring items use DTSTART;TZID=<IANA zone> + RRULE so they stay at the same local time
@@ -49,6 +49,7 @@ export function foldLine(line: string): string {
 
 const utcStamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 const localStamp = (date: string, time: string) => `${date.replace(/-/g, '')}T${time.replace(/:/g, '').padEnd(6, '0').slice(0, 6)}`;
+const dateStamp = (date: string) => date.replace(/-/g, '');
 const duration = (minutes: number) => `PT${minutes}M`;
 
 function vevent(props: [string, string | null | undefined][]): string[] {
@@ -115,24 +116,37 @@ export function buildIcs(input: IcsInput): string {
       ['UID', `event-${ev.id}@penciled`], ['DTSTAMP', stamp], ['SUMMARY', escapeText(ev.title)],
       ['LOCATION', ev.location ? escapeText(ev.location) : null],
       ['DESCRIPTION', [ev.notes, ev.link].filter(Boolean).map((s) => escapeText(s!)).join('\\n') || null],
-      ['URL', ev.link], ['DURATION', duration(ev.duration_minutes)],
+      ['URL', ev.link],
+    ];
+    const length: [string, string] = ['DURATION', duration(ev.duration_minutes)];
+    const days = wholeDays(start, new Date(start.getTime() + ev.duration_minutes * 60_000), ev.timezone ?? tz);
+    const dates = (from: string): [string, string][] => [
+      ['DTSTART;VALUE=DATE:', dateStamp(from)], ['DTEND;VALUE=DATE:', dateStamp(addDays(from, daysBetween(days!.from, days!.to) + 1))],
     ];
     if (ev.repeat === 'weekly') {
       const zone = ev.timezone ?? tz;
       const local = utcToZoned(start, zone);
       const first = firstOccurrence(local.date, ev.weekdays);
       if (ev.repeat_until && first > ev.repeat_until) continue;
-      uses(zone, first);
       const done = completedDates(ev.id, input.completions).filter((d) => d >= first && ev.weekdays.includes(weekdayOf(d)));
+      if (days) {
+        lines.push(...vevent([
+          ...common, ...dates(first),
+          ['RRULE', `FREQ=WEEKLY;BYDAY=${ev.weekdays.map((d) => BYDAY[d]).join(',')}${ev.repeat_until ? `;UNTIL=${dateStamp(ev.repeat_until)}` : ''}`],
+          ['EXDATE;VALUE=DATE:', done.length ? done.map(dateStamp).join(',') : null],
+        ]));
+        continue;
+      }
+      uses(zone, first);
       const until = ev.repeat_until ? `;UNTIL=${lastSecond(ev.repeat_until, zone)}` : '';
       lines.push(...vevent([
-        ...common,
+        ...common, length,
         [`DTSTART;TZID=${zone}:`, localStamp(first, local.time)],
         ['RRULE', `FREQ=WEEKLY;BYDAY=${ev.weekdays.map((d) => BYDAY[d]).join(',')}${until}`],
         [`EXDATE;TZID=${zone}:`, done.length ? done.map((d) => localStamp(d, local.time)).join(',') : null],
       ]));
     } else if (!ev.is_completed) {
-      lines.push(...vevent([...common, ['DTSTART', utcStamp(start)]]));
+      lines.push(...vevent([...common, ...(days ? dates(days.from) : [length, ['DTSTART', utcStamp(start)] as [string, string]])]));
     }
   }
 

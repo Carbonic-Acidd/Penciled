@@ -2,7 +2,7 @@ import { completionKey, completionSet } from '../../../shared/completion';
 import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, completionDate, eventOccurrences, type Occurrence, type RecurringClass } from '../../../shared/recurrence';
 import { replacedMeetings, slotSpan } from '../../../shared/replace-class';
-import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { addDays, todayIn, utcToZoned, wholeDays, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatTime } from '../../lib/format';
 
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'location' | 'color' | 'start_date' | 'end_date'>
@@ -48,6 +48,11 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
   const today = todayIn(tz, now);
   const day = (date: string) => formatDate(date, { weekday: 'short', month: 'short', day: 'numeric', ...(date.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) });
   const dayAndTime = (at: Date) => `${day(utcToZoned(at, tz).date)}, ${formatTime(at, tz)}`;
+  const eventTime = ({ startsAt, endsAt }: Pick<Occurrence, 'startsAt' | 'endsAt'>) => {
+    const days = wholeDays(startsAt, endsAt, tz);
+    if (!days) return dayAndTime(startsAt);
+    return `${day(days.from)}${days.to > days.from ? ` – ${day(days.to)}` : ''}, all day`;
+  };
   const onCalendar = (key: string, date: string) => ({ key, href: `/?view=${view}&date=${date}&open=${key}` });
 
   const classById = new Map(data.classes.map((c) => [c.id, { ...c, patterns: c.class_patterns }]));
@@ -102,7 +107,7 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
       id: event.id,
       ...onCalendar(`event:${event.id}:${occurrence.date}`, occurrence.date),
       title: event.title,
-      detail: joined([`${weekly ? (ended ? 'Ended ' : 'Next ') : ''}${dayAndTime(occurrence.startsAt)}`, event.location]),
+      detail: joined([`${weekly ? (ended ? 'Ended ' : 'Next ') : ''}${eventTime(occurrence)}`, event.location]),
       color: event.color ?? 'var(--pencil)',
       done: weekly ? done.has(completionKey(event.id, completionDate(event, occurrence))) : event.is_completed,
       at: occurrence.startsAt.getTime(),

@@ -38,6 +38,12 @@ export const EXAMPLES: Example[] = [
   example('gym mwf 7am till the semester ends', 'Add Gym every Mon, Wed and Fri at 7am until the semester ends.', [
     { op: 'add_event', said: 'gym mwf 7am till the semester ends', title: 'Gym', date: '2027-01-13', time: '07:00', repeatWeekdays: [1, 3, 5], repeatUntil: '2027-04-28' },
   ]),
+  example('im going on a ski trip every day next week monday until friday', 'One all-day Ski Trip from Mon Jan 18 to Fri Jan 22.', [
+    { op: 'add_event', said: 'im going on a ski trip every day next week monday until friday', title: 'Ski Trip', date: '2027-01-18', endDate: '2027-01-22', allDay: true },
+  ]),
+  example('ski lessons 9 to 11 every day this weekend', 'Ski lessons from 9 to 11am on both Sat Jan 16 and Sun Jan 17.', [
+    { op: 'add_event', said: 'ski lessons 9 to 11 every day this weekend', title: 'Ski Lessons', date: '2027-01-16', endDate: '2027-01-17', time: '09:00', durationMinutes: 120 },
+  ]),
   example('physics midterm got pushed back a week', 'The Physics midterm is one week later.', [
     { op: 'move', said: 'physics midterm got pushed back a week', target: { type: 'coursework', ids: ['w12'] }, shiftDays: 7 },
   ]),
@@ -75,6 +81,8 @@ const ROLE = [
 const LANGUAGE = [
   'Actions, one per thing asked (a list of items under one verb is one action each; up to 100):',
   '- add_event: title, date, time, durationMinutes, location, color; weekly repeats use repeatWeekdays (0=Sun … 6=Sat) and repeatUntil.',
+  '  Several days in a row: date is the first day and endDate the last, in one action. With no time it is one all-day event ("ski trip mon to fri").',
+  '  With a time it happens at that time on each of those days ("ski lessons 9-11 every day next week"). allDay: true when it takes the whole day.',
   '- add_coursework: classId, kind (assignment|quiz|exam|project), title, date, time.',
   '- mark_done: target. Cancel or skip a class meeting or event, or finish coursework.',
   '- delete: target. Take an item off the calendar for good. Only when the sentence says "delete" or "remove".',
@@ -127,7 +135,9 @@ function responseSchema(colors: string[]) {
     location: text,
     ...(colors.length ? { color: { type: 'STRING', enum: colors } } : {}),
     repeatWeekdays: weekdays,
-    repeatUntil: text, toDate: text, toTime: text,
+    repeatUntil: text, endDate: text,
+    allDay: { type: 'BOOLEAN' },
+    toDate: text, toTime: text,
     shiftDays: whole,
     progress: whole,
     reason: text,
@@ -188,7 +198,7 @@ const YEAR = 366;
 const LONGEST_EVENT = 14 * 24 * 60;
 
 function isPossible(a: PlanAction, today: string): boolean {
-  const dates = [a.date, a.repeatUntil, a.toDate, a.target?.from, a.target?.to];
+  const dates = [a.date, a.repeatUntil, a.endDate, a.toDate, a.target?.from, a.target?.to];
   const times = [a.time, a.toTime, a.target?.time];
   if (!dates.every((d) => !d || isRealDate(d)) || !times.every((t) => !t || isRealTime(t))) return false;
   const near = dates.every((d) => !d || Math.abs(daysBetween(today, d)) <= YEAR);

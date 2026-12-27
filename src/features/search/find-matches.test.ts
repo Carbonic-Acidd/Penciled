@@ -26,6 +26,14 @@ function find(query: string, data: Partial<FindData>, now = NOW, tz = NY) {
 }
 const titles = (query: string, data: Partial<FindData>) => find(query, data).map((e) => e.title);
 
+describe('an all-day event', () => {
+  it('is found by its days, not midnight', () => {
+    const trip = event({ title: 'Ski trip', starts_at: '2026-03-23T04:00:00Z', duration_minutes: 5 * 1440 });
+    expect(find('ski', { events: [trip] })[0].detail).toBe('Mon, Mar 23 – Fri, Mar 27, all day');
+    expect(find('ski', { events: [{ ...trip, duration_minutes: 1440 }] })[0].detail).toBe('Mon, Mar 23, all day');
+  });
+});
+
 describe('matching', () => {
   it('ignores case and accents on both sides', () => {
     const events = [event({ title: 'Café crawl' }), event({ id: 'e2', title: 'José’s party' })];
