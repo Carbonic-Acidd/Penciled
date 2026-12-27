@@ -4,7 +4,7 @@ import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
-import { settled, useCached } from '../../lib/cache';
+import { caughtUp, settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
@@ -14,7 +14,7 @@ import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
-import { moveItem, setCompleted } from './actions';
+import { moveItem, resizeItem, setCompleted } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
 import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
@@ -183,6 +183,19 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     const day = formatDate(utcToZoned(start, tz).date, { weekday: 'short' });
     setToast({ text: `Moved to ${day} ${formatTime(start, tz)}`, undo: () => moveItem(item, item.coursework ? new Date(item.coursework.due_at) : item.startsAt, !!(item.event ?? item.coursework)?.is_edited) }); // an exam in a class slot is drawn at the slot, not its stored time
   }
+  async function resize(item: CalendarItem, endsAt: Date) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+    try {
+      await resizeItem(item, Math.round((endsAt.getTime() - item.startsAt.getTime()) / 60_000));
+    } catch {
+      notifyDataChanged();
+      return setToast({ text: `Couldn’t change when ${item.title} ends. Check your connection and try again.` });
+    }
+    notifyDataChanged();
+    const row = item.event ?? item.coursework;
+    setToast({ text: `Now ends at ${formatTime(endsAt, tz)}`, undo: () => resizeItem(item, row?.duration_minutes ?? null, !!row?.is_edited) });
+    await caughtUp();
+  }
   function pencilIn(date: string, start: string, end: string) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     navigate(`/events/new?date=${date}&start=${start}&end=${end}&view=${view}`);
@@ -275,6 +288,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           tz={tz}
           onOpen={open}
           onMove={move}
+          onResize={resize}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
         />

@@ -38,6 +38,13 @@ export async function moveItem(item: CalendarItem, start: Date, edited = true): 
   if (error) throw error;
 }
 
+export async function resizeItem(item: CalendarItem, minutes: number | null, edited = true): Promise<void> {
+  const { error } = item.type === 'event'
+    ? await supabase.from('events').update({ duration_minutes: minutes ?? undefined, is_edited: edited }).eq('id', item.itemId)
+    : await supabase.from('coursework').update({ duration_minutes: minutes, is_edited: edited }).eq('id', item.itemId);
+  if (error) throw error;
+}
+
 /** Quick-add undo: delete an item that was added by quick add and not edited since. */
 export async function undoQuickAdd(item: CalendarItem): Promise<void> {
   const table = item.type === 'event' ? 'events' : 'coursework';
