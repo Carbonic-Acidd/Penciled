@@ -59,7 +59,7 @@ function officeHours(lines: string[]): OfficeHours {
 }
 
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
-const NUMBER = `(?:\\s*\\d+(?![\\d/])(?!\\s+${MONTH}(?![a-z.])(?!\\s*\\d{1,2}(?![\\d:]))))?`;
+const NUMBER = `(?:\\s*#?\\d+(?![\\d/]|:\\d\\d(?![\\d/]))(?!\\s+${MONTH}(?![a-z.])(?!\\s*\\d{1,2}(?![\\d:]))))?`;
 const EXAM_NAME = new RegExp(`\\b(?:midterm(?:\\s+exam)?${NUMBER}|final exam|final|exam${NUMBER}|test${NUMBER})\\b`, 'i');
 const LABEL_COLON = /:(?!(?<=\d:)\d\d(?![\d/]))/;
 const EXAM_WORD = /\b(midterm|exam|test)\b/i;
@@ -67,26 +67,33 @@ const COURSEWORK = /\b(homework|hw|assignment|problem set|pset|paper|essay|lab r
 const ymdOf = (s: chrono.ParsedComponents) => `${s.get('year')}-${pad(s.get('month')!)}-${pad(s.get('day')!)}`;
 const hhmmOf = (s: chrono.ParsedComponents) => (s.isCertain('hour') ? `${pad(s.get('hour')!)}:${pad(s.get('minute') ?? 0)}` : null);
 
+function readDated(line: string, isLabel: RegExp, keyword: string, reference: Date): { title: string; rest: string; when: chrono.ParsedResult } | null {
+  const colon = line.search(LABEL_COLON);
+  const label = colon > 0 && isLabel.test(line.slice(0, colon)) ? line.slice(0, colon).trim() : null;
+  const named = { title: keyword[0].toUpperCase() + keyword.slice(1), rest: line.replace(keyword, ' ') };
+  for (const { title, rest } of [...(label ? [{ title: label, rest: line.slice(colon + 1) }] : []), named]) {
+    const when = chrono.parse(rest, reference, { forwardDate: true })[0];
+    if (when?.start.isCertain('day') && when.start.isCertain('month')) return { title, rest, when };
+  }
+  return null;
+}
+
 function exams(lines: string[], reference: Date, mine: (line: string) => boolean): SyllabusExtraction['exams'] {
   const out: SyllabusExtraction['exams'] = [];
   for (const line of lines) {
     if (!/\b(midterm|final|exam|test)\b/i.test(line) || /%/.test(line) || !mine(line)) continue;
     if (COURSEWORK.test(line) && !EXAM_WORD.test(line)) continue; // "Final project" is coursework
 
-    const colon = line.search(LABEL_COLON);
-    const head = colon > 0 && /\b(midterm|final|exam|test)\b/i.test(line.slice(0, colon)) ? line.slice(0, colon).trim() : null;
-    const keyword = line.match(EXAM_NAME)![0];
-    const rest = head ? line.slice(colon + 1) : line.replace(keyword, ' ');
-    const result = chrono.parse(rest, reference, { forwardDate: true })[0];
-    if (!result || !result.start.isCertain('day') || !result.start.isCertain('month')) continue;
-    const s = result.start;
+    const found = readDated(line, EXAM_NAME, line.match(EXAM_NAME)![0], reference);
+    if (!found) continue;
+    const { title, rest, when } = found;
+    const s = when.start;
     const date = ymdOf(s);
     const time = hhmmOf(s);
     let durationMinutes: number | null = null;
     const stated = rest.match(/(\d+(?:\.\d+)?)\s*(minutes|mins?|hours?|hrs?)\b/i);
     if (stated) durationMinutes = Math.round(Number(stated[1]) * (/^h/i.test(stated[2]) ? 60 : 1));
-    else if (result.end?.isCertain('hour')) durationMinutes = Math.round((result.end.date().getTime() - s.date().getTime()) / 60_000) || null;
-    const title = head ?? keyword[0].toUpperCase() + keyword.slice(1);
+    else if (when.end?.isCertain('hour')) durationMinutes = Math.round((when.end.date().getTime() - s.date().getTime()) / 60_000) || null;
     if (!out.some((e) => e.date === date && e.title === title)) out.push({ title, date, time, durationMinutes });
   }
   return out;
@@ -98,16 +105,13 @@ function coursework(lines: string[], reference: Date, mine: (line: string) => bo
   for (const line of lines) {
     const keyword = line.match(COURSEWORK);
     if (!keyword || EXAM_WORD.test(line) || /%/.test(line) || !mine(line)) continue;
-    const colon = line.search(LABEL_COLON);
-    const head = colon > 0 && COURSEWORK.test(line.slice(0, colon)) ? line.slice(0, colon).trim() : null;
-    const rest = head ? line.slice(colon + 1) : line.replace(keyword[0], ' '); // keep "Homework 3"'s number out of the date
-    const result = chrono.parse(rest, reference, { forwardDate: true })[0];
-    if (!result || !result.start.isCertain('day') || !result.start.isCertain('month')) continue;
+    const found = readDated(line, COURSEWORK, keyword[0], reference);
+    if (!found) continue;
+    const { title, when: { start } } = found;
     const word = keyword[1].toLowerCase();
     const kind = word === 'quiz' ? 'quiz' : /^(project|presentation|proposal)$/.test(word) ? 'project' : 'assignment';
-    const title = head ?? keyword[0][0].toUpperCase() + keyword[0].slice(1);
-    const date = ymdOf(result.start);
-    if (!out.some((c) => c.date === date && c.title === title)) out.push({ title, kind, date, time: hhmmOf(result.start) });
+    const date = ymdOf(start);
+    if (!out.some((c) => c.date === date && c.title === title)) out.push({ title, kind, date, time: hhmmOf(start) });
   }
   return out;
 }

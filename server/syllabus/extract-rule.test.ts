@@ -80,6 +80,23 @@ describe('extractRule', () => {
     ]);
   });
 
+  it('finds a date written before the label', () => {
+    const { exams, coursework } = extractRule([
+      '10/8 6:30pm Midterm 1: Chapters 1-5', 'Dec 14 1:00-3:00 PM Final Exam: Cumulative, all chapters', 'Nov 12, 7:00 PM, Exam #2, Location: Snell 108',
+      'Oct 5 11:59pm Homework 3: Read chapter 2', 'Oct 12 Homework 4: Read chapter 3', 'No class Oct 9 (exam 7:00 PM)',
+    ].join('\n'), '2027-09-08');
+    expect(exams).toEqual([
+      { title: 'Midterm 1', date: '2027-10-08', time: '18:30', durationMinutes: null },
+      { title: 'Final Exam', date: '2027-12-14', time: '13:00', durationMinutes: 120 },
+      { title: 'Exam #2', date: '2027-11-12', time: '19:00', durationMinutes: null },
+      { title: 'Exam', date: '2027-10-09', time: null, durationMinutes: null },
+    ]);
+    expect(coursework).toEqual([
+      { title: 'Homework 3', kind: 'assignment', date: '2027-10-05', time: '23:59' },
+      { title: 'Homework 4', kind: 'assignment', date: '2027-10-12', time: null },
+    ]);
+  });
+
   it('returns empty results for text with nothing in it', () => {
     expect(extractRule('Welcome to the course!', '2027-01-07')).toEqual({ teacher: null, teacherEmail: null, teacherPhone: null, officeHours: [], exams: [], coursework: [] });
   });
