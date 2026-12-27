@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
@@ -6,6 +6,7 @@ import { announce } from '../components/toast';
 import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
+import { DayRuler } from '../features/calendar/day-ruler';
 import { DueSoon } from '../features/calendar/due-soon';
 import { ArchivePage } from '../features/classes/archive-page';
 import { ClassFormPage } from '../features/classes/class-form-page';
@@ -35,6 +36,8 @@ import { InboxNotice } from './inbox-notice';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
 
+const dayRuler: ComponentProps<typeof EventFormPage>['day'] = (date, plan) => <DayRuler date={date} plan={plan} />;
+
 // First match wins, so fixed paths come before :params.
 const routes: Route[] = [
   ['/', () => <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />],
@@ -44,8 +47,8 @@ const routes: Route[] = [
   ['/classes/:id/edit', (p) => <ClassFormPage key={p.id} id={p.id} />],
   ['/archive', () => <ArchivePage />],
   ['/semesters/:id', (p) => <SemesterPage key={p.id} id={p.id} />],
-  ['/events/new', () => <EventFormPage />],
-  ['/events/:id', (p) => <EventFormPage key={p.id} id={p.id} />],
+  ['/events/new', () => <EventFormPage day={dayRuler} />],
+  ['/events/:id', (p) => <EventFormPage key={p.id} id={p.id} day={dayRuler} />],
   ['/coursework/new', () => <CourseworkFormPage />],
   ['/coursework/:id', (p) => <CourseworkFormPage key={p.id} id={p.id} />],
   ['/settings', () => <SettingsPage />],
