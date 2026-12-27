@@ -103,6 +103,13 @@ test.describe('appearance set to Auto', () => {
       await shows('light');
       await expect(auto).toHaveAttribute('aria-pressed', 'true');
       await proofShot(page, 'auto-light-device');
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: 320, height: size.height });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      const card = page.locator('.setting-card', { has: appearance });
+      expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth - 8)).toBe(true);
+      await proofShot(page, 'auto-narrow');
+      await page.setViewportSize(size);
       await page.emulateMedia({ colorScheme: 'dark' });
       await shows('dark');
 
