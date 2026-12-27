@@ -598,6 +598,27 @@ test('classes: New class with no semester links to the open semester form', asyn
   await expect(newSemester(page).name).toHaveCount(0);
 });
 
+test('classes: a slow save from the linked semester form leaves you on the page you moved to', async ({ page }) => {
+  await fakeSemesters(page);
+  await signIn(page);
+  await page.goto('/classes?add=semester');
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rest/v1/semesters*', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    await held;
+    await r.fulfill({ status: 201 });
+  });
+  await newSemester(page).add.click();
+  await page.getByRole('link', { name: 'Settings' }).filter({ visible: true }).click();
+  await expect(page).toHaveURL('/settings');
+  const saved = page.waitForResponse((r) => r.url().includes('/rest/v1/semesters') && r.request().method() === 'POST');
+  release();
+  await saved;
+  await page.waitForLoadState('networkidle');
+  await expect(page).toHaveURL('/settings');
+});
+
 test('classes: a semester added from the menu gets its tab', async ({ page }) => {
   await cleanTagged();
   try {

@@ -178,9 +178,9 @@ export function ClassesPage() {
   const picked = useSearchParams().get('semester');
   // `now`: when the classes were loaded, for "Next class" and "Overdue".
   const { data: semesters, error: loadError, at: now } = useSemesters();
-  const [opened, setAdding] = useState(false);
   const asked = useSearchParams().get('add') === 'semester';
-  const adding = opened || asked;
+  const [adding, setAdding] = useState(asked);
+  useEffect(() => void (asked && navigate('/classes', true)), [asked]);
   const [error, setError] = useState('');
 
   if (loadError && !semesters) return <div className="page"><p className="error">{loadError}</p></div>;
@@ -206,7 +206,6 @@ export function ClassesPage() {
 
   function closeForm() {
     setAdding(false);
-    if (asked) navigate('/classes', true);
   }
 
   return (
