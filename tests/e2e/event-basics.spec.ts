@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, NY, openAddSheet, OTHER_USER_ID, service, signIn, startClean, TITLE } from './helpers';
+import { DEV_USER_ID, NY, openAddSheet, OTHER_USER_ID, proofShot, service, signIn, startClean, TITLE } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -87,4 +87,24 @@ test('a delete on another device goes from the screen; another user’s delete r
   } finally {
     await Promise.all([remove(mine), remove(theirs)]);
   }
+});
+
+test('a weekly event that would end before its first day is not saved, and says why', async ({ page }) => {
+  const saved = async () => (await service.from('events').select('id').eq('user_id', DEV_USER_ID).eq('title', `${TITLE} weekly`).throwOnError()).data!.length;
+  await signIn(page);
+  await page.goto('/events/new?date=2027-03-01&start=15:00&end=16:00');
+  await page.getByLabel('Title').fill(`${TITLE} weekly`);
+  await page.getByRole('button', { name: 'Weekly' }).click();
+  await page.getByLabel('Until (optional)').fill('2027-02-22');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Choose a later “Until” date');
+  await expect(page).toHaveURL(/\/events\/new/);
+  await proofShot(page, 'weekly-until');
+  expect(await saved()).toBe(0);
+
+  await page.getByLabel('Until (optional)').fill('2027-03-01');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: new RegExp(`${TITLE} weekly`) }).first()).toBeVisible();
+  expect(await saved()).toBe(1);
+  await startClean();
 });
