@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { QUICK_ADD_KINDS, QUICK_ADD_OPS, quickAddPlanSchema, stripTrigger, type GeminiPlan, type PlanAction, type PlanTarget } from '../../shared/quick-add.js';
+import { QUICK_ADD_KINDS, QUICK_ADD_OPS, quickAddPlanSchema, startsWithAdd, stripTrigger, type GeminiPlan, type PlanAction, type PlanTarget } from '../../shared/quick-add.js';
 import { daysBetween } from '../../shared/time.js';
 import { geminiJson } from '../gemini.js';
-import { namesColor, PLAIN_COLORS } from './color-names.js';
+import { hueName, namesColor, PLAIN_COLORS } from './color-names.js';
 import { inView, renderSnapshot, type Snapshot } from './context.js';
 
 const TIMEOUT_MS = 45_000;
@@ -113,6 +113,8 @@ const RULES = [
   '- Canceling or finishing something already on the calendar is mark_done, never a new event.',
   '- "add", "i have" or just a name and a day is a new item, even when one with that name is on another day: never move or mark the old one.',
   '- Adding, changing or removing notes, a color or a place on an item that exists is update, never a new item and never delete.',
+  '- A new day or time for an item that exists is move. When the place or anything else changes too, add an update action next to the move.',
+  '- notes only when they ask for a note or give something to remember. An address, room or building is location, never notes.',
   '- Notes for an item added in the same sentence go in that same action. Put all the notes for one item in one action.',
   '- Every add_event gets a color when a saved color fits what the event is, by its name or meaning: a birthday or a night out fits "Party!",',
   '  a gym session fits "Exercise". Leave color out when none fits. Do not copy a color from other events.',
@@ -184,6 +186,7 @@ function buildPrompt(input: string, snap: Snapshot): string {
     renderSnapshot(snap),
     '',
     `Sentence: ${JSON.stringify(stripTrigger(input))}`,
+    ...(startsWithAdd(input) ? ['They began with “add”, so an item named with a day is a new one (add_event or add_coursework), not a move.'] : []),
   ].join('\n');
 }
 
@@ -246,6 +249,15 @@ export async function readPlan(text: string, snap: Snapshot): Promise<GeminiPlan
   const refs = { class: byRef(view.classes), event: byRef(view.events), coursework: byRef(view.coursework) };
   const typed = new Set(wordsOf(text));
 
+  const plainSaid = [...PLAIN_COLORS].filter(([name]) => typed.has(name.toLowerCase()));
+  const recolor = (picked: string): string | null => {
+    const hex = colorByName.get(picked) ?? plain.get(picked) ?? null;
+    const [[name, plainHex] = []] = plainSaid.length === 1 ? plainSaid : [];
+    if (!name || !plainHex || (colorByName.has(picked) && wordsOf(picked).every((w) => typed.has(w)))) return hex;
+    const looksRight = (saved: string) => hueName(saved) === name.toLowerCase();
+    return hex && colorByName.has(picked) && looksRight(hex) ? hex : [...colorByName.values()].find(looksRight) ?? plainHex;
+  };
+
   const checked = ({ target, said, classId, color, repeatUntil, progress, ...action }: PlanAction): PlanAction => {
     const saidWords = wordsOf(said ?? '');
     const kept = saidWords.length && saidWords.every((w) => typed.has(w)) ? said : null;
@@ -256,7 +268,7 @@ export async function readPlan(text: string, snap: Snapshot): Promise<GeminiPlan
       ...(progress != null && (progress > 0 || (target?.type === 'coursework' && SAYS_ZERO.test(text))) ? { progress } : {}),
       said: kept,
       classId: refs.class.get(classId ?? '') ?? null,
-      color: colorByName.get(color ?? '') ?? (toldColor || action.op === 'update' ? plain.get(color ?? '') : null) ?? null,
+      color: color && action.op === 'update' ? recolor(color) : colorByName.get(color ?? '') ?? (toldColor ? plain.get(color ?? '') : null) ?? null,
       ...(repeatUntil && repeatUntil >= (action.date ?? snap.today) ? { repeatUntil } : {}),
       ...(target ? { target: { ...target, ids, ...(lost && (kept ?? action.title) ? { words: kept ?? action.title } : {}) } } : {}),
     };

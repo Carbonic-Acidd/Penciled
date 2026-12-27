@@ -67,6 +67,15 @@ describe('readPlan', () => {
     expect((await read(answer(recolor)))?.actions[0].color).toBe('#dc2626');
   });
 
+  it('recolors to the color word that was said, as the saved color that looks like it when there is one', async () => {
+    const recolor = async (text: string, color: string) =>
+      (await read(answer({ op: 'update', said: text, target: { type: 'event', ids: ['e1'] }, color }), text))?.actions[0].color;
+    expect(await recolor('make it blue', 'Teal')).toBe('#2563eb');
+    expect(await recolor('make it green', 'Green')).toBe('#16a34a');
+    expect(await recolor('make it green', 'Exercise')).toBe('#16a34a');
+    expect(await recolor('red sox game gets the exercise color', 'Exercise')).toBe('#16a34a');
+  });
+
   it('ignores a filler 0% unless coursework is said to be at zero', async () => {
     const update = (type: string, id: string) => ({ op: 'update', said: 'x', target: { type, ids: [id] }, title: 'New', progress: 0 });
     const plan = await read(answer(update('event', 'e1'), update('coursework', 'w1')));
@@ -137,6 +146,7 @@ describe('readPlan', () => {
     expect(prompt).toContain('c1 MATH 2341 Differential Equations');
     expect(prompt).toContain('e1 Dentist');
     expect(prompt).toContain('"cancel death eek"');
+    expect(prompt).toContain('They began with “add”');
     expect(pdf).toBeUndefined();
     expect(options).toMatchObject({ model: 'gemini-bigger' });
     expect(schema).toMatchObject({ propertyOrdering: ['reading', 'assumptions', 'actions'] });

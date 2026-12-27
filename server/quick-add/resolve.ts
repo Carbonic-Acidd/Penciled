@@ -1,5 +1,5 @@
 import {
-  MAX_SPAN_DAYS, UNCLEAR_MESSAGE,
+  MAX_SPAN_DAYS, startsWithAdd, UNCLEAR_MESSAGE,
   type EditFields, type PlanAction, type PlanTarget, type QuickAddDeletePlan, type QuickAddDonePlan, type QuickAddEditPlan, type QuickAddParse, type QuickAddPlan, type QuickAddUndonePlan,
 } from '../../shared/quick-add.js';
 import { classOccurrences, eventOccurrences, type Occurrence } from '../../shared/recurrence.js';
@@ -29,7 +29,7 @@ export function resolveAction(action: PlanAction, snap: Snapshot, input: string)
     case 'undo_done':
       return undoDone(action, targetOf(action), snap);
     case 'move':
-      return move(action, targetOf(action), snap, input);
+      return addedAgain(action, snap, input) ?? move(action, targetOf(action), snap, input);
     case 'update':
       return update(action, targetOf(action), snap);
     case 'delete':
@@ -79,6 +79,15 @@ function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAdd
   const rule = readRule(action.said ?? input, snap.now, snap.tz);
   const repeat = !coursework && action.repeatWeekdays?.length ? { weekdays: action.repeatWeekdays, until: action.repeatUntil ?? null } : null;
   return planAdd(action.said ?? title, parsed, rule, snap, false, repeat);
+}
+
+const MOVES = /\b(?:mov|push|shift|switch|chang|reschedul|bump|postpon|delay|swap)\w*|\b(?:instead|back|now|earlier|later)\b/i;
+
+function addedAgain(action: PlanAction, snap: Snapshot, input: string): QuickAddPlan[] | null {
+  if (!startsWithAdd(input) || MOVES.test(action.said ?? input) || !action.toDate) return null;
+  const { events: [event] } = byIds(targetOf(action), snap);
+  if (!event || event.repeat === 'weekly') return null;
+  return [resolveAdd({ op: 'add_event', said: action.said, title: event.title, date: action.toDate, time: action.toTime, color: action.color, notes: action.notes }, snap, input)];
 }
 
 function targetOf(action: PlanAction): PlanTarget {

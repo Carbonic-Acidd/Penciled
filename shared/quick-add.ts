@@ -179,9 +179,11 @@ export type QuickAddItem = {
 export const UNCLEAR_MESSAGE = 'Didn’t catch that, so nothing was added.';
 
 /** Only these leading words are stripped. Never "generate": it's a club name. */
+const TRIGGER = /^(add|create|schedule)\b[\s:,-]*/i;
 export function stripTrigger(text: string): string {
-  return text.trim().replace(/^(add|create|schedule)\b[\s:,-]*/i, '').trim();
+  return text.trim().replace(TRIGGER, '').trim();
 }
+export const startsWithAdd = (text: string) => TRIGGER.test(text.trim());
 
 /** What a quick-add key gets back for the sentence "test": proof that the Shortcut reached Penciled. Nothing is written. */
 export type QuickAddTestResult = { action: 'test'; summary: string };

@@ -105,6 +105,7 @@ const saturdayCases: [string, (plans: QuickAddPlan[]) => boolean][] = [
   ['leg day thursday 6pm', adds({ date: '2026-12-31', color: GREEN })],
   ['trying the new ramen place w priya wed 7pm', adds({ date: '2026-12-30', color: '#ea580c' })],
   ['celebrating jakes 21st friday 9pm', adds({ date: '2027-01-01', color: PARTY })],
+  ['push the dentist to 4pm and its at 12 mission hill ave now', (plans) => plans.some((p) => p.action === 'move' && p.set.starts_at === at('2026-12-30', '16:00')) && plans.some((p) => p.action === 'update' && /mission/i.test(p.set.location ?? ''))],
   ['make the dentist purple', edits('e3', (set) => set.color === PARTY)],
   ['change the dentist color to blue and its at 400 huntington ave now', edits('e3', (set) => set.color === '#2563eb' && /huntington/i.test(set.location ?? ''))],
   ['add notes to the dentist: parking is behind the building and the door code is 4412', edits('e3', (set) => /4412/.test(set.notes ?? ''))],
@@ -126,8 +127,11 @@ function matches(actions: PlanAction[], expected: Expected[]): boolean {
   });
 }
 
+const GAP_MS = 4500;
+
 async function evalSaturday(): Promise<number> {
-  const results = await Promise.all(saturdayCases.map(async ([sentence, check]) => {
+  const results = await Promise.all(saturdayCases.map(async ([sentence, check], i) => {
+    await new Promise((r) => setTimeout(r, i * GAP_MS));
     const plan = await readPlan(sentence, saturday);
     let plans: QuickAddPlan[] = [];
     let problem = plan ? '' : 'no usable answer';
@@ -148,7 +152,7 @@ async function evalSaturday(): Promise<number> {
 async function evalActions(): Promise<number> {
   let passed = 0;
   for (const [i, [sentence, expected]] of cases.entries()) {
-    if (i) await new Promise((r) => setTimeout(r, 4500));
+    if (i) await new Promise((r) => setTimeout(r, GAP_MS));
     const plan = await readPlan(sentence, snap);
     const ok = !!plan && matches(plan.actions, expected);
     if (ok) passed++;
@@ -175,7 +179,7 @@ async function main() {
   if (only !== 'actions') {
     passed += await evalSaturday();
     total += saturdayCases.length;
-    if (!only) await new Promise((r) => setTimeout(r, 60_000));
+    if (!only) await new Promise((r) => setTimeout(r, GAP_MS));
   }
   if (only !== 'saturday') {
     passed += await evalActions();

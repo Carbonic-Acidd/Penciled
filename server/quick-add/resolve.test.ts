@@ -308,6 +308,14 @@ describe('move', () => {
     expect(move('coursework', 'eve2', { shiftDays: 7 })[0]).toMatchObject({ set: { due_at: at('2027-02-10', '19:00') } });
   });
 
+  it('adds a new one when “add” names an event that is on another day', () => {
+    const again: PlanAction = { op: 'move', said: 'dentist for friday', target: target('event', ['dentist']), toDate: '2027-01-15' };
+    expect(run(again, make(), 'add dentist for friday')[0]).toMatchObject({ action: 'add', title: 'Dentist', date: '2027-01-15' });
+    expect(run(again, make(), 'dentist for friday')[0]).toMatchObject({ action: 'move', id: 'dentist' });
+    const moved = { ...again, said: 'move dentist to friday' };
+    expect(run(moved, make(), 'add lunch thursday and move dentist to friday')[0]).toMatchObject({ action: 'move', id: 'dentist' });
+  });
+
   it('finds the item by words', () => {
     const got = run({ op: 'move', said: 'push my dentist thing to thursday', target: target('event', [], { words: 'dentist' }), toDate: '2027-01-14' });
     expect(got[0]).toMatchObject({ id: 'dentist', date: '2027-01-14' });
