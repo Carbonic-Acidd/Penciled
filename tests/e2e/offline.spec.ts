@@ -117,7 +117,17 @@ test('offline: months never opened show what was saved ahead, and past that the 
     await expect(page.locator('.not-saved')).toContainText(dateOf(inMonths(6, 0)).slice(0, 4));
     await expect(page.locator('.month, .agenda-day, .page.sketching')).toHaveCount(0);
     await proofShot(page, `not-saved-${view}`);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await proofShot(page, `not-saved-${view}`);
+    await page.setViewportSize({ width: 390, height: 844 });
   }
+
+  await page.goto(`/?view=month&date=${dateOf(far)}`);
+  await page.locator('.not-saved').getByRole('link', { name: /^Back to / }).click();
+  await expect(page).toHaveURL(new RegExp(`date=${dateOf(inMonths(5, 1))}`));
+  await expect(page.locator('.month')).toBeVisible();
+  await expect(page.locator('.not-saved')).toHaveCount(0);
+  await page.goto(`/?view=day&date=${dateOf(far)}`);
 
   await context.setOffline(false);
   await expect(page.locator('.agenda-item', { hasText: `${TITLE} far off` })).toBeVisible({ timeout: 15_000 });

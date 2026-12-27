@@ -258,7 +258,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {error && <p className="error">{error}</p>}
       {notSaved ? (
         <>
-          <NotSaved from={from} saved={savedAhead(tz)} />
+          <NotSaved view={view} from={from} to={to} month={anchor.slice(0, 7)} today={today} saved={savedAhead(tz)} />
           {view === 'month' && !wide && <DueSoon variant="home" />}
         </>
       ) : view === 'month' ? (
