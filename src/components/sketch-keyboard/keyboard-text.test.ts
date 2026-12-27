@@ -139,6 +139,7 @@ describe('wantsCaps', () => {
     'Lunch at noon. |',
     'Lunch at noon.  |',
     'Done! |',
+    'Milk\n☐\u2002|',
     'Free? |',
     'Lunch\n|',
     'Lunch\n  |',

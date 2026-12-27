@@ -53,7 +53,7 @@
 .divider-edit:focus-visible { outline-offset: -5px; border-radius: 50%; }
 .divider-add { margin-bottom: 4px; }
 .dividers [aria-disabled='true'], .pad-undo [aria-disabled='true'] { opacity: 0.45; cursor: default; }
-.pad-page { overflow: hidden; border: 2px solid var(--edge); border-radius: 12px 11px 16px 14px / 11px 13px 14px 16px; background: var(--page); }
+.pad-page { position: relative; overflow: hidden; border: 2px solid var(--edge); border-radius: 12px 11px 16px 14px / 11px 13px 14px 16px; background: var(--page); }
 .pad-edit {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 4px; padding: 6px 8px 4px;
   border-bottom: 1.5px dashed color-mix(in srgb, var(--ink) 35%, transparent);
