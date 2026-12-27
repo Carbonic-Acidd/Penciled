@@ -31,6 +31,7 @@ import { useMediaQuery, WIDE } from '../lib/use-media-query';
 import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
+import { DeletedToast } from './deleted-toast';
 import { InboxNotice } from './inbox-notice';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
@@ -179,6 +180,7 @@ export function App() {
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
       <PhoneKeyboard />
+      <DeletedToast key={userId} />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
   );

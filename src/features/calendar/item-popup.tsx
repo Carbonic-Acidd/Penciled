@@ -9,7 +9,7 @@ import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
 import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn } from '../../../shared/time';
-import { Link, navigate } from '../../lib/router';
+import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { reducedMotion } from '../../lib/use-media-query';
 import { isAllDay, type CalendarItem } from './build-items';
@@ -80,7 +80,8 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
       ? `${formatDateTime(item.startsAt, tz)} – ${formatDateTime(item.endsAt, tz)}`
       : `${formatDate(item.date)}, ${formatTime(item.startsAt, tz)}${item.endsAt ? ` – ${formatTime(item.endsAt, tz)}` : ''}`;
   const repeats = ev?.repeat === 'weekly' ? weeklyIn(ev, tz, item.startsAt) : null;
-  const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
+  const openedFrom = `?view=${useSearchParams().get('view') ?? 'month'}&date=${item.date}`;
+  const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : `/${item.type === 'event' ? 'events' : 'coursework'}/${item.itemId}${openedFrom}`;
 
   const head = (
     <div ref={headRef} className={`item-head${item.isCompleted || striking ? ' done' : ''}${striking ? ' striking' : ''}`} style={{ '--c': item.color } as CSSProperties}>

@@ -5,6 +5,7 @@ import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
 import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { DeleteButton } from '../../components/delete-button';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
@@ -153,13 +154,6 @@ function CourseworkForm({ id }: { id?: string }) {
     finish(`/?date=${state.date}`);
   }
 
-  async function remove() {
-    if (!id || !confirm('Delete this item?')) return;
-    const { error } = await supabase.from('coursework').delete().eq('id', id);
-    if (error) return fail('Couldn’t delete it. Check your connection and try again.');
-    finish('/');
-  }
-
   return (
     <form className="form page" onSubmit={submit}>
       <FormBar title={id ? 'Edit coursework' : 'New coursework'} busy={busy} />
@@ -212,11 +206,7 @@ function CourseworkForm({ id }: { id?: string }) {
         </div>
       )}
       {error && <p ref={errorRef} className="error" role="alert" tabIndex={-1}>{error}</p>}
-      {id && (
-        <div className="danger-zone">
-          <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete {state.kind}</button>
-        </div>
-      )}
+      {id && <DeleteButton table="coursework" id={id} kind={state.kind} tz={tz} fail={fail} />}
     </form>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
+import { DeleteButton } from '../../components/delete-button';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
@@ -130,13 +131,6 @@ function EventForm({ id }: { id?: string }) {
     finish(savedEventPath(view, state.startDate));
   }
 
-  async function remove() {
-    if (!id || !confirm(state?.repeat === 'weekly' ? 'Delete this event? It repeats weekly, so every week is removed. This can’t be undone.' : 'Delete this event? This can’t be undone.')) return;
-    const { error } = await supabase.from('events').delete().eq('id', id);
-    if (error) return fail('Couldn’t delete the event. Check your connection and try again.');
-    finish('/');
-  }
-
   return (
     <form className="form page" onSubmit={submit}>
       <FormBar title={id ? 'Edit event' : 'New event'} busy={busy} />
@@ -184,11 +178,7 @@ function EventForm({ id }: { id?: string }) {
         </div>
       )}
       {error && <p ref={errorRef} id="event-form-error" className="error" role="alert" tabIndex={-1}>{error}</p>}
-      {id && (
-        <div className="danger-zone">
-          <button type="button" className="text-button danger" onClick={remove}><Icon name="eraser" size={18} />Delete event</button>
-        </div>
-      )}
+      {id && <DeleteButton table="events" id={id} kind="event" tz={tz} fail={fail} />}
     </form>
   );
 }
