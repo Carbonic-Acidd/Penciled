@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, NY, openAddSheet, OTHER_USER_ID, service, signIn, startClean, TITLE } from './helpers';
+import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../shared/time';
+import { DEV_USER_ID, item, NY, openAddSheet, OTHER_USER_ID, phone, proofShot, service, signIn, startClean, TITLE } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -87,4 +87,53 @@ test('a delete on another device goes from the screen; another user’s delete r
   } finally {
     await Promise.all([remove(mine), remove(theirs)]);
   }
+});
+
+test('an empty day on a phone adds to that day, says what is hidden, and invites again once erased', async ({ page }) => {
+  test.skip(!phone(page), 'The laptop day is an hour grid.');
+  const date = '2031-03-04';
+  const title = `${TITLE} empty day`;
+  const add = page.getByRole('button', { name: /Add something/ });
+  const hide = (hidden_types: string[]) => service.from('profiles').update({ hidden_types }).eq('user_id', DEV_USER_ID).throwOnError();
+  const stored = async () => (await service.from('events').select('starts_at').eq('user_id', DEV_USER_ID).eq('title', title).throwOnError()).data!;
+  await signIn(page);
+
+  await test.step('tap, save, and land back on that day', async () => {
+    await page.goto(`/?view=day&date=${date}`);
+    await expect(add).toBeVisible();
+    await proofShot(page, 'empty-day');
+    await add.click();
+    await expect(page).toHaveURL(`/events/new?date=${date}&start=12:00&end=13:00&view=day`);
+    await page.getByLabel('Title').fill(title);
+    await proofShot(page, 'empty-day-form');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).toHaveURL(`/?view=day&date=${date}`);
+    await expect(item(page, title)).toBeVisible();
+    await expect(add).toHaveCount(0);
+    await proofShot(page, 'empty-day-saved');
+    expect((await stored()).map((e) => utcToZoned(new Date(e.starts_at), NY))).toMatchObject([{ date, time: '12:00' }]);
+  });
+
+  await test.step('a filtered-out item is called hidden', async () => {
+    try {
+      await hide(['event']);
+      await page.reload();
+      await expect(page.getByText('Hidden here: events')).toBeVisible();
+      await expect(page.getByText('Nothing planned')).toHaveCount(0);
+      await expect(add).toHaveCount(0);
+      await proofShot(page, 'empty-day-hidden');
+    } finally {
+      await hide([]);
+    }
+  });
+
+  await test.step('erasing the last item brings the row back', async () => {
+    await service.from('events').update({ source: 'quick_add' }).eq('user_id', DEV_USER_ID).eq('title', title).throwOnError();
+    await page.reload();
+    await item(page, title).getByRole('button').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Undo add' }).click();
+    await expect(item(page, title)).toHaveCount(0);
+    await expect(add).toBeVisible();
+    await expect.poll(stored).toEqual([]);
+  });
 });
