@@ -1,6 +1,7 @@
 /* Pencil underline: a hand-drawn yellow stroke under whatever is active. It draws itself left to right. */
 .pencil-line { position: relative; }
 .pencil-line::after,
+.tab-marker::after,
 .seg button[aria-pressed='true']::after {
   content: ''; position: absolute; left: 10%; right: 10%; bottom: 3px; height: 7px;
   background: var(--accent);
@@ -14,7 +15,7 @@
 /* Changing tabs: the old tab's stroke erases left to right while the new one draws, and the new icon hops once. */
 .pencil-line.leaving::after { animation: erase-line var(--dur) var(--ease-draw) forwards; }
 @keyframes erase-line { to { clip-path: inset(0 0 0 100%); } }
-.tab[aria-current='page'] .icon-wrap > .icon, .side-link[aria-current='page'] > .icon { animation: hop 320ms var(--ease); }
+.side-link[aria-current='page'] > .icon { animation: hop 320ms var(--ease); }
 @keyframes hop { 40% { transform: translateY(-3px); } }
 
 /* Segmented control: quiet text, the active one underlined in pencil. */

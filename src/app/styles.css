@@ -5,6 +5,7 @@
 @import './motion.css';
 @import './status-bar.css';
 @import './shell.css';
+@import './tab-bar.css';
 @import '../components/page.css';
 @import '../components/form.css';
 @import '../features/classes/section-picker.css';

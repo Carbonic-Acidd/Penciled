@@ -133,7 +133,7 @@ test('screenshots of the main screens', async ({ page }, info) => {
       }
       await ready(page);
       await requestsHandled(page);
-      await page.screenshot({ path: `${DIR}/${info.project.name}-${name}.png`, animations: 'disabled', fullPage: full, style: full ? '.tabbar { visibility: hidden; }' : undefined }); // the fixed tab bar would land mid-page
+      await page.screenshot({ path: `${DIR}/${info.project.name}-${name}.png`, animations: 'disabled', fullPage: full, style: full ? '.tabbar, .app::after { visibility: hidden; }' : undefined });
     });
   }
 
