@@ -87,9 +87,20 @@ export async function eraseItem(id: string): Promise<() => void> {
   // An hour-grid block can sit under the grid's sticky day headings; its scroll-margin keeps it clear of them.
   if (main.matches('.hg-block')) main.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   else bringIntoView(main);
+  const redraw = await rubOut(els);
+  hide();
+  return () => {
+    redraw();
+    unhide();
+  };
+}
+
+export async function rubOut(els: HTMLElement[], text?: Box): Promise<() => void> {
+  if (reducedMotion()) return () => {};
+  const main = els[0];
   const box = main.getBoundingClientRect();
   const block = getComputedStyle(main).position === 'absolute' && box.height > 40;
-  const { points, end, across } = scrubPlan(box, textBox(main), block);
+  const { points, end, across } = scrubPlan(box, text ?? textBox(main), block);
   const total = end + LIFT_MS;
   const last = points[points.length - 1];
   const rightward = points.length % 2 === 0; // the last pass ran left to right
@@ -176,13 +187,11 @@ export async function eraseItem(id: string): Promise<() => void> {
   // closes up in one spring: rows slide up, lists shrink, "Nothing planned" fades in. No waiting for the server: the
   // caller deletes it in the background.
   await new Promise((r) => setTimeout(r, end));
-  hide();
 
   return () => {
     timers.forEach(clearTimeout);
     anims.forEach((a) => a.cancel());
     layer.forEach((n) => n.remove());
     for (const p of MASK_PROPS) main.style.removeProperty(p);
-    unhide();
   };
 }

@@ -1,9 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ColorWheel, useColorWheel } from '../../components/color-picker';
-import { Icon } from '../../components/icon';
 import { Toast } from '../../components/toast';
-import { erase } from '../../lib/erase';
+import { rubOut } from '../../lib/erase';
 import { useSavedColors, type SavedColor } from '../../lib/use-saved-colors';
+import { SavedColorChip } from './saved-color-chip';
+
+function dotAndName(chip: HTMLElement) {
+  const { left, top, height } = chip.getBoundingClientRect();
+  const middle = top + height / 2;
+  return { left: left + 8, right: chip.querySelector('.saved-color-name')!.getBoundingClientRect().right, top: middle - 8, bottom: middle + 8 };
+}
 
 export function SavedColors() {
   const { colors, save, remove, restore } = useSavedColors();
@@ -13,28 +19,29 @@ export function SavedColors() {
   const [undoFailed, setUndoFailed] = useState('');
   const [taken, setTaken] = useState('');
   const [drawn, setDrawn] = useState('');
-  const focusNext = useRef<string | null>(null);
+  const focusNext = useRef<{ id: string; ring?: boolean } | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const last = gone.at(-1);
 
   useLayoutEffect(() => {
-    const id = focusNext.current;
-    if (id === null) return;
+    const next = focusNext.current;
+    if (!next) return;
     focusNext.current = null;
     if (document.activeElement !== document.body && !document.activeElement?.closest('.toast')) return;
-    (list.current?.querySelector<HTMLElement>(`[data-color="${id}"] button`) ?? addColor.current)?.focus();
+    (list.current?.querySelector<HTMLElement>(`[data-color="${next.id}"] button`) ?? addColor.current)?.focus({ focusVisible: next.ring });
   }, [colors, addColor]);
 
   async function removeColor(color: SavedColor, chip: HTMLElement) {
     const near = (chip.nextElementSibling ?? chip.previousElementSibling)?.getAttribute('data-color') ?? '';
+    const ring = !!chip.querySelector(':focus-visible');
     setError('');
-    await erase(chip);
+    const redraw = await rubOut([chip], dotAndName(chip));
     try {
-      focusNext.current = near;
+      focusNext.current = { id: near, ring };
       await remove(color.id);
     } catch (e) {
       focusNext.current = null;
-      chip.classList.remove('erasing');
+      redraw();
       return setError((e as Error).message);
     }
     setUndoFailed('');
@@ -44,7 +51,7 @@ export function SavedColors() {
 
   async function undo(color: SavedColor) {
     setDrawn(color.id);
-    focusNext.current = gone.length > 1 && document.activeElement?.closest('.toast') ? null : color.id;
+    focusNext.current = gone.length > 1 && document.activeElement?.closest('.toast') ? null : { id: color.id };
     setTaken('');
     setUndoFailed('');
     setGone((all) => all.filter((c) => c.id !== color.id));
@@ -72,13 +79,9 @@ export function SavedColors() {
       </div>
       {addingColor && <ColorWheel panel={wheelPanel} onCancel={closeWheel} onSave={(name, hex) => save(name, hex).then(closeWheel)} />}
       {colors.length ? (
-        <ul className="saved-colors" ref={list}>
+        <ul className="saved-colors" data-settle ref={list}>
           {colors.map((c) => (
-            <li key={c.id} data-color={c.id} className={`saved-color${c.id === drawn ? ' drawn' : ''}`}>
-              <span className="color-dot" style={{ ['--c' as string]: c.hex }} />
-              <span>{c.name}</span>
-              <button type="button" className="saved-color-remove" aria-label={`Remove ${c.name}`} onClick={(e) => void removeColor(c, e.currentTarget.closest('li')!)}><Icon name="close" size={14} /></button>
-            </li>
+            <SavedColorChip key={c.id} color={c} drawn={c.id === drawn} onRemove={(chip) => removeColor(c, chip)} />
           ))}
         </ul>
       ) : (

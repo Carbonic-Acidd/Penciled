@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Tables } from '../../shared/database.types';
 import { isOnline, OFFLINE_EDIT } from './online';
+import { settle } from './settle';
 import { supabase } from './supabase';
 
 export type SavedColor = Tables<'saved_colors'>;
@@ -14,6 +16,7 @@ const byAge = (a: SavedColor, b: SavedColor) => (ageKey(a) < ageKey(b) ? -1 : 1)
 
 export function useSavedColors() {
   const [colors, setColors] = useState<SavedColor[]>([]);
+  const slide = (next: (all: SavedColor[]) => SavedColor[]) => settle(() => flushSync(() => setColors(next)));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const inOrder = <T,>(job: () => Promise<T>): Promise<T> => {
     const run = queue.current.then(job);
@@ -41,16 +44,16 @@ export function useSavedColors() {
   const remove = (id: string) => inOrder(async () => {
     const { error } = await supabase.from('saved_colors').delete().eq('id', id);
     if (error) throw failure('remove this color');
-    setColors(without(id));
+    slide(without(id));
   });
   const restore = (color: SavedColor) => {
-    setColors((all) => [...without(color.id)(all), color].sort(byAge));
+    slide((all) => [...without(color.id)(all), color].sort(byAge));
     return inOrder(async () => {
       const { error } = await supabase.from('saved_colors').insert(color);
       if (!error) return;
       const { data } = error.code === '23505' ? await supabase.from('saved_colors').select('id, name') : { data: null };
       if (data?.some((c) => c.id === color.id)) return;
-      setColors(without(color.id));
+      slide(without(color.id));
       const taken = data?.find(named(color.name))?.name;
       if (!taken) throw failure(`bring back ${color.name}`);
       await load();
