@@ -5,7 +5,7 @@ const MARK = '.bar, .dot, .diamond';
 const FLIGHT_MS = 560;
 // Flight plus drawing the item in: the last stretch slows down so the build-up along the item can be seen.
 const DRAW_MS = 820;
-const BEHIND_SLOWDOWN = 1.6;
+const LEAP_MS = 340;
 
 /** Where an item shows on the calendar (outside sheets and toasts): text versions first, then its Due soon row, then marks. */
 export function itemElements(id: string): HTMLElement[] {
@@ -106,10 +106,18 @@ function pencil({ d, behind }: Flight, on: string, color: string) {
     await Promise.all(svgs.map((svg) => svg.animate({ opacity: [1, 0] }, { duration: ms, fill: 'forwards' }).finished.catch(() => {})));
     svgs.forEach((svg) => svg.remove());
   };
-  return { svg: main.svg, smudge: both('smudge'), core: both('core'), lead: both('lead'), lift, slowdown: behind ? BEHIND_SLOWDOWN : 1, total: main.lead.getTotalLength(), len: 64 };
+  const total = main.lead.getTotalLength();
+  const leapMs = front ? LEAP_MS : 0;
+  const leapt = front ? front.lead.getTotalLength() : 0;
+  const along = (len: number, ms: number, easing: string): Keyframe[] => {
+    const at = (gone: number): Keyframe => ({ strokeDasharray: `${len} 9999`, strokeDashoffset: len - gone });
+    const leap = leapMs ? [{ ...at(0), offset: 0, easing: 'cubic-bezier(0.3, 0, 0.7, 0.8)' }] : [];
+    return [...leap, { ...at(leapt), offset: leapMs / ms, easing: leapMs ? 'cubic-bezier(0.3, 0.4, 0.25, 1)' : easing }, at(total)];
+  };
+  return { svg: main.svg, smudge: both('smudge'), core: both('core'), lead: both('lead'), lift, along, leapMs, total, len: 64 };
 }
 
-const animateAll = (paths: SVGPathElement[], keyframes: Keyframe[] | PropertyIndexedKeyframes, timing: KeyframeAnimationOptions) =>
+const animateAll = (paths: SVGPathElement[], keyframes: Keyframe[], timing: KeyframeAnimationOptions) =>
   paths.map((p) => p.animate(keyframes, timing)).at(-1)!;
 
 /**
@@ -121,12 +129,14 @@ const animateAll = (paths: SVGPathElement[], keyframes: Keyframe[] | PropertyInd
 async function drawInto(target: HTMLElement, color: string, from: Element | null) {
   const to = target.getBoundingClientRect();
   const y = to.top + to.height / 2;
-  const { svg, smudge, core, lead, lift, slowdown, total, len } = pencil(flight(from, to.left, y), ` L${to.right} ${y}`, color);
+  const { svg, smudge, core, lead, lift, along, leapMs, total, len } = pencil(flight(from, to.left, y), ` L${to.right} ${y}`, color);
   const before = total - to.width; // path length up to the item's left edge
   svg.style.clipPath = `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z M${to.left} ${to.top - 6}H${to.right + 8}V${to.bottom + 6}H${to.left}Z")`;
-  const opts: KeyframeAnimationOptions = { duration: DRAW_MS * slowdown, easing: 'cubic-bezier(0.35, 0, 0.25, 1)', fill: 'forwards' };
-  for (const [p, l] of [[smudge, len * 1.7], [core, len]] as const) animateAll(p, { strokeDasharray: [`${l} 9999`, `${l} 9999`], strokeDashoffset: [l, l - total] }, opts);
-  const head = animateAll(lead, { strokeDasharray: [`${len} 9999`, `${len} 9999`], strokeDashoffset: [len, len - total] }, opts);
+  const ms = leapMs + DRAW_MS;
+  const run = (p: SVGPathElement[], l: number) => animateAll(p, along(l, ms, 'cubic-bezier(0.35, 0, 0.25, 1)'), { duration: ms, fill: 'forwards' });
+  run(smudge, len * 1.7);
+  run(core, len);
+  const head = run(lead, len);
   target.style.clipPath = 'inset(0 100% 0 0)';
   const follow = () => {
     const s = len - parseFloat(getComputedStyle(lead.at(-1)!).strokeDashoffset);
@@ -149,15 +159,15 @@ async function strokeInto(target: HTMLElement, color: string, from: Element | nu
   const x1 = round ? to.left + to.width / 2 : to.right - thick / 2;
   const x0 = round ? x1 - 24 : to.left + thick / 2;
   const run = round ? 0.01 : Math.max(0.01, x1 - x0);
-  const { smudge, core, lead, lift, slowdown, total, len } = pencil(flight(from, x0, y), ` L${x1} ${y}`, color);
+  const { smudge, core, lead, lift, along, leapMs, total, len } = pencil(flight(from, x0, y), ` L${x1} ${y}`, color);
   // The head reaches the bar's end at 78%; then the tail catches up to the bar's length as the stroke thickens.
-  const ease = 'cubic-bezier(0.45, 0, 0.2, 1)';
+  const ms = leapMs + FLIGHT_MS;
   const dash = (p: SVGPathElement[], l: number, end: Keyframe, last: Keyframe) => animateAll(p, [
-    { strokeDasharray: `${l} 9999`, strokeDashoffset: l, easing: ease },
-    { strokeDasharray: `${l} 9999`, strokeDashoffset: l - total, offset: 0.78, easing: 'ease-out', ...end },
+    ...along(l, ms, 'cubic-bezier(0.45, 0, 0.2, 1)').slice(0, -1),
+    { strokeDasharray: `${l} 9999`, strokeDashoffset: l - total, offset: (leapMs + FLIGHT_MS * 0.78) / ms, easing: 'ease-out', ...end },
     { strokeDasharray: `${run} 9999`, strokeDashoffset: run - total, ...last },
-  ], { duration: FLIGHT_MS * slowdown, fill: 'forwards' });
-  const hide = target.animate({ opacity: [0, 0] }, { duration: FLIGHT_MS * slowdown });
+  ], { duration: ms, fill: 'forwards' });
+  const hide = target.animate({ opacity: [0, 0] }, { duration: ms });
   dash(smudge, len * 1.7, { opacity: 0.4 }, { opacity: 0 });
   dash(core, len, { opacity: 1 }, { opacity: 0 });
   await dash(lead, len, { strokeWidth: '3px' }, { strokeWidth: `${round ? 7 : thick}px` }).finished.catch(() => {});
