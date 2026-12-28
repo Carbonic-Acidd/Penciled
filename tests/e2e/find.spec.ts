@@ -77,6 +77,10 @@ test('find: marks what matched and shows the note behind a hidden match', async 
   await field(page).fill('LINEAR cafe');
   await expect(marks).toHaveText(['Linear', 'café', 'café']);
   await expect(row.locator('.why')).toHaveText('Pick a café, any café');
+  await proofShot(page, 'find-notes');
+  await inDark(page, true);
+  await proofShot(page, 'find-notes-dark');
+  await inDark(page, false);
   await expect(row).toHaveAccessibleName(/^Problem set 9: eigenvalues Due .*11:59pm, MATH 2331 Linear Algebra Pick a café, any café$/);
   await field(page).fill('eigen');
   await expect(marks).toHaveText(['eigen']);
