@@ -205,7 +205,7 @@ function CourseworkForm({ id }: { id?: string }) {
         <label>Progress (%)<input type="number" min={0} max={100} inputMode="numeric" value={state.progress} onChange={(e) => set({ progress: e.target.value })} /></label>
       )}
       {state.details || showDetails ? (
-        <label>Details<textarea autoFocus={showDetails} rows={3} value={state.details} onChange={(e) => set({ details: e.target.value })} /></label>
+        <label>Details<textarea autoFocus={showDetails} rows={3} value={state.details} onChange={(e) => (setShowDetails(true), set({ details: e.target.value }))} /></label>
       ) : (
         <div className="add-chips">
           <button type="button" className="add-chip" onClick={() => setShowDetails(true)}><Icon name="plus" size={16} /><span className="sr-only">Add </span>Details</button>

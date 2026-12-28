@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { addDays, todayIn, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
 import { settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
-import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { formatDate } from '../../lib/format';
+import { itemElements, wash } from '../../lib/land';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
 import { markRecent } from '../../lib/recent';
 import { Link, navigate, useSearchParams } from '../../lib/router';
@@ -15,15 +16,18 @@ import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
 import { moveItem, setCompleted } from './actions';
-import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem, type Place } from './build-items';
+import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
 import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
+import { EmptyDay } from './empty-day';
 import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
+import { dayAndTime, movedTo, type Place, type Placement } from './move-day';
 import { MonthView } from './month-view';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
+import { TodayLeaf } from './today-leaf';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
 
@@ -59,7 +63,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, error, place } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error, place } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   // Done / not done shows on the item itself; screen readers hear it here instead of in a toast.
@@ -171,33 +175,44 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       markFailed(item, done);
     }
   }
-  async function put(item: CalendarItem, to: Place, from: Place) {
+  const save = (item: CalendarItem, to: Placement) => saveInOrder(item.itemId, () => moveItem(item, to, to.edited));
+  async function put(item: CalendarItem, to: Placement, from: Placement) {
     place(item, to);
     try {
-      await saveInOrder(item.itemId, () => moveItem(item, to.start, to.edited));
+      await save(item, to);
     } catch (e) {
       place(item, from);
       throw e;
     }
   }
-  async function move(item: CalendarItem, start: Date) {
+  async function move(item: CalendarItem, target: Place, dropped = false) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
-    const to = { start, edited: true };
-    const from = { start: item.coursework ? new Date(item.coursework.due_at) : item.startsAt, edited: !!(item.event ?? item.coursework)?.is_edited };
+    const row = item.event ?? item.coursework;
+    const to = { ...target, edited: true };
+    const from = {
+      start: item.coursework ? new Date(item.coursework.due_at) : item.startsAt,
+      minutes: target.minutes === undefined ? undefined : row?.duration_minutes,
+      edited: !!row?.is_edited,
+    };
     try {
-      await put(item, to, from);
+      await (dropped ? put(item, to, from) : save(item, to));
     } catch {
       notifyDataChanged();
       return setToast({ text: `Couldn’t move ${item.title}. Check your connection and try again.` });
     }
     notifyDataChanged();
-    const when = view === 'month' ? formatDateTime(start, tz) : `${formatDate(utcToZoned(start, tz).date, { weekday: 'short' })} ${formatTime(start, tz)}`;
-    setToast({ text: `Moved to ${when}`, undo: () => put(item, from, to) });
+    setToast({ text: `Moved to ${dayAndTime(to.start, today, tz)}`, undo: () => put(item, from, to) });
+    void settled().then(() => itemElements(item.itemId).slice(0, 1).forEach(wash));
   }
   function pencilIn(date: string, start: string, end: string) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     navigate(`/events/new?date=${date}&start=${start}&end=${end}&view=${view}`);
   }
+  const emptyDay = (date: string) => {
+    const onDay = groupByDate(everything, from, to, tz).get(date) ?? [];
+    const hiddenHere = hidden.filter((t) => onDay.some((i) => i.type === t)).map((t) => TYPE_LABELS[t].toLowerCase());
+    return <EmptyDay date={date} tz={tz} hidden={hiddenHere} onAdd={pencilIn} />;
+  };
   async function undoToast() {
     if (!toast?.undo) return;
     setToast(null);
@@ -228,7 +243,10 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} {...swipe}>
       {!wide && <PullMark />}
       <header className="cal-head">
-        <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
+        <div className="cal-title">
+          {view !== 'day' && <TodayLeaf today={today} onToday={showsToday ? undefined : () => go(view, today)} />}
+          <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
+        </div>
         <div className="cal-nav">
           <div className="seg" role="group" aria-label="View">
             {(['month', 'week', 'day'] as View[]).map((v) => (
@@ -236,7 +254,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
             ))}
           </div>
           <span className="spacer" />
-          {!showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
+          {view === 'day' && !showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
           <button type="button" className="icon-button" aria-label="Previous" onClick={() => go(view, step(view, anchor, -1, today))}><Icon name="left" /></button>
           <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1, today))}><Icon name="right" /></button>
         </div>
@@ -267,7 +285,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {view === 'month' ? (
         wide ? (
           <>
-            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={move} onDay={(d) => go('day', d)} />
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={(item, start) => move(item, { start }, true)} onDay={(d) => go('day', d)} />
             {start}
           </>
         ) : (
@@ -285,7 +303,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
-          onMove={move}
+          onMove={(item, start) => move(item, { start }, true)}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
         />
@@ -301,10 +319,11 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
           relative={view !== 'week' || !wide}
           headings={view !== 'day'}
+          empty={view === 'day' && isThisRange && !error ? emptyDay : undefined}
         />
       )}
       {selected && (
-        <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
+        <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onMove={(date) => move(selected, movedTo(selected, date, tz))} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
       )}
       <p className="sr-only" role="status">{said}</p>
       {toast && (

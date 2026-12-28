@@ -1,6 +1,7 @@
-import { authenticate } from '../server/auth.js';
+import { authenticate, type Auth } from '../server/auth.js';
 import { handle, json, readJson } from '../server/http.js';
 import { readPhoto } from '../server/photo/read-photo.js';
+import { answerFailure } from '../server/quick-add/failure.js';
 import { planQuickAdd, quickAdd, quickAddTest, typedNow } from '../server/quick-add/quick-add.js';
 import { photoRequestSchema } from '../shared/photo.js';
 import { isTestSentence, quickAddRequestSchema } from '../shared/quick-add.js';
@@ -17,10 +18,18 @@ async function draftFromPhoto(request: Request): Promise<Response> {
 // With a token, the sentence "test" is the Shortcut's connection check (Settings → Quick add from your iPhone): nothing is written.
 export const POST = handle(async (request) => {
   if (new URL(request.url).searchParams.has('photo')) return draftFromPhoto(request);
-  const { userId, db, viaToken } = await authenticate(request, 'quick_add');
-  const { text, preview, typedAt, requestId } = await readJson(request, quickAddRequestSchema);
-  if (viaToken && isTestSentence(text)) return json(await quickAddTest(userId));
-  if (preview) return json(await planQuickAdd(db, userId, text, { rulesOnly: true }));
-  // The in-app bar shows its own toast with Undo, so only token requests (Shortcut, laptop) get a push.
-  return json(await quickAdd(db, userId, text, { push: viaToken, now: typedNow(typedAt), requestId }));
+  let auth: Auth | undefined;
+  let heard = '';
+  try {
+    auth = await authenticate(request, 'quick_add');
+    const { userId, db, viaToken } = auth;
+    const { text, preview, typedAt, requestId } = await readJson(request, quickAddRequestSchema);
+    heard = text;
+    if (viaToken && isTestSentence(text)) return json(await quickAddTest(userId));
+    if (preview) return json(await planQuickAdd(db, userId, text, { rulesOnly: true }));
+    return json(await quickAdd(db, userId, text, { push: viaToken, now: typedNow(typedAt), requestId }));
+  } catch (err) {
+    if (auth && !auth.viaToken) throw err;
+    return answerFailure(err, auth?.userId, heard);
+  }
 });

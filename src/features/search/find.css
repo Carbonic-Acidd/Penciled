@@ -1,10 +1,16 @@
 .find-sheet { display: flex; flex-direction: column; overflow: hidden; }
 .find-sheet > :not(.find-list) { flex: none; }
-.find-list { min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow-y: auto; overscroll-behavior-y: contain; list-style: none; }
+.find-list { min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow-y: auto; overscroll-behavior-y: contain; list-style: none; --found-mix: 75%; }
+:root[data-theme='dark'] .find-list { --found-mix: 36%; }
 .find-list .agenda-item { cursor: pointer; }
 .find-list .agenda-item:first-child { border-top: none; }
 .find-list .agenda-item:last-child { border-bottom: none; }
 .find-list .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-list .meta:not(.why):has(mark) { white-space: normal; overflow-wrap: anywhere; }
+.find-list mark {
+  margin: 0 -1px; padding: 1px; color: var(--ink); background: color-mix(in srgb, var(--pencil) var(--found-mix), var(--sheet));
+  border-radius: 3px 6px 4px 7px / 6px 3px 7px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; mix-blend-mode: var(--marker-blend);
+}
 .find-note { margin: 12px 2px 0; color: var(--ink-soft); font-size: var(--text-md); overflow-wrap: anywhere; }
 @media (max-width: 759px) {
   .find-sheet > input { order: 1; }

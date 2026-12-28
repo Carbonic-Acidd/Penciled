@@ -70,3 +70,4 @@
 @media (hover: hover) { .notebook-add:hover { border-style: solid; border-color: var(--ink); } }
 .notebook-add:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (max-width: 759px) { .notebook-add { min-height: 0; } }
+.new-semester .muted { margin: -10px 2px 14px; font-size: var(--text-sm); }

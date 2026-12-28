@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zonedToUtc } from '../../../shared/time';
-import { buildItems, groupByDate, isAllDay, itemDates, placeItem, shiftDays, type CalendarData } from './build-items';
+import { buildItems, groupByDate, isAllDay, itemDates, shiftDays, type CalendarData } from './build-items';
+import { placeItem } from './move-day';
 
 const NY = 'America/New_York';
 const base = { user_id: 'u', created_at: '', updated_at: '' };

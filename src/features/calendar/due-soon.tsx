@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { useCached } from '../../lib/cache';
@@ -6,6 +6,7 @@ import { useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
 import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { DEFAULT_COLOR } from './build-items';
 import { useDoneMarks } from './done-marks';
@@ -21,7 +22,8 @@ const AHEAD_DAYS = 7;
  */
 export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const tz = useProfile()?.timezone;
-  const today = tz && todayIn(tz);
+  const now = useNow();
+  const today = tz && todayIn(tz, now);
   const load = useCallback(async () => {
     const { data, error } = await supabase
       .from('coursework')
@@ -37,7 +39,12 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   }, [tz, today]);
   // Shared cache, saved on the device for offline. One key whatever the day, so opening offline the next morning
   // still finds the list; it's narrowed to today's window here (and refetched once the app is back online).
-  const loaded = useCached(tz ? `due-soon:${tz}` : null, load, { keep: 1 }).data;
+  const { data: loaded, reload } = useCached(tz ? `due-soon:${tz}` : null, load, { keep: 1 });
+  const askedOn = useRef(today);
+  useEffect(() => {
+    if (askedOn.current && askedOn.current !== today) void reload();
+    askedOn.current = today;
+  }, [today, reload]);
   const gone = useHiddenItems();
   const marks = useDoneMarks();
   const from = tz && zonedToUtc(addDays(today!, -OVERDUE_DAYS), '00:00', tz).toISOString();
@@ -54,7 +61,6 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   });
 
   if (!tz || !today || !items) return null;
-  const now = new Date();
   const when = (due: Date) => {
     const date = utcToZoned(due, tz).date;
     const day = date === today ? 'Today' : date === addDays(today, 1) ? 'Tomorrow' : formatDate(date, date < addDays(today, 7) && date > today ? { weekday: 'long' } : { month: 'short', day: 'numeric' });

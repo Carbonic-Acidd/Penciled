@@ -16,7 +16,7 @@ function bearer(request: Request): string {
  */
 export async function authenticate(request: Request, tokenPurpose?: TokenPurpose): Promise<Auth> {
   const token = bearer(request);
-  if (!token) throw new HttpError(401, 'Missing bearer token');
+  if (!token) throw new HttpError(401, 'Missing bearer token', 'no_key');
   if (token.split('.').length === 3) {
     const db = createUserClient(token);
     const { data, error } = await db.auth.getUser(token);

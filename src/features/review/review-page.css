@@ -16,6 +16,7 @@
 .inbox-empty { display: grid; justify-items: center; gap: 4px; margin: 0 auto; padding: 72px 16px 24px; text-align: center; }
 .inbox-empty strong { margin-top: 14px; font-size: var(--text-xl); color: var(--ink); }
 .inbox-empty .text-button { margin-top: 6px; }
+.inbox-empty .btn { margin: 12px 0; }
 .inbox-empty .inbox-message { max-width: 34ch; margin: 0; font-size: var(--text-sm); }
 .inbox-check { width: 80px; height: 80px; overflow: visible; }
 .inbox-check :is(.blob, .spin, .ring, .mark) { transform-box: view-box; transform-origin: 32px 32px; }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { daysBetween } from '../../../shared/time';
 import { shiftDays, type CalendarItem } from './build-items';
-import { canDrag } from './hour-grid';
+import { canMove } from './move-day';
 
 const START_PX = 4;
 
@@ -14,7 +14,7 @@ export function useMonthDrag({ byDate, tz, onMove }: { byDate: Map<string, Calen
   const [drag, setDrag] = useState<Drag | null>(null);
   const swallowClick = useRef(false);
 
-  const heldItem = (d: Drag) => byDate.get(d.from)?.find((i) => i.key === d.key && canDrag(i));
+  const heldItem = (d: Drag) => byDate.get(d.from)?.find((i) => i.key === d.key && canMove(i));
   const landing = (d: Drag) => {
     const item = heldItem(d);
     return item && d.to && d.to !== d.from ? shiftDays(item, daysBetween(d.from, d.to), tz) : undefined;
@@ -37,7 +37,7 @@ export function useMonthDrag({ byDate, tz, onMove }: { byDate: Map<string, Calen
     return () => window.removeEventListener('keydown', onKey, true);
   }, [drag]);
 
-  const grab = (item: CalendarItem, from: string) => canDrag(item) ? (e: PointerEvent) => {
+  const grab = (item: CalendarItem, from: string) => canMove(item) ? (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey) return;
     setDrag({ key: item.key, from, x: e.clientX, y: e.clientY, moved: false });
   } : undefined;

@@ -9,6 +9,7 @@ import { goneError, useCached } from '../../lib/cache';
 import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { splitName } from './class-info';
 import { semesterDates } from './classes-page';
@@ -74,8 +75,8 @@ export function ClassPage({ id }: { id: string }) {
     if (c.error || w.error) throw (console.error(c.error ?? w.error), new Error(message));
     return { cls: c.data, coursework: w.data };
   }, [id]);
-  // Shared cache, saved on the device for offline. `now`: when it was loaded, for "Overdue" and the week groups.
-  const { data, error, at: now, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
+  const now = useNow().getTime();
+  const { data, error, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
   const cls = data?.cls;
   const coursework = data?.coursework ?? [];
   // The syllabus link is signed for an hour, so it's asked for each visit rather than cached.
