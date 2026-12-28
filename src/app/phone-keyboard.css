@@ -6,10 +6,10 @@
 :root[data-sketch-keys] body { padding-bottom: var(--keys-h, 0px); }
 :root[data-sketch-keys] .modal-backdrop { padding-bottom: var(--keys-h, 0px); }
 :root[data-sketch-keys] .modal { max-height: calc(100% - 12px); padding-bottom: 14px; }
-:root[data-sketch-keys] .scratch { min-height: max(112px, min(42dvh, calc(100dvh - var(--keys-h, 0px) - 230px))); }
+:root[data-sketch-keys] .scratch { min-height: max(112px, min(42dvh, calc(100dvh - var(--keys-h, 0px) - var(--toast-room) - 230px))); }
 :root:is([data-sketch-keys], [data-keyboard]) .pad[data-editing] .scratch { min-height: 112px; height: 112px; }
 :root[data-keyboard] body { padding-bottom: calc(100dvh - var(--vv-h, 100dvh)); }
 :root[data-keyboard] .modal-backdrop { bottom: auto; top: var(--vv-top, 0px); height: var(--vv-h, 100%); }
 :root[data-keyboard] .modal:not(.add-sheet) { max-height: calc(100% - 12px); padding-bottom: 14px; }
-:root[data-keyboard] .scratch { min-height: max(112px, min(42dvh, calc(var(--vv-h, 100dvh) - 230px))); }
+:root[data-keyboard] .scratch { min-height: max(112px, min(42dvh, calc(var(--vv-h, 100dvh) - var(--toast-room) - 230px))); }
 @media (prefers-reduced-motion: reduce) { .phone-keys { animation: none; } }
