@@ -192,6 +192,13 @@ describe('moving one class meeting or one week of a weekly event', () => {
   });
 });
 
+it('a moved class can be cancelled or moved again by its usual name', () => {
+  const friday = event('again', 'MATH 2341 Differential Equations', at('2027-01-15', '15:00'));
+  const snap = make({ events: [...events, friday], completions: [done({ class_id: 'deq', occurrence_time: '11:45:00' })] });
+  expect(say('cancel diff eq friday', snap)).toMatchObject([{ action: 'done', id: 'again' }]);
+  expect(say('move diff eq friday to 5pm', snap)).toMatchObject([{ action: 'move', id: 'again', set: { starts_at: at('2027-01-15', '17:00') } }]);
+});
+
 describe('sentences that only look like a move', () => {
   it.each([
     'Move-in day aug 28', 'moving to new apartment saturday 10am', 'Push day gym fri 6am', 'Push day gym fri 5pm to 6pm', 'movie night sat 8pm',
