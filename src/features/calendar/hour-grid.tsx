@@ -3,6 +3,7 @@ import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
+import { canMove } from './move-day';
 import { nowAt, useNow } from './now';
 
 const HOUR = 64; // px per hour
@@ -36,8 +37,6 @@ const minutesOf = (d: Date, tz: string) => {
   return h * 60 + m;
 };
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
-/** Classes and weekly events are series; moving one occurrence would move them all. */
-const canDrag = (i: CalendarItem) => i.type !== 'class' && i.event?.repeat !== 'weekly';
 
 type Placed = { item: CalendarItem; top: number; bottom: number; lane: number; lanes: number; before: boolean; after: boolean };
 
@@ -148,7 +147,7 @@ export function HourGrid(props: {
 
   function down(e: PointerEvent, p: Placed, col: number) {
     suppressClick.current = false;
-    if (e.pointerType !== 'mouse' || e.button !== 0 || !canDrag(p.item) || p.before) return;
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !canMove(p.item) || p.before) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const top = minutesOf(p.item.startsAt, tz); // a block pinned to the bottom still moves from its real time
     setDrag({ item: p.item, x: e.clientX, y: e.clientY, top, col, moved: false, toCol: col, toMin: top });
@@ -242,7 +241,7 @@ export function HourGrid(props: {
             <div key={date} className={`hg-col${date === today ? ' is-today' : ''}`} onPointerDown={(e) => startPencil(e, date)}>
               {layout(timed[c], date, tz).map((p) => {
                 const { item } = p;
-                const drags = canDrag(item) && !p.before;
+                const drags = canMove(item) && !p.before;
                 const isNow = date === today && running.includes(item.key);
                 const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
                 const style = {
