@@ -42,8 +42,8 @@ export function updateRows(db: Client, table: ItemTable, ids: string[], values: 
   const shared = { title, is_edited, is_completed, completed_at };
   const duration_minutes = values.duration_minutes;
   const query = table === 'events'
-    ? db.from('events').update({ ...shared, starts_at: values.starts_at, duration_minutes: duration_minutes ?? undefined, location: values.location, color: values.color })
-    : db.from('coursework').update({ ...shared, due_at: values.due_at, duration_minutes, progress: values.progress });
+    ? db.from('events').update({ ...shared, starts_at: values.starts_at, duration_minutes: duration_minutes ?? undefined, location: values.location, color: values.color, notes: values.notes })
+    : db.from('coursework').update({ ...shared, due_at: values.due_at, duration_minutes, progress: values.progress, details: values.notes });
   return owned(query.in('id', ids), userId);
 }
 

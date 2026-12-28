@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, settled, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
+import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, refetch, revalidate, setCacheStorage, settled, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
 import { isOnline, trackedFetch } from './online';
 
 /** The device storage, as a Map. */
@@ -53,6 +53,19 @@ afterEach(async () => {
 });
 
 describe('cache', () => {
+  it('asks again when told to reload, instead of waiting for a fetch that started before', async () => {
+    const [before, after] = [deferred<string>(), deferred<string>()];
+    const fetch = vi.fn().mockReturnValueOnce(before.promise).mockReturnValueOnce(after.promise);
+    show('due-soon', fetch);
+    void refetch('due-soon');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    after.resolve('today');
+    await tick();
+    before.resolve('yesterday');
+    await tick();
+    expect(read('due-soon').data).toBe('today');
+  });
+
   it('draws a screen seen before at once, without fetching again while fresh', async () => {
     const fetch = vi.fn(async () => ['Fall 2026']);
     show('semesters', fetch);
@@ -206,6 +219,47 @@ describe('saved on the device', () => {
     await tick();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(read('class:1').data).toBe('fresh');
+  });
+
+  it('saves what a screen without `keep` loaded once one with `keep` shows it, though it is still fresh', async () => {
+    const fetch = vi.fn(async () => 'december');
+    show('calendar:dec', fetch, { keep: 0 });
+    await tick();
+    expect(device.rows.size).toBe(0);
+    hideAll();
+    show('calendar:dec', fetch, { keep: 3 });
+    expect(device.rows.get('calendar:dec')?.data).toBe('december');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a screen without `keep` brings a copy already on the device up to date', async () => {
+    await clearCache();
+    device.rows.set('calendar:dec', { key: 'calendar:dec', owner: 'user-a', data: 'old', at: 1, usedAt: 1 });
+    await startCache('user-a');
+    show('calendar:dec', async () => 'new', { keep: 0 });
+    await tick();
+    expect(device.rows.get('calendar:dec')?.data).toBe('new');
+  });
+
+  it('screens without `keep` never push out a saved range, even on one that was saved before', async () => {
+    let version = 1;
+    for (const key of ['calendar:1', 'calendar:2', 'calendar:3']) {
+      show(key, async () => `${key} v${version}`, { keep: 2 });
+      await tick();
+      await new Promise((r) => setTimeout(r, 2));
+      hideAll();
+    }
+    const saved = [...device.rows.keys()];
+    expect(saved).toHaveLength(2);
+    version = 2;
+    invalidateAll();
+    for (const key of ['calendar:1', 'calendar:4']) {
+      show(key, async () => `${key} v${version}`, { keep: 0 });
+      await tick();
+      await new Promise((r) => setTimeout(r, 2));
+      hideAll();
+    }
+    expect([...device.rows.keys()].sort()).toEqual(saved.sort());
   });
 
   it('finds a saved range that covers one never saved itself', async () => {

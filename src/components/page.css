@@ -32,4 +32,4 @@
 .field { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 9px 0; border-top: 1px solid var(--rule); }
 .field:first-child { border-top: none; }
 .field-label { color: var(--ink-soft); font-size: 0.875rem; padding-top: 1px; }
-.field-value { min-width: 0; overflow-wrap: anywhere; }
+.field-value { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }

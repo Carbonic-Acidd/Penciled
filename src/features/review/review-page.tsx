@@ -10,12 +10,15 @@ import { Squiggle } from '../../components/squiggle';
 import { announce, Toast } from '../../components/toast';
 import { WeekdayPicker } from '../../components/weekday-picker';
 import { api } from '../../lib/api';
+import { cachedCanvas, fetchCanvas } from '../../lib/canvas';
 import { erase, eraseItem } from '../../lib/erase';
 import { useCached } from '../../lib/cache';
-import { notifyDataChanged, setItemHidden, useHiddenItems } from '../../lib/data-events';
+import { notifyDataChanged, setItemHidden, useDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
+import { Link } from '../../lib/router';
 import { settle } from '../../lib/settle';
 import { supabase } from '../../lib/supabase';
+import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { flyToCalendar, leave, slideOut, wait } from './leave';
 
@@ -205,8 +208,8 @@ async function fetchReview() {
 export function ReviewPage() {
   const tz = useProfile()?.timezone;
   // Shared cache (not saved for offline: approving needs the server anyway).
-  // `at`: when it was fetched, the "now" that decides what's past due.
-  const { data, error: loadError, at } = useCached('review', fetchReview);
+  const now = useNow();
+  const { data, error: loadError } = useCached('review', fetchReview);
   const items = data?.items ?? null;
   const classes = data?.classes ?? NO_CLASSES;
   const hidden = useHiddenItems();
@@ -244,6 +247,16 @@ export function ReviewPage() {
   // 'checking': the check is a spinner; 'none': it just came back with nothing new (the check pops back).
   const [check, setCheck] = useState<'idle' | 'checking' | 'none'>('idle');
   const leaving = useRef(new Set<string>());
+  const [canvasStatus, setCanvasStatus] = useState(() => cachedCanvas()?.status ?? null);
+  const loadCanvasStatus = useCallback((fresh: boolean) => {
+    fetchCanvas(fresh).then(({ status }) => status && setCanvasStatus(status)).catch(() => {});
+  }, []);
+  useEffect(() => loadCanvasStatus(false), [loadCanvasStatus]);
+  const needsCanvas = canvasStatus !== null && !canvasStatus.connected && !canvasStatus.usingFixtures;
+  const offersCanvas = needsCanvas && !visible.length;
+  useDataChanged(useCallback(() => {
+    if (offersCanvas) loadCanvasStatus(true);
+  }, [offersCanvas, loadCanvasStatus]));
   // True when the list empties while the page is open, so the empty-state check draws itself only then.
   const [cleared, setCleared] = useState(false);
   const [seen, setSeen] = useState(visible.length);
@@ -326,6 +339,8 @@ export function ReviewPage() {
       notifyDataChanged();
       if (!r.connected) {
         setCheck('idle');
+        setCanvasStatus({ connected: false, usingFixtures: false, hint: null });
+        announce('Canvas is not connected.');
         return setSyncMessage('Canvas is not connected. Add your Calendar Feed link in Settings.');
       }
       announce(`Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
@@ -432,17 +447,22 @@ export function ReviewPage() {
             <g className="spin"><circle className="ring" cx="32" cy="32" r="24" pathLength={100} /></g>
             <path className="mark" d="M20 33.5l8.5 8.5L45 23" pathLength={40} />
           </svg>
-          <strong className="display">All caught up</strong>
-          {checkButton}
-          <span className="inbox-message" role="status">{syncMessage}</span>
+          <strong className="display">{needsCanvas && !cleared ? 'Nothing to review' : 'All caught up'}</strong>
+          {needsCanvas ? (
+            <>
+              <p className="inbox-message">Connect Canvas to see your assignments here.</p>
+              <Link to="/settings" className="btn primary">Connect Canvas</Link>
+            </>
+          ) : checkButton}
+          <span className="inbox-message" role="status">{needsCanvas ? '' : syncMessage}</span>
         </div>
       )}
       <ul className="review-list" data-settle data-unsaved={visible.some((i) => i.id in editing || i.id in marks) || undefined}>
         {visible.map((item) => {
           const edit = editing[item.id];
           const p = (edit ?? item.payload) as P;
-          const pastDue = item.kind === 'coursework_new' && Date.parse(String(p.due_at)) < at;
-          const done = pastDue ? (marks[item.id] ?? doneOnApprove(p, new Date(at))) : null;
+          const pastDue = item.kind === 'coursework_new' && Date.parse(String(p.due_at)) < now.getTime();
+          const done = pastDue ? (marks[item.id] ?? doneOnApprove(p, now)) : null;
           // Card buttons repeat on every card; this names the item they act on.
           const desc = `review-${item.id}`;
           const onKeyDown = (e: KeyboardEvent) => {

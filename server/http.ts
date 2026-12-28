@@ -12,7 +12,7 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
-    public code?: 'unclear' | 'not_found' | 'ambiguous' | 'already_done',
+    public code?: 'unclear' | 'not_found' | 'ambiguous' | 'already_done' | 'no_key',
     public subject?: string,
   ) {
     super(message);
@@ -32,15 +32,20 @@ export async function readJson<T extends z.ZodType>(request: Request, schema: T)
   return parsed.data;
 }
 
+export function toHttpError(err: unknown): HttpError {
+  if (err instanceof HttpError) return err;
+  console.error(err);
+  return new HttpError(500, 'Something went wrong');
+}
+
 /** Wrap a handler so HttpErrors become JSON responses and anything else a logged 500. */
 export function handle(fn: (request: Request) => Promise<Response>): (request: Request) => Promise<Response> {
   return async (request) => {
     try {
       return await fn(request);
     } catch (err) {
-      if (err instanceof HttpError) return errorResponse(err.status, err.message);
-      console.error(err);
-      return errorResponse(500, 'Something went wrong');
+      const { status, message } = toHttpError(err);
+      return errorResponse(status, message);
     }
   };
 }

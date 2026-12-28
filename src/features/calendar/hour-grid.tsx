@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
+import { useNow } from '../../lib/use-now';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
-import { nowAt, useNow } from './now';
-import { Tick, tickKey } from './tick';
+import { canMove } from './move-day';
+import { nowAt } from './now';
 
 const HOUR = 64; // px per hour
 const DAY = 24 * 60;
@@ -37,8 +38,6 @@ const minutesOf = (d: Date, tz: string) => {
   return h * 60 + m;
 };
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
-/** Classes and weekly events are series; moving one occurrence would move them all. */
-const canDrag = (i: CalendarItem) => i.type !== 'class' && i.event?.repeat !== 'weekly';
 
 type Placed = { item: CalendarItem; top: number; bottom: number; lane: number; lanes: number; before: boolean; after: boolean };
 
@@ -105,12 +104,11 @@ export function HourGrid(props: {
   byDate: Map<string, CalendarItem[]>;
   tz: string;
   onOpen: (i: CalendarItem) => void;
-  onToggle: (i: CalendarItem) => void;
   onMove: (i: CalendarItem, start: Date) => void;
   onPencil: (date: string, start: string, end: string) => void;
   onDay?: (date: string) => void;
 }) {
-  const { days, today, byDate, tz, onOpen, onToggle, onMove, onPencil, onDay } = props;
+  const { days, today, byDate, tz, onOpen, onMove, onPencil, onDay } = props;
   const now = useNow();
   const [drag, setDrag] = useState<Drag | null>(null);
   const [pencil, setPencil] = useState<Pencil | null>(null);
@@ -150,7 +148,7 @@ export function HourGrid(props: {
 
   function down(e: PointerEvent, p: Placed, col: number) {
     suppressClick.current = false;
-    if (e.pointerType !== 'mouse' || e.button !== 0 || !canDrag(p.item) || p.before) return;
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !canMove(p.item) || p.before) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const top = minutesOf(p.item.startsAt, tz); // a block pinned to the bottom still moves from its real time
     setDrag({ item: p.item, x: e.clientX, y: e.clientY, top, col, moved: false, toCol: col, toMin: top });
@@ -219,21 +217,18 @@ export function HourGrid(props: {
         })}
         {bars.length > 0 && <span className="hg-allday-label" style={{ gridRow: `2 / span ${Math.max(...bars.map((b) => b.row)) + 1}` }}>All day</span>}
         {bars.map(({ item, first, last, row }) => (
-          <Fragment key={item.key}>
-            <button
-              type="button"
-              data-item-id={item.itemId}
-              className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
-              style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
-              title={item.title}
-              aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}`}
-              onClick={() => onOpen(item)}
-              {...tickKey(() => onToggle(item))}
-            >
-              <span className="ink">{item.title}</span>
-            </button>
-            <Tick done={item.isCompleted} onToggle={() => onToggle(item)} style={{ gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` }} />
-          </Fragment>
+          <button
+            key={item.key}
+            type="button"
+            data-item-id={item.itemId}
+            className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
+            style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
+            title={item.title}
+            aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}`}
+            onClick={() => onOpen(item)}
+          >
+            <span className="ink">{item.title}</span>
+          </button>
         ))}
       </div>
       <div className="hg-body" style={{ height: y(DAY) }}>
@@ -247,7 +242,7 @@ export function HourGrid(props: {
             <div key={date} className={`hg-col${date === today ? ' is-today' : ''}`} onPointerDown={(e) => startPencil(e, date)}>
               {layout(timed[c], date, tz).map((p) => {
                 const { item } = p;
-                const drags = canDrag(item) && !p.before;
+                const drags = canMove(item) && !p.before;
                 const isNow = date === today && running.includes(item.key);
                 const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
                 const style = {
@@ -264,14 +259,11 @@ export function HourGrid(props: {
                 const label = [item.title, isNow && 'now', day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
-                  <Fragment key={item.key}>
-                    <button type="button" className={cls} data-item-id={item.itemId} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)} {...tickKey(() => onToggle(item))}>
-                      <span className="hg-title"><span className="ink">{item.title}</span></span>
-                      <span className="hg-time">{time(item)}</span>
-                      {item.location && <span className="hg-meta">{item.location}</span>}
-                    </button>
-                    <Tick done={item.isCompleted} onToggle={() => onToggle(item)} style={{ top: y(p.top) + Math.min(y(p.bottom - p.top), HOUR) - 26, left: `min(${((p.lane + 1) / p.lanes) * 100}% - 2px, ${(p.lane / p.lanes) * 100}% + 360px)` }} />
-                  </Fragment>
+                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
+                    <span className="hg-title"><span className="ink">{item.title}</span></span>
+                    <span className="hg-time">{time(item)}</span>
+                    {item.location && <span className="hg-meta">{item.location}</span>}
+                  </button>
                 );
               })}
               {dragging?.toCol === c && (

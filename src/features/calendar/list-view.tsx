@@ -2,8 +2,9 @@ import type { CSSProperties, ReactNode } from 'react';
 import { addDays, utcToZoned } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
+import { useNow } from '../../lib/use-now';
 import { isAllDay, type CalendarItem } from './build-items';
-import { nowAt, useNow } from './now';
+import { nowAt } from './now';
 import { SwipeRow } from './swipe-row';
 
 const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };
@@ -35,8 +36,9 @@ export function Agenda(props: {
   relative?: boolean;
   /** Day view already names the day in the page title. */
   headings?: boolean;
+  empty?: (date: string) => ReactNode;
 }) {
-  const { days, today, byDate, tz, onOpen, onToggle, onDay, className, relative = true, headings = true } = props;
+  const { days, today, byDate, tz, onOpen, onToggle, onDay, className, relative = true, headings = true, empty } = props;
   const now = useNow();
   const time = formatTime(now, tz);
   const name = (d: string) => (d === today ? 'Today' : !relative ? null : d === addDays(today, 1) ? 'Tomorrow' : d === addDays(today, -1) ? 'Yesterday' : null);
@@ -78,7 +80,7 @@ export function Agenda(props: {
                 </button>
               </SwipeRow>
             )), at?.gap, time)}
-            {!items.length && <p className="agenda-empty">Nothing planned</p>}
+            {!items.length && (empty?.(date) ?? <p className="agenda-empty">Nothing planned</p>)}
           </section>
         );
       })}

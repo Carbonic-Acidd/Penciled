@@ -24,6 +24,8 @@ export type QuickAddParse = {
   location: string | null;
   /** Only Gemini sets this: the hex of the saved color or past event color it picked (it answers by name). */
   color?: string | null;
+  colorSaid?: boolean;
+  notes?: string | null;
   until?: string | null;
   every?: boolean;
   deletes?: boolean;
@@ -33,7 +35,7 @@ export type QuickAddParse = {
 
 // typedAt: when a sentence typed offline was typed (it's sent later), so "tomorrow" means the day after that.
 export const quickAddRequestSchema = z.object({
-  text: z.string().trim().min(1).max(MAX_TEXT),
+  text: z.string('Didn’t hear anything.').trim().min(1, 'Didn’t hear anything.').max(MAX_TEXT, 'That’s too long to add at once.'),
   preview: z.boolean().optional(),
   typedAt: z.iso.datetime({ offset: true }).optional(),
   requestId: z.uuid().optional(),
@@ -54,6 +56,7 @@ export type QuickAddAddPlan = {
   durationMinutes: number | null;
   location: string | null;
   color: string | null;
+  notes?: string | null;
   class: { id: string; name: string } | null;
   filled: string[];
   repeat?: { weekdays: number[]; until: string | null } | null;
@@ -88,6 +91,7 @@ export type EditFields = {
   duration_minutes?: number | null;
   location?: string | null;
   color?: string | null;
+  notes?: string | null;
   progress?: number | null;
   is_edited?: boolean;
 };
@@ -101,6 +105,7 @@ export type QuickAddEditPlan = {
   startsAt: string;
   set: EditFields;
   before: EditFields;
+  noteEdits?: { notes: string[]; replace: boolean }[];
   summary: string;
 };
 
@@ -146,6 +151,7 @@ export type QuickAddResult = QuickAddItem & {
   assumptions: string[];
   undoId?: string;
   savedAt?: string;
+  alert?: string;
   skipped?: string[];
 };
 
@@ -174,12 +180,14 @@ export type QuickAddItem = {
 export const UNCLEAR_MESSAGE = 'Didn’t catch that, so nothing was added.';
 
 /** Only these leading words are stripped. Never "generate": it's a club name. */
+const TRIGGER = /^(add|create|schedule)\b[\s:,-]*/i;
 export function stripTrigger(text: string): string {
-  return text.trim().replace(/^(add|create|schedule)\b[\s:,-]*/i, '').trim();
+  return text.trim().replace(TRIGGER, '').trim();
 }
+export const startsWithAdd = (text: string) => TRIGGER.test(text.trim());
 
 /** What a quick-add key gets back for the sentence "test": proof that the Shortcut reached Penciled. Nothing is written. */
-export type QuickAddTestResult = { action: 'test'; summary: string };
+export type QuickAddTestResult = { action: 'test'; summary: string; alert?: string };
 export const TEST_SUMMARY = 'Penciled is connected. Nothing was added.';
 
 /**
@@ -220,6 +228,8 @@ export const planActionSchema = z.object({
   durationMinutes: maybe(z.number().int().positive()),
   location: maybe(z.string().min(1)),
   color: maybe(z.string()),
+  notes: maybe(z.array(z.string()).max(MAX_REQUESTS)),
+  replaceNotes: maybe(z.boolean()),
   repeatWeekdays: maybe(z.array(z.number().int().min(0).max(6)).min(1).max(7)),
   repeatUntil: maybe(day),
   toDate: maybe(day),
@@ -249,6 +259,7 @@ const rowValuesSchema = z.object({
   duration_minutes: z.number().nullable().optional(),
   location: z.string().nullable().optional(),
   color: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
   progress: z.number().nullable().optional(),
   is_edited: z.boolean().optional(),
   is_completed: z.boolean().optional(),

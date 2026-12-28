@@ -6,6 +6,7 @@ import type { Db } from '../supabase.js';
 import { saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
+import { notesAfter } from './notes.js';
 import { readPlan } from './parse-gemini.js';
 import { parseRequests } from './parser.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
@@ -71,8 +72,11 @@ function mergePlans(plans: QuickAddPlan[]): QuickAddPlan[] {
     if (same.action === 'move' || same.action === 'update') {
       if (plan.action !== 'move' && plan.action !== 'update') return;
       const main = same.action === 'move' && plan.action === 'update' ? same : plan;
-      const summary = same.action === 'move' && plan.action === 'move' ? plan.summary : [main, main === plan ? same : plan].map((p) => p.summary).join(' · ');
-      merged.set(key, { ...main, summary, set: { ...same.set, ...plan.set }, before: { ...plan.before, ...same.before } });
+      const summary = same.action === 'move' && plan.action === 'move' ? plan.summary : [...new Set([main, main === plan ? same : plan].map((p) => p.summary))].join(' · ');
+      const before = { ...plan.before, ...same.before };
+      const noteEdits = [...(same.noteEdits ?? []), ...(plan.noteEdits ?? [])];
+      const notes = noteEdits.length ? { notes: notesAfter(before.notes ?? null, noteEdits) } : {};
+      merged.set(key, { ...main, summary, set: { ...same.set, ...plan.set, ...notes }, before, noteEdits });
       return;
     }
     if ((same.action !== 'done' && same.action !== 'undone') || (plan.action !== 'done' && plan.action !== 'undone')) return;
@@ -114,8 +118,8 @@ export function typedNow(typedAt: string | undefined, now = new Date()): Date {
 
 /** The Shortcut's "test": writes nothing, but sends the same push a real quick add would, so notifications get checked too. */
 export async function quickAddTest(userId: string): Promise<QuickAddTestResult> {
-  await getPushSender().send(userId, { title: TEST_SUMMARY, body: '', url: '/settings/shortcut' });
-  return { action: 'test', summary: TEST_SUMMARY };
+  const { reachedApple } = await getPushSender().send(userId, { title: TEST_SUMMARY, body: '', url: '/settings/shortcut' });
+  return { action: 'test', summary: TEST_SUMMARY, ...(reachedApple ? {} : { alert: TEST_SUMMARY }) };
 }
 
 const STALE_CLAIM_MS = 120_000;
@@ -166,8 +170,9 @@ export async function quickAdd(
   }
   const saved = await saveBatch(db, userId, result);
   if (requestId) await record(db, userId, requestId, saved);
-  if (push) await getPushSender().send(userId, { title, body: saved.details.join('\n'), url: pushUrl(saved) });
-  return saved;
+  if (!push) return saved;
+  const { reachedApple } = await getPushSender().send(userId, { title, body: saved.details.join('\n'), url: pushUrl(saved) });
+  return reachedApple ? saved : { ...saved, alert: title };
 }
 
 export function pushUrl(result: QuickAddResult): string {
