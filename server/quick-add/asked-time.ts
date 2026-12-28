@@ -162,7 +162,7 @@ function takeHours(text: string, minutesNow: number): TakenHours | null {
   const now = text.match(/\b(?:right )?now\b/);
   if (now) return { hours: { ...atMoment(minutesNow), label: 'right now' }, isSure: true, rest: without(text, now, 'today') };
   const later = text.match(/\blater(?: on)?(?: today)?$|\b(?:the )?rest of (?:the day|today)\b/);
-  if (later) return { hours: { from: minutesNow, to: DAY_MINUTES, isMoment: false, label: 'the rest of the day' }, isSure: true, rest: without(text, later, 'today') };
+  if (later && !new RegExp(`\\b(?:or|${DAY})\\b`).test(without(text, later).replace(/\btoday\b/, ''))) return { hours: { from: minutesNow, to: DAY_MINUTES, isMoment: false, label: 'the rest of the day' }, isSure: true, rest: without(text, later, 'today') };
   const part = text.match(new RegExp(`(${DAY}|\\b(?:in the|this|at)) (morning|afternoon|evening|night)(?= |$)`));
   const partless = part ? without(text, part, /^(?:in the|this|at)$/.test(part[1]) ? '' : part[1]) : text;
   const isEvening = /evening|night/.test(part?.[2] ?? '');
@@ -202,7 +202,7 @@ export function readTime(said: string, context: Context): { time: AskedTime | nu
   const { now, tz, today, past } = context;
   const minutesNow = minutesOf(now, tz);
   const text = withDigits(tidy(said.replace(/\btil\b/g, 'till').replace(/\b(by|before|until|till|through) tonight\b/g, '$1 today').replace(/\btonight\b/g, 'today night').replace(/\bnxt\b/g, 'next').replace(/\b(?:wknd)\b/g, 'weekend').replace(/\bwk\b/g, 'week')
-    .replace(/\b(?:my|the) (week|weekend|month)\b(?! of\b)/g, (all, period: string, at: number, whole: string) => (/\bend of $|rest of $/.test(whole.slice(0, at)) ? all : `this ${period}`))
+    .replace(/\b(?:my|the) (week|weekend|month)\b(?! (?:of|after)\b)/g, (all, period: string, at: number, whole: string) => (/\bend of $|rest of $/.test(whole.slice(0, at)) ? all : `this ${period}`))
     .replace(/\bmy day\b/g, 'today').replace(/\bnext (?:few|couple (?:of )?)days\b/g, 'next 3 days').replace(/\bbetween (?:now|today) and /g, 'from today to ').replace(/\b(?:from )?(?:right )?now (?=(?:till|until|to|through) )/g, 'today ').replace(/\ball day\b/g, '')));
   const taken = takeHours(text, minutesNow);
   const found = takeDays(taken?.rest ?? text, context);

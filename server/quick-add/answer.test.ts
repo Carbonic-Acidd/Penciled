@@ -135,6 +135,8 @@ describe('answerQuestion', () => {
     ['when is my last class friday', 'Friday: CS 3500 1:35pm'],
     ['when is my last class thursday', 'Thursday: MATH 2341 11:45am'],
     ['when is my first class tomorrow', 'Tomorrow: MATH 2341 11:45am'],
+    ['do i have anything the week after next', 'Jan 24–30: PHYS 1151 Mon, Jan 25 8am, MATH 2341 Mon, Jan 25 11:45am'],
+    ['what do i have later', 'The rest of the day: CS 3500 1:35pm, Club soccer 9pm'],
     ['is yoga canceled', 'Yoga is canceled on Friday.'],
     ['is physics canceled', 'PHYS 1151 is canceled tomorrow.'],
     ['is hw 4 done', 'HW 4: due Fri 11:59pm, not done yet'],
@@ -157,7 +159,7 @@ describe('answerQuestion', () => {
   it.each([
     'do i have anything before class tomorrow', 'am i free tomorrow after class', 'what do i have friday at 3 with sam', 'when is the final', 'when is my final exam', 'when is my physics final',
     'what do i have friday after next', 'am i free friday at 3 or 5', 'what do i have during spring break', 'whats due by friday at 5', 'do i have a piano lesson friday', 'do i have work friday',
-    'is there a club meeting friday 5pm', 'what do i have jan 5 2029', 'what did i have on june 1 2026', 'am i free june 3 2028', 'when am i done tomorrow',
+    'is there a club meeting friday 5pm', 'whats due friday or later', 'what do i have tomorrow besides class', 'do i have anything in 2028', 'what do i have jan 5 2029', 'what did i have on june 1 2026', 'am i free june 3 2028', 'when am i done tomorrow',
   ])('never guesses at “%s”', (text) => {
     expect(() => ask(text)).toThrow();
     expect(countQuestions(text, base)).toBe(1);
