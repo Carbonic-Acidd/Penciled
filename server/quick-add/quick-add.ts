@@ -114,8 +114,8 @@ export function typedNow(typedAt: string | undefined, now = new Date()): Date {
 
 /** The Shortcut's "test": writes nothing, but sends the same push a real quick add would, so notifications get checked too. */
 export async function quickAddTest(userId: string): Promise<QuickAddTestResult> {
-  await getPushSender().send(userId, { title: TEST_SUMMARY, body: '', url: '/settings/shortcut' });
-  return { action: 'test', summary: TEST_SUMMARY };
+  const { reachedApple } = await getPushSender().send(userId, { title: TEST_SUMMARY, body: '', url: '/settings/shortcut' });
+  return { action: 'test', summary: TEST_SUMMARY, ...(reachedApple ? {} : { alert: TEST_SUMMARY }) };
 }
 
 const STALE_CLAIM_MS = 120_000;
@@ -166,8 +166,9 @@ export async function quickAdd(
   }
   const saved = await saveBatch(db, userId, result);
   if (requestId) await record(db, userId, requestId, saved);
-  if (push) await getPushSender().send(userId, { title, body: saved.details.join('\n'), url: pushUrl(saved) });
-  return saved;
+  if (!push) return saved;
+  const { reachedApple } = await getPushSender().send(userId, { title, body: saved.details.join('\n'), url: pushUrl(saved) });
+  return reachedApple ? saved : { ...saved, alert: title };
 }
 
 export function pushUrl(result: QuickAddResult): string {

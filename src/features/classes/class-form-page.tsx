@@ -231,7 +231,7 @@ function ClassForm({ id }: { id?: string }) {
   }, [readySemester, fillFromSyllabus]);
 
   // The form's bar stays put from the reading screen to the filled form; only what's under it changes.
-  const formBar = <FormBar title={id ? 'Edit class' : 'New class'} busy={busy || !!reading} leaveFreely={!!reading} />;
+  const formBar = <FormBar title={id ? 'Edit class' : 'New class'} busy={busy || !!reading || fill.busy} leaveFreely={!!reading} />;
   // While semesters load too, so the screen doesn't restart once they're in.
   if (reading && (!state || semesters.length)) {
     return (
@@ -463,7 +463,7 @@ function ClassForm({ id }: { id?: string }) {
       {formBar}
       {!id && (
         <>
-          <label className="syllabus-drop" aria-busy={fill.busy} onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), void fillFromSyllabus(e.dataTransfer.files[0], state.semesterId))}>
+          <label className="syllabus-drop" aria-busy={fill.busy} onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), !fill.busy && void fillFromSyllabus(e.dataTransfer.files[0], state.semesterId))}>
             {fill.busy ? <ReadingPage /> : <span className="syllabus-drop-icon"><Icon name="up" size={22} /></span>}
             <span>
               <strong>{fill.busy ? 'Reading the syllabus…' : draftPath ? 'Use a different syllabus' : 'Fill in from the syllabus'}</strong>

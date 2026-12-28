@@ -201,7 +201,7 @@ test('pressing an item never pencils in a new one', async ({ page }) => {
   await expect(page.locator('.hg-ghost')).toHaveCount(1);
   await expect(ghost(page)).toHaveCount(0);
   await page.mouse.up();
-  await expect(page.locator('.toast', { hasText: 'Moved' })).toContainText('Moved to Wed 11am');
+  await expect(page.locator('.toast', { hasText: 'Moved' })).toContainText('Moved to Wed, Mar 5, 11am');
   await expect.poll(async () => (await saved(`${TITLE} once`))?.[0].starts_at).toBe('2031-03-05T16:00:00+00:00');
   await expect(page).toHaveURL(here);
 });
