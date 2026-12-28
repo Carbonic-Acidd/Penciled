@@ -285,7 +285,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {view === 'month' ? (
         wide ? (
           <>
-            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={(item, start) => move(item, { start }, true)} onDay={(d) => go('day', d)} />
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={(item, date) => move(item, movedTo(item, date, tz), true)} onDay={(d) => go('day', d)} />
             {start}
           </>
         ) : (

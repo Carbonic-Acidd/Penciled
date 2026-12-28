@@ -129,13 +129,6 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
   return items.filter((i) => !hidden.includes(i.type)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
 }
 
-export function shiftDays(item: CalendarItem, days: number, tz: string): CalendarItem {
-  const { date, time } = utcToZoned(item.startsAt, tz);
-  const to = addDays(date, days);
-  const startsAt = zonedToUtc(to, time, tz);
-  return { ...item, date: to, startsAt, endsAt: item.endsAt && new Date(startsAt.getTime() + item.endsAt.getTime() - item.startsAt.getTime()) };
-}
-
 /** Local dates an item covers within [from, to]; multi-day events appear on each day. */
 export function itemDates(item: CalendarItem, from: string, to: string, tz: string): string[] {
   const last = item.endsAt ? utcToZoned(new Date(item.endsAt.getTime() - 1), tz).date : item.date;
