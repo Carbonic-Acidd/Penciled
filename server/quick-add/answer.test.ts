@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { zonedToUtc } from '../../shared/time.js';
-import { answerPlan, answerQuestion, readAsked } from './answer.js';
+import { HttpError } from '../http.js';
+import { answerPlan, answerQuery } from './answer.js';
+import { countQuestions, hangsOnAnswer, setQuestionAside } from './asks.js';
+import { readQuestion } from './read-question.js';
 import type { SnapClass, SnapCompletion, SnapEvent, Snapshot, SnapWork } from './context.js';
 
 const tz = 'America/New_York';
@@ -45,9 +48,9 @@ const base: Snapshot = {
 };
 
 const ask = (text: string, snap: Snapshot = base) => {
-  const question = readAsked(text);
-  if (!question) throw new Error(`not a question: ${text}`);
-  const answered = answerQuestion(question, snap);
+  const query = readQuestion(text, snap);
+  if (!query || query instanceof HttpError) throw query ?? new Error(`not read: ${text}`);
+  const answered = answerQuery(query, snap);
   if (!answered) throw new Error(`no answer: ${text}`);
   const plain = (t: string) => t.replaceAll('\u00a0', ' ');
   return { ...answered.answer, summary: plain(answered.answer.summary), body: plain(answered.body), titles: answered.answer.days.flatMap((d) => d.items.map((i) => i.title)) };
@@ -80,7 +83,7 @@ describe('answerQuestion', () => {
     ['anything due monday', 'Nothing due on Monday.'],
     ['whats due for diff eq this week', 'Due this week: HW 4 Fri'],
     ['do i have any exams this week', 'No exams this week.'],
-    ['do i have any exams', 'No exams in the next 7 days. Next: Midterm 1 Thu, Jan 21 8–9:05am'],
+    ['do i have any exams', 'Exams coming up: Midterm 1 Thu, Jan 21 8am, Midterm Wed, Feb 3 6pm'],
     ['when is my dentist', 'Dentist: tomorrow 3–4pm at Snell'],
     ['when is my dentist appointment', 'Dentist: tomorrow 3–4pm at Snell'],
     ['whens the diff eq midterm', 'Midterm: Wed, Feb 3 6–7:30pm'],
@@ -88,14 +91,13 @@ describe('answerQuestion', () => {
     ['when is hw 4 due', 'HW 4: due Fri 11:59pm'],
     ['what time is physics thursday', 'PHYS 1151: Thu 8–9:05am at Hayden 201'],
     ['when is physics', 'PHYS 1151: Thu 8–9:05am at Hayden 201'],
-    ['what time is physics tomorrow', 'PHYS 1151 is marked done tomorrow.'],
+    ['what time is physics tomorrow', 'PHYS 1151 is canceled tomorrow.'],
     ['what time is physics jan 21', 'Midterm 1 Thu, Jan 21 8–9:05am, in place of class'],
-    ['when is my haircut', 'Haircut: last one was Thu, Dec 10 3–4pm'],
-    ['when is my yoga', 'Yoga: done, Fri 10–11am'],
+    ['when is my haircut', 'Haircut: last one was Thu, Dec 10, 2026 3–4pm'],
+    ['when is my yoga', 'Yoga is canceled on Friday.'],
     ['where is my ood class', 'CS 3500: West Village H 108, today 1:35–3:15pm'],
     ['where is club soccer', 'Club soccer: no place saved, today 9–10:30pm'],
     ['do i have physics friday', 'No PHYS 1151 on Friday. Next: PHYS 1151 Thu 8–9:05am'],
-    ['do i have a piano lesson friday', 'No piano lesson on Friday.'],
     ['is ood canceled friday?', 'CS 3500: Fri 1:35–3:15pm at West Village H 108'],
     ['am i free friday at 3', 'Not free Friday at 3pm: CS 3500 1:35pm'],
     ['am i free friday at 5', 'Free Friday at 5pm'],
@@ -109,13 +111,80 @@ describe('answerQuestion', () => {
     ['am i free jan 24', 'Free Sun, Jan 24'],
     ['am i free between 1 and 3 friday', 'Not free Friday 1–3pm: CS 3500 1:35pm'],
     ['am i free right now', 'Free right now, until CS 3500 1:35pm'],
+    ['anything due by thursday', 'Due by Thursday: Design essay tomorrow 5pm'],
+    ['whats due by friday', 'Due by Friday: Design essay tomorrow 5pm, HW 4 Fri'],
+    ['what do i have to turn in by friday', 'Due by Friday: Design essay tomorrow 5pm, HW 4 Fri'],
+    ['what do i have until friday', 'Until Friday: CS 3500 today 1:35pm, Club soccer today 9pm'],
+    ['whats due from now til friday', 'Due Jan 12–15: Design essay tomorrow 5pm, HW 4 Fri'],
+    ['what do i have between now and friday', 'Jan 12–15: CS 3500 today 1:35pm, Club soccer today 9pm'],
+    ['whats due before friday', 'Due before Friday: Design essay tomorrow 5pm'],
+    ['whats due after friday', 'Due Jan 16–22: Midterm 1 Thu, Jan 21 8am'],
+    ['whats due by the end of the week', 'Due by the end of the week: Design essay tomorrow 5pm, HW 4 Fri'],
+    ['what do i have monday through wednesday', 'Jan 18–20: PHYS 1151 Mon 8am, MATH 2341 Mon 11:45am, CS 3500 Tue, Jan 19 1:35pm'],
+    ['what do i have in march', 'In March: PHYS 1151 Mon, Mar 1 8am, MATH 2341 Mon, Mar 1 11:45am'],
+    ['what do i have in 3 days', 'Friday: CS 3500 1:35pm, HW 4 due'],
+    ['what do i have in two weeks', 'Tue, Jan 26: CS 3500 1:35pm, Club soccer 9pm'],
+    ['do i have any exams in february', 'Exams in February: Midterm Wed, Feb 3 6pm'],
+    ['do i have any exams in march', 'No exams in March.'],
+    ['any exams this semester', 'Exams this semester: Midterm 1 Thu, Jan 21 8am, Midterm Wed, Feb 3 6pm'],
+    ['what did i have in december', 'In December 2026: Haircut Thu, Dec 10, 2026 3pm'],
+    ['am i free tomorrow afternoon', 'Not free tomorrow afternoon: MATH 2341 11:45am, Dentist 3pm'],
+    ['am i free thursday at 2 for coffee', 'Free Thursday at 2pm, until Club soccer 9pm'],
+    ['am i free tomorrow at 2 for coffee', 'Free tomorrow at 2pm, until Dentist 3pm'],
+    ['am i free friday at 3 with sam', 'Not free Friday at 3pm: CS 3500 1:35pm'],
+    ['when is my last class friday', 'Friday: CS 3500 1:35pm'],
+    ['when is my last class thursday', 'Thursday: MATH 2341 11:45am'],
+    ['when is my first class tomorrow', 'Tomorrow: MATH 2341 11:45am'],
+    ['is yoga canceled', 'Yoga is canceled on Friday.'],
+    ['is physics canceled', 'PHYS 1151 is canceled tomorrow.'],
+    ['is hw 4 done', 'HW 4: due Fri 11:59pm, not done yet'],
+    ['is hw 3 done', 'HW 3 is marked done.'],
+    ['is my dentist friday', 'No Dentist on Friday. Next: Dentist tomorrow 3–4pm'],
+    ['is physics tomorrow', 'PHYS 1151 is canceled tomorrow.'],
+    ['does ood meet friday', 'CS 3500: Fri 1:35–3:15pm at West Village H 108'],
+    ['am i free all day friday', 'Friday: free after 3:15pm'],
+    ['how busy am i friday', 'Friday: free after 3:15pm'],
+    ['hows friday', 'Friday: CS 3500 1:35pm, HW 4 due'],
+    ['was i free friday', 'Fri, Jan 8: free after 3:15pm'],
+    ['when is my next physics class', 'Next: PHYS 1151 Thu 8–9:05am'],
+    ['when is my next math exam', 'Next: Midterm Wed, Feb 3 6–7:30pm'],
+    ['when is my next dentist appointment', 'Next: Dentist tomorrow 3–4pm'],
+    ['where is my next class', 'CS 3500: West Village H 108, today 1:35–3:15pm'],
   ])('%s', (text, summary) => {
     expect(ask(text).summary).toBe(summary);
   });
 
+  it.each([
+    'do i have anything before class tomorrow', 'am i free tomorrow after class', 'what do i have friday at 3 with sam', 'when is the final', 'when is my final exam', 'when is my physics final',
+    'what do i have friday after next', 'am i free friday at 3 or 5', 'what do i have during spring break', 'whats due by friday at 5', 'do i have a piano lesson friday', 'do i have work friday',
+    'is there a club meeting friday 5pm', 'what do i have jan 5 2029', 'what did i have on june 1 2026', 'am i free june 3 2028', 'when am i done tomorrow',
+  ])('never guesses at “%s”', (text) => {
+    expect(() => ask(text)).toThrow();
+    expect(countQuestions(text, base)).toBe(1);
+  });
+
+  it('counts what is overdue when asked what’s due, but not for a day', () => {
+    const late = { ...base, coursework: [...base.coursework, work('late', 'ood', 'Lab writeup', at('2027-01-08', '23:59'))] };
+    expect(ask('whats due', late)).toMatchObject({ summary: 'Due in the next 7 days: Lab writeup overdue, Design essay tomorrow 5pm, HW 4 Fri', lead: '1 overdue.' });
+    expect(ask('whats due friday', late).summary).toBe('Due Friday: HW 4');
+  });
+
+  it('never calls a passed time free', () => {
+    const night = { ...base, now: new Date(at('2027-01-12', '22:00')) };
+    expect(ask('am i free at 8', night).summary).toBe('Free tomorrow at 8am, until MATH 2341 11:45am');
+    expect(() => ask('am i free today at 8', night)).toThrow('Today at 8pm has already passed.');
+    expect(ask('am i free right now', night).heading).toBe('Not free right now');
+  });
+
+  it('refuses a question another request hangs on, and keeps an add beside a question', () => {
+    expect(hangsOnAnswer('do i have anything friday? if not add gym at 5')).toBe(true);
+    expect(hangsOnAnswer('am i free friday at 3 if so add lunch with sam')).toBe(true);
+    expect(hangsOnAnswer('see if im free friday')).toBe(false);
+    expect(setQuestionAside('dentist fri 3pm, when is my physics exam?')).toEqual({ rest: 'dentist fri 3pm', question: 'when is my physics exam?' });
+  });
+
   it('refuses in a few words when the thing asked about isn’t on the calendar', () => {
     expect(() => ask('when is my piano lesson')).toThrow('Couldn’t find piano lesson on your calendar.');
-    expect(answerQuestion(readAsked('where’s waldo saturday')!, base)).toBeNull();
   });
 
   it('gives each row its color, time, details and a link that opens it', () => {
@@ -123,9 +192,9 @@ describe('answerQuestion', () => {
     expect(days).toHaveLength(1);
     expect(days[0]).toMatchObject({ date: '2027-01-13', label: null });
     expect(days[0].items).toEqual([
-      { type: 'class', id: 'diff', title: 'MATH 2341 Differential Equations', time: '11:45am', detail: 'until 12:50pm', color: '#2563eb', isDone: false, url: `/?view=day&date=2027-01-13&open=class:diff:${at('2027-01-13', '11:45')}` },
-      { type: 'event', id: 'dentist', title: 'Dentist', time: '3pm', detail: 'until 4pm, Snell', color: null, isDone: false, url: '/?view=day&date=2027-01-13&open=event:dentist:2027-01-13' },
-      { type: 'coursework', id: 'essay', title: 'Design essay', time: '5pm', detail: 'Assignment due, CS\u00a03500', color: '#2563eb', isDone: false, url: '/?view=day&date=2027-01-13&open=coursework:essay' },
+      { title: 'MATH 2341 Differential Equations', time: '11:45am', detail: 'until 12:50pm', color: '#2563eb', isDone: false, url: `/?view=day&date=2027-01-13&open=class:diff:${at('2027-01-13', '11:45')}` },
+      { title: 'Dentist', time: '3pm', detail: 'until 4pm, Snell', color: null, isDone: false, url: '/?view=day&date=2027-01-13&open=event:dentist:2027-01-13' },
+      { title: 'Design essay', time: '5pm', detail: 'Assignment due, CS\u00a03500', color: '#2563eb', isDone: false, url: '/?view=day&date=2027-01-13&open=coursework:essay' },
     ]);
   });
 
@@ -191,6 +260,12 @@ describe('answerPlan', () => {
     expect(plan({ ask: 'free', date: '2027-01-15', time: '15:00' }).summary).toBe('Not free Friday at 3pm: CS 3500 1:35pm');
     expect(plan({ ask: 'free', date: '2027-01-14', time: '14:00', toTime: '16:00' }).summary).toBe('Free Thursday 2–4pm');
     expect(plan({ ask: 'agenda', date: '2027-01-16' }).summary).toBe('Saturday: Ski trip 9am');
+  });
+  it('refuses a stretch too long to look up instead of shortening it', () => {
+    expect(() => plan({ ask: 'due', date: '2026-03-01', toDate: '2027-08-30' })).toThrow();
+    expect(() => plan({ ask: 'agenda', date: '2026-02-01' })).toThrow('too far away');
+    expect(plan({ ask: 'due', date: '2027-01-12', toDate: '2027-08-30' }).days.flatMap((d) => d.items.map((i) => i.title))).toContain('Midterm');
+    expect(plan({ ask: 'agenda', date: '2027-01-14', target: { type: 'class', ids: ['diff'], words: 'math' } }).summary).toBe('Thursday: MATH 2341 11:45am');
   });
   it('refuses when Gemini gives nothing to look up', () => {
     expect(() => plan({})).toThrow('can’t answer');

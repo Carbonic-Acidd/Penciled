@@ -39,6 +39,7 @@ export const quickAddRequestSchema = z.object({
   preview: z.boolean().optional(),
   typedAt: z.iso.datetime({ offset: true }).optional(),
   requestId: z.uuid().optional(),
+  answers: z.boolean().optional(),
 });
 
 export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan | QuickAddDeletePlan;
@@ -156,8 +157,6 @@ export type QuickAddResult = QuickAddItem & {
 };
 
 export type AnswerItem = {
-  type: 'event' | 'coursework' | 'class';
-  id: string;
   title: string;
   time: string;
   detail: string;
@@ -318,24 +317,6 @@ const quickAddItemSchema = z.object({
   color: z.string().nullable(),
   url: z.string(),
 });
-const answerItemSchema = z.object({
-  type: z.enum(['event', 'coursework', 'class']),
-  id: z.string(),
-  title: z.string(),
-  time: z.string(),
-  detail: z.string(),
-  color: z.string().nullable(),
-  isDone: z.boolean(),
-  url: z.string(),
-});
-export const quickAddAnswerSchema = z.object({
-  action: z.literal('answer'),
-  summary: z.string(),
-  heading: z.string(),
-  lead: z.string().nullable(),
-  days: z.array(z.object({ date: z.string(), label: z.string().nullable(), items: z.array(answerItemSchema) })),
-  url: z.string(),
-}) satisfies z.ZodType<QuickAddAnswer>;
 export const quickAddResultSchema = quickAddItemSchema.extend({
   items: z.array(quickAddItemSchema),
   undo: z.array(quickAddUndoSchema),

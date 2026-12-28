@@ -61,7 +61,7 @@ test('quick-add question: a card says when a day is empty and closes every way',
   await expect(card(page)).toHaveCount(0);
   await expect(phone(page) ? page.locator('.fab') : page.getByRole('button', { name: /Add anything/ })).toBeFocused();
 
-  await ask(page, 'am i free tomorrow at 7:15am');
+  await ask(page, 'am i free tomorrow at 7:15am with sam');
   await expect(card(page).getByRole('heading', { level: 2 })).toContainText('Not free tomorrow at 7:15am');
   await proofShot(page, 'question-free');
   await page.mouse.click(page.viewportSize()!.width - 20, 20);
@@ -102,7 +102,7 @@ test('quick-add question: a connection lost on the way brings the question back'
   await signIn(page);
   await page.route('**/api/quick-add', (route) => route.abort());
   await ask(page, 'what do i have tomorrow');
-  await expect(page.getByRole('alert')).toHaveText('You’re offline. Ask again once you’re back online.');
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t reach Penciled. Ask again.');
   await expect(page.getByLabel('Quick add')).toHaveValue('what do i have tomorrow');
   await expect(page.getByText('Waiting to add')).toHaveCount(0);
 });

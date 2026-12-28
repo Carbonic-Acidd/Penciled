@@ -4,12 +4,12 @@ import { classOccurrences, eventOccurrences } from '../../shared/recurrence.js';
 import { replacedMeetings, replacesMeeting, slotSpan } from '../../shared/replace-class.js';
 import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { DAYS, type SnapClass, type Snapshot } from './context.js';
-import { clockLabel, clockRange } from './asked-time.js';
+import { clockLabel, clockRange, minutesOf } from './asked-time.js';
 import { shortName } from './plan-done.js';
 
 export type Entry = {
   key: string;
-  type: AnswerItem['type'];
+  type: 'event' | 'coursework' | 'class';
   kind: string;
   id: string;
   title: string;
@@ -72,10 +72,6 @@ export function daysOf(entry: Entry, tz: string): string[] {
   return dateRange(entry.date, last);
 }
 
-const minutesOf = (at: Date, tz: string) => {
-  const { time } = utcToZoned(at, tz);
-  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-};
 const isAllDay = (entry: Entry, date: string, tz: string) =>
   entry.startsAt <= zonedToUtc(date, '00:00', tz) && entry.endsAt >= zonedToUtc(addDays(date, 1), '00:00', tz);
 
@@ -107,7 +103,7 @@ export function answerItem(entry: Entry, date: string, snap: Snapshot): AnswerIt
   const until = !entry.isDue && entry.date === date && entry.endsAt > entry.startsAt ? `until ${endLabel(entry, tz)}` : '';
   const detail = (entry.isDue ? [KINDS[entry.kind], cls && shortName(cls.name)] : [until, cls && shortName(cls.name), entry.location]).filter(Boolean).join(', ');
   return {
-    type: entry.type, id: entry.id, title: entry.title, time: time.charAt(0).toUpperCase() + time.slice(1), detail,
+    title: entry.title, time: time.charAt(0).toUpperCase() + time.slice(1), detail,
     color: entry.color, isDone: entry.isDone, url: `/?view=day&date=${date}&open=${entry.key}`,
   };
 }

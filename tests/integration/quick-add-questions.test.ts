@@ -4,7 +4,6 @@ import { POST } from '../../api/quick-add';
 import { geminiEnabled, geminiJson } from '../../server/gemini';
 import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
-import { quickAddAnswerSchema } from '../../shared/quick-add';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
 import { accessToken, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
@@ -15,8 +14,8 @@ vi.mock('../../server/gemini', () => ({ geminiEnabled: vi.fn(() => false), gemin
 const TZ = 'America/New_York';
 const TITLE = 'Zither lesson';
 
-const post = (key: string, text: string, requestId?: string) => POST(new Request('http://localhost/api/quick-add', {
-  method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, requestId }),
+const post = (key: string, text: string, requestId?: string, answers = true) => POST(new Request('http://localhost/api/quick-add', {
+  method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, requestId, ...(answers ? { answers } : {}) }),
 }));
 
 describe.skipIf(!supabaseUp)('quick add answers questions and writes nothing', () => {
@@ -51,7 +50,7 @@ describe.skipIf(!supabaseUp)('quick add answers questions and writes nothing', (
     const res = await post(session, text, randomUUID());
     expect(res.status).toBe(200);
     const answer = await res.json();
-    expect(quickAddAnswerSchema.safeParse(answer).success).toBe(true);
+    expect(answer).toMatchObject({ action: 'answer', summary: expect.any(String), heading: expect.any(String), days: expect.any(Array), url: expect.stringMatching(/^\/\?view=day/) });
     expect(JSON.stringify(answer)).not.toContain('Someone else');
     expect(await written()).toEqual(before);
     expect(send).not.toHaveBeenCalled();
@@ -70,6 +69,30 @@ describe.skipIf(!supabaseUp)('quick add answers questions and writes nothing', (
     const before = await written();
     const answer = await (await post(session, 'zither thingy again, which hour', randomUUID())).json();
     expect(answer).toMatchObject({ action: 'answer', summary: 'Zither lesson: tomorrow 6–6:30am at Room 9' });
+    expect(await written()).toEqual(before);
+  });
+
+  it('tells an app from before answers in the error it already shows, and the Shortcut as always', async () => {
+    const before = await written();
+    const old = await post(session, 'when is my zither lesson', randomUUID(), false);
+    expect(old.status).toBe(422);
+    expect(await old.json()).toEqual({ error: 'Zither lesson: tomorrow 6–6:30am at Room 9' });
+    expect(await written()).toEqual(before);
+    const shortcut = await post(await resetToken(service, DEV_USER_ID, 'quick_add'), 'when is my zither lesson', undefined, false);
+    expect(await shortcut.json()).toMatchObject({ action: 'answer' });
+  });
+
+  it('gives Gemini what it can’t fully read, and never guesses without it', async () => {
+    const text = 'do i have anything before class tomorrow';
+    expect((await post(session, text, randomUUID())).status).toBe(422);
+    vi.mocked(geminiEnabled).mockReturnValue(true);
+    vi.mocked(geminiJson).mockResolvedValue({ reading: 'ok', assumptions: [], actions: [{ op: 'answer', said: text, ask: 'agenda', date: tomorrow, time: '05:00', toTime: '07:00' }] });
+    expect((await (await post(session, text, randomUUID())).json()).summary).toContain('Zither lesson 6am');
+  });
+
+  it.each(['is yoga canceled', 'is zither lesson canceled', 'is zither lesson tomorrow', 'does zither lesson meet tomorrow', 'am i free all day friday', 'how busy am i friday', 'hows friday', 'was i free friday', 'do i have anything friday? if not add gym at 5'])('writes nothing for “%s”', async (text) => {
+    const before = await written();
+    await post(session, text, randomUUID());
     expect(await written()).toEqual(before);
   });
 

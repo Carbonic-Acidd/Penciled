@@ -4,14 +4,15 @@ import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
-import { answerPlan, answerQuestion, CANT_ANSWER, readAsked, type Answered } from './answer.js';
-import { countQuestions, setQuestionAside } from './asks.js';
+import { answerPlan, answerQuery, cantAnswer, type Answered } from './answer.js';
+import { countQuestions, hangsOnAnswer, setQuestionAside } from './asks.js';
 import { saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
 import { notesAfter } from './notes.js';
 import { readPlan } from './parse-gemini.js';
 import { parseRequests } from './parser.js';
+import { readQuestion } from './read-question.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
 import { clip, summarizeChanges } from './summary.js';
 
@@ -19,11 +20,12 @@ const MAX_ASSUMPTIONS = 3;
 const MAX_NOTES = 2;
 
 type Ask = { said: string | null | undefined; plan: () => QuickAddPlan[] };
-type Planned = { snap: Snapshot; plans: QuickAddPlan[]; summary: string; headline: string; details: string[]; assumptions: string[]; skipped: string[] };
+type Planned = { plans: QuickAddPlan[]; summary: string; headline: string; details: string[]; assumptions: string[]; skipped: string[] };
 type Reading = { kind: 'changes'; planned: Planned } | { kind: 'answer'; answered: Answered };
 
+const oneAtATime = () => new HttpError(422, 'Ask one thing at a time. Nothing was added.');
 const refuseQuestion = (): never => {
-  throw new HttpError(422, CANT_ANSWER, 'unclear');
+  throw cantAnswer();
 };
 
 function geminiAsks(reply: GeminiPlan, snap: Snapshot, text: string): Ask[] {
@@ -99,15 +101,14 @@ function mergePlans(plans: QuickAddPlan[]): QuickAddPlan[] {
   return [...merged.values()];
 }
 
-async function planSentence(db: Db, userId: string, text: string, now: Date, rulesOnly: boolean): Promise<Reading> {
-  const snap = await loadSnapshot(db, userId, now);
+async function planSentence(snap: Snapshot, text: string, rulesOnly: boolean, unread?: HttpError): Promise<Reading> {
   const useGemini = !rulesOnly && geminiEnabled();
   const reply = useGemini ? await readPlan(text, snap) : null;
   const questions = countQuestions(text, snap);
   const answers = reply?.actions.filter((a) => a.op === 'answer') ?? [];
   if (answers.length === 1 && reply?.actions.length === 1) return { kind: 'answer', answered: answerPlan(answers[0], snap) };
-  if (questions > 1 || (answers.length > 1 && answers.length === reply?.actions.length)) throw new HttpError(422, 'Ask one thing at a time. Nothing was added.');
-  if (questions) refuseQuestion();
+  if (questions > 1 || (answers.length > 1 && answers.length === reply?.actions.length)) throw oneAtATime();
+  if (questions) throw unread ?? cantAnswer();
   const asks = reply ? geminiAsks(reply, snap, text) : ruleAsks(text, snap, rulesOnly, useGemini);
   if (asks.length > MAX_REQUESTS) throw new HttpError(422, `That’s more than ${MAX_REQUESTS} things at once, so nothing was added. Send them in two goes.`);
   const { plans, skipped } = resolveAll(asks);
@@ -117,11 +118,11 @@ async function planSentence(db: Db, userId: string, text: string, now: Date, rul
   const { summary, headline, details } = summarizeChanges(unique, snap.today, snap.tz);
   const assumptions = (reply?.assumptions ?? []).map((a) => clip(a.trim())).filter(Boolean).slice(0, MAX_ASSUMPTIONS);
   const skippedNotes = notes(skipped);
-  return { kind: 'changes', planned: { snap, plans: unique, summary, headline, details: [...details, ...skippedNotes], assumptions, skipped: skippedNotes } };
+  return { kind: 'changes', planned: { plans: unique, summary, headline, details: [...details, ...skippedNotes], assumptions, skipped: skippedNotes } };
 }
 
 export async function planQuickAdd(db: Db, userId: string, text: string, { now = new Date(), rulesOnly = false } = {}): Promise<QuickAddPlans> {
-  const reading = await planSentence(db, userId, text, now, rulesOnly);
+  const reading = await planSentence(await loadSnapshot(db, userId, now), text, rulesOnly);
   if (reading.kind === 'answer') return refuseQuestion();
   const { plans, summary, details, assumptions } = reading.planned;
   return { ...plans[0], summary, plans, details, assumptions };
@@ -169,10 +170,10 @@ async function record(db: Db, userId: string, id: string, result: QuickAddResult
   if (saved.error) console.error('[quick-add] couldn’t keep the answer for a resend', saved.error);
 }
 
-async function answerAtOnce(db: Db, userId: string, text: string, now: Date): Promise<Answered | null> {
-  const question = readAsked(text);
-  if (!question || question.kind === 'other') return null;
-  return answerQuestion(question, await loadSnapshot(db, userId, now));
+function answerAtOnce(text: string, snap: Snapshot): Answered | HttpError | null {
+  if (hangsOnAnswer(text)) throw oneAtATime();
+  const query = readQuestion(text, snap);
+  return query && !(query instanceof HttpError) ? answerQuery(query, snap) : query;
 }
 
 async function deliver(userId: string, { answer, body }: Answered, push: boolean): Promise<QuickAddAnswer> {
@@ -184,8 +185,9 @@ async function deliver(userId: string, { answer, body }: Answered, push: boolean
 export async function quickAdd(
   db: Db, userId: string, text: string, { now = new Date(), push = true, requestId }: { now?: Date; push?: boolean; requestId?: string } = {},
 ): Promise<QuickAddReply> {
-  const answered = await answerAtOnce(db, userId, text, now);
-  if (answered) return deliver(userId, answered, push);
+  const snap = await loadSnapshot(db, userId, now);
+  const answered = answerAtOnce(text, snap);
+  if (answered && !(answered instanceof HttpError)) return deliver(userId, answered, push);
   const sent = requestId ? await claim(db, userId, requestId) : null;
   if (sent) return sent;
   const release = async () => {
@@ -194,12 +196,12 @@ export async function quickAdd(
   let result: QuickAddResult;
   let title: string;
   try {
-    const reading = await planSentence(db, userId, text, now, false);
+    const reading = await planSentence(snap, text, false, answered ?? undefined);
     if (reading.kind === 'answer') {
       await release();
       return deliver(userId, reading.answered, push);
     }
-    const { snap, plans, summary, headline, details, assumptions, skipped } = reading.planned;
+    const { plans, summary, headline, details, assumptions, skipped } = reading.planned;
     const { items, undo } = await execute(db, userId, plans, snap);
     const first: QuickAddItem = (items.length === 1 && items[0].action === 'add' ? items[0] : items.find((i) => i.action === 'done'))
       ?? { ...items[0], action: 'done', type: 'class', perOccurrence: true, times: [], filled: [] };

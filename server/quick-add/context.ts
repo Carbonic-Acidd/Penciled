@@ -28,6 +28,8 @@ export type Snapshot = {
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAYS_BACK = 14;
 const DAYS_AHEAD = 42;
+export const DAYS_KNOWN_BACK = 180;
+export const DAYS_KNOWN_AHEAD = 365;
 
 export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<Snapshot> {
   const around = (days: number) => new Date(now.getTime() + days * 86_400_000).toISOString();
@@ -41,7 +43,7 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
     db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, is_completed, location, color, notes, source, is_edited').eq('user_id', userId)
       .or(`repeat.eq.weekly,and(starts_at.gte."${around(-181)}",starts_at.lt."${around(366)}")`).order('starts_at'),
     db.from('occurrence_completions').select('id, class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId)
-      .gte('occurrence_date', aroundDay(-61)).lte('occurrence_date', aroundDay(121)),
+      .gte('occurrence_date', aroundDay(-DAYS_KNOWN_BACK)).lte('occurrence_date', aroundDay(DAYS_KNOWN_AHEAD)),
     db.from('saved_colors').select('name, hex').eq('user_id', userId).order('created_at'),
     db.from('events').select('title, starts_at, duration_minutes, location, color').eq('user_id', userId).order('starts_at', { ascending: false }).limit(300),
   ]);

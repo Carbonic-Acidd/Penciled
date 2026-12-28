@@ -25,6 +25,7 @@ import { VoiceLine } from './voice-line';
 
 type Failed = { id: string; text: string; error: string; typedAt?: string };
 const HANDED_BACK = 'penciled:add-handed-back';
+const NO_ANSWER = 'Couldn’t reach Penciled. Ask again.';
 const OFFLINE_QUESTION = 'You’re offline. Ask again once you’re back online.';
 const verb = (text: string) => (isQuestion(text) ? 'answer' : 'add');
 const whyNot = (q: Queued) => `Couldn’t ${verb(q.text)} “${q.text}”${q.refused ? '' : ' yet'}: ${q.error}`;
@@ -232,7 +233,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // Offline adds wait on the device and are sent in order once there's a connection: when the app starts, comes back
   // online or into view (iOS has no Background Sync). The phone's + is always mounted, so it does the sending.
   const flush = useCallback(() => void flushOutbox(
-    (q) => (q.undone ? undoSent(q) : api<QuickAddReply>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }, q.owner)),
+    (q) => (q.undone ? undoSent(q) : api<QuickAddReply>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id, answers: true }, q.owner)),
     (_q, r) => {
       if (r?.action === 'answer') return setAnswer(r);
       notifyDataChanged();
@@ -307,7 +308,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setPending(q.text);
     announce(isQuestion(said) ? 'Looking…' : 'Penciling it in…');
     try {
-      const r = await sendNow(q, () => api<QuickAddReply>('/api/quick-add', { text: q.text, typedAt, requestId: q.id }, q.owner));
+      const r = await sendNow(q, () => api<QuickAddReply>('/api/quick-add', { text: q.text, typedAt, requestId: q.id, answers: true }, q.owner));
       if (!isMine(q)) return;
       if (r.action === 'answer') {
         setPending('');
@@ -333,7 +334,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       if ((wasCutOff && !isQuestion(said)) || !isMine(q)) return wait(q);
       if (wasCutOff) await dequeue(q.id);
       setPending('');
-      const failure = { id: q.id, text: q.text, error: wasCutOff ? OFFLINE_QUESTION : (e as Error).message, typedAt };
+      const failure = { id: q.id, text: q.text, error: wasCutOff ? (navigator.onLine ? NO_ANSWER : OFFLINE_QUESTION) : (e as Error).message, typedAt };
       if (latest.current.typing) setAside((list) => [...list, failure]);
       else putBack(failure);
       reopen();
