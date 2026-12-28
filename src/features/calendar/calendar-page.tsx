@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { addDays, todayIn, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
@@ -16,11 +16,12 @@ import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
 import { moveItem, setCompleted } from './actions';
-import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
+import { buildItems, editPath, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
 import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { EmptyDay } from './empty-day';
 import { HourGrid } from './hour-grid';
+import { ItemMenu, menuSpot, type MenuSpot } from './item-menu';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
 import { dayAndTime, movedTo, type Place } from './move-day';
@@ -65,6 +66,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const { from, to } = visibleRange(view, anchor);
   const { data, isThisRange, error } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MenuSpot | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   // Done / not done shows on the item itself; screen readers hear it here instead of in a toast.
   const [said, setSaid] = useState('');
@@ -117,6 +119,14 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     query.delete('open');
     navigate(`/?${query}`, true);
   };
+  const inMenu = menu && everything.find((i) => i.key === menu.key);
+  const openMenu = (e: MouseEvent) => {
+    const spot = menuSpot(e);
+    if (!spot) return;
+    e.preventDefault();
+    setMenu(spot);
+  };
+  const closeMenu = useCallback(() => setMenu(null), []);
   const closeToast = useCallback(() => setToast(null), []);
 
   // Phone week list: bring today into view once per week shown, not on every reload.
@@ -175,6 +185,10 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       markFailed(item, done);
     }
   }
+  function checkOff(item: CalendarItem) {
+    if (!item.isCompleted) markRecent('struck', item.key);
+    void swipeDone(item, !item.isCompleted);
+  }
   async function move(item: CalendarItem, place: Place) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
@@ -228,7 +242,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   );
 
   return (
-    <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} {...swipe}>
+    <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} onContextMenu={openMenu} {...swipe}>
       {!wide && <PullMark />}
       <header className="cal-head">
         <div className="cal-title">
@@ -312,6 +326,9 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       )}
       {selected && (
         <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onMove={(date) => move(selected, movedTo(selected, date, tz))} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
+      )}
+      {inMenu && (
+        <ItemMenu item={inMenu} spot={menu} onClose={closeMenu} onToggle={() => checkOff(inMenu)} onEdit={() => (isOnline() ? navigate(editPath(inMenu)) : setToast({ text: OFFLINE_EDIT }))} />
       )}
       <p className="sr-only" role="status">{said}</p>
       {toast && (

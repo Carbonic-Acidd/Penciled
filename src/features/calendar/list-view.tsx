@@ -64,7 +64,7 @@ export function Agenda(props: {
               )}
             </h2>
             {withNowGap(items.map((i) => (
-              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}${at?.running.includes(i.key) ? ' is-now' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} done={i.isCompleted} onSwipe={(done) => onToggle(i, done)}>
+              <SwipeRow key={i.key} className={`agenda-item${i.isCompleted && isRecent('struck', i.key) ? ' striking' : ''}${at?.running.includes(i.key) ? ' is-now' : ''}`} style={{ '--c': i.color } as CSSProperties} itemId={i.itemId} itemKey={i.key} done={i.isCompleted} onSwipe={(done) => onToggle(i, done)}>
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
                   {/* The part of an overnight item after midnight starts at 12am; a span of days is all day. */}

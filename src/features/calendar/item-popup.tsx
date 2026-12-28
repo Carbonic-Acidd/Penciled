@@ -12,7 +12,7 @@ import { todayIn } from '../../../shared/time';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { reducedMotion } from '../../lib/use-media-query';
-import { isAllDay, type CalendarItem } from './build-items';
+import { editPath, isAllDay, type CalendarItem } from './build-items';
 import { canUndoQuickAdd, undoQuickAdd } from './actions';
 import { canMove } from './move-day';
 import { MoveDays } from './move-days';
@@ -89,7 +89,6 @@ export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, on
       ? `${formatDateTime(item.startsAt, tz)} – ${formatDateTime(item.endsAt, tz)}`
       : `${formatDate(item.date)}, ${formatTime(item.startsAt, tz)}${item.endsAt ? ` – ${formatTime(item.endsAt, tz)}` : ''}`;
   const repeats = ev?.repeat === 'weekly' ? weeklyIn(ev, tz, item.startsAt) : null;
-  const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
   const head = (
     <div ref={headRef} className={`item-head${item.isCompleted || striking ? ' done' : ''}${striking ? ' striking' : ''}`} style={{ '--c': item.color } as CSSProperties}>
@@ -158,7 +157,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, on
           {canMove(item) && (
             <button type="button" className="btn" aria-expanded={moving} disabled={locked} onClick={() => setMoving(!moving)}><Icon name="calendar" size={18} />Move</button>
           )}
-          <button type="button" className="btn" disabled={locked} onClick={() => navigate(editPath)}><Icon name="edit" size={18} />Edit</button>
+          <button type="button" className="btn" disabled={locked} onClick={() => navigate(editPath(item))}><Icon name="edit" size={18} />Edit</button>
           {cw?.canvas_url && <a className="btn" href={cw.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}
         </div>
         {canUndoQuickAdd(item) && (
