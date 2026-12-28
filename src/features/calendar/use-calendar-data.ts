@@ -13,7 +13,7 @@ const LOOKBACK_DAYS = 31;
  * Loads everything that can appear between the local dates [from, to]. From the shared cache: a range seen before
  * draws at once and refreshes behind it; announced data changes refetch it.
  */
-export function useCalendarData(from: string, to: string, tz: string | undefined) {
+export function useCalendarData(from: string, to: string, tz: string | undefined, { keep = SAVED_RANGES }: { keep?: number } = {}) {
   const fetch = useCallback(async (): Promise<CalendarData> => {
     const start = zonedToUtc(from, '00:00', tz!).toISOString();
     const end = zonedToUtc(addDays(to, 1), '00:00', tz!).toISOString();
@@ -32,7 +32,7 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
     if (others?.error) throw new Error(others.error.message);
     return { classes: [...classes.data!, ...(others?.data ?? [])], events: events.data!, coursework: coursework.data!, completions: completions.data! };
   }, [from, to, tz]);
-  const { data, error, reload } = useCached(tz ? `calendar:${tz}:${from}:${to}` : null, fetch, { keep: SAVED_RANGES });
+  const { data, error, reload } = useCached(tz ? `calendar:${tz}:${from}:${to}` : null, fetch, { keep });
   // Moving to a range not loaded yet keeps the last one on screen until it arrives, so the grid doesn't blank.
   const [last, setLast] = useState<CalendarData | null>(null);
   if (data && data !== last) setLast(data);
@@ -45,5 +45,6 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
       return group === 'calendar' && zone === tz && f <= from && t >= to;
     })
     : undefined;
-  return { data: data ?? covering ?? last, isThisRange: !!(data ?? covering), error: covering ? null : error, reload };
+  const current = data ?? covering ?? null;
+  return { data: current ?? last, current, isThisRange: !!current, error: covering ? null : error, reload };
 }

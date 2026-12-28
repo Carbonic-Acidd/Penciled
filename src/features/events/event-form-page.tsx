@@ -12,7 +12,7 @@ import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
-import { happensBy, newEventTimes, savedEventPath } from './new-event';
+import { happensBy, newEventTimes, savedEventPath, type ShowDay } from './new-event';
 import { withScheme } from './with-scheme';
 
 type State = {
@@ -49,11 +49,13 @@ const rowOf = (s: State, startsAt: Date, endsAt: Date, timezone: string) => ({
   link: withScheme(s.link.trim()) || null,
 });
 
-export function EventFormPage({ id }: { id?: string }) {
-  return <EventForm key={useSearchParams().toString()} id={id} />;
+type Props = { id?: string; day: ShowDay };
+
+export function EventFormPage(props: Props) {
+  return <EventForm key={useSearchParams().toString()} {...props} />;
 }
 
-function EventForm({ id }: { id?: string }) {
+function EventForm({ id, day }: Props) {
   const tz = useProfile()?.timezone;
   const params = useSearchParams();
   const { colors, save: saveColor } = useSavedColors();
@@ -154,6 +156,7 @@ function EventForm({ id }: { id?: string }) {
         <input type="checkbox" checked={state.multiDay} onChange={(e) => set({ multiDay: e.target.checked, endDate: e.target.checked && state.endDate < state.startDate ? state.startDate : state.endDate })} />
         Multiple days
       </label>
+      {day(state.startDate, startsAt && endsAt && { ...rowOf(state, startsAt, endsAt, tz), id: id ?? newId })}
       <div className="label">
         Repeat
         <div className="seg full" role="group" aria-label="Repeat">
