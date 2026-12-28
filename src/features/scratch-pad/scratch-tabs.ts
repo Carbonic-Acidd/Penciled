@@ -8,9 +8,10 @@ import { updateProfile } from '../../lib/use-profile';
 export type ScratchTab = Omit<Tables<'scratch_tabs'>, 'updated_at'>;
 export type TabEdit = Partial<Pick<ScratchTab, 'name' | 'color' | 'body' | 'position'>>;
 type Owner = Pick<Tables<'profiles'>, 'user_id' | 'scratch_pad' | 'created_at'>;
-type Pending = { kind: 'save' | 'remove'; tab: ScratchTab; changes: TabEdit; failed: boolean };
+type Pending = { kind: 'save' | 'remove'; tab: ScratchTab; changes: TabEdit; failed: boolean; knownBodies: Set<string> };
 
 export const NAME_MAX = 40;
+const FROM_ELSEWHERE = ' (other device)';
 const SAVE_AFTER_MS = 600;
 const COLUMNS = 'user_id, id, name, color, body, created_at, position';
 
@@ -33,7 +34,9 @@ function setPending(id: string, next: Pending | null) {
 export const latestBody = (tab: ScratchTab) => pending.get(tab.id)?.changes.body ?? tab.body;
 
 export function editTab(tab: ScratchTab, changes: TabEdit) {
-  setPending(tab.id, { kind: 'save', tab, changes: { ...pending.get(tab.id)?.changes, ...changes }, failed: false });
+  const before = pending.get(tab.id);
+  const knownBodies = before?.changes.body === undefined ? new Set([tab.body]) : before.knownBodies;
+  setPending(tab.id, { kind: 'save', tab, changes: { ...before?.changes, ...changes }, failed: false, knownBodies });
   clearTimeout(timer);
   timer = setTimeout(() => void flushTabs(tab.user_id), SAVE_AFTER_MS);
 }
@@ -43,10 +46,14 @@ export function addTab(tabs: ScratchTab[]): ScratchTab {
   for (const t of tabs) if (!savedTabs(user_id)?.some((s) => s.id === t.id)) editTab(t, {});
   let n = tabs.length + 1;
   while (tabs.some((t) => t.name === `Note ${n}`)) n++;
-  const newest = Math.max(...tabs.map(place));
-  const tab = { user_id, id: crypto.randomUUID(), name: `Note ${n}`, color: null, body: '', created_at: new Date(Math.max(Date.now(), newest + 1)).toISOString(), position: null };
+  const tab = lastTab(tabs, { name: `Note ${n}`, color: null, body: '' });
   editTab(tab, {});
   return tab;
+}
+
+function lastTab(tabs: ScratchTab[], content: Pick<ScratchTab, 'name' | 'color' | 'body'>): ScratchTab {
+  const newest = Math.max(...tabs.map(place));
+  return { ...content, user_id: tabs[0].user_id, id: crypto.randomUUID(), created_at: new Date(Math.max(Date.now(), newest + 1)).toISOString(), position: null };
 }
 
 export function moveTab(tabs: ScratchTab[], id: string, to: number) {
@@ -63,7 +70,8 @@ export function moveTab(tabs: ScratchTab[], id: string, to: number) {
 }
 
 export function removeTab(tab: ScratchTab) {
-  setPending(tab.id, { kind: 'remove', tab, changes: pending.get(tab.id)?.changes ?? {}, failed: false });
+  const before = pending.get(tab.id);
+  setPending(tab.id, { kind: 'remove', tab, changes: before?.changes ?? {}, failed: false, knownBodies: before?.knownBodies ?? new Set([tab.body]) });
   void flushTabs(tab.user_id);
 }
 
@@ -107,8 +115,19 @@ async function send(p: Pending): Promise<boolean> {
 
   const changed = Object.keys(p.changes).length > 0;
   if (changed) {
-    const { data, error } = await table().update(p.changes).match({ user_id, id }).select(COLUMNS);
+    let onlyVersion = {};
+    if (p.changes.body !== undefined) {
+      const { data: found, error } = await table().select(`${COLUMNS}, updated_at`).match({ user_id, id }).maybeSingle();
+      if (error) return false;
+      if (found) {
+        const { updated_at, ...current } = found;
+        if (!await keepOtherText(p, current, p.changes.body)) return false;
+        onlyVersion = { updated_at };
+      }
+    }
+    const { data, error } = await table().update(p.changes).match({ user_id, id, ...onlyVersion }).select(COLUMNS);
     if (error) return false;
+    if (!data.length && 'updated_at' in onlyVersion) return send(p);
     if (data.length) return keep(user_id, (tabs) => withTab(tabs, data[0]));
   }
   const { data, error } = await table().upsert({ ...p.tab, ...p.changes }, { ignoreDuplicates: true }).select(COLUMNS);
@@ -116,6 +135,18 @@ async function send(p: Pending): Promise<boolean> {
   if (data.length) return keep(user_id, (tabs) => withTab(tabs, data[0]));
   await revalidate(cacheKey(user_id));
   return !changed;
+}
+
+async function keepOtherText(p: Pending, current: ScratchTab, body: string): Promise<boolean> {
+  if (!p.knownBodies.has(current.body) && !body.includes(current.body)) {
+    const name = [...current.name].slice(0, NAME_MAX - FROM_ELSEWHERE.length).join('').trimEnd() + FROM_ELSEWHERE;
+    const copy = lastTab([current, ...(savedTabs(current.user_id) ?? [])], { name, color: current.color, body: current.body });
+    const { error } = await supabase.from('scratch_tabs').insert(copy);
+    if (error) return false;
+    keep(current.user_id, (tabs) => withTab(tabs, copy));
+  }
+  p.knownBodies.add(current.body).add(body);
+  return true;
 }
 
 function keep(userId: string, update: (tabs: ScratchTab[]) => ScratchTab[]): true {

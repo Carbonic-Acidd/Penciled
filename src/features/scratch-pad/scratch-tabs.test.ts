@@ -12,6 +12,7 @@ const db = vi.hoisted(() => ({
   fail: (_request: { id: string }): boolean => false,
   hold: null as Promise<void> | null,
   beforeUpsert: () => {},
+  beforeUpdate: () => {},
 }));
 
 vi.mock('../../lib/cache', () => ({
@@ -25,7 +26,8 @@ vi.mock('../../lib/use-profile', () => ({
   updateProfile: async ({ scratch_pad }: { scratch_pad: string }, userId: string) => void (db.oldNotes[userId] = scratch_pad),
 }));
 vi.mock('../../lib/supabase', () => {
-  const same = (a: Row, b: Row) => a.user_id === b.user_id && a.id === b.id;
+  const version = (r: Row) => JSON.stringify(r);
+  const same = (a: Row, b: Row & { updated_at?: string }) => a.user_id === b.user_id && a.id === b.id && (b.updated_at ?? version(a)) === version(a);
   const answer = async (request: Row, run: () => Row[]) => {
     const hold = db.hold;
     db.hold = null;
@@ -38,11 +40,28 @@ vi.mock('../../lib/supabase', () => {
   return {
     supabase: {
       from: () => ({
+        select: () => ({
+          match: (key: Row) => ({
+            maybeSingle: async () => {
+              const hold = db.hold;
+              db.hold = null;
+              await hold;
+              if (db.fail(key)) return { data: null, error: new Error('boom') };
+              const row = db.rows.find((r) => same(r, key));
+              return { data: row ? { ...row, updated_at: version(row) } : null, error: null };
+            },
+          }),
+        }),
+        insert: (row: Row) => answer(row, () => ((db.rows = [...db.rows, row]), [row])),
         update: (changes: Partial<ScratchTab>) => ({
           match: (key: Row) => ({
-            select: () => answer({ ...key, ...changes }, () => {
-              db.rows = db.rows.map((r) => (same(r, key) ? { ...r, ...changes } : r));
-              return db.rows.filter((r) => same(r, key));
+            select: () => answer({ user_id: key.user_id, id: key.id, ...changes }, () => {
+              db.beforeUpdate();
+              const old = db.rows.find((r) => same(r, key));
+              if (!old) return [];
+              const updated = { ...old, ...changes };
+              db.rows = db.rows.map((r) => (r === old ? updated : r));
+              return [updated];
             }),
           }),
         }),
@@ -80,7 +99,7 @@ let release = () => {};
 const holdNext = () => void (db.hold = new Promise<void>((r) => (release = r)));
 
 beforeEach(async () => {
-  Object.assign(db, { online: true, fail: () => false, hold: null, rows: [], oldNotes: {}, beforeUpsert: () => {} });
+  Object.assign(db, { online: true, fail: () => false, hold: null, rows: [], oldNotes: {}, beforeUpsert: () => {}, beforeUpdate: () => {} });
   for (const user of ['user-a', 'user-b']) {
     db.cache.set(`scratch-tabs:${user}`, []);
     await flushTabs(user);
@@ -126,6 +145,77 @@ it('a tab deleted on another device comes back whole if it’s still being typed
   both('user-a', tab('work'));
   await flushTabs('user-a');
   expect(db.sent).toMatchObject([{ id: 'home', name: 'Groceries', body: 'milk' }]);
+});
+
+const bodies = () => db.rows.map((r) => [(r as ScratchTab).name, (r as ScratchTab).body]);
+
+it('typing in a note another device changed keeps both texts: this one here, the other in its own tab', async () => {
+  both('user-a', tab('home', { name: 'Groceries', body: 'milk' }));
+  onServer(tab('home', { name: 'Groceries', body: 'milk\neggs', color: '#f09a92' }));
+  editTab(tab('home', { name: 'Groceries', body: 'milk' }), { body: 'milk!' });
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([['Groceries', 'milk!'], ['Groceries (other device)', 'milk\neggs']]);
+  expect(view()).toMatchObject({ status: 'saved', tabs: [{ id: 'home', body: 'milk!' }, { body: 'milk\neggs', color: '#f09a92' }] });
+  editTab(view().tabs[0], { body: 'milk?' });
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([['Groceries', 'milk?'], ['Groceries (other device)', 'milk\neggs']]);
+});
+
+it('the other device’s text gets no tab of its own when nothing in it would be lost', async () => {
+  both('user-a', tab('home', { body: 'milk' }));
+  onServer(tab('home', { name: 'Renamed', body: 'milk' }));
+  editTab(tab('home', { body: 'milk' }), { body: 'eggs' });
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([['Renamed', 'eggs']]);
+  onServer(tab('home', { name: 'Renamed', body: 'bread' }));
+  editTab(view().tabs[0], { body: 'bread and eggs' });
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([['Renamed', 'bread and eggs']]);
+});
+
+it('a change that lands on the server between the check and the save is kept too', async () => {
+  both('user-a', tab('home', { body: 'milk' }));
+  db.beforeUpdate = () => {
+    db.beforeUpdate = () => {};
+    onServer(tab('home', { body: 'eggs' }));
+  };
+  editTab(tab('home', { body: 'milk' }), { body: 'milk!' });
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([['home', 'milk!'], ['home (other device)', 'eggs']]);
+});
+
+it('text this device sent itself is never taken for another device’s, even when the answer was lost or more was typed', async () => {
+  both('user-a', tab('home', { body: 'milk' }));
+  editTab(tab('home', { body: 'milk' }), { body: 'milk and eggs' });
+  db.beforeUpdate = () => {
+    db.beforeUpdate = () => {};
+    onServer(tab('home', { body: 'milk and eggs' }));
+    throw new Error('answer lost');
+  };
+  await flushTabs('user-a').catch(() => {});
+  editTab(view().tabs[0], { body: 'milk and' });
+  holdNext();
+  const first = flushTabs('user-a');
+  await tick();
+  editTab(view().tabs[0], { body: 'tea' });
+  release();
+  await first;
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([['home', 'tea']]);
+});
+
+it('a failed copy leaves the other device’s text alone, and the next save makes one copy', async () => {
+  const name = 'N'.repeat(40);
+  both('user-a', tab('home', { name, body: 'milk' }));
+  onServer(tab('home', { name, body: 'eggs' }));
+  db.fail = ({ id }) => id !== 'home';
+  editTab(tab('home', { name, body: 'milk' }), { body: 'milk!' });
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([[name, 'eggs']]);
+  expect(view().status).toBe('failed');
+  db.fail = () => false;
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([[name, 'milk!'], [`${'N'.repeat(25)} (other device)`, 'eggs']]);
 });
 
 it('saves one at a time, so a slow earlier save never lands after a newer one', async () => {

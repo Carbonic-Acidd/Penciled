@@ -70,6 +70,27 @@ const heldTab = (page: Page) => pad(page).evaluate((el) => {
 test.beforeEach(clearPadTabs);
 test.afterEach(clearPadTabs);
 
+test('scratch pad: typing in a note another device changed keeps that device’s text in its own tab', async ({ page }) => {
+  await seedTabs({ name: 'Groceries', body: 'milk' });
+  await signIn(page);
+  await openPad(page);
+  await expect(note(page)).toHaveValue('milk');
+  await service.from('scratch_tabs').update({ body: 'milk\neggs from my phone' }).eq('user_id', DEV_USER_ID).eq('name', 'Groceries').throwOnError();
+  await note(page).fill('milk and bread from my laptop');
+  await expect(pad(page).getByRole('status')).toHaveText('Saved');
+  await expect(note(page)).toHaveValue('milk and bread from my laptop');
+  await proofShot(page, 'both-notes-kept');
+  await note(page).press('End');
+  await note(page).pressSequentially(' too');
+  await expect.poll(rows).toEqual([
+    { name: 'Groceries', color: null, body: 'milk and bread from my laptop too' },
+    { name: 'Groceries (other device)', color: null, body: 'milk\neggs from my phone' },
+  ]);
+  await tab(page, 'Groceries (other device)').click();
+  await expect(note(page)).toHaveValue('milk\neggs from my phone');
+  await proofShot(page, 'other-device-note');
+});
+
 test('scratch pad tabs: the old note is the first tab; add, name, color and switch', async ({ page }) => {
   await signIn(page);
   await openPad(page);
