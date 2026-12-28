@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QUICK_ADD_KINDS, QUICK_ADD_OPS, quickAddPlanSchema, startsWithAdd, stripTrigger, type GeminiPlan, type PlanAction, type PlanTarget } from '../../shared/quick-add.js';
+import { QUICK_ADD_ASKS, QUICK_ADD_KINDS, QUICK_ADD_OPS, quickAddPlanSchema, startsWithAdd, stripTrigger, type GeminiPlan, type PlanAction, type PlanTarget } from '../../shared/quick-add.js';
 import { daysBetween } from '../../shared/time.js';
 import { geminiJson } from '../gemini.js';
 import { hueName, namesColor, PLAIN_COLORS } from './color-names.js';
@@ -74,6 +74,12 @@ export const EXAMPLES: Example[] = [
   example('take the shin guards off my club soccer notes', 'Keep the other two notes on club soccer.', [
     { op: 'update', said: 'take the shin guards off my club soccer notes', target: { type: 'event', ids: ['e3'] }, notes: ['Water bottle', 'Cleats'], replaceNotes: true },
   ]),
+  example('anything i gotta turn in b4 the weekend', 'They ask what is due from today, Tue Jan 12, to Fri Jan 15.', [
+    { op: 'answer', said: 'anything i gotta turn in b4 the weekend', ask: 'due', date: '2027-01-12', toDate: '2027-01-15' },
+  ]),
+  example('wait whens the teeth guy again', 'They ask when the dentist is.', [
+    { op: 'answer', said: 'whens the teeth guy', ask: 'when', target: { type: 'event', ids: ['e7'], words: 'dentist' } },
+  ]),
   example('asdf', 'Not a calendar request.', [{ op: 'unclear', said: 'asdf', reason: 'No activity, item or day in it.' }]),
 ];
 
@@ -93,6 +99,9 @@ const LANGUAGE = [
   '- undo_done: target. Something marked done or canceled is back on.',
   '- move: target, plus toDate and/or toTime, or shiftDays.',
   '- update: target, plus any of title, location, durationMinutes, color, notes, replaceNotes, progress (0-100, projects).',
+  '- answer: ask, for a question about the calendar. Say only what to look up; the app writes the answer. ask: agenda (what is on), due (what',
+  '  coursework is due, with kind if they name one), when (when or where one item is: target), free (are they free). date, or date and toDate for',
+  '  several days; time, or time and toTime, only when a clock time is meant.',
   '- unclear: reason. Not a calendar request, or something this planner cannot do.',
   'notes: what they want written on the item, one entry per separate thing: a list ("milk, eggs and candles") is an entry each, a sentence is',
   'one entry, whole. Their own words, spelled properly, nothing added. New notes go under the old ones. replaceNotes: true only to change or',
@@ -105,6 +114,7 @@ const LANGUAGE = [
 
 const RULES = [
   'Rules:',
+  '- A question ("do i have ...", "when is ...", "am i free ...") is answer, never add_event, mark_done or any other change.',
   '- Always make your best guess and never ask a question. Put anything you had to guess in "assumptions", short, one per guess.',
   '- Point at existing items by ref whenever one fits. Never invent a ref. If nothing fits, leave ids empty and fill words.',
   '- Take every date from the lines below; do not work dates out yourself. Weeks start Sunday.',
@@ -146,6 +156,7 @@ function responseSchema(colors: string[]) {
   const properties = {
     op: { type: 'STRING', enum: [...QUICK_ADD_OPS] },
     said: text,
+    ask: { type: 'STRING', enum: [...QUICK_ADD_ASKS] },
     target,
     title: text,
     kind: { type: 'STRING', enum: [...QUICK_ADD_KINDS] },

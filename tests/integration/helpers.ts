@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll } from 'vitest';
+import { quickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient } from '../../server/supabase';
 import type { Database } from '../../shared/database.types';
+import type { QuickAddResult } from '../../shared/quick-add';
 
 export const DEV_USER_ID = randomUUID();
 export const OTHER_USER_ID = randomUUID();
@@ -85,4 +87,10 @@ export async function accessToken(client: SupabaseClient<Database>): Promise<str
 
 export function anonClient(): SupabaseClient<Database> {
   return createClient<Database>(url, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+}
+
+export async function quickAddChanges(...args: Parameters<typeof quickAdd>): Promise<QuickAddResult> {
+  const reply = await quickAdd(...args);
+  if (reply.action === 'answer') throw new Error(`Answered instead of changing anything: ${reply.summary}`);
+  return reply;
 }

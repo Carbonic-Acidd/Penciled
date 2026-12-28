@@ -10,7 +10,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 
 ## What makes it different
 
-- **Adding takes one sentence, without opening the app.** "Generate club meeting on Wednesday 7pm for one hour in Curry" becomes an event, from the iPhone Action button, the laptop, or the app itself. The app fills in what it can from the student's own past events. One sentence can also cancel, un-cancel, move or change things, many at once ("snow day tmrw", "push my dentist thing to thursday"), as typed, slang, typos and dictation slips included. The confirmation is one short line that names what changed and when ("Added Dance practice Mon, Tue, Wed 6–7pm"). Undo takes it all back, or, when the sentence touched several days, one day at a time.
+- **Adding takes one sentence, without opening the app.** "Generate club meeting on Wednesday 7pm for one hour in Curry" becomes an event, from the iPhone Action button, the laptop, or the app itself. The app fills in what it can from the student's own past events. One sentence can also cancel, un-cancel, move or change things, many at once ("snow day tmrw", "push my dentist thing to thursday"), as typed, slang, typos and dictation slips included. The confirmation is one short line that names what changed and when ("Added Dance practice Mon, Tue, Wed 6–7pm"). Undo takes it all back, or, when the sentence touched several days, one day at a time. A question ("what do I have tomorrow", "am I free Friday at 3") is answered from the calendar, on a card in the app or as the notification from the Action button. It never adds anything, even when Penciled can't answer it.
 - **School is built in.** Semesters, classes, weekly meeting times, coursework, syllabi, office hours and Canvas are real things in the app, not colored blocks set up by hand. A new semester should be on the calendar after one review pass.
 - **A class moves as a whole.** When a class moves to a new time, the quizzes and exams that take its meetings' place and its done marks move with it. A weekday split out into its own row at a new time counts as the same meeting moved. An exam or quiz held outside class stays where it is.
 - **Done matters.** Everything can be marked done, and done items fade so what's left is what still needs attention.
@@ -38,5 +38,4 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 Ideas, not plans or a spec.
 
 - **Share Time:** a link where others request a time from set availability; each request is approved before it lands as an event.
-- **Questions:** "What do I have tomorrow?"
 - **Reminders** before events and deadlines.

@@ -4,12 +4,11 @@ import { geminiEnabled, geminiJson } from '../../server/gemini';
 import { HttpError } from '../../server/http';
 import { loadSnapshot } from '../../server/quick-add/context';
 import { readPlan } from '../../server/quick-add/parse-gemini';
-import { quickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient } from '../../server/supabase';
 import { quickAddResultSchema, type PlanAction, type QuickAddResult } from '../../shared/quick-add';
 import { EVERY_WEEK, undoByDay, undoChanges } from '../../shared/quick-add-undo';
 import { utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp, quickAddChanges as quickAdd } from './helpers';
 
 vi.mock('../../server/gemini', () => ({ geminiEnabled: vi.fn(() => true), geminiJson: vi.fn(async () => null) }));
 vi.mock('../../server/push/sender', () => ({ getPushSender: () => ({ send: vi.fn(async () => ({ reachedApple: true })) }) }));

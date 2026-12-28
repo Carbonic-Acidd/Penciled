@@ -157,4 +157,10 @@ describe('readPlan', () => {
     expect(EXAMPLES.length).toBeGreaterThanOrEqual(12);
     for (const e of EXAMPLES) expect(quickAddPlanSchema.safeParse(e.answer).success).toBe(true);
   });
+
+  it('reads a question as what to look up, with refs turned into ids', async () => {
+    const plan = await read(answer({ op: 'answer', said: 'x', ask: 'when', target: { type: 'event', ids: ['e1'], words: 'dentist' } }, { op: 'answer', said: 'x', ask: 'free', date: '2027-01-15', time: '15:00' }));
+    expect(plan?.actions).toMatchObject([{ op: 'answer', ask: 'when', target: { ids: ['event-dentist'] } }, { op: 'answer', ask: 'free', date: '2027-01-15', time: '15:00' }]);
+    expect(await read(answer({ op: 'answer', said: 'x', ask: 'weather' }))).toBeNull();
+  });
 });
