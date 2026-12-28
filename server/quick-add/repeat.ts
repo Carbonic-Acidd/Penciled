@@ -32,7 +32,7 @@ const PLURAL_LIST = `(?:${ITEM}${NEXT})*\\b${PLURAL}${EDGE}(?:${NEXT}${ITEM})*`;
 const EVERY = '\\b(?:every|each)\\s+(?:single\\s+)?';
 const PART = '(?:night|evening|morning|afternoon)';
 const ROUTINE = '(?:meetings?|mtg|sync|stand-?up|check-?in|club|practice|rehearsal|lessons?|session|call|class|seminar|meds?|medication|vitamins?|workout|walk|run|yoga|meditation|journal(?:ing)?)';
-const ENDS_THE_NAME = `(?=\\s*(?:$|[,.;)]|\\d|(?:on|at|@|from|until|till|til|through|thru|starting|beginning|for|in|with|every|noon|midnight|all|this)(?![\\p{L}])|${ITEM}))`;
+const ENDS_THE_NAME = `(?=\\s*(?:$|[,.;)]|\\d|(?:on|at|@|from|until|till|til|through|thru|starting|beginning|for|in|with|every|noon|midnight|all|this)(?![\\p{L}-])|${ITEM}))`;
 const EVERY_WEEK = `(?:(?:\\b(?:every|each)\\s+(?:single\\s+)?|\\b(?:once|twice|\\d|two|three|four|five)\\s*(?:x|times|days)?\\s+(?:a|per|every)\\s+)week(?![\\p{L}\\d’'])|\\bweekly${ENDS_THE_NAME})(?:\\s+on(?![\\p{L}]))?`;
 const NAMED_ROUTINE = (adverb: string) => `(?<!\\bthe\\s+)\\b${adverb}(?=\\s+(?:\\p{Ll}[\\p{Ll}\\d-]*\\s+){0,2}${ROUTINE}(?![\\p{L}\\d]))`;
 
@@ -58,6 +58,7 @@ const UNKNOWN_END = '(?:the\\s+)?(?:(?:spring|fall|winter|summer|thanksgiving|ch
 const ONLY_WEEKLY = 'Penciled can only repeat things every week, so nothing was added.';
 const NO_DAYS = 'Say which days it repeats on, so nothing was added.';
 const TWO_REPEATS = 'That repeats at two different times, so nothing was added. Send them one at a time.';
+const SKIPS_A_DATE = 'Penciled can’t leave out a date yet, so nothing was added. Add it, then cancel that day.';
 const NO_END = 'Couldn’t tell those dates, so nothing was added. Say one like “until May 1”.';
 
 const UNIT = '(?:days?|weeks?|wks?|months?|years?|quarters?|semesters?|hours?|hrs?|minutes?|mins?|nights?|mornings?|evenings?|weekends?)';
@@ -66,7 +67,7 @@ const ADVERB = '(?:bi-?weekly|semi-?weekly|fortnightly|bi-?monthly|monthly|yearl
 const TOO_RARE = [
   `\\bevery\\s*other\\s+(?:${UNIT}|${SINGULAR})s?${EDGE}`,
   `\\bevery\\s+(?:second|third|fourth|2nd|3rd|4th|few|couple(?:\\s+of)?|\\d+|two|three|four|five|six|seven|eight|nine|ten|twelve)\\s+(?:${UNIT}|${SINGULAR})s?${EDGE}`,
-  `\\b(?:every|each)\\s+(?:${ORDINAL}|\\d{1,2}(?:st|nd|rd|th)|month|year|quarter|hour|minute|half\\s+hour|${IN_MONTH})${EDGE}`,
+  `\\b(?:every|each)\\s+(?:${ORDINAL}|\\d{1,2}(?:st|nd|rd|th)|month|year|quarter|hour|half\\s+hour|${IN_MONTH})${EDGE}`,
   `\\b(?:once|twice|\\d+\\s*(?:x|times)|(?:one|two|three|four)\\s+times)\\s+(?:a|per|every|each)\\s+(?:month|year|quarter)${EDGE}`,
   `\\b${ORDINAL}\\s+${SINGULAR}s?\\s+of\\s+(?:every|each)\\s+month`,
   `\\balternat(?:e|ing)\\s+(?:weeks?|${SINGULAR}s?)${EDGE}`,
@@ -168,6 +169,9 @@ function findWeekdays(text: string): Found | { refusal: string } | null {
     ?? new RegExp('\\b[Ee]veryday(?!\\s+\\p{Lu})', 'u').exec(text);
   if (everyDay) return { cut: cutOf(everyDay), weekdays: EVERY_DAY, guarded: true, partOfDay: everyDay[1] };
   if (new RegExp(NAMED_ROUTINE('[Dd]aily'), 'u').test(text)) return { cut: { start: 0, end: 0 }, weekdays: EVERY_DAY, guarded: true };
+
+  const parts = find(text, `(?:\\bon\\s+)?${NOT_A_BOUND}(${LIST})(?=\\s+${PART}s${EDGE})`);
+  if (parts) return { cut: cutOf(parts), weekdays: daysIn(parts[1]), guarded: true };
 
   const plural = find(text, `(?<!\\b(?:at|from|tgi|tgif|ruby|@)\\s+)(?:\\b(?:on|all)\\s+)?(?<!\\b(?:at|from|tgi|tgif|ruby|@)\\s+)${PLURAL_LIST}`);
   if (plural) return { cut: cutOf(plural), weekdays: daysIn(plural[0]), guarded: true };
@@ -295,18 +299,21 @@ export function readRepeat(said: string, clock: Clock): RepeatReading | null {
   if (!found || 'refusal' in found) return found;
 
   const days = [found.cut, ...(found.more ?? [])];
+  const [main] = found.more ?? days;
+  const daypart = new RegExp(`^\\s+(${PART})s?${EDGE}`, 'iu').exec(text.slice(main.end));
+  if (daypart) main.end += daypart[0].length;
+  const partOfDay = (found.partOfDay ?? daypart?.[1])?.toLowerCase() ?? null;
   const except = find(blank(text, days), `(?:,\\s*)?\\b(?:except|but\\s+not|but|besides)\\s+(?:for\\s+|on\\s+)?(${LIST})`);
   if (except) days.push(cutOf(except));
   const skipped = except ? daysIn(except[1]) : [];
   const bounds = readBounds(blank(text, days), todayIn(clock.tz, clock.now), clock);
   const outside = blank(text, [...days, ...bounds.cuts]);
   if (found.guarded && ONE_DAY.test(outside)) return null;
+  if (find(outside, `\\b(?:except|but\\s+not|besides)\\s+(?:for\\s+|on\\s+)?${MONTH_DAY}`)) return { refusal: SKIPS_A_DATE };
   if (bounds.refusal) return { refusal: bounds.refusal };
   if (found.weekdays.length && SECOND_TIME.test(outside)) return { refusal: TWO_REPEATS };
 
-  const [main] = found.more ?? days;
   const dayWord = NAMES[found.weekdays[0] ?? 0];
-  const daypart = found.partOfDay ?? new RegExp(`^\\s+(${PART})s?${EDGE}`, 'iu').exec(text.slice(main.end))?.[1] ?? null;
   const cuts = [...days, ...bounds.cuts].sort((a, b) => a.start - b.start);
   const keep = found.weekdays.length ? hideDays : (kept: string) => kept;
   const without = (inPlace: string) => {
@@ -319,7 +326,7 @@ export function readRepeat(said: string, clock: Clock): RepeatReading | null {
     return tidy(out + keep(said.slice(at)));
   };
   const bareHour = /^\s*,?\s*\d{1,2}(?::\d\d)?\s*$/.test(outside.slice(main.end)) ? ' at' : '';
-  const onDay = `${dayWord}${found.partOfDay ? ` ${found.partOfDay}` : ''}${bareHour}`;
+  const onDay = `${dayWord}${partOfDay ? ` ${partOfDay}` : ''}${bareHour}`;
   const rest = without('');
   if (found.guarded && namesNothing(rest)) return null;
   return {
@@ -327,7 +334,7 @@ export function readRepeat(said: string, clock: Clock): RepeatReading | null {
     start: bounds.start,
     until: bounds.until,
     lasts: bounds.lasts,
-    partOfDay: daypart?.toLowerCase() ?? null,
+    partOfDay,
     rest,
     restOnDay: without(found.weekdays.length ? onDay : bareHour),
     dayWord,

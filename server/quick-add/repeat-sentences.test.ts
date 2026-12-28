@@ -74,6 +74,8 @@ describe('a repeating plan becomes one weekly event', () => {
     ['take meds and vitamins daily at 8am', `Take meds and vitamins | 2027-01-13 08:00 | SMTWRFU until ${END}`],
     ['gym everyday 7am', `Gym | 2027-01-13 07:00 | SMTWRFU until ${END}`],
     ['trash every sunday night', `Trash | 2027-01-17 20:00 | S until ${END}`],
+    ['bible study wednesday nights 8pm', `Bible study | 2027-01-13 20:00 | W until ${END}`],
+    ['date night friday nights', `Date night | 2027-01-15 20:00 | F until ${END}`],
     ['poker every friday night at 9', `Poker | 2027-01-15 21:00 | F until ${END}`],
     ['run every morning at 6', `Run | 2027-01-13 06:00 | SMTWRFU until ${END}`],
     ['friday night dinner every friday 7pm', `Friday night dinner | 2027-01-15 19:00 | F until ${END}`],
@@ -158,6 +160,8 @@ describe('sentences that stay one-time adds', () => {
     ['the daily meeting thu 3pm', 'The daily meeting | 2027-01-14 15:00 | once'],
     ['weekly planner pickup thu 3pm', 'Weekly planner pickup | 2027-01-14 15:00 | once'],
     ['monthly budget meeting fri 3pm', 'Monthly budget meeting | 2027-01-15 15:00 | once'],
+    ['monthly all-hands fri 3pm', 'Monthly all-hands | 2027-01-15 15:00 | once'],
+    ['every minute counts 5k sat 9am', 'Every minute counts 5k | 2027-01-16 09:00 | once'],
     ['annual dinner sat 7pm', 'Annual dinner | 2027-01-16 19:00 | once'],
     ['sundays best concert sat 7pm', 'Sundays best concert | 2027-01-16 19:00 | once'],
     ['MWF party sat 8pm', 'MWF party | 2027-01-16 20:00 | once'],
@@ -196,6 +200,7 @@ describe('repeats the calendar cannot keep', () => {
     expect(read('gym every mon 7am until spring break')).toMatch(/^Couldn’t tell those dates, so nothing was added/);
     expect(read('gym every mon 7am until feb 30')).toBe('There’s no February 30, so nothing was added.');
     expect(read('gym every mon 7am until jan 5')).toBe('That repeat ends before it starts, so nothing was added.');
+    expect(read('gym every mon 7am except feb 1')).toMatch(/^Penciled can’t leave out a date yet, so nothing was added/);
     expect(read('every monday 7am')).toMatch(/^Didn’t catch that/);
   });
 });
