@@ -1,0 +1,5 @@
+.find-list .note-result .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.note-tile {
+  flex: none; align-self: center; display: grid; place-items: center; width: 28px; height: 32px;
+  border-radius: 3px 8px 3px 3px; background: color-mix(in srgb, var(--c) 55%, var(--sheet));
+}

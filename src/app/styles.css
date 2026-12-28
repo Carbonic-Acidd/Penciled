@@ -13,7 +13,7 @@
 @import '../components/color-picker.css';
 @import '../components/modal.css';
 @import '../features/search/find.css';
-@import '../features/search/note-group.css';
+@import '../features/search/note-result.css';
 @import '../components/menu.css';
 @import '../components/toast.css';
 @import '../features/calendar/calendar-page.css';

@@ -32,6 +32,8 @@ export type Entry = {
   hidden: string[];
 };
 
+export type EntryHit = Entry & { inside: boolean };
+
 const EXAM_MINUTES = 60;
 const joined = (parts: (string | null | undefined)[]) => parts.filter(Boolean).join(', ');
 export const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").toLowerCase();
@@ -137,17 +139,16 @@ export function hit(text: string, word: string): Hit {
   return found;
 }
 
-export function matchEntries(entries: Entry[], query: string): Entry[] {
+export function matchEntries(entries: Entry[], query: string): EntryHit[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   return entries
     .flatMap((entry) => {
       const hits = words.map((word) => hit(entry.text, word));
-      return hits.includes(null) ? [] : [{ entry, inside: hits.includes('inside') }];
+      return hits.includes(null) ? [] : [{ ...entry, inside: hits.includes('inside') }];
     })
     .sort((a, b) =>
       Number(a.inside) - Number(b.inside)
-      || Number(a.entry.past) - Number(b.entry.past)
-      || (a.entry.past ? b.entry.at - a.entry.at : a.entry.at - b.entry.at))
-    .map(({ entry }) => entry);
+      || Number(a.past) - Number(b.past)
+      || (a.past ? b.at - a.at : a.at - b.at));
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchNotes, PER_TAB, share } from './find-notes';
+import { matchNotes, mixNotes, PER_TAB } from './find-notes';
 
 const tab = (body: string, t: { id?: string; name?: string; color?: string | null } = {}) => ({ id: 'a', name: 'Gym', color: null, body, ...t });
 const titles = (query: string, body: string) => matchNotes([tab(body)], query).map((n) => n.title);
@@ -66,11 +66,16 @@ describe('matching note lines', () => {
   });
 });
 
-describe('room in a long list', () => {
-  it('keeps half of it for notes when both run over, and gives either the rest', () => {
-    expect(share(80, 40, 50)).toEqual([25, 25]);
-    expect(share(80, 2, 50)).toEqual([48, 2]);
-    expect(share(3, 90, 50)).toEqual([3, 47]);
-    expect(share(3, 2, 50)).toEqual([3, 2]);
+describe('one list', () => {
+  const entry = (title: string, past: boolean, inside: boolean) => ({
+    id: title, key: title, href: '', title, detail: '', color: '', done: false, at: 0, past, text: '', tail: '', hidden: [], inside,
+  });
+
+  it('puts notes after what is coming up and before what is past, with looser matches last', () => {
+    const entries = [entry('soon', false, false), entry('later', false, false), entry('past', true, false), entry('soon, inside', false, true), entry('past, inside', true, true)];
+    const notes = matchNotes([tab('lock\npadlock')], 'lock');
+    expect(mixNotes(entries, notes).map((row) => `${row.kind}: ${row.hit.title}`)).toEqual([
+      'entry: soon', 'entry: later', 'note: lock', 'entry: past', 'entry: soon, inside', 'note: padlock', 'entry: past, inside',
+    ]);
   });
 });

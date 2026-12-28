@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { atRest, clearPadTabs, DEV_USER_ID, OTHER_USER_ID, phone, proofShot, service, signIn, swipeAcross } from './helpers';
 
 const EVENT = 'E2E locker cleanout';
+const PAST_EVENT = 'E2E locker signup';
 const SECRET = 'other locker 999';
 const LINE = 'Locker 214, combo 3-19-7';
 const filler = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `- towel ${from + i}`);
@@ -33,7 +34,7 @@ async function seedTabs(user_id: string, ...tabs: { name: string; color?: string
 async function clean() {
   await clearPadTabs();
   await service.from('scratch_tabs').delete().eq('user_id', OTHER_USER_ID).eq('body', SECRET);
-  await service.from('events').delete().eq('user_id', DEV_USER_ID).eq('title', EVENT);
+  await service.from('events').delete().eq('user_id', DEV_USER_ID).in('title', [EVENT, PAST_EVENT]);
 }
 
 const shownLine = (page: Page) => note(page).evaluate((el: HTMLTextAreaElement) => {
@@ -61,7 +62,9 @@ test.afterEach(async () => {
 test('find: a note line opens its tab at that line', async ({ page }) => {
   await seedTabs(DEV_USER_ID, { name: 'Groceries', color: '#93c08a', body: 'milk\neggs' }, { name: 'Gym', color: '#84b4dc', body: GYM });
   await seedTabs(OTHER_USER_ID, { name: 'Theirs', body: SECRET });
-  const { error } = await service.from('events').insert({ user_id: DEV_USER_ID, title: EVENT, starts_at: new Date(Date.now() + 5 * 86_400_000).toISOString(), duration_minutes: 60 });
+  const { error } = await service.from('events').insert([{ title: EVENT, days: 5 }, { title: PAST_EVENT, days: -5 }].map(({ title, days }) => ({
+    user_id: DEV_USER_ID, title, starts_at: new Date(Date.now() + days * 86_400_000).toISOString(), duration_minutes: 60,
+  })));
   expect(error).toBeNull();
   await signIn(page);
   await trigger(page).click();
@@ -72,12 +75,10 @@ test('find: a note line opens its tab at that line', async ({ page }) => {
     return ink.measureText(el.placeholder).width + 2 * parseFloat(getComputedStyle(el).paddingLeft) <= el.clientWidth;
   })).toBe(true);
   await field(page).fill('locker');
-  await expect(results(page)).toHaveCount(2);
-  await expect(results(page).nth(0)).toContainText(EVENT);
+  await expect(results(page).locator('.title')).toHaveText([EVENT, LINE, PAST_EVENT]);
   await expect(results(page).nth(1)).toHaveAccessibleName(`${LINE} Note, Gym`);
-  await expect(results(page).nth(1).locator('.title')).toHaveText(LINE);
   await expect(results(page).nth(1).locator('mark')).toHaveText('Locker');
-  await expect(find(page).getByRole('group', { name: 'Notes' }).getByRole('option')).toHaveCount(1);
+  await expect(find(page).getByRole('group')).toHaveCount(0);
   await proofShot(page, 'find-notes');
   await inDark(page, true);
   await proofShot(page, 'find-notes-dark');
@@ -183,6 +184,21 @@ test('find: arrows and Enter choose a note, and it still opens offline', async (
   await expect(note(page)).toHaveAttribute('readonly');
   expect((await shownLine(page)).beforeCaret).toBe('locker 2');
   await context.setOffline(false);
+});
+
+test('find: arrows and Enter go through notes and calendar results as one list', async ({ page }) => {
+  await seedTabs(DEV_USER_ID, { name: 'Gym', body: 'locker 1' });
+  const { error } = await service.from('events').insert({ user_id: DEV_USER_ID, title: PAST_EVENT, starts_at: new Date(Date.now() - 5 * 86_400_000).toISOString(), duration_minutes: 60 });
+  expect(error).toBeNull();
+  await signIn(page);
+  await search(page, 'locker');
+  await expect(results(page).locator('.title')).toHaveText(['locker 1', PAST_EVENT]);
+  await expect(results(page).nth(0)).toHaveAttribute('aria-selected', 'true');
+  await field(page).press('ArrowDown');
+  await expect(results(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+  await field(page).press('Enter');
+  await expect(page.getByRole('dialog', { name: PAST_EVENT })).toBeVisible();
+  await expect(pad(page)).toHaveCount(0);
 });
 
 test('find: a matching note never hides that the calendar is loading or couldn’t load', async ({ page }) => {

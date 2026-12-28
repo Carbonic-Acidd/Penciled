@@ -1,5 +1,5 @@
 import type { NoteLine } from '../../lib/open-note';
-import { fold, hit } from './find-matches';
+import { fold, hit, type EntryHit } from './find-matches';
 
 export const PER_TAB = 3;
 const MARKERS = /^\s*(?:(?:[-*•]|\d{1,3}[.)]|[☐☒✓])(?:\s+|$))+/;
@@ -54,7 +54,13 @@ export function matchNotes(tabs: Note[], query: string): NoteHit[] {
   return tabs.flatMap((tab) => matchTab(tab, words)).sort((a, b) => Number(a.inside) - Number(b.inside));
 }
 
-export function share(events: number, notes: number, max: number): [number, number] {
-  const forNotes = Math.min(notes, Math.max(max - events, Math.floor(max / 2)));
-  return [Math.min(events, max - forNotes), forNotes];
+export type Row = { kind: 'entry'; hit: EntryHit } | { kind: 'note'; hit: NoteHit };
+
+const rank = (row: Row) => Number(row.hit.inside) * 3 + (row.kind === 'note' ? 1 : row.hit.past ? 2 : 0);
+
+export function mixNotes(entries: EntryHit[], notes: NoteHit[]): Row[] {
+  return [
+    ...entries.map((hit): Row => ({ kind: 'entry', hit })),
+    ...notes.map((hit): Row => ({ kind: 'note', hit })),
+  ].sort((a, b) => rank(a) - rank(b));
 }

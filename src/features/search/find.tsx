@@ -10,10 +10,10 @@ import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
-import { buildEntries, matchEntries, type Entry, type FindData } from './find-matches';
-import { matchNotes, share, type Note, type NoteHit } from './find-notes';
+import { buildEntries, matchEntries, type FindData } from './find-matches';
+import { matchNotes, mixNotes, type Note, type Row } from './find-notes';
 import { explain, markMatches, type Piece } from './mark-matches';
-import { NoteGroup } from './note-group';
+import { NoteResult } from './note-result';
 
 const SHOWN = 50;
 const optionId = (i: number) => `find-option-${i}`;
@@ -69,22 +69,22 @@ function FindSheet({ notes, onClose }: { notes: Note[]; onClose: () => void }) {
 
   const entries = useMemo(() => (data && tz ? buildEntries(data, { tz, now, view }) : null), [data, tz, now, view]);
   const found = useMemo(() => matchEntries(entries ?? [], query).filter((e) => !gone.has(e.id)), [entries, query, gone]);
-  const lines = useMemo(() => matchNotes(notes, query), [notes, query]);
-  const [eventRoom, noteRoom] = share(found.length, lines.length, SHOWN);
-  const explained = useMemo(() => found.slice(0, SHOWN).map((entry) => ({ ...entry, why: explain(entry, query) })), [found, query]);
-  const shown = explained.slice(0, eventRoom);
-  const shownLines = lines.slice(0, noteRoom);
-  const rows = shown.length + shownLines.length;
-  const total = found.length + lines.length;
+  const mixed = useMemo(() => mixNotes(found, matchNotes(notes, query)), [found, notes, query]);
+  const shown = useMemo(() => mixed.slice(0, SHOWN).map((row) => (
+    row.kind === 'note' ? { ...row, title: markMatches([row.hit.title], query)[0] } : { ...row, why: explain(row.hit, query) }
+  )), [mixed, query]);
+  const rows = shown.length;
+  const total = mixed.length;
   const current = Math.min(active, rows - 1);
 
-  const visit = (entry: Entry) => {
-    onClose();
-    navigate(entry.href);
-  };
-  const visitNote = (note: NoteHit) => {
-    flushSync(onClose);
-    openNote(note);
+  const visit = (row: Row) => {
+    if (row.kind === 'note') {
+      flushSync(onClose);
+      openNote(row.hit);
+    } else {
+      onClose();
+      navigate(row.hit.href);
+    }
   };
   const search = (text: string) => {
     setQuery(text);
@@ -99,8 +99,7 @@ function FindSheet({ notes, onClose }: { notes: Note[]; onClose: () => void }) {
     if (e.nativeEvent.isComposing || !rows || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
     e.preventDefault();
     if (e.key !== 'Enter') highlight(Math.min(Math.max(current + (e.key === 'ArrowDown' ? 1 : -1), 0), rows - 1));
-    else if (current < shown.length) visit(shown[current]);
-    else visitNote(shownLines[current - shown.length]);
+    else visit(shown[current]);
   };
 
   const asked = query.trim();
@@ -136,19 +135,23 @@ function FindSheet({ notes, onClose }: { notes: Note[]; onClose: () => void }) {
       />
       {rows > 0 && (
         <ul id="find-list" ref={list} className="find-list" role="listbox" aria-label="Results">
-          {shown.map((entry, i) => (
-            <li key={entry.key} id={optionId(i)} role="option" aria-selected={i === current} className={`agenda-item${entry.done ? ' done' : ''}`} style={{ '--c': entry.color } as CSSProperties} onClick={() => visit(entry)}>
-              <span className="edge" />
-              <span className="agenda-open">
-                <span className="what">
-                  <span className="title"><span className="ink">{inked(entry.why.title)}</span>{entry.done && <span className="sr-only">, done</span>}</span>
-                  <span className="meta">{inked(entry.why.detail)}</span>
-                  {entry.why.hidden && <span className="meta why">{inked(entry.why.hidden)}</span>}
+          {shown.map((row, i) => {
+            const option = { id: optionId(i), role: 'option', 'aria-selected': i === current, onClick: () => visit(row) };
+            if (row.kind === 'note') return <NoteResult key={row.hit.key} note={row.hit} title={inked(row.title)} {...option} />;
+            const { hit: entry, why } = row;
+            return (
+              <li key={entry.key} {...option} className={`agenda-item${entry.done ? ' done' : ''}`} style={{ '--c': entry.color } as CSSProperties}>
+                <span className="edge" />
+                <span className="agenda-open">
+                  <span className="what">
+                    <span className="title"><span className="ink">{inked(why.title)}</span>{entry.done && <span className="sr-only">, done</span>}</span>
+                    <span className="meta">{inked(why.detail)}</span>
+                    {why.hidden && <span className="meta why">{inked(why.hidden)}</span>}
+                  </span>
                 </span>
-              </span>
-            </li>
-          ))}
-          {shownLines.length > 0 && <NoteGroup notes={shownLines} from={shown.length} current={current} optionId={optionId} mark={(text) => inked(markMatches([text], query)[0])} onPick={visitNote} />}
+              </li>
+            );
+          })}
         </ul>
       )}
       <p className={note ? 'find-note' : 'sr-only'} role="status">{note || (asked && count)}</p>
