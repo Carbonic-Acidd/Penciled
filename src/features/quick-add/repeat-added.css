@@ -1,0 +1,15 @@
+.toast .link.repeat { display: block; }
+.repeat-what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.repeat-when { display: block; font-size: var(--text-sm); font-weight: 500; line-height: 1.35; opacity: 0.85; }
+.week-strip { display: flex; margin: 4px 0 3px -5px; font-size: var(--text-sm); font-weight: 500; line-height: 1; }
+.week-strip > span { position: relative; display: grid; place-items: center; width: 26px; height: 26px; color: color-mix(in srgb, currentColor 75%, transparent); }
+.week-strip > .on { color: inherit; font-weight: 800; }
+.week-strip svg { position: absolute; inset: 0; overflow: visible; }
+.week-strip path {
+  fill: none; stroke: color-mix(in srgb, var(--c, var(--accent)) 65%, #fffdf7); stroke-width: 2.4; stroke-linecap: round;
+  stroke-dasharray: 1; animation: circle-day 240ms var(--ease-draw) calc(160ms + var(--order) * 90ms) both;
+}
+:root[data-theme='dark'] .week-strip path { stroke: color-mix(in srgb, var(--c, var(--accent)) 60%, #343434); }
+@keyframes circle-day { from { stroke-dashoffset: 1; } }
+@media (max-width: 759px) { .toast:has(.week-strip) .added-check { display: none; } }
+@media (prefers-reduced-motion: reduce) { .week-strip path { animation: none; } }

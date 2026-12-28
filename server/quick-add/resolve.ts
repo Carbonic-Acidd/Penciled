@@ -14,6 +14,7 @@ import { notesAfter, writeNotes } from './notes.js';
 import { detectKind, doneFallback, isDoneSentence, parseRule, saysDelete } from './parse-rule.js';
 import type { QuickAddRequest } from './parser.js';
 import { planAdd, summarize } from './plan-add.js';
+import { planRepeat, refuseUnlessWeekly, startsOn } from './plan-repeat.js';
 import { chooseDone, chooseMany, doneWindow, namesOnly, PAST, prepareDone, saysNotTo, shortName, spanLabel, type Candidate, type DoneInput } from './plan-done.js';
 import { readRule, type DateSpan } from './span.js';
 
@@ -35,11 +36,14 @@ export function resolveAction(action: PlanAction, snap: Snapshot, input: string)
     case 'delete':
       return remove(action, targetOf(action), snap, input);
     case 'unclear':
+      if (!isDoneSentence(input)) refuseUnlessWeekly(action.said ?? input);
       throw unclear();
   }
 }
 
 export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, snap: Snapshot, rulesOnly: boolean): QuickAddPlan[] {
+  const weekly = rule.intent === 'add' ? planRepeat(said, snap, rulesOnly, rule.refusal) : null;
+  if (weekly) return [weekly];
   if (rule.refusal) throw new HttpError(422, rule.refusal);
   let parsed = given;
   if (parsed.intent === 'unclear' && rule.intent === 'done' && matchClass(said, snap.classes)) parsed = rule;
@@ -50,6 +54,8 @@ export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, 
     } catch (e) {
       const asAdd = e instanceof HttpError && e.code === 'not_found' && !rule.deletes ? doneFallback(said, snap.now, snap.tz) : null;
       if (!asAdd) throw e;
+      const repeated = planRepeat(said, snap, rulesOnly, asAdd.refusal);
+      if (repeated) return [repeated];
       if (asAdd.refusal) throw new HttpError(422, asAdd.refusal);
       parsed = asAdd;
     }
@@ -62,6 +68,9 @@ function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAdd
   const title = action.title?.trim();
   if (!title) throw unclear();
   const coursework = action.op === 'add_coursework';
+  refuseUnlessWeekly(action.said ?? input);
+  const weeklyWork = coursework && action.said ? planRepeat(action.said, snap, false) : null;
+  if (weeklyWork) return weeklyWork;
   const clauseBefore = action.said ? input.slice(0, Math.max(input.indexOf(action.said), 0)) : '';
   const parsed: QuickAddParse = {
     intent: 'add',
@@ -77,7 +86,11 @@ function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAdd
     notes: writeNotes(action.notes ?? []) || null,
   };
   const rule = readRule(action.said ?? input, snap.now, snap.tz);
-  const repeat = !coursework && action.repeatWeekdays?.length ? { weekdays: action.repeatWeekdays, until: action.repeatUntil ?? null } : null;
+  const repeat = action.repeatWeekdays?.length ? { weekdays: action.repeatWeekdays, until: action.repeatUntil ?? null } : null;
+  if (repeat) {
+    refuseUnlessWeekly(input);
+    parsed.date = startsOn(parsed, repeat.weekdays, snap);
+  }
   return planAdd(action.said ?? title, parsed, rule, snap, false, repeat);
 }
 

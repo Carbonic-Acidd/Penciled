@@ -1,9 +1,9 @@
-import { UNCLEAR_MESSAGE, type QuickAddAddPlan, type QuickAddParse } from '../../shared/quick-add.js';
+import { dayList, UNCLEAR_MESSAGE, type QuickAddAddPlan, type QuickAddParse } from '../../shared/quick-add.js';
 import { snapToMeeting } from '../../shared/replace-class.js';
 import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
-import { DAYS, type Snapshot } from './context.js';
+import type { Snapshot } from './context.js';
 import { learnDefaults, matchSavedColor } from './learned-defaults.js';
 import { matchClass } from './match-class.js';
 import { shortDay } from './plan-done.js';
@@ -32,7 +32,7 @@ function weekly(repeat: { weekdays: number[]; until: string | null }, start: str
   const weekdays = [...new Set(repeat.weekdays)].sort((a, b) => a - b);
   const date = dateRange(start, addDays(start, 6)).find((d) => weekdays.includes(weekdayOf(d))) ?? start;
   const semesterEnd = snap.semester?.end_date;
-  const until = repeat.until ?? (semesterEnd && semesterEnd >= date ? semesterEnd : addDays(snap.today, REPEAT_DAYS));
+  const until = repeat.until ?? (semesterEnd && semesterEnd >= date ? semesterEnd : addDays(date, REPEAT_DAYS));
   if (until < date) throw new HttpError(422, 'That repeat ends before it starts, so nothing was added.');
   return { date, repeat: { weekdays, until } };
 }
@@ -92,7 +92,7 @@ export function planAdd(
   const start = zonedToUtc(date, time, tz);
   const end = new Date(start.getTime() + duration * 60_000);
   const summary = series
-    ? `${summarize({ title: [title, location && `at ${location}`, series.repeat.weekdays.map((d) => DAYS[d]).join(', ')].filter(Boolean).join(' '), date: today, start, end }, today, tz)} until ${shortDay(series.repeat.until)}`
+    ? `${summarize({ title: [title, location && `at ${location}`, dayList(series.repeat.weekdays)].filter(Boolean).join(' '), date: today, start, end }, today, tz)} until ${shortDay(series.repeat.until)}`
     : summarize({ title, date, location, start, end }, today, tz);
   return {
     action: 'add', type: 'event', title, kind: 'event', date, time, startsAt: start.toISOString(),

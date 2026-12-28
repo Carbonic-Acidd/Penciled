@@ -77,7 +77,7 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
       const { id } = added.get(plan)!;
       const open = plan.type === 'event' ? `event:${id}:${date}` : `coursework:${id}`;
       const color = plan.type === 'event' ? plan.color : colorOfClass(plan.class?.id);
-      return { ...base, id, filled: plan.filled, color, url: `/?view=day&date=${date}&open=${open}` };
+      return { ...base, id, filled: plan.filled, color, url: `/?view=day&date=${date}&open=${open}`, ...(plan.repeat ? { repeat: plan.repeat } : {}) };
     }
     if (plan.action === 'delete') return { ...base, id: plan.id, color: colorOf(type, plan.id), url: `/?view=day&date=${date}` };
     const { id, startsAt } = plan;
