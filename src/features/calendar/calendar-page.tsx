@@ -6,7 +6,7 @@ import { Squiggle } from '../../components/squiggle';
 import { Toast } from '../../components/toast';
 import { settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatTime } from '../../lib/format';
 import { itemElements, wash } from '../../lib/land';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
 import { markRecent } from '../../lib/recent';
@@ -15,8 +15,8 @@ import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
-import { moveItem, setCompleted } from './actions';
-import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
+import { moveItem, resizeItem, setCompleted } from './actions';
+import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem, type Length } from './build-items';
 import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { EmptyDay } from './empty-day';
@@ -63,7 +63,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, isThisRange, error } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error, showLength } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   // Done / not done shows on the item itself; screen readers hear it here instead of in a toast.
@@ -192,6 +192,29 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     setToast({ text: `Moved to ${dayAndTime(place.start, today, tz)}`, undo: () => moveItem(item, from, !!row?.is_edited) });
     void settled().then(() => itemElements(item.itemId).slice(0, 1).forEach(wash));
   }
+  async function saveLength(item: CalendarItem, to: Length, from: Length) {
+    showLength(item, to);
+    try {
+      await saveInOrder(item.itemId, () => resizeItem(item, to.minutes, to.edited));
+    } catch (e) {
+      showLength(item, from);
+      throw e;
+    }
+  }
+  async function resize(item: CalendarItem, endsAt: Date) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+    const row = item.event ?? item.coursework;
+    const to = { minutes: Math.round((endsAt.getTime() - item.startsAt.getTime()) / 60_000), edited: true };
+    const from = { minutes: row?.duration_minutes ?? null, edited: !!row?.is_edited };
+    try {
+      await saveLength(item, to, from);
+    } catch {
+      notifyDataChanged();
+      return setToast({ text: `Couldn’t change when ${item.title} ends. Check your connection and try again.` });
+    }
+    notifyDataChanged();
+    setToast({ text: `Now ends at ${formatTime(endsAt, tz)}`, undo: () => saveLength(item, from, to) });
+  }
   function pencilIn(date: string, start: string, end: string) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     navigate(`/events/new?date=${date}&start=${start}&end=${end}&view=${view}`);
@@ -292,6 +315,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           tz={tz}
           onOpen={open}
           onMove={(item, start) => move(item, { start })}
+          onResize={resize}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
         />
