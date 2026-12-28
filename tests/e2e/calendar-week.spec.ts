@@ -173,6 +173,9 @@ test('right-click menu: keyboard, clicking away, screen edges, touch and a faile
 
     await item.click({ button: 'right' });
     await expect(menu).toBeVisible();
+    await page.mouse.wheel(0, 2);
+    await page.waitForTimeout(100);
+    await expect(menu).toBeVisible();
     await page.mouse.wheel(0, 40);
     await expect(menu).toHaveCount(0);
 
@@ -182,6 +185,20 @@ test('right-click menu: keyboard, clicking away, screen edges, touch and a faile
     await item.evaluate((el) => el.dispatchEvent(new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'mouse', clientX: innerWidth - 2, clientY: innerHeight - 2 })));
     await expect(menu).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');
+
+    await page.goto(`/?view=day&date=${addDays(today, 1)}`);
+    await page.getByRole('button', { name: 'Previous' }).click();
+    await item.click({ button: 'right' });
+    await menu.click({ position: { x: 3, y: 3 } });
+    await page.keyboard.press('w');
+    await expect(page).toHaveURL(/view=day/);
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Mark done' })).toBeFocused();
+    await page.goBack();
+    await expect(item).toHaveCount(0);
+    await page.goForward();
+    await expect(item).toBeVisible();
+    await expect(menu).toHaveCount(0);
 
     const box = (await item.boundingBox())!;
     await page.mouse.move(box.x + 30, box.y + 10);

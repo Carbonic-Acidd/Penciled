@@ -4,6 +4,7 @@ import { useDismiss } from '../../lib/use-dismiss';
 import type { CalendarItem } from './build-items';
 
 const EDGE = 8;
+const FINGER_SLIP = 12;
 
 export type MenuSpot = { key: string; x: number; y: number; opener: HTMLElement | null };
 
@@ -36,11 +37,18 @@ export function ItemMenu({ item, spot, onClose, onToggle, onEdit }: {
   }, [spot]);
 
   useEffect(() => {
-    window.addEventListener('wheel', onClose);
+    let scrolled = 0;
+    const onWheel = (e: WheelEvent) => {
+      scrolled += Math.abs(e.deltaX) + Math.abs(e.deltaY);
+      if (scrolled > FINGER_SLIP) onClose();
+    };
+    window.addEventListener('wheel', onWheel);
     window.addEventListener('resize', onClose);
+    window.addEventListener('popstate', onClose);
     return () => {
-      window.removeEventListener('wheel', onClose);
+      window.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', onClose);
+      window.removeEventListener('popstate', onClose);
     };
   }, [onClose]);
 
@@ -59,7 +67,7 @@ export function ItemMenu({ item, spot, onClose, onToggle, onEdit }: {
   };
 
   return (
-    <div ref={ref} className="menu-panel item-menu" role="menu" aria-label={item.title} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={ref} className="menu-panel item-menu" role="menu" tabIndex={-1} aria-label={item.title} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-item" onClick={() => (close(true), onToggle())}>
         <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
       </button>

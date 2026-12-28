@@ -120,6 +120,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     navigate(`/?${query}`, true);
   };
   const inMenu = menu && everything.find((i) => i.key === menu.key);
+  if (menu && !inMenu) setMenu(null);
   const openMenu = (e: MouseEvent) => {
     const spot = menuSpot(e);
     if (!spot) return;
