@@ -35,8 +35,9 @@ export function Agenda(props: {
   relative?: boolean;
   /** Day view already names the day in the page title. */
   headings?: boolean;
+  empty?: (date: string) => ReactNode;
 }) {
-  const { days, today, byDate, tz, onOpen, onToggle, onDay, className, relative = true, headings = true } = props;
+  const { days, today, byDate, tz, onOpen, onToggle, onDay, className, relative = true, headings = true, empty } = props;
   const now = useNow();
   const time = formatTime(now, tz);
   const name = (d: string) => (d === today ? 'Today' : !relative ? null : d === addDays(today, 1) ? 'Tomorrow' : d === addDays(today, -1) ? 'Yesterday' : null);
@@ -78,7 +79,7 @@ export function Agenda(props: {
                 </button>
               </SwipeRow>
             )), at?.gap, time)}
-            {!items.length && <p className="agenda-empty">Nothing planned</p>}
+            {!items.length && (empty?.(date) ?? <p className="agenda-empty">Nothing planned</p>)}
           </section>
         );
       })}

@@ -63,6 +63,8 @@ export function ShortcutSetupPage() {
         </ul>
       </li>
       <li>Under Request Body, choose <strong>JSON</strong>. Add a <strong>Text</strong> field, name it <strong>text</strong>, and set it to <strong>Dictated Text</strong>.</li>
+      <li>Add <strong>Get Dictionary Value</strong> and set its Key to <strong>alert</strong>.</li>
+      <li>Add <strong>If</strong> and set it to <strong>has any value</strong>. Inside it, put <strong>Show Notification</strong> with <strong>Dictionary Value</strong>. It tells you what happened when Penciled’s own notification can’t.</li>
     </ol>
   );
 

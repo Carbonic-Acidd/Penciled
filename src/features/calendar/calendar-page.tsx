@@ -18,6 +18,7 @@ import { moveItem, setCompleted } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
 import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
+import { EmptyDay } from './empty-day';
 import { HourGrid } from './hour-grid';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
@@ -59,7 +60,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, error } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   // Done / not done shows on the item itself; screen readers hear it here instead of in a toast.
@@ -187,6 +188,11 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     navigate(`/events/new?date=${date}&start=${start}&end=${end}&view=${view}`);
   }
+  const emptyDay = (date: string) => {
+    const onDay = groupByDate(everything, from, to, tz).get(date) ?? [];
+    const hiddenHere = hidden.filter((t) => onDay.some((i) => i.type === t)).map((t) => TYPE_LABELS[t].toLowerCase());
+    return <EmptyDay date={date} tz={tz} hidden={hiddenHere} onAdd={pencilIn} />;
+  };
   async function undoToast() {
     if (!toast?.undo) return;
     setToast(null);
@@ -290,6 +296,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
           relative={view !== 'week' || !wide}
           headings={view !== 'day'}
+          empty={view === 'day' && isThisRange && !error ? emptyDay : undefined}
         />
       )}
       {selected && (

@@ -42,5 +42,5 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
     })
     : undefined;
   const current = data ?? covering ?? null;
-  return { data: current ?? last, current, error: covering ? null : error, reload };
+  return { data: current ?? last, current, isThisRange: !!current, error: covering ? null : error, reload };
 }
