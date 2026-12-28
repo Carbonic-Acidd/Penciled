@@ -62,6 +62,147 @@ test('week view: dragging 11:59pm work to another day keeps its time', async ({ 
   }
 });
 
+const LENGTH_DAY = '2031-03-05';
+const stored = async (table: 'events' | 'coursework') =>
+  (await service.from(table).select('duration_minutes, is_edited').eq('user_id', DEV_USER_ID).in('title', [`${TITLE} pottery`, WORK])).data;
+const block = (page: Page, title: string) => page.locator('.hg-block', { hasText: title });
+
+async function pullEnd(page: Page, title: string, by: number) {
+  await block(page, title).scrollIntoViewIfNeeded();
+  const box = (await block(page, title).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height - 3];
+  await page.mouse.move(x, y);
+  expect(await page.evaluate(([px, py]) => getComputedStyle(document.elementFromPoint(px, py)!).cursor, [x, y])).toBe('ns-resize');
+  await page.mouse.down();
+  await page.mouse.move(x, y + by, { steps: 8 });
+}
+
+async function openLengthDay(page: Page) {
+  await signIn(page);
+  await page.goto(`/?view=day&date=${LENGTH_DAY}`);
+  await expect(block(page, `${TITLE} pottery`)).toBeVisible();
+  await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+}
+
+test.describe('dragging the end of a block', () => {
+  test.skip(({ viewport }) => (viewport?.width ?? 0) < 760, 'dragging is on the laptop hour grid');
+
+  test.beforeEach(async () => {
+    await cleanWork();
+    const event = (title: string, time: string, duration_minutes: number, repeat: 'once' | 'weekly') => ({
+      user_id: DEV_USER_ID, title: `${TITLE} ${title}`, starts_at: zonedToUtc(LENGTH_DAY, time, NY).toISOString(), duration_minutes, repeat,
+      weekdays: repeat === 'weekly' ? [weekdayOf(LENGTH_DAY)] : [], source: 'quick_add' as const,
+    });
+    await service.from('events').insert([event('pottery', '14:00', 80, 'once'), event('dinner', '15:45', 60, 'once'), event('choir', '18:00', 60, 'weekly')]);
+    await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'exam', title: WORK, due_at: zonedToUtc(LENGTH_DAY, '11:00', NY).toISOString(), source: 'manual' });
+  });
+  test.afterEach(async () => {
+    await cleanWork();
+    await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  });
+
+  test('changes when it ends, and Undo puts the stored length back', async ({ page }) => {
+    await openLengthDay(page);
+    await expect(block(page, `${TITLE} choir`).locator('.hg-edge')).toHaveCount(0);
+
+    await pullEnd(page, `${TITLE} pottery`, 44);
+    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2pm–4pm');
+    await proofShot(page, 'event-length');
+    await page.route('**/rest/v1/events?select=*', async (route) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await route.continue();
+    });
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: 'Now ends at 4pm' })).toBeVisible();
+    expect(await block(page, `${TITLE} pottery`).locator('.hg-time').textContent()).toBe('2pm–4pm');
+    await expect(page.locator('.modal')).toHaveCount(0);
+    expect(await stored('events')).toEqual([{ duration_minutes: 120, is_edited: true }]);
+    const [long, beside] = await Promise.all([block(page, `${TITLE} pottery`).boundingBox(), block(page, `${TITLE} dinner`).boundingBox()]);
+    expect(long!.x + long!.width).toBeLessThanOrEqual(beside!.x);
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2pm–3:20pm');
+    expect(await stored('events')).toEqual([{ duration_minutes: 80, is_edited: false }]);
+
+    await pullEnd(page, WORK, 32);
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: 'Now ends at 12:30pm' })).toBeVisible();
+    expect(await stored('coursework')).toEqual([{ duration_minutes: 90, is_edited: true }]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => stored('coursework')).toEqual([{ duration_minutes: null, is_edited: false }]);
+  });
+
+  test('a click on the edge opens the item, Escape and a failed save leave its length alone', async ({ page }) => {
+    await openLengthDay(page);
+    const time = block(page, `${TITLE} pottery`).locator('.hg-time');
+    await pullEnd(page, `${TITLE} pottery`, 60);
+    await expect(time).toHaveText('2pm–4:15pm');
+    await page.keyboard.press('Escape');
+    await expect(time).toHaveText('2pm–3:20pm');
+    await page.mouse.up();
+    await expect(page.locator('.modal')).toHaveCount(0);
+
+    await page.keyboard.down('Control');
+    await pullEnd(page, `${TITLE} pottery`, 60);
+    await expect(time).toHaveText('2pm–3:20pm');
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    await expect(page.locator('.modal')).toHaveCount(0);
+
+    await page.route('**/rest/v1/events?id=*', (route) => route.abort());
+    await pullEnd(page, `${TITLE} pottery`, 60);
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: `Couldn’t change when ${TITLE} pottery ends` })).toBeVisible({ timeout: 20_000 });
+    await expect(time).toHaveText('2pm–3:20pm');
+
+    await pullEnd(page, `${TITLE} pottery`, 2);
+    await page.mouse.up();
+    await expect(page.locator('.modal')).toBeVisible();
+    expect(await stored('events')).toEqual([{ duration_minutes: 80, is_edited: false }]);
+  });
+
+  test('a second pull before the calendar has reloaded starts from the new length', async ({ page }) => {
+    await openLengthDay(page);
+    const time = block(page, `${TITLE} pottery`).locator('.hg-time');
+    let reload = () => {};
+    const held = new Promise<void>((done) => (reload = done));
+    await page.route('**/rest/v1/events?select=*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await pullEnd(page, `${TITLE} pottery`, 44);
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: 'Now ends at 4pm' })).toBeVisible();
+
+    await pullEnd(page, `${TITLE} pottery`, -32);
+    await expect(time).toHaveText('2pm–3:30pm');
+    await page.mouse.up();
+    await expect(page.locator('.toast', { hasText: 'Now ends at 3:30pm' })).toBeVisible();
+    await expect(page.locator('.modal')).toHaveCount(0);
+    await expect(time).toHaveText('2pm–3:30pm');
+    expect(await stored('events')).toEqual([{ duration_minutes: 90, is_edited: true }]);
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => stored('events')).toEqual([{ duration_minutes: 120, is_edited: true }]);
+    await expect(time).toHaveText('2pm–4pm');
+    reload();
+  });
+
+  test('turning to another day during a pull cancels it', async ({ page }) => {
+    await openLengthDay(page);
+    await pullEnd(page, `${TITLE} pottery`, 44);
+    await page.keyboard.press('ArrowRight');
+    await expect(block(page, `${TITLE} pottery`)).toHaveCount(0);
+    const saves: string[] = [];
+    page.on('request', (r) => r.method() === 'PATCH' && saves.push(r.url()));
+    await page.mouse.up();
+    await page.keyboard.press('ArrowLeft');
+    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2pm–3:20pm');
+    expect(saves).toEqual([]);
+    expect(await stored('events')).toEqual([{ duration_minutes: 80, is_edited: false }]);
+  });
+});
+
 test('an event longer than a month stays on the calendar until it ends', async ({ page }) => {
   const today = todayIn(NY);
   const ev = (title: string, date: string, duration_minutes: number) => ({ user_id: DEV_USER_ID, title: `${TITLE} ${title}`, starts_at: zonedToUtc(date, '09:00', NY).toISOString(), duration_minutes });
@@ -81,12 +222,12 @@ test('an event longer than a month stays on the calendar until it ends', async (
 });
 
 const clearMeetings = () => service.from('occurrence_completions').delete().eq('class_id', MATH_ID);
-const block = (page: Page, title: string) => page.locator('.chip, .hg-block, .hg-span, .agenda-item', { hasText: title }).first();
+const shown = (page: Page, title: string) => page.locator('.chip, .hg-block, .hg-span, .agenda-item', { hasText: title }).first();
 const choose = async (page: Page, title: string, action: string) => {
-  await block(page, title).click({ button: 'right' });
+  await shown(page, title).click({ button: 'right' });
   await page.getByRole('menuitem', { name: action, exact: true }).click();
   await expect(page.getByRole('menu')).toHaveCount(0);
-  return block(page, title);
+  return shown(page, title);
 };
 
 test('right-click menu: marks an item done without opening it, and takes it back', async ({ page }) => {
@@ -109,7 +250,7 @@ test('right-click menu: marks an item done without opening it, and takes it back
       await page.setViewportSize({ width, height: 820 });
       await page.goto(`/?view=${view}&date=${monday}`);
       await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
-      await block(page, WORK).click({ button: 'right' });
+      await shown(page, WORK).click({ button: 'right' });
       await expect(page.getByRole('menuitem')).toHaveText(['Mark done', 'Edit']);
       await proofShot(page, `right-click-${view}`);
       await page.keyboard.press('Escape');
@@ -151,7 +292,7 @@ test('right-click menu: keyboard, clicking away, screen edges, touch and a faile
     await signIn(page);
     await page.goto(`/?view=day&date=${today}`);
     await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
-    const item = block(page, WORK);
+    const item = shown(page, WORK);
 
     await item.focus();
     await page.keyboard.press('Shift+F10');
