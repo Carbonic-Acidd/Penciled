@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject, type SyntheticEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../../components/icon';
 import { findLinks, togglePlain, type NoteLink } from './find-links';
@@ -9,9 +9,20 @@ const LINE_SLACK = 4;
 export function useNoteLinks(tab: ScratchTab | undefined, field: RefObject<HTMLTextAreaElement | null>, onType: (body: string) => void) {
   const lines = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState({ tabId: '', start: 0, end: 0 });
+  const tabId = tab?.id;
   const body = tab?.body ?? '';
   const links = useMemo(() => findLinks(body), [body]);
-  const atCaret = picked.tabId === tab?.id ? links.find((l) => l.start <= picked.start && picked.end <= l.end) : undefined;
+  const atCaret = picked.tabId === tabId ? links.find((l) => l.start <= picked.start && picked.end <= l.end) : undefined;
+
+  useEffect(() => {
+    if (!tabId) return;
+    const onSelection = () => {
+      const el = field.current;
+      if (el && el === document.activeElement) setPicked({ tabId, start: el.selectionStart, end: el.selectionEnd });
+    };
+    document.addEventListener('selectionchange', onSelection);
+    return () => document.removeEventListener('selectionchange', onSelection);
+  }, [field, tabId]);
 
   function linkUnder({ clientX: x, clientY: y }: MouseEvent) {
     return [...lines.current?.querySelectorAll('a') ?? []].find((a) =>
@@ -33,9 +44,6 @@ export function useNoteLinks(tab: ScratchTab | undefined, field: RefObject<HTMLT
     atCaret,
     toggle,
     fieldProps: {
-      onSelect: ({ currentTarget: el }: SyntheticEvent<HTMLTextAreaElement>) => {
-        if (tab) setPicked({ tabId: tab.id, start: el.selectionStart, end: el.selectionEnd });
-      },
       onClick: (e: MouseEvent<HTMLTextAreaElement>) => {
         if (e.currentTarget.selectionStart === e.currentTarget.selectionEnd) linkUnder(e)?.click();
       },
