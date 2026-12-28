@@ -94,6 +94,22 @@ export function todayIn(tz: string, now = new Date()): string {
   return utcToZoned(now, tz).date;
 }
 
+export type DaySpan = { from: string; to: string };
+
+export function wholeDays(start: Date, end: Date | null, tz: string): DaySpan | null {
+  if (!end) return null;
+  const from = utcToZoned(start, tz).date;
+  const dayAfter = utcToZoned(end, tz).date;
+  const startsDay = (at: Date, date: string) => at.getTime() === zonedToUtc(date, '00:00', tz).getTime();
+  return from < dayAfter && startsDay(start, from) && startsDay(end, dayAfter) ? { from, to: addDays(dayAfter, -1) } : null;
+}
+
+export function wholeDayTimes({ from, to }: DaySpan, tz: string): { startsAt: Date; endsAt: Date; minutes: number } {
+  const startsAt = zonedToUtc(from, '00:00', tz);
+  const endsAt = zonedToUtc(addDays(to, 1), '00:00', tz);
+  return { startsAt, endsAt, minutes: (endsAt.getTime() - startsAt.getTime()) / 60_000 };
+}
+
 /** Inclusive list of dates from `from` to `to`. */
 export function dateRange(from: string, to: string): string[] {
   const out: string[] = [];

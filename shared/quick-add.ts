@@ -25,6 +25,7 @@ export type QuickAddParse = {
   /** Only Gemini sets this: the hex of the saved color or past event color it picked (it answers by name). */
   color?: string | null;
   until?: string | null;
+  allDay?: boolean;
   every?: boolean;
   deletes?: boolean;
   said?: string;
@@ -223,6 +224,8 @@ export const planActionSchema = z.object({
   color: maybe(z.string()),
   repeatWeekdays: maybe(z.array(z.number().int().min(0).max(6)).min(1).max(7)),
   repeatUntil: maybe(day),
+  endDate: maybe(day),
+  allDay: maybe(z.boolean()),
   toDate: maybe(day),
   toTime: maybe(clock),
   shiftDays: maybe(z.number().int().min(-366).max(366)),

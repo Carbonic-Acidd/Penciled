@@ -4,15 +4,15 @@ import {
 } from '../../shared/quick-add.js';
 import { classOccurrences, eventOccurrences, type Occurrence } from '../../shared/recurrence.js';
 import { replacesMeeting, snapToMeeting } from '../../shared/replace-class.js';
-import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time.js';
+import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, wholeDays, wholeDayTimes, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { SnapClass, SnapEvent, SnapWork, Snapshot } from './context.js';
 import { matchClass } from './match-class.js';
 import { detectKind, doneFallback, isDoneSentence, parseRule, saysDelete } from './parse-rule.js';
 import type { QuickAddRequest } from './parser.js';
-import { planAdd, summarize } from './plan-add.js';
+import { daysLabel, planAdd, summarize } from './plan-add.js';
 import { chooseDone, chooseMany, doneWindow, namesOnly, PAST, prepareDone, saysNotTo, shortName, spanLabel, type Candidate, type DoneInput } from './plan-done.js';
-import { readRule, type DateSpan } from './span.js';
+import { EACH_DAY, readRule, type DateSpan } from './span.js';
 
 const unclear = () => new HttpError(422, UNCLEAR_MESSAGE, 'unclear');
 
@@ -58,6 +58,8 @@ function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAdd
   const title = action.title?.trim();
   if (!title) throw unclear();
   const coursework = action.op === 'add_coursework';
+  const rule = readRule(action.said ?? input, snap.now, snap.tz);
+  const repeat = !coursework && action.repeatWeekdays?.length ? { weekdays: action.repeatWeekdays, until: action.repeatUntil ?? null } : null;
   const parsed: QuickAddParse = {
     intent: 'add',
     title,
@@ -68,10 +70,27 @@ function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAdd
     durationMinutes: action.durationMinutes ?? null,
     location: action.location ?? null,
     color: action.color ?? null,
+    ...(coursework ? {} : daysOf(action, rule, snap.tz)),
   };
-  const rule = readRule(action.said ?? input, snap.now, snap.tz);
-  const repeat = !coursework && action.repeatWeekdays?.length ? { weekdays: action.repeatWeekdays, until: action.repeatUntil ?? null } : null;
   return planAdd(action.said ?? title, parsed, rule, snap, false, repeat);
+}
+
+const DAY_MINUTES = 1440;
+
+function endsOnLastDay({ date, time, durationMinutes, endDate, said }: PlanAction, tz: string): boolean {
+  if (!date || !time || !durationMinutes || EACH_DAY.test(said ?? '')) return false;
+  const lastDay = utcToZoned(new Date(zonedToUtc(date, time, tz).getTime() + durationMinutes * 60_000), tz).date;
+  return lastDay > date && lastDay === (endDate ?? lastDay);
+}
+
+function daysOf(action: PlanAction, rule: QuickAddParse, tz: string): Pick<QuickAddParse, 'allDay' | 'until'> {
+  if (action.repeatWeekdays?.length) return { allDay: !!action.allDay };
+  if (!action.allDay && ((action.durationMinutes ?? 0) >= DAY_MINUTES || endsOnLastDay(action, tz))) return {};
+  const sameStart = rule.intent === 'add' && rule.date === action.date;
+  const until = action.endDate ?? (sameStart ? rule.until : null);
+  const untimed = !action.time && !action.durationMinutes;
+  const allDay = !!action.allDay || (untimed && ((!!until && !!action.date && until > action.date) || (sameStart && !!rule.allDay)));
+  return { until, allDay };
 }
 
 function targetOf(action: PlanAction): PlanTarget {
@@ -416,6 +435,19 @@ function move(action: PlanAction, target: PlanTarget, snap: Snapshot): QuickAddE
       const { date, time } = destination(event.title, event.starts_at);
       const start = zonedToUtc(date, time, snap.tz);
       moved(event.title, event.starts_at, start);
+      const before = new Date(event.starts_at);
+      const days = toTime ? null : wholeDays(before, new Date(before.getTime() + event.duration_minutes * 60_000), snap.tz);
+      if (days) {
+        const to = { from: date, to: addDays(date, daysBetween(days.from, days.to)) };
+        const { minutes } = wholeDayTimes(to, snap.tz);
+        const resized = minutes !== event.duration_minutes;
+        return {
+          action: 'move', type: 'event', id: event.id, title: event.title, date, startsAt: start.toISOString(),
+          set: { starts_at: start.toISOString(), ...(resized ? { duration_minutes: minutes } : {}) },
+          before: { starts_at: before.toISOString(), ...(resized ? { duration_minutes: event.duration_minutes } : {}) },
+          summary: `Moved ${event.title} to ${daysLabel(to, snap.today)}, all day`,
+        };
+      }
       return {
         action: 'move', type: 'event', id: event.id, title: event.title, date, startsAt: start.toISOString(),
         set: { starts_at: start.toISOString() }, before: { starts_at: new Date(event.starts_at).toISOString() },

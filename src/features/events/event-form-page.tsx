@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { weeklyIn } from '../../../shared/recurrence';
-import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
+import { addDays, todayIn, utcToZoned, weekdayOf, wholeDays, wholeDayTimes, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
@@ -22,6 +22,7 @@ type State = {
   endDate: string;
   endTime: string;
   multiDay: boolean;
+  allDay: boolean;
   repeat: 'once' | 'weekly';
   weekdays: number[];
   repeatUntil: string;
@@ -34,6 +35,23 @@ type Optional = 'location' | 'notes' | 'link' | 'color';
 const OPTIONAL: [Optional, string][] = [['location', 'Location'], ['notes', 'Notes'], ['link', 'Link'], ['color', 'Color']];
 
 const weekdaysOf = (s: State) => (s.weekdays.length || !s.startDate ? s.weekdays : [weekdayOf(s.startDate)]);
+const HOUR_WHEN_TIMED = { startTime: '12:00', endTime: '13:00' };
+
+function timesOf(s: State, tz: string): { startsAt: Date | null; endsAt: Date | null } {
+  const endDate = s.multiDay ? s.endDate : s.startDate;
+  if (s.allDay) return s.startDate && endDate >= s.startDate ? wholeDayTimes({ from: s.startDate, to: endDate }, tz) : { startsAt: null, endsAt: null };
+  return {
+    startsAt: s.startDate && s.startTime ? zonedToUtc(s.startDate, s.startTime, tz) : null,
+    endsAt: endDate && s.endTime ? zonedToUtc(endDate, s.endTime, tz) : null,
+  };
+}
+
+function withoutMidnightEnd({ multiDay, startDate, endDate, endTime }: State): Partial<State> {
+  if (!multiDay || endTime !== '00:00' || endDate <= startDate) return {};
+  const lastDay = addDays(endDate, -1);
+  return { ...HOUR_WHEN_TIMED, endDate: lastDay, multiDay: lastDay > startDate };
+}
+
 const REPEATS = ['starts_at', 'repeat', 'weekdays', 'repeat_until', 'timezone'] as const;
 const rowOf = (s: State, startsAt: Date, endsAt: Date, timezone: string) => ({
   title: s.title.trim(),
@@ -73,23 +91,28 @@ function EventForm({ id }: { id?: string }) {
   useEffect(() => {
     if (!tz) return;
     if (!id) {
-      setState({ title: '', ...newEventTimes({ date, start, end, today: todayIn(tz) }), repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
+      setState({ title: '', ...newEventTimes({ date, start, end, today: todayIn(tz) }), allDay: false, repeat: 'once', weekdays: [], repeatUntil: '', color: null, location: '', notes: '', link: '' });
       return;
     }
     let live = true;
     supabase.from('events').select('*').eq('id', id).single().then(({ data, error }) => {
       if (!live) return;
       if (error || !data) return setError(error?.message ?? 'Not found');
-      const start = utcToZoned(new Date(data.starts_at), tz);
-      const end = utcToZoned(new Date(new Date(data.starts_at).getTime() + data.duration_minutes * 60_000), tz);
+      const startsAt = new Date(data.starts_at);
+      const endsAt = new Date(startsAt.getTime() + data.duration_minutes * 60_000);
+      const start = utcToZoned(startsAt, tz);
+      const end = utcToZoned(endsAt, tz);
+      const days = wholeDays(startsAt, endsAt, tz);
       const repeats = weeklyIn(data, tz);
       elsewhere.current = data.timezone !== tz;
       const loaded: State = {
-        title: data.title, startDate: start.date, startTime: start.time, endDate: end.date, endTime: end.time, multiDay: end.date !== start.date,
+        title: data.title, startDate: start.date, startTime: start.time, endDate: end.date, endTime: end.time, multiDay: end.date !== start.date, allDay: !!days,
+        ...(days && { ...HOUR_WHEN_TIMED, endDate: days.to, multiDay: days.to > days.from }),
         repeat: data.repeat as State['repeat'], weekdays: repeats.weekdays, repeatUntil: repeats.until ?? '',
         color: data.color, location: data.location ?? '', notes: data.notes ?? '', link: data.link ?? '',
       };
-      editsOf.current = trackEdits(rowOf(loaded, zonedToUtc(start.date, start.time, tz), zonedToUtc(end.date, end.time, tz), tz));
+      const shown = timesOf(loaded, tz);
+      editsOf.current = trackEdits(rowOf(loaded, shown.startsAt ?? startsAt, shown.endsAt ?? endsAt, tz));
       setState(loaded);
     });
     return () => void (live = false);
@@ -103,9 +126,7 @@ function EventForm({ id }: { id?: string }) {
     set({ color });
   };
 
-  const endDate = state.multiDay ? state.endDate : state.startDate;
-  const startsAt = state.startDate && state.startTime ? zonedToUtc(state.startDate, state.startTime, tz) : null;
-  const endsAt = endDate && state.endTime ? zonedToUtc(endDate, state.endTime, tz) : null;
+  const { startsAt, endsAt } = timesOf(state, tz);
   const badEnd = !!error && !!startsAt && !!endsAt && endsAt <= startsAt;
   const weekdays = weekdaysOf(state);
 
@@ -143,10 +164,14 @@ function EventForm({ id }: { id?: string }) {
       <label>Title<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
       <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
       {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}
-      <div className="two">
+      <label className="check-line">
+        <input type="checkbox" checked={state.allDay} onChange={(e) => set(e.target.checked ? { allDay: true, ...withoutMidnightEnd(state) } : { allDay: false })} />
+        All day
+      </label>
+      {!state.allDay && <div className="two">
         <label>Start<input type="time" required value={state.startTime} onChange={(e) => set({ startTime: e.target.value, ...(!state.multiDay && { endTime: keepLength(state.startTime, state.endTime, e.target.value) }) })} /></label>
         <label>End<input type="time" required aria-invalid={badEnd || undefined} aria-describedby={badEnd ? 'event-form-error' : undefined} value={state.endTime} onChange={(e) => set({ endTime: e.target.value })} /></label>
-      </div>
+      </div>}
       <label className="check-line">
         <input type="checkbox" checked={state.multiDay} onChange={(e) => set({ multiDay: e.target.checked, endDate: e.target.checked && state.endDate < state.startDate ? state.startDate : state.endDate })} />
         Multiple days

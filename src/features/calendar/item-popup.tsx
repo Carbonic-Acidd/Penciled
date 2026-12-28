@@ -6,7 +6,7 @@ import { Modal } from '../../components/modal';
 import { ProgressControl } from '../../components/progress-control';
 import { eraseItem } from '../../lib/erase';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
-import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
+import { formatDate, formatDateTime, formatDuration, formatStretch, formatTime, WEEKDAY_NAMES } from '../../lib/format';
 import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn } from '../../../shared/time';
 import { Link, navigate } from '../../lib/router';
@@ -77,7 +77,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
   const when = item.isMarker
     ? `Due ${formatDateTime(item.startsAt, tz)}`
     : item.endsAt && isAllDay(item.startsAt, item.endsAt, tz)
-      ? `${formatDateTime(item.startsAt, tz)} – ${formatDateTime(item.endsAt, tz)}`
+      ? formatStretch(item.startsAt, item.endsAt, tz)
       : `${formatDate(item.date)}, ${formatTime(item.startsAt, tz)}${item.endsAt ? ` – ${formatTime(item.endsAt, tz)}` : ''}`;
   const repeats = ev?.repeat === 'weekly' ? weeklyIn(ev, tz, item.startsAt) : null;
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;

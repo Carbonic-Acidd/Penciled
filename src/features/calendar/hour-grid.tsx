@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
-import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
+import { formatDate, formatStretch, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
 import { nowAt, useNow } from './now';
@@ -224,7 +224,7 @@ export function HourGrid(props: {
             className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
             style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
             title={item.title}
-            aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}`}
+            aria-label={`${item.title}, ${formatStretch(item.startsAt, item.endsAt!, tz).replace(' – ', ' to ')}${item.isCompleted ? ', done' : ''}`}
             onClick={() => onOpen(item)}
           >
             <span className="ink">{item.title}</span>

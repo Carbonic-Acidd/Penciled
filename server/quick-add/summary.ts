@@ -1,7 +1,7 @@
 import { SHOWN_DETAILS, type QuickAddAddPlan, type QuickAddPlan } from '../../shared/quick-add.js';
-import { daysBetween, weekdayOf } from '../../shared/time.js';
+import { daysBetween, weekdayOf, wholeDays } from '../../shared/time.js';
 import { DAYS } from './context.js';
-import { summarize } from './plan-add.js';
+import { daysLabel as stretchLabel, summarize } from './plan-add.js';
 import { shortDay, shortName, spanLabel } from './plan-done.js';
 
 const LINE = 60;
@@ -109,6 +109,16 @@ function daysLabel(dates: string[], today: string, counted = false): string {
   return together(days.map((d, i) => (i > 0 && days[i - 1].slice(0, 7) === d.slice(0, 7) ? String(Number(d.slice(8))) : shortDay(d))).join(', '));
 }
 
+function allDayLabel(plans: QuickAddAddPlan[], today: string, tz: string): string | null {
+  const stretches = plans.flatMap((p) => {
+    const start = new Date(p.startsAt);
+    return wholeDays(start, new Date(start.getTime() + (p.durationMinutes ?? 0) * 60_000), tz) ?? [];
+  });
+  if (stretches.length < plans.length) return null;
+  const label = stretches.every((s) => s.from === s.to) ? daysLabel(stretches.map((s) => s.from), today) : stretches.map((s) => stretchLabel(s, today)).join(', ');
+  return `${label}, all day`;
+}
+
 const shared = <T>(values: T[]): T | null => (values.every((v) => v === values[0]) ? values[0] : null);
 
 function addSubject(plans: QuickAddAddPlan[], today: string, tz: string, sharedTitles: Set<string>): Subject {
@@ -122,6 +132,8 @@ function addSubject(plans: QuickAddAddPlan[], today: string, tz: string, sharedT
   const common = { prefix: 'Added ', count: plans.length, short: { name: `${clip(first.title, SHORT_NAME)}${suffix}`, when } };
   if (plans.length === 1) return { ...common, full: { name: `${first.title}${suffix}${summary.slice(first.title.length)}`, when: null } };
   const place = shared(plans.map((p) => p.location));
+  const allDay = allDayLabel(plans, today, tz);
+  if (allDay) return { ...common, full: { name: [`${first.title}${suffix}`, place && `at ${place}`, allDay].filter(Boolean).join(' '), when: null } };
   const start = new Date(first.startsAt);
   const sameTime = first.type === 'event' && shared(plans.map((p) => `${p.time} ${p.durationMinutes}`));
   const time = sameTime ? summarize({ title: '', date: today, start, end: new Date(start.getTime() + (first.durationMinutes ?? 60) * 60_000) }, today, tz) : '';

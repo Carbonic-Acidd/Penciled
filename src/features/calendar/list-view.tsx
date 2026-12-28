@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { addDays, utcToZoned } from '../../../shared/time';
+import { addDays, utcToZoned, wholeDays } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { isAllDay, type CalendarItem } from './build-items';
@@ -7,6 +7,19 @@ import { nowAt, useNow } from './now';
 import { SwipeRow } from './swipe-row';
 
 const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };
+
+function startLabel(i: CalendarItem, date: string, tz: string): string {
+  const startedBefore = i.date < date;
+  if (wholeDays(i.startsAt, i.endsAt, tz) || (startedBefore && isAllDay(i.startsAt, i.endsAt, tz))) return 'All day';
+  return startedBefore ? '12am' : formatTime(i.startsAt, tz);
+}
+
+function endLabel(i: CalendarItem, date: string, tz: string): string | false {
+  if (!i.endsAt || (i.coursework && utcToZoned(i.endsAt, tz).time === '00:00')) return false;
+  const days = wholeDays(i.startsAt, i.endsAt, tz);
+  if (days) return days.to > date && `until ${formatDate(days.to)}`;
+  return `until ${isAllDay(i.startsAt, i.endsAt, tz) ? formatDateTime(i.endsAt, tz) : formatTime(i.endsAt, tz)}`;
+}
 
 function withNowGap(rows: ReactNode[], gap: number | null | undefined, time: string): ReactNode[] {
   if (typeof gap !== 'number') return rows;
@@ -66,13 +79,13 @@ export function Agenda(props: {
                 <span className="edge" />
                 <button type="button" className="agenda-open" onClick={() => onOpen(i)}>
                   {/* The part of an overnight item after midnight starts at 12am; a span of days is all day. */}
-                  <span className="agenda-time">{i.date < date ? (isAllDay(i.startsAt, i.endsAt, tz) ? 'All day' : '12am') : formatTime(i.startsAt, tz)}{at?.running.includes(i.key) && <span className="sr-only">, now </span>}</span>
+                  <span className="agenda-time">{startLabel(i, date, tz)}{at?.running.includes(i.key) && <span className="sr-only">, now </span>}</span>
                   <span className="what">
                     <span className="title"><span className="ink">{i.title}</span>{i.isCompleted && <span className="sr-only">, done</span>}</span>
                     <span className="meta">
                       {i.isMarker
                         ? `${KIND[i.type]} due${i.cls ? `, ${i.cls.name}` : ''}`
-                        : [i.endsAt && !(i.coursework && utcToZoned(i.endsAt, tz).time === '00:00') && (isAllDay(i.startsAt, i.endsAt, tz) ? `until ${formatDateTime(i.endsAt, tz)}` : `until ${formatTime(i.endsAt, tz)}`), i.location].filter(Boolean).join(', ')}
+                        : [endLabel(i, date, tz), i.location].filter(Boolean).join(', ')}
                     </span>
                   </span>
                 </button>

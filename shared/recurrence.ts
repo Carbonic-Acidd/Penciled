@@ -1,4 +1,4 @@
-import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, zonedToUtc } from './time.js';
+import { addDays, dateRange, daysBetween, utcToZoned, weekdayOf, wholeDays, wholeDayTimes, zonedToUtc } from './time.js';
 
 // Expands recurring classes and events into concrete occurrences for a range of local dates.
 // Patterns are stored as local wall-clock times so 2pm stays 2pm across daylight-saving changes.
@@ -82,6 +82,9 @@ export function eventOccurrences(event: RecurringEvent, from: string, to: string
 
   const own = event.timezone ?? tz;
   const { date: firstDate, time } = utcToZoned(first, own);
+  const days = wholeDays(first, new Date(first.getTime() + durationMs), own);
+  const endOf = (date: string, s: Date) =>
+    days ? wholeDayTimes({ from: date, to: addDays(date, daysBetween(days.from, days.to)) }, own).endsAt : new Date(s.getTime() + durationMs);
   // Start early enough to catch long occurrences that began before the range and still overlap it.
   const lookback = Math.ceil(event.duration_minutes / 1440);
   let start = addDays(from, -lookback - ZONES_APART);
@@ -93,8 +96,8 @@ export function eventOccurrences(event: RecurringEvent, from: string, to: string
   if (start > end) return out;
   for (const date of dateRange(start, end)) {
     if (!event.weekdays.includes(weekdayOf(date))) continue;
-    const s = zonedToUtc(date, time, own);
-    if (overlaps(s.getTime())) out.push({ itemId: event.id, date: utcToZoned(s, tz).date, startsAt: s, endsAt: new Date(s.getTime() + durationMs) });
+    const s = zonedToUtc(date, days ? '00:00' : time, own);
+    if (overlaps(s.getTime())) out.push({ itemId: event.id, date: utcToZoned(s, tz).date, startsAt: s, endsAt: endOf(date, s) });
   }
   return out;
 }

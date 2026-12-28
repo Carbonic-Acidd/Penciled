@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { wholeDays } from '../../../shared/time';
 import { formatDate, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import type { CalendarItem } from './build-items';
@@ -20,7 +21,7 @@ export function ItemChip({ item, date, tz, onOpen }: {
   // The time isn't shown, but a screen reader still hears it.
   const label = item.isMarker
     ? `${item.title}, due ${day} ${time}${item.isCompleted ? ', done' : item.startsAt < new Date() ? ', overdue' : ''}`
-    : `${item.title}, ${day} ${item.date < date ? 'all day' : time}${item.isCompleted ? ', done' : ''}`; // later days of a span don't repeat its start time
+    : `${item.title}, ${day} ${item.date < date || wholeDays(item.startsAt, item.endsAt, tz) ? 'all day' : time}${item.isCompleted ? ', done' : ''}`;
   return (
     <button type="button" className={`chip${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}`} data-item-id={item.itemId} style={{ '--c': item.color } as CSSProperties} onClick={() => onOpen(item)} title={item.title} aria-label={label}>
       <span className="chip-text"><span className="ink">{title}</span></span>
