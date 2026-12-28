@@ -18,7 +18,7 @@ export type Query =
 const WORK = '(?<work>home ?works?|hws?|hmwk|hwk|assignments?|(?:school ?|course ?)work|(?:final |midterm )?exams?|midterms?|finals?|tests?|quiz(?:zes)?|projects?|essays?|papers?|psets?|problem sets?|lab reports?|deadlines?)';
 const CLASSES = '(?:class|classes|clases|school|lectures?)';
 const HAVE = '(?:(?:do|did|will) (?:i|we) (?:still |even |actually |already )?have|is there|are there)';
-const TO_DO = '(?: (?:else|going on|planned|scheduled|coming up|happening|left|up|on (?:my|the) (?:calendar|schedule|agenda|plate|planner)|on|to do))*';
+const TO_DO = '(?: (?:else|going(?: on)?|planned|scheduled|coming up|happening|left|up|on (?:my|the) (?:calendar|schedule|agenda|plate|planner)|on|to do))*';
 const DUE = '(?: (?:is|are|to (?:do|finish|turn in|submit|hand in)|left|coming up|still|due))*';
 const ABOUT = '(?: (?:for|in|with|about|from) (?<about>.+))?';
 const IS = '(?:is|are|was|were|does|do|did|will)';
@@ -39,7 +39,7 @@ const RULES: Rule[] = [
   { kind: 'classes', needs: ['day'], pattern: `(?:which|what) ${CLASSES} (?:is|are)` },
   { kind: 'classes', pattern: `(?:is|are|was|were|has)(?: my)? ${CLASSES}(?: been)? canceled` },
   { kind: 'agenda', pattern: `what(?: all| else)? (?:${HAVE}|i have|i am doing|(?:am|are|was|were) (?:i|we) (?:doing|up to)|did i do)${TO_DO}${ABOUT}` },
-  { kind: 'agenda', pattern: `what (?:is|are|was)(?: all)?(?: (?:happening|going on|planned|scheduled|coming up|(?:on|in) (?:my|the) (?:calendar|schedule|agenda|plate|planner)|on|left|(?:the|my) (?:plans?|schedule|agenda)))+${ABOUT}` },
+  { kind: 'agenda', pattern: `what (?:is|are|was)(?: all)?(?: (?:happening|going(?: on)?|planned|scheduled|coming up|(?:on|in) (?:my|the) (?:calendar|schedule|agenda|plate|planner)|on|left|(?:the|my) (?:plans?|schedule|agenda)))+${ABOUT}` },
   { kind: 'agenda', pattern: `(?:what|how) (?:is|are|does|do) my (?:schedule|agenda|calendar|plans?)(?: (?:look|looks|looking)(?: like)?)?` },
   { kind: 'agenda', needs: ['day'], pattern: '(?:what|how) (?:is|was|does|do)(?: my)?(?: up)?(?: (?:look|looks|looking)(?: like)?)?' },
   { kind: 'agenda', pattern: `(?:${HAVE}|(?:am|are) (?:i|we) doing|is) (?:anything|something|stuff|things|much|plans|(?:any|an?)(?: other)? (?:plans?|events?|meetings?|appointments?|things?|stuff))${TO_DO}${ABOUT}` },
@@ -86,7 +86,7 @@ function read(text: string, snap: Snapshot): Query | null {
   const { said, isAsked } = readPlainly(normalizeWords(text));
   const past = /\b(?:did|was|were|had|yesterday|last (?:week|month|(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*))\b/.test(said);
   const { time, rest: left } = readTime(said, { ...snap, past });
-  const rest = left.replace(/ (?:on|for|at|(?<!turn |hand )in|from|of|the|this)$/, '');
+  const rest = left.replace(/ (?:(?<!going )on|for|at|(?<!turn |hand )in|from|of|the|this)$/, '');
 
   const next = rest.match(NEXT) ?? rest.match(NEXT_LAST);
   if (next && !time) {
