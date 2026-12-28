@@ -31,7 +31,7 @@
 @import '../components/sketch-keyboard/sketch-keyboard.css';
 @import '../features/quick-add/voice-line.css';
 @import '../features/scratch-pad/scratch-pad.css';
-@import '../features/scratch-pad/checklist.css';
+@import '../features/scratch-pad/format.css';
 @import './phone-keyboard.css';
 @import '../features/review/review-page.css';
 @import '../features/review/review-card.css';

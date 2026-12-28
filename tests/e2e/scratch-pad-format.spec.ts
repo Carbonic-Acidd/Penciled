@@ -10,6 +10,10 @@ const openPad = (page: Page) => page.getByRole('button', { name: 'Scratch pad' }
 
 const open = '☐\u2002';
 const done = '☒\u2002';
+const dot = '•\u2002';
+const styled = (page: Page, name: 'bold' | 'italic' | 'underline' | 'strike' | 'highlight') => pad(page).locator(`.is-${name}`);
+const openBar = (page: Page) => button(page, 'Formatting').click();
+const picked = (page: Page) => note(page).evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd));
 const long = 'Something green for the potluck on Friday that travels well on the bus and does not need a fridge or a second trip back to the dorm';
 
 async function seed(...notes: { name: string; body: string }[]) {
@@ -51,7 +55,7 @@ const misaligned = (page: Page) => pad(page).evaluate((dialog) => {
   const area = dialog.querySelector('textarea')!;
   const style = getComputedStyle(area);
   const twin = document.createElement('div');
-  for (const p of ['font', 'fontVariantNumeric', 'letterSpacing', 'lineHeight', 'padding', 'whiteSpace', 'overflowWrap', 'tabSize'] as const) twin.style[p] = style[p];
+  for (const p of ['font', 'fontVariantNumeric', 'fontKerning', 'fontVariantLigatures', 'letterSpacing', 'lineHeight', 'padding', 'whiteSpace', 'overflowWrap', 'tabSize'] as const) twin.style[p] = style[p];
   const bounds = area.getBoundingClientRect();
   Object.assign(twin.style, { position: 'fixed', boxSizing: 'border-box', left: `${bounds.left}px`, top: `${bounds.top - area.scrollTop}px`, width: `${area.clientWidth}px` });
   twin.textContent = area.value;
@@ -66,6 +70,16 @@ const misaligned = (page: Page) => pad(page).evaluate((dialog) => {
     const hit = b.getBoundingClientRect();
     return Math.max(Math.abs(hit.top + hit.height / 2 - (word.top + word.height / 2)), Math.abs(hit.right - word.right));
   });
+  const lineStarts = [0, ...[...area.value.matchAll(/\n/g)].map((m) => m.index + 1)];
+  const words = [...dialog.querySelectorAll('.note-line')].map((line, i) => {
+    const drawn = [...line.lastElementChild!.getClientRects()].at(-1);
+    const end = (lineStarts[i + 1] ?? area.value.length + 1) - 1;
+    if (!drawn || end <= lineStarts[i] || end > area.value.length) return 0;
+    range.setStart(twin.firstChild!, end - 1);
+    range.setEnd(twin.firstChild!, end);
+    const last = [...range.getClientRects()].at(-1)!;
+    return Math.max(Math.abs(drawn.right - last.right), Math.abs(drawn.top + drawn.height / 2 - last.top - last.height / 2));
+  });
   const clone = area.cloneNode() as HTMLTextAreaElement;
   clone.value = area.value;
   Object.assign(clone.style, { position: 'absolute', visibility: 'hidden', height: '0', minHeight: '0', width: `${area.offsetWidth}px` });
@@ -73,29 +87,154 @@ const misaligned = (page: Page) => pad(page).evaluate((dialog) => {
   const wrapsLikeTheNote = clone.scrollHeight === height;
   clone.remove();
   twin.remove();
-  return { boxes: off.length, onTheirLines: off.every((d) => d <= 1), worst: Math.max(...off), wrapsLikeTheNote };
+  return { wordsUnderTheCaret: Math.max(...words) <= 1, wordsOff: Math.max(...words), boxes: off.length, onTheirLines: off.every((d) => d <= 1), worst: Math.max(...off), wrapsLikeTheNote };
 });
 
 test.beforeEach(clearPadTabs);
 test.afterEach(clearPadTabs);
 
+test('highlighted words take a style, and a style picked at the caret starts with the next letter', async ({ page }) => {
+  await start(page, { name: 'Bio', body: 'Bio midterm\nReread ch 4 tonight' });
+  await expect(button(page, 'Bold')).toHaveCount(0);
+  await openBar(page);
+  await expect(button(page, 'Formatting')).toHaveAttribute('aria-expanded', 'true');
+
+  await select(page, 'Bio midterm');
+  await atRest(page);
+  const moving = await button(page, 'Bold').evaluate((bold: HTMLElement) => {
+    bold.click();
+    return document.querySelector('.note-page')!.getAnimations().length;
+  });
+  expect(moving).toBe(0);
+  await expect(styled(page, 'bold')).toHaveText('Bio midterm');
+  await expect(button(page, 'Bold')).toHaveAttribute('aria-pressed', 'true');
+  expect(await picked(page)).toBe('Bio midterm');
+  await expect(note(page)).toBeFocused();
+
+  await select(page, 'ch 4');
+  for (const name of ['Italic', 'Underline', 'Highlight']) await button(page, name).click();
+  for (const name of ['italic', 'underline', 'highlight'] as const) await expect(styled(page, name)).toHaveText('ch 4');
+  await expect(button(page, 'Bold')).toHaveAttribute('aria-pressed', 'false');
+
+  await caretAtEndOf(page, 'tonight');
+  await button(page, 'Strikethrough').click();
+  await expect(button(page, 'Strikethrough')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.type(' or never');
+  await button(page, 'Strikethrough').click();
+  await page.keyboard.type(', ok');
+  await expect(styled(page, 'strike')).toHaveText(' or never');
+  await expect(note(page)).toHaveValue('Bio midterm\nReread ch 4 tonight or never, ok');
+  await proofShot(page, 'format-styles');
+
+  await expect.poll(firstNote).toBe('\u206aBio midterm\u206a\nReread \u206b\u206c\u206ech 4\u206b\u206c\u206e tonight\u206d or never\u206d, ok');
+  await page.reload();
+  await openPad(page);
+  await expect(styled(page, 'bold')).toHaveText('Bio midterm');
+  await expect(styled(page, 'strike')).toHaveText(' or never');
+  await expect(note(page)).toHaveValue('Bio midterm\nReread ch 4 tonight or never, ok');
+});
+
+test('undo takes a style off and keeps the words highlighted', async ({ page }) => {
+  await start(page, { name: 'Bio', body: 'Reread ch 4 tonight' });
+  await openBar(page);
+  await select(page, 'ch 4');
+  await button(page, 'Bold').click();
+  await button(page, 'Undo typing').click();
+  await expect(styled(page, 'bold')).toHaveCount(0);
+  expect(await picked(page)).toBe('ch 4');
+  await button(page, 'Redo typing').click();
+  await expect(styled(page, 'bold')).toHaveText('ch 4');
+  await button(page, 'Bold').click();
+  await expect.poll(firstNote).toBe('Reread ch 4 tonight');
+});
+
+test('a list starts on the next line, or takes over the highlighted ones', async ({ page }) => {
+  await start(page, { name: 'Trip', body: 'Pack\n\nTent\nStove' });
+  await openBar(page);
+  await caretAtEndOf(page, 'Pack');
+  await button(page, 'Numbered list').click();
+  await page.keyboard.type('Socks');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Map');
+  await expect(note(page)).toHaveValue('Pack\n1.\u2002Socks\n2.\u2002Map\n\nTent\nStove');
+  await expect(button(page, 'Numbered list')).toHaveAttribute('aria-pressed', 'true');
+
+  await select(page, 'Tent', 'Stove');
+  await button(page, 'Bullets').click();
+  await expect(note(page)).toHaveValue(`Pack\n1.\u2002Socks\n2.\u2002Map\n\n${dot}Tent\n${dot}Stove`);
+  await proofShot(page, 'format-lists');
+  await button(page, 'Checkboxes').click();
+  await expect(boxes(page)).toHaveCount(2);
+  await button(page, 'Checkboxes').click();
+  await expect(note(page)).toHaveValue('Pack\n1.\u2002Socks\n2.\u2002Map\n\nTent\nStove');
+});
+
+test('keyboard shortcuts format without opening the bar', async ({ page }) => {
+  test.skip(phone(page), 'laptop keyboard');
+  await start(page, { name: 'Bio', body: 'Reread ch 4' });
+  await select(page, 'ch 4');
+  await note(page).press('ControlOrMeta+b');
+  await note(page).press('ControlOrMeta+Shift+h');
+  await expect(styled(page, 'bold')).toHaveText('ch 4');
+  await expect(styled(page, 'highlight')).toHaveText('ch 4');
+  await note(page).press('ControlOrMeta+Shift+Digit8');
+  await expect(note(page)).toHaveValue(`${dot}Reread ch 4`);
+});
+
+test('a Japanese word is left alone until it is finished', async ({ page }) => {
+  test.skip(phone(page), 'laptop keyboard');
+  await start(page, { name: 'Bio', body: '1.\u2002one\n2.\u2002two\n3.\u2002three' });
+  await select(page, 'one\n2.\u2002two');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'か', selectionStart: 0, selectionEnd: 0 });
+  await cdp.send('Input.imeSetComposition', { text: 'かき', selectionStart: 0, selectionEnd: 0 });
+  await expect(note(page)).toHaveValue('1.\u2002かき\n3.\u2002three');
+  await cdp.send('Input.insertText', { text: '柿' });
+  await expect(note(page)).toHaveValue('1.\u2002柿\n2.\u2002three');
+  await cdp.detach();
+});
+
+test('the phone keyboard types in the picked style and stays up', async ({ page }) => {
+  test.skip(!phone(page), 'phone keyboard');
+  await start(page, { name: 'Bio', body: '' });
+  const keys = page.getByRole('group', { name: 'Keyboard' });
+  await openBar(page);
+  await button(page, 'Bold').tap();
+  await expect(keys).toBeVisible();
+  for (const key of ['b', 'i', 'o']) await keys.getByRole('button', { name: key, exact: true }).tap();
+  await expect(styled(page, 'bold')).toHaveText('Bio');
+  await button(page, 'Bullets').tap();
+  await keys.getByRole('button', { name: 'a', exact: true }).tap();
+  await expect(note(page)).toHaveValue(`Bio\n${dot}A`);
+  await expect(styled(page, 'bold')).toHaveText('Bio');
+  const tools = await pad(page).getByRole('group', { name: 'Formatting' }).getByRole('button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON()));
+  expect(tools).toHaveLength(8);
+  for (const { width, height, right } of tools) {
+    expect(width).toBeGreaterThanOrEqual(38);
+    expect(height).toBeGreaterThanOrEqual(44);
+    expect(right).toBeLessThanOrEqual(390);
+  }
+  await proofShot(page, 'format-keyboard');
+});
+
 test('selected lines become a list, ticked by pointer and by keyboard', async ({ page }) => {
   await start(page, { name: 'Groceries', body: 'Milk\nEggs\nBread\nNotes' });
   await expect(boxes(page)).toHaveCount(0);
-  await expect(button(page, 'Checklist')).toHaveAttribute('aria-pressed', 'false');
+  await openBar(page);
+  await expect(button(page, 'Checkboxes')).toHaveAttribute('aria-pressed', 'false');
 
   await select(page, 'Milk', 'Bread');
-  if (phone(page)) await button(page, 'Checklist').click();
+  if (phone(page)) await button(page, 'Checkboxes').click();
   else {
-    await button(page, 'Checklist').press('Enter');
+    await button(page, 'Checkboxes').press('Enter');
     await expect(note(page)).toBeFocused();
-    expect(await note(page).evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(`Milk\n${open}Eggs\n${open}Bread`);
+    expect(await picked(page)).toBe(`Milk\n${open}Eggs\n${open}Bread`);
   }
   await expect(boxes(page)).toHaveCount(3);
-  await expect(button(page, 'Checklist')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Checkboxes')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(firstNote).toBe(`${open}Milk\n${open}Eggs\n${open}Bread\nNotes`);
   await caretAtEndOf(page, 'Notes');
-  await expect(button(page, 'Checklist')).toHaveAttribute('aria-pressed', 'false');
+  await expect(button(page, 'Checkboxes')).toHaveAttribute('aria-pressed', 'false');
   await proofShot(page, 'checklist-list');
 
   await note(page).evaluate((el: HTMLTextAreaElement) => {
@@ -171,8 +310,9 @@ test('pasting, deleting across items, Undo and Redo keep text and boxes together
   };
   const listed = `${open}Tent\n${open}Stove`;
 
+  await openBar(page);
   await select(page, 'Tent', 'Stove');
-  await button(page, 'Checklist').click();
+  await button(page, 'Checkboxes').click();
   await expect(note(page)).toHaveValue(listed);
   await both('Tent\nStove', listed);
   await expect(boxes(page)).toHaveCount(2);
@@ -233,6 +373,18 @@ test('boxes stay on their lines through wrapping and scrolling', async ({ page }
   await proofShot(page, 'checklist-dark');
 });
 
+test('styled words stay under the caret on every line, however they wrap', async ({ page }) => {
+  const [bold, italic, underline, strike, highlight] = ['\u206a', '\u206b', '\u206c', '\u206d', '\u206e'];
+  const on = (style: string, words: string) => style + words + style;
+  const lines = Array.from({ length: 24 }, (_, i) => `${i % 3 ? '' : `${i / 3 + 1}.\u2002`}To${on(bold, 'WAVE')} ${on(italic, 'fifty AV')}ffi ${on(underline, 'Type')} ${on(strike, on(bold, 'Yo'))} ${on(highlight, `the bus ${i} leaves`)} and ${long.slice(0, 7 * i)}`.replace(/^\d+\./, '1.'));
+  await start(page, { name: 'Mix', body: 'Plain' }, { name: 'Styled', body: lines.join('\n') });
+  await pad(page).getByRole('tab', { name: 'Styled' }).click();
+  await atRest(page);
+  await expect.poll(() => misaligned(page)).toMatchObject({ wordsUnderTheCaret: true, wrapsLikeTheNote: true });
+  await note(page).evaluate((el) => el.scrollTo({ top: 200 }));
+  await expect.poll(() => misaligned(page)).toMatchObject({ wordsUnderTheCaret: true, wrapsLikeTheNote: true });
+});
+
 test('a touch that starts on a box still scrolls the note and swipes between notes', async ({ page }) => {
   test.skip(!phone(page), 'touch gestures');
   const body = Array.from({ length: 30 }, (_, i) => `${open}Item ${i + 1}`).join('\n');
@@ -272,9 +424,10 @@ test('a touch that starts on a box still scrolls the note and swipes between not
 
 test('offline, boxes show and cannot be toggled', async ({ page, context }) => {
   await start(page, { name: 'Groceries', body: `${open}Milk\n${done}Eggs` });
+  await openBar(page);
   await context.setOffline(true);
   await expect(box(page, 'Milk')).toHaveAttribute('aria-disabled', 'true');
-  await expect(button(page, 'Checklist')).toHaveAttribute('aria-disabled', 'true');
+  await expect(button(page, 'Checkboxes')).toHaveAttribute('aria-disabled', 'true');
   await tapBox(page, 'Milk');
   await box(page, 'Eggs').focus();
   await page.keyboard.press('Space');

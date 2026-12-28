@@ -75,7 +75,7 @@
 .pad-color:active span { transform: scale(0.9); }
 .scratch {
   --ln: 28px;
-  display: block; width: calc(100% - 20px); min-height: 42dvh; margin: 6px 6px 6px 14px; padding: 0 8px 0 10px; resize: vertical;
+  display: block; width: calc(100% - 20px); min-height: calc(42dvh - var(--bar-h, 0px)); margin: 6px 6px 6px 14px; padding: 0 8px 0 10px; resize: vertical;
   font-size: var(--text-base); line-height: var(--ln);
   border: none; border-radius: 0;
   background: linear-gradient(transparent calc(var(--ln) - 1px), color-mix(in srgb, var(--ink) 13%, transparent) calc(var(--ln) - 1px)) 0 0 / 100% var(--ln) local;
@@ -87,7 +87,7 @@
 .scratch[data-from='prev'] { --from: -28px; }
 @keyframes page-across { from { opacity: 0; transform: translateX(var(--from)); } }
 @keyframes page-in { from { opacity: 0; transform: translateY(4px); } }
-.pad[data-editing] .scratch { min-height: calc(42dvh - 104px); }
+.pad[data-editing] .scratch { min-height: calc(42dvh - 104px - var(--bar-h, 0px)); }
 .pad.plain .divider { min-width: 0; padding-left: 0; }
 .pad.plain .divider-strip { padding: 0 0 0 2px; -webkit-mask-image: none; mask-image: none; }
 .pad.plain .scratch { width: 100%; margin: 0; padding-left: 14px; }

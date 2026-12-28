@@ -8,10 +8,11 @@ import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
-import { Checks } from './checks';
+import { FormatBar } from './format-bar';
+import { NotePage } from './note-page';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
-import { useChecklist } from './use-checklist';
+import { useFormatting } from './use-formatting';
 import { useUndo } from './use-undo';
 
 const LAST_TAB = 'penciled.scratch-tab';
@@ -31,7 +32,8 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const offline = !useOnline();
   const selected = tabs.find((t) => t.id === selectedId) ?? tabs[0];
   const typing = useUndo(selected, text);
-  const checklist = useChecklist(selected?.body ?? '', text, typing.type);
+  const [formatting, setFormatting] = useState(false);
+  const format = useFormatting({ id: selected?.id ?? '', body: selected?.body ?? '', latest: typing.latest, field: text, type: typing.type });
 
   useEffect(() => (userId ? () => void flushTabs(userId) : undefined), [userId]);
 
@@ -110,29 +112,35 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
         <Modal title="Scratch pad" onClose={close} head={<>
           <h2>Scratch pad</h2>
           <div className="pad-undo" data-keeps-keys onMouseDown={(e) => e.preventDefault()}>
-            <StepButton icon="checklist" label="Checklist" pressed={checklist.listed} onStep={offline ? undefined : checklist.make} />
+            <button type="button" className="icon-button" aria-label="Formatting" title="Formatting" aria-expanded={formatting} aria-controls="format-bar" onClick={() => setFormatting(!formatting)}><Icon name="format" /></button>
             <StepButton icon="undo" label="Undo typing" onStep={offline ? undefined : typing.undo} />
             <StepButton icon="redo" label="Redo typing" onStep={offline ? undefined : typing.redo} />
           </div>
         </>}>
           <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} onMove={(id, to) => moveTab(tabs, id, to)}>
+            {formatting && <FormatBar id="format-bar" readOnly={offline} isOn={format.isOn} onUse={format.apply} />}
             <textarea
               ref={text}
               className="scratch"
               data-from={turn}
-              data-list={checklist.has || undefined}
+              data-formatted={format.formatted || undefined}
+              data-checks={format.hasChecks || undefined}
               {...swipe}
               aria-label="Scratch pad"
               placeholder="Anything to remember…"
               autoFocus
               inputMode={ownKeys ? 'none' : undefined}
               onFocus={(e) => caretToEnd(e.currentTarget)}
-              value={selected.body}
+              value={format.note.text}
               readOnly={offline}
-              onChange={(e) => checklist.change(e.target)}
-              onKeyDown={offline ? undefined : typing.onKeyDown}
+              onChange={(e) => format.change(e.target, (e.nativeEvent as InputEvent).isComposing)}
+              onCompositionEnd={(e) => format.finishComposing(e.currentTarget)}
+              onKeyDown={offline ? undefined : (e) => {
+                typing.onKeyDown(e);
+                format.onKeyDown(e);
+              }}
             />
-            {checklist.has && <Checks key={selected.id} field={text} body={selected.body} readOnly={offline} from={turn} onToggle={checklist.toggle} />}
+            <NotePage key={`page-${selected.id}`} field={text} note={format.note} shown={format.formatted} readOnly={offline} from={turn} onTick={format.tickAt} />
           </PadTabs>
           <div className="pad-foot">
             <div className="pad-removed" aria-live="polite">
@@ -161,6 +169,6 @@ function replayAnimation(el: HTMLElement) {
   el.style.animation = '';
 }
 
-function StepButton({ icon, label, pressed, onStep }: { icon: 'checklist' | 'undo' | 'redo'; label: string; pressed?: boolean; onStep?: () => void }) {
-  return <button type="button" className="icon-button" aria-label={label} title={label} aria-disabled={!onStep} aria-pressed={pressed} onClick={onStep}><Icon name={icon} /></button>;
+function StepButton({ icon, label, onStep }: { icon: 'undo' | 'redo'; label: string; onStep?: () => void }) {
+  return <button type="button" className="icon-button" aria-label={label} title={label} aria-disabled={!onStep} onClick={onStep}><Icon name={icon} /></button>;
 }
