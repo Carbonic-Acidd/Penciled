@@ -1,0 +1,20 @@
+.modal-backdrop:has(> .answer-card) { padding: 0 12px calc(12px + env(safe-area-inset-bottom)); }
+.modal.answer-card { max-height: 76dvh; padding: 6px 0 0; border-radius: 8px; transform-origin: right bottom; animation: card-up 380ms cubic-bezier(0.2, 1.1, 0.35, 1); }
+.answer-card .modal-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 0 18px 10px; background: var(--sheet); border-bottom: 2px solid var(--eraser); }
+.answer-card h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.answer-card h2 .when { font-family: var(--font); font-size: var(--text-sm); font-weight: 600; letter-spacing: 0; color: var(--ink-soft); }
+.answer-card h3 { margin: 0; padding: 12px 18px 4px; font-size: var(--text-sm); font-weight: 800; }
+.answer-card ul { margin: 0; padding: 0 12px 0 18px; list-style: none; }
+.answer-card section { border-bottom: 1px solid var(--rule); }
+.answer-card section:last-child { border-bottom: none; padding-bottom: 18px; }
+.answer-card .agenda-item:first-child { border-top: none; }
+.answer-card .agenda-item:last-of-type { border-bottom: none; }
+.answer-lead { margin: 0; padding: 14px 18px; font-size: var(--text-lg); font-weight: 600; }
+.answer-lead:last-child { padding-bottom: 28px; }
+.answer-lead + section { border-top: 1px solid var(--rule); }
+@keyframes card-up { from { transform: translateY(110%) rotate(3deg); } }
+@media (min-width: 760px) {
+  .modal-backdrop:has(> .answer-card) { align-items: flex-start; justify-content: flex-start; padding: 82px 24px 24px calc(var(--sidebar-w) + 16px); }
+  .modal.answer-card { max-width: 420px; padding-top: 4px; transform-origin: left top; animation-name: card-in; }
+  @keyframes card-in { from { opacity: 0; transform: translateX(-40px) rotate(-3deg) scale(0.9); } }
+}

@@ -2,11 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { geminiEnabled, geminiJson } from '../../server/gemini';
 import { HttpError } from '../../server/http';
 import { loadSnapshot } from '../../server/quick-add/context';
-import { quickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient, type Db } from '../../server/supabase';
 import { undoChanges } from '../../shared/quick-add-undo';
 import { addDays, todayIn, weekdayOf } from '../../shared/time';
-import { DEV_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
+import { DEV_USER_ID, SEMESTER_ID, signIn, supabaseUp, quickAddChanges as quickAdd } from './helpers';
 
 vi.mock('../../server/gemini', () => ({ geminiEnabled: vi.fn(() => false), geminiJson: vi.fn(async () => null) }));
 const send = vi.hoisted(() => vi.fn(async () => ({ reachedApple: true })));

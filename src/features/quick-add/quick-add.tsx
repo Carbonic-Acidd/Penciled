@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { QUICK_ADD_UNDO_MS, quickAddResultSchema, type QuickAddResult } from '../../../shared/quick-add';
+import { QUICK_ADD_UNDO_MS, quickAddResultSchema, type QuickAddAnswer, type QuickAddReply, type QuickAddResult } from '../../../shared/quick-add';
+import { isQuestion } from '../../../shared/question';
 import { EVERY_WEEK, undoBatch, undoByDay, undoChanges, type Erase, type Undone } from '../../../shared/quick-add-undo';
 import { weekdayOf } from '../../../shared/time';
 import { Icon } from '../../components/icon';
@@ -17,13 +18,16 @@ import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
+import { AnswerCard } from './answer';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
 import { usePhotoAdd } from './photo-add';
 import { VoiceLine } from './voice-line';
 
 type Failed = { id: string; text: string; error: string; typedAt?: string };
 const HANDED_BACK = 'penciled:add-handed-back';
-const whyNot = (q: Queued) => `Couldn’t add “${q.text}”${q.refused ? '' : ' yet'}: ${q.error}`;
+const OFFLINE_QUESTION = 'You’re offline. Ask again once you’re back online.';
+const verb = (text: string) => (isQuestion(text) ? 'answer' : 'add');
+const whyNot = (q: Queued) => `Couldn’t ${verb(q.text)} “${q.text}”${q.refused ? '' : ' yet'}: ${q.error}`;
 type SpeechResults = { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } };
 type SpeechCtor = new () => {
   lang: string;
@@ -79,7 +83,7 @@ const erase: Erase = async (ids) => {
 };
 
 /** The visible add button (the phone's + or the laptop sidebar's), where a new item's stroke starts. */
-const addButton = () => [...document.querySelectorAll('.fab, .add-anything .plus')].find((el) => el.getClientRects().length > 0) ?? null;
+const addButton = () => [...document.querySelectorAll<HTMLElement>('.fab, .add-anything .plus')].find((el) => el.getClientRects().length > 0) ?? null;
 
 /**
  * The one way to add: a sheet with a sentence field (typed or spoken) and links to the manual forms.
@@ -93,6 +97,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // The pencil underline draws under the sentence while it has focus.
   const [focused, setFocused] = useState(false);
   const [result, setResult] = useState<QuickAddResult | null>(null);
+  const [answer, setAnswer] = useState<QuickAddAnswer | null>(null);
   const [message, setMessage] = useState('');
   // The sentence being added: the + pencils a squiggle until the new item flies out of it.
   const [pending, setPending] = useState('');
@@ -135,6 +140,10 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setResult(null);
     setMessage('');
     setPending('');
+  }, []);
+  const closeAnswer = useCallback(() => {
+    setAnswer(null);
+    requestAnimationFrame(() => !document.querySelector('[role=dialog]') && addButton()?.closest('button')?.focus());
   }, []);
   const fab = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -223,8 +232,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // Offline adds wait on the device and are sent in order once there's a connection: when the app starts, comes back
   // online or into view (iOS has no Background Sync). The phone's + is always mounted, so it does the sending.
   const flush = useCallback(() => void flushOutbox(
-    (q) => (q.undone ? undoSent(q) : api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }, q.owner)),
+    (q) => (q.undone ? undoSent(q) : api<QuickAddReply>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }, q.owner)),
     (_q, r) => {
+      if (r?.action === 'answer') return setAnswer(r);
       notifyDataChanged();
       setColor(r?.color ?? '');
       setResult(r ?? null);
@@ -282,10 +292,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     const again = failed.current?.text === said ? failed.current : null;
     const typedAt = again?.typedAt;
     const q = compose(said, typedAt ? new Date(typedAt) : new Date(), again?.id);
+    if (!isOnline() && isQuestion(said)) return putBack({ id: q.id, text: said, error: OFFLINE_QUESTION });
     const next = latest.current.aside[0];
     setAside((list) => list.slice(1));
     const onCalendar = path === '/';
     setResult(null);
+    setAnswer(null);
     setQueued(null);
     // Close the sheet at once so you can move on; the + pencils a squiggle until the answer lands. A failure brings the sentence back.
     if (!next) shut();
@@ -293,10 +305,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setMessage('');
     if (!isOnline()) return wait(q);
     setPending(q.text);
-    announce('Penciling it in…');
+    announce(isQuestion(said) ? 'Looking…' : 'Penciling it in…');
     try {
-      const r = await sendNow(q, () => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt, requestId: q.id }, q.owner));
+      const r = await sendNow(q, () => api<QuickAddReply>('/api/quick-add', { text: q.text, typedAt, requestId: q.id }, q.owner));
       if (!isMine(q)) return;
+      if (r.action === 'answer') {
+        setPending('');
+        return setAnswer(r);
+      }
       notifyDataChanged();
       const changed = r.items ?? [r];
       const added = changed.find((i) => i.action === 'add');
@@ -313,9 +329,11 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       setResult(r);
     } catch (e) {
       // The connection dropped on the way: it waits like any offline add.
-      if (isNetworkError(e) || !isMine(q)) return wait(q);
+      const wasCutOff = isNetworkError(e);
+      if ((wasCutOff && !isQuestion(said)) || !isMine(q)) return wait(q);
+      if (wasCutOff) await dequeue(q.id);
       setPending('');
-      const failure = { id: q.id, text: q.text, error: (e as Error).message, typedAt };
+      const failure = { id: q.id, text: q.text, error: wasCutOff ? OFFLINE_QUESTION : (e as Error).message, typedAt };
       if (latest.current.typing) setAside((list) => [...list, failure]);
       else putBack(failure);
       reopen();
@@ -510,7 +528,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
           ))}
           {aside.map((f) => (
             <p key={f.id} className="add-hint error" role="alert">
-              {f.error ? `Couldn’t add “${f.text}”: ${f.error}` : `Not added yet: “${f.text}”`}{' '}
+              {f.error ? `Couldn’t ${verb(f.text)} “${f.text}”: ${f.error}` : `Not added yet: “${f.text}”`}{' '}
               <button type="button" className="text-button" onClick={() => bringBack(f)}>Bring it back</button>
             </p>
           ))}
@@ -531,6 +549,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         </Modal>
       )}
       {photo.toast}
+      {answer && !open && <AnswerCard answer={answer} onClose={closeAnswer} />}
       {queued && (
         <Toast onClose={() => setQueued(null)} undo={unqueue}>
           <span className="added">

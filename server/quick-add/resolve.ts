@@ -34,6 +34,7 @@ export function resolveAction(action: PlanAction, snap: Snapshot, input: string)
       return update(action, targetOf(action), snap);
     case 'delete':
       return remove(action, targetOf(action), snap, input);
+    case 'answer':
     case 'unclear':
       throw unclear();
   }

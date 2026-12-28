@@ -155,6 +155,28 @@ export type QuickAddResult = QuickAddItem & {
   skipped?: string[];
 };
 
+export type AnswerItem = {
+  type: 'event' | 'coursework' | 'class';
+  id: string;
+  title: string;
+  time: string;
+  detail: string;
+  color: string | null;
+  isDone: boolean;
+  url: string;
+};
+export type AnswerDay = { date: string; label: string | null; items: AnswerItem[] };
+export type QuickAddAnswer = {
+  action: 'answer';
+  summary: string;
+  heading: string;
+  lead: string | null;
+  days: AnswerDay[];
+  url: string;
+  alert?: string;
+};
+export type QuickAddReply = QuickAddResult | QuickAddAnswer;
+
 export type QuickAddItem = {
   action: 'add' | 'done' | 'undone' | 'move' | 'update' | 'delete';
   /** "class" only for action "done". */
@@ -202,7 +224,9 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const clock = z.string().regex(/^\d{2}:\d{2}$/);
 const maybe = <T extends z.ZodType>(t: T) => t.nullable().optional();
 
-export const QUICK_ADD_OPS = ['add_event', 'add_coursework', 'mark_done', 'undo_done', 'move', 'update', 'delete', 'unclear'] as const;
+export const QUICK_ADD_OPS = ['add_event', 'add_coursework', 'mark_done', 'undo_done', 'move', 'update', 'delete', 'answer', 'unclear'] as const;
+
+export const QUICK_ADD_ASKS = ['agenda', 'due', 'when', 'free'] as const;
 
 export const planTargetSchema = z.object({
   type: z.enum(['class', 'event', 'coursework']),
@@ -219,6 +243,7 @@ export type PlanTarget = z.infer<typeof planTargetSchema>;
 export const planActionSchema = z.object({
   op: z.enum(QUICK_ADD_OPS),
   said: maybe(z.string()),
+  ask: maybe(z.enum(QUICK_ADD_ASKS)),
   target: maybe(planTargetSchema),
   title: maybe(z.string().min(1)),
   kind: maybe(z.enum(QUICK_ADD_KINDS)),
@@ -293,6 +318,24 @@ const quickAddItemSchema = z.object({
   color: z.string().nullable(),
   url: z.string(),
 });
+const answerItemSchema = z.object({
+  type: z.enum(['event', 'coursework', 'class']),
+  id: z.string(),
+  title: z.string(),
+  time: z.string(),
+  detail: z.string(),
+  color: z.string().nullable(),
+  isDone: z.boolean(),
+  url: z.string(),
+});
+export const quickAddAnswerSchema = z.object({
+  action: z.literal('answer'),
+  summary: z.string(),
+  heading: z.string(),
+  lead: z.string().nullable(),
+  days: z.array(z.object({ date: z.string(), label: z.string().nullable(), items: z.array(answerItemSchema) })),
+  url: z.string(),
+}) satisfies z.ZodType<QuickAddAnswer>;
 export const quickAddResultSchema = quickAddItemSchema.extend({
   items: z.array(quickAddItemSchema),
   undo: z.array(quickAddUndoSchema),
