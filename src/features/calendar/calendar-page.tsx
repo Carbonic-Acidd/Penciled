@@ -24,6 +24,7 @@ import { Agenda } from './list-view';
 import { MonthView } from './month-view';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
+import { TodayLeaf } from './today-leaf';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
 
@@ -218,15 +219,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       {!wide && <PullMark />}
       <header className="cal-head">
         <div className="cal-title">
+          {view !== 'day' && <TodayLeaf today={today} onToday={showsToday ? undefined : () => go(view, today)} />}
           <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
-          {view !== 'day' && (showsToday ? (
-            <p className="cal-day marked">
-              <span className="sr-only">Today is {formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-              <span aria-hidden>{formatDate(today, { weekday: 'long' })} {Number(today.slice(8))}</span>
-            </p>
-          ) : (
-            <p className="cal-day">Today is {formatDate(today, { weekday: 'long', month: 'short', day: 'numeric' })}</p>
-          ))}
         </div>
         <div className="cal-nav">
           <div className="seg" role="group" aria-label="View">
@@ -235,7 +229,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
             ))}
           </div>
           <span className="spacer" />
-          {!showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
+          {view === 'day' && !showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
           <button type="button" className="icon-button" aria-label="Previous" onClick={() => go(view, step(view, anchor, -1, today))}><Icon name="left" /></button>
           <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1, today))}><Icon name="right" /></button>
         </div>
