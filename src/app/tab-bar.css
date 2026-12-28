@@ -14,26 +14,29 @@
   height: var(--tab-bar); max-width: 440px; margin: 0 auto; padding: var(--pad);
   background: var(--sheet); border: 1.5px solid color-mix(in srgb, var(--ink) 38%, var(--sheet));
   border-radius: 31px 28px 30px 29px; box-shadow: var(--shadow);
-  touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 
 .tab {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding-bottom: 6px; border-radius: 999px;
+  gap: 1px; border-radius: 999px;
   color: var(--ink-soft); text-decoration: none; font-size: var(--text-xs); font-weight: 600; line-height: 1.25;
+  transition: color var(--dur) ease-out, font-weight var(--dur) ease-out;
 }
 @media (hover: hover) { .tab:hover { color: var(--ink); } }
 .tab:active { color: var(--ink); }
 .tab.lit { color: var(--ink); font-weight: 800; }
-.tab .icon-wrap { position: relative; display: grid; place-items: center; width: 48px; height: 25px; }
+:root[data-theme='dark'] .tab.lit { color: var(--pencil); }
+.tab .icon-wrap { position: relative; display: grid; place-items: center; width: 48px; height: 25px; transition: scale 420ms cubic-bezier(0.3, 1.7, 0.5, 1); }
+.tabbar:not(.held) .tab:active .icon-wrap { scale: 0.86; transition: scale 90ms ease-out; }
 .tab .badge { position: absolute; top: -4px; right: 0; min-width: 17px; height: 17px; font-size: 0.6875rem; background: var(--ink); color: var(--sheet); box-shadow: none; }
 
 .tab-marker {
   position: absolute; top: var(--pad); bottom: var(--pad); left: var(--pad); width: calc((100% - 2 * var(--pad)) / 4);
-  border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, var(--sheet-2)); pointer-events: none;
+  border-radius: 999px; background: var(--accent-soft); pointer-events: none;
   translate: calc(var(--at) * 100%);
   transition: translate var(--glide), scale var(--dur) var(--ease);
 }
-.tabbar .tab-marker::after { left: 26%; right: 26%; bottom: 3px; animation: none; }
 .tabbar.held .tab-marker { scale: 1.05 1.08; transition: translate 90ms ease-out, scale var(--dur) var(--ease); }
+@media (forced-colors: active) { .tab-marker { border: 2px solid Highlight; } }
 @media (min-width: 760px) { .tabbar { display: none; } }

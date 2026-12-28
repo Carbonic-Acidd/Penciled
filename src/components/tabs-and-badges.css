@@ -1,7 +1,6 @@
 /* Pencil underline: a hand-drawn yellow stroke under whatever is active. It draws itself left to right. */
 .pencil-line { position: relative; }
 .pencil-line::after,
-.tab-marker::after,
 .seg button[aria-pressed='true']::after {
   content: ''; position: absolute; left: 10%; right: 10%; bottom: 3px; height: 7px;
   background: var(--accent);

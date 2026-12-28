@@ -22,7 +22,7 @@ async function expectMarkerOn(page: Page, name: Tab) {
 
 const tapAndPauseAt = (page: Page, name: Tab, ms: number) => tab(page, name).evaluate(async (el: HTMLElement, at) => {
   const marker = document.querySelector('.tab-marker')!;
-  const x = () => marker.getBoundingClientRect().x;
+  const x = () => { const box = marker.getBoundingClientRect(); return box.x + box.width / 2; };
   const before = x();
   el.click();
   await new Promise(requestAnimationFrame);
@@ -83,6 +83,37 @@ test.describe('phone', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible();
     await expectMarkerOn(page, 'Classes');
     await proofShot(page, 'tab-bar-classes');
+  });
+
+  test('the pill stretches on its way and settles back, more for a longer trip', async ({ page }) => {
+    const stretchOnTheWayTo = (name: Tab) => tab(page, name).evaluate(async (el: HTMLElement) => {
+      const pill = document.querySelector<HTMLElement>('.tab-marker')!;
+      const shape = () => { const { width, height } = pill.getBoundingClientRect(); return { width: width / pill.offsetWidth, height: height / pill.offsetHeight }; };
+      el.click();
+      await new Promise(requestAnimationFrame);
+      const stretch = pill.getAnimations().find((a) => !(a instanceof CSSTransition));
+      stretch?.pause();
+      if (stretch) stretch.currentTime = 110;
+      const midway = shape();
+      stretch?.finish();
+      return { midway, settled: shape() };
+    });
+    await expect(page.locator('.tabbar .pencil-line')).toHaveCount(0);
+    const far = await stretchOnTheWayTo('Settings');
+    await expectMarkerOn(page, 'Settings');
+    const near = await stretchOnTheWayTo('Inbox');
+    await expectMarkerOn(page, 'Inbox');
+    expect(far.midway.width).toBeGreaterThan(1.08);
+    expect(far.midway.height).toBeLessThan(0.93);
+    expect(near.midway.width).toBeGreaterThan(1.03);
+    expect(near.midway.width).toBeLessThan(far.midway.width);
+    for (const { settled } of [far, near]) {
+      expect(settled.width).toBeCloseTo(1, 2);
+      expect(settled.height).toBeCloseTo(1, 2);
+    }
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect((await stretchOnTheWayTo('Calendar')).midway.width).toBeCloseTo(1, 2);
   });
 
   test('the marker follows a finger along the bar and opens the tab it is let go on, once', async ({ page }) => {
@@ -150,6 +181,43 @@ test.describe('phone', () => {
     await touch.slide(classes, { x: classes.x + 14, y: classes.y });
     await touch.lift();
     await expect(page).toHaveURL(/\/classes$/);
+  });
+
+  test('sliding away and back on a page inside a tab stays on that page', async ({ page }) => {
+    await tab(page, 'Classes').tap();
+    await page.locator('a.notebook').first().click();
+    await expect(page).toHaveURL(/\/classes\/[0-9a-f-]+$/);
+    await expectMarkerOn(page, 'Classes');
+    const inside = page.url();
+    const [classes, inbox] = [await middle(page, 'Classes'), await middle(page, 'Inbox')];
+    const touch = await finger(page);
+    await touch.press(classes);
+    await touch.slide(classes, inbox);
+    await expect(tab(page, 'Inbox')).toHaveClass(/\blit\b/);
+    await touch.slide(inbox, classes);
+    await touch.lift();
+    await expectMarkerOn(page, 'Classes');
+    expect(page.url()).toBe(inside);
+  });
+
+  test('a held pill keeps following a finger that moves up before it moves across', async ({ page }) => {
+    await tab(page, 'Settings').tap();
+    await expectMarkerOn(page, 'Settings');
+    const [settings, classes] = [await middle(page, 'Settings'), await middle(page, 'Classes')];
+    const raised = { x: settings.x, y: settings.y - 40 };
+    const touch = await finger(page);
+    await touch.press(settings);
+    await expect(page.locator('.tabbar')).toHaveClass(/\bheld\b/);
+    await touch.slide(settings, raised);
+    await touch.slide(raised, { x: classes.x, y: raised.y });
+    await expect(tab(page, 'Classes')).toHaveClass(/\blit\b/);
+    await touch.lift();
+    await expect(page).toHaveURL(/\/classes$/);
+  });
+
+  test('high contrast mode outlines the open tab', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(page.locator('.tab-marker')).toHaveCSS('border-top-width', '2px');
   });
 
   test('a mouse press that leaves the bar before it is picked up lets go', async ({ page }) => {
