@@ -279,6 +279,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function add(sentence: string) {
     const said = sentence.trim();
     if (!said) return;
+    voice.current?.cancel();
     const again = failed.current?.text === said ? failed.current : null;
     const typedAt = again?.typedAt;
     const q = compose(said, typedAt ? new Date(typedAt) : new Date(), again?.id);
@@ -402,16 +403,19 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     const rec = new Speech();
     rec.lang = 'en-US';
     rec.interimResults = true;
+    const typedBefore = text.trim() === failed.current?.text ? '' : text.trim();
     let said = '';
     let done = false;
     const send = () => {
       if (done) return;
       done = true;
       voice.current = null;
-      if (said.trim()) void add(said);
+      if (said) void add(said);
     };
     rec.onresult = (e) => {
-      said = Array.from({ length: e.results.length }, (_, i) => e.results[i][0].transcript).join('');
+      const heard = Array.from({ length: e.results.length }, (_, i) => e.results[i][0].transcript).join('').trim();
+      if (done || !heard) return;
+      said = typedBefore ? `${typedBefore} ${heard}` : heard;
       heardAt.current = performance.now();
       setText(said);
       if (e.results[e.results.length - 1].isFinal) send();
@@ -423,7 +427,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     voice.current = { stop: () => rec.stop(), cancel: () => ((done = true), (voice.current = null), rec.abort()) };
     // The keyboard goes away so the words have the room.
     (document.activeElement as HTMLElement | null)?.blur();
-    typed('');
+    setError('');
+    dismiss();
     setListening(true);
     rec.start();
   }
