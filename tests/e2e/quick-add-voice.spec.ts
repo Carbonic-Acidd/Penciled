@@ -97,3 +97,26 @@ test('voice: saying a failed sentence again replaces it', async ({ page }) => {
   await hear(page, `${TITLE} brunch tomorrow 11am`, false);
   await expect(field(page)).toHaveValue(`${TITLE} brunch tomorrow 11am`);
 });
+
+test('voice: a sentence set aside and brought back keeps its words when the mic is tapped', async ({ page }) => {
+  let answer = () => {};
+  const answered = new Promise<void>((r) => (answer = r));
+  await page.route('**/api/quick-add', async (route) => {
+    await answered;
+    await route.fulfill({ status: 400, json: { error: 'No idea what that is' } });
+  }, { times: 1 });
+  await field(page).fill(`${TITLE} blah`);
+  await field(page).press('Enter');
+  await expect(field(page)).toHaveCount(0);
+  await openAddSheet(page);
+  await field(page).fill(`${TITLE} dinner Fri at`);
+  answer();
+  const bringBack = page.getByRole('button', { name: 'Bring it back' });
+  await bringBack.click();
+  await expect(field(page)).toHaveValue(`${TITLE} blah`);
+  await bringBack.click();
+  await expect(field(page)).toHaveValue(`${TITLE} dinner Fri at`);
+  await tapMic(page, 'Speak');
+  await hear(page, '7pm', false);
+  await expect(field(page)).toHaveValue(`${TITLE} dinner Fri at 7pm`);
+});

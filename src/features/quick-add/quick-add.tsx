@@ -403,7 +403,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     const rec = new Speech();
     rec.lang = 'en-US';
     rec.interimResults = true;
-    const typedBefore = text.trim() === failed.current?.text ? '' : text.trim();
+    const isRejected = !!failed.current?.error && failed.current.text === text.trim();
+    const typedBefore = isRejected ? '' : text.trim();
     let said = '';
     let done = false;
     const send = () => {
@@ -417,6 +418,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       if (done || !heard) return;
       said = typedBefore ? `${typedBefore} ${heard}` : heard;
       heardAt.current = performance.now();
+      if (said !== failed.current?.text) failed.current = null;
       setText(said);
       if (e.results[e.results.length - 1].isFinal) send();
     };
