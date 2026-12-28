@@ -1,7 +1,5 @@
 import { dateRange } from '../../../shared/time';
-import { Icon } from '../../components/icon';
 import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
-import { Link } from '../../lib/router';
 import type { View } from './range';
 import type { DateSpan } from './saved-ahead';
 
@@ -30,20 +28,6 @@ function UnfinishedPage({ view, from, to, month, today }: { view: View; from: st
   );
 }
 
-function BackToSaved({ view, from, saved }: { view: View; from: string; saved: DateSpan }) {
-  const forward = from < saved.from;
-  const edge = forward ? saved.from : saved.to;
-  const date = view === 'month' ? `${edge.slice(0, 7)}-01` : edge;
-  const sameYear = edge.slice(0, 4) === from.slice(0, 4);
-  return (
-    <Link to={`/?view=${view}&date=${date}`} className="btn">
-      {!forward && <Icon name="left" size={18} />}
-      {forward ? 'Go to' : 'Back to'} {sameYear ? formatDate(edge, { month: 'long' }) : monthYear(edge)}
-      {forward && <Icon name="right" size={18} />}
-    </Link>
-  );
-}
-
 export const NOT_SAVED_YET = 'You’re offline, and this isn’t saved yet.';
 
 export function NotSaved({ saved, ...page }: { view: View; from: string; to: string; month: string; today: string; saved: DateSpan | null }) {
@@ -54,7 +38,6 @@ export function NotSaved({ saved, ...page }: { view: View; from: string; to: str
         <h2>{saved && page.from < saved.from ? 'You’re offline, and this is too far back.' : NOT_SAVED_YET}</h2>
         <p>{saved ? `This device has ${monthYear(saved.from)} to ${monthYear(saved.to)}.` : 'Open the calendar online once to keep it on this device.'}</p>
         <p>It fills in when you’re back online.</p>
-        {saved && <BackToSaved view={page.view} from={page.from} saved={saved} />}
       </section>
     </div>
   );

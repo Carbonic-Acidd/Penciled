@@ -125,6 +125,7 @@ test('offline: months never opened show what was saved ahead, and past that the 
     await page.goto(`/?view=${view}&date=${dateOf(far)}`);
     await expect(page.locator('.not-saved')).toContainText('You’re offline');
     await expect(page.locator('.not-saved')).toContainText(dateOf(inMonths(6, 0)).slice(0, 4));
+    await expect(page.locator('.not-saved').locator('a, button')).toHaveCount(0);
     await expect(page.locator('.month, .agenda-day, .page.sketching')).toHaveCount(0);
     await proofShot(page, `not-saved-${view}`);
     await page.setViewportSize({ width: 1280, height: 820 });
@@ -132,8 +133,9 @@ test('offline: months never opened show what was saved ahead, and past that the 
     await page.setViewportSize({ width: 390, height: 844 });
   }
 
-  await page.goto(`/?view=month&date=${dateOf(far)}`);
-  await page.locator('.not-saved').getByRole('link', { name: /^Back to / }).click();
+  await page.goto(`/?view=month&date=${dateOf(inMonths(6, 1))}`);
+  await expect(page.locator('.not-saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`date=${dateOf(inMonths(5, 1))}`));
   await expect(page.locator('.month')).toBeVisible();
   await expect(page.locator('.not-saved')).toHaveCount(0);
