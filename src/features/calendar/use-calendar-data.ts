@@ -41,5 +41,5 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
       return group === 'calendar' && zone === tz && f <= from && t >= to;
     })
     : undefined;
-  return { data: data ?? covering ?? last, error: covering ? null : error, reload };
+  return { data: data ?? covering ?? last, isThisRange: !!(data ?? covering), error: covering ? null : error, reload };
 }
