@@ -118,6 +118,21 @@ export async function swipeAcross(page: Page, on: Locator, share: number, onWay?
   await cdp.detach();
 }
 
+export async function pullCard(page: Page, card: Locator, share: number, onWay?: () => Promise<unknown>) {
+  if (phone(page)) return swipeAcross(page, card, share, onWay);
+  await atRest(page);
+  const box = (await card.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const from = box.x + box.width * (0.5 - share / 2);
+  await page.mouse.move(from, y);
+  await page.mouse.down();
+  await page.mouse.move(from + box.width * share, y, { steps: 8 });
+  await onWay?.();
+  await page.mouse.up();
+}
+
+export const swipeCard = (page: Page, card: Locator, decision: 'approve' | 'reject') => pullCard(page, card, decision === 'approve' ? 0.5 : -0.5);
+
 export async function touchPullSheet(page: Page, by: number, { slow = false }: { slow?: boolean } = {}) {
   await atRest(page);
   const head = (await page.locator('.modal-head').boundingBox())!;

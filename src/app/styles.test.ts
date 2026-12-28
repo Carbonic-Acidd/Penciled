@@ -41,6 +41,15 @@ describe('styles stay split by feature', () => {
   });
 });
 
+describe('registered properties', () => {
+  it('never take the name of a design token, which would stop holding its color or size', () => {
+    const tokens = new Set([...read('./tokens.css').matchAll(/(--[\w-]+):/g)].map(([, name]) => name));
+    const registered = [...css.matchAll(/@property (--[\w-]+)/g)].map(([, name]) => name);
+    expect(registered.filter((name) => tokens.has(name))).toEqual([]);
+    expect(registered).toContain('--approving');
+  });
+});
+
 describe('hidden pencil strokes leave no dot on iOS', () => {
   it('inbox check mark', () => {
     const d = dashes('\\.inbox-check \\.mark');

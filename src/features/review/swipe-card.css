@@ -1,0 +1,78 @@
+@property --approving { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --rejecting { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+.swipe-legend {
+  position: sticky; z-index: 3; top: 0; display: flex; align-items: center; gap: 12px;
+  margin: 0 -16px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; margin-top: calc(-10px - env(safe-area-inset-top));
+  background: var(--paper); font-family: var(--font-display); font-size: var(--text-md); font-weight: 800;
+}
+.swipe-legend > span { display: flex; align-items: center; gap: 7px; }
+.swipe-legend > :is(.reject, .approve) { flex: 1; }
+.swipe-legend .how { color: var(--ink-soft); font-family: var(--font); font-size: var(--text-sm); font-weight: 600; }
+.swipe-legend svg { display: block; fill: none; overflow: visible; }
+.swipe-legend .swipe-eraser svg { width: 34px; height: 21px; }
+.swipe-legend .approve-check { width: 21px; height: 19px; }
+.swipe-arrow { position: relative; flex: 1; height: 14px; }
+.swipe-arrow svg { position: absolute; top: 0; left: 0; height: 14px; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.swipe-arrow .shaft { width: 100%; }
+.swipe-arrow .shaft path { vector-effect: non-scaling-stroke; }
+.swipe-arrow .head { width: 14px; }
+.approve .swipe-arrow { transform: scaleX(-1); }
+.approve-check { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+
+.review-item { transition: --approving 220ms var(--ease), --rejecting 220ms var(--ease); }
+.review-card {
+  transform: translateX(var(--dx, 0px)); transition: transform 280ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  touch-action: pan-y; -webkit-user-select: none; user-select: none;
+}
+.review-editor { -webkit-user-select: text; user-select: text; }
+.review-item.swiping, .swiping :is(.review-card, .rub) { transition: none; }
+@media (hover: hover) and (pointer: fine) {
+  .review-card { cursor: grab; }
+  .swiping .review-card { cursor: grabbing; }
+  .review-editor { cursor: auto; }
+}
+
+.review-under { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r-card); }
+.review-under > span { position: absolute; inset: 0; }
+.review-under > .ok { opacity: min(1, var(--approving) * 8); }
+.review-under > .no { opacity: min(1, var(--rejecting) * 8); background: var(--eraser-soft); }
+.armed .review-under > .no { background: var(--eraser); color: var(--charcoal); }
+.highlighter { position: absolute; width: 100%; height: 100%; fill: none; stroke: color-mix(in srgb, var(--c, var(--accent)) 42%, var(--sheet)); stroke-width: 13.5; stroke-linecap: round; stroke-linejoin: round; }
+.armed .review-under > .ok { background: color-mix(in srgb, var(--c, var(--accent)) 42%, var(--sheet)); }
+.stamp {
+  position: absolute; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; line-height: 1.15; text-align: center;
+}
+.ok .stamp { left: 0; width: max(64px, var(--dx, 0px)); }
+.no .stamp { right: 0; width: max(64px, -1 * var(--dx, 0px)); }
+.stamp > span { opacity: min(1, max(0, (var(--approving) + var(--rejecting)) * 4 - 2.2)); }
+.stamp small { display: none; font-size: var(--text-sm); }
+.armed .stamp small { display: block; }
+.stamp .approve-check { width: 40px; height: 36px; stroke-dasharray: 1 2; stroke-dashoffset: calc(1 - var(--approving)); transition: transform var(--dur-fast) var(--ease); }
+.armed .stamp .approve-check { transform: scale(1.15); }
+
+.rub { position: relative; display: inline-block; max-width: 100%; transition: transform 280ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+.swipe-no .rub { transform: translateX(calc(-1 * var(--dx))); }
+.swipe-no .rub .words {
+  --edge: calc((1 - var(--rejecting)) * 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--edge) - 6px), rgb(0 0 0 / 0.3) calc(var(--edge) + 6px));
+  mask-image: linear-gradient(90deg, #000 calc(var(--edge) - 6px), rgb(0 0 0 / 0.3) calc(var(--edge) + 6px));
+}
+.rub .words { display: block; }
+.rub .swipe-eraser { position: absolute; top: 50%; left: calc((1 - var(--rejecting)) * 100%); width: 50px; height: 30px; margin: -15px 0 0 -8px; opacity: min(1, var(--rejecting) * 8); translate: 0 calc(sin(var(--rejecting) * 30rad) * 4px); pointer-events: none; }
+.rub .swipe-eraser svg { display: block; overflow: visible; }
+.swipe-no .review-card { overflow: clip; }
+.swipe-no .review-edit { opacity: calc(1 - var(--rejecting)); }
+
+.review-card.nudge { animation: swipe-nudge 1000ms var(--ease-draw) 500ms; }
+.review-item:has(> .nudge) .ok { animation: peek-ok 1000ms linear 500ms; }
+.review-item:has(> .nudge) .no { animation: peek-no 1000ms linear 500ms; }
+@keyframes swipe-nudge { 25% { transform: translateX(26px); } 50% { transform: none; } 75% { transform: translateX(-26px); } }
+@keyframes peek-ok { 5%, 48% { opacity: 1; } 52%, 100% { opacity: 0; } }
+@keyframes peek-no { 0%, 48% { opacity: 0; } 53%, 95% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .review-card.nudge, .review-item:has(> .nudge) :is(.ok, .no) { animation: none; }
+  .rub .swipe-eraser { translate: none; }
+}

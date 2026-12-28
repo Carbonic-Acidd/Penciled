@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { zonedToUtc } from '../../shared/time';
 import { makePdf } from '../fixtures/make-pdf';
-import { atRest, CS_ID, DEV_USER_ID, item, MATH_ID, phone, proofShot, service, signIn } from './helpers';
+import { atRest, CS_ID, DEV_USER_ID, item, MATH_ID, phone, proofShot, pullCard, service, signIn, swipeCard } from './helpers';
 
 const NY = 'America/New_York';
 const TITLES = ['E2E Inbox One', 'E2E Inbox Two', 'E2E Inbox Copy'];
@@ -36,6 +36,94 @@ const statuses = async () => Object.fromEntries((await service.from('review_item
 const added = async () => (await service.from('coursework').select('title, due_at').eq('user_id', DEV_USER_ID).like('title', 'E2E Inbox%')).data!;
 
 test.afterAll(clearInbox);
+
+const pullOf = (page: Page, title: string) => card(page, title).locator('.review-card').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41);
+
+test('Inbox: swiping right approves, left rejects, and a short pull does nothing', async ({ page }) => {
+  await openInbox(page, TITLES);
+  await expect(page.locator('.swipe-legend')).toHaveText(phone(page) ? /Reject.*swipe.*Approve/ : /Reject.*drag.*Approve/);
+  for (const hidden of await page.locator('.review-card .actions').all()) await expect(hidden).toHaveCSS('clip-path', 'inset(50%)');
+  await atRest(page);
+  await proofShot(page, 'inbox-swipe-rest');
+
+  await pullCard(page, card(page, TITLES[0]), 0.15, async () => {
+    await expect(card(page, TITLES[0])).toHaveClass(/swipe-ok/);
+    await expect(card(page, TITLES[0])).not.toHaveClass(/armed/);
+  });
+  await atRest(page);
+  expect(await pullOf(page, TITLES[0])).toBe(0);
+  expect(await statuses()).toEqual(Object.fromEntries(TITLES.map((title) => [keyOf(title), 'pending'])));
+
+  await pullCard(page, card(page, TITLES[0]), 0.4, async () => {
+    await expect(card(page, TITLES[0]).locator('.ok')).toContainText('Let go to Approve');
+    await proofShot(page, 'inbox-swipe-approve');
+  });
+  await expect(card(page, TITLES[0])).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText(`Approved: ${TITLES[0]}`);
+  await pullCard(page, card(page, TITLES[1]), -0.4, async () => {
+    await expect(card(page, TITLES[1]).locator('.no')).toContainText('Let go to Reject');
+    await expect(card(page, TITLES[1]).locator('.review-title .words')).toBeInViewport({ ratio: 1 });
+    await proofShot(page, 'inbox-swipe-reject');
+  });
+  await expect(page.locator('.toast')).toContainText(`Rejected: ${TITLES[1]}`);
+  expect(await statuses()).toEqual({ [keyOf(TITLES[0])]: 'approved', [keyOf(TITLES[1])]: 'rejected', [keyOf(TITLES[2])]: 'pending' });
+  expect((await added()).map((c) => c.title)).toEqual([TITLES[0]]);
+});
+
+test('Inbox: the next card can be swiped while the last one is still saving', async ({ page }) => {
+  await openInbox(page, TITLES);
+  let save = () => {};
+  const saving = new Promise<void>((done) => (save = done));
+  await page.route('**/api/review', async (r) => {
+    await saving;
+    await r.fallback();
+  });
+  await swipeCard(page, card(page, TITLES[0]), 'approve');
+  await expect(card(page, TITLES[0])).toHaveCount(0);
+  await swipeCard(page, card(page, TITLES[1]), 'reject');
+  await expect(card(page, TITLES[1])).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Approve all/ })).toBeDisabled();
+  save();
+  await expect(page.locator('.toast')).toContainText(`Rejected: ${TITLES[1]}`);
+  await expect(page.getByRole('button', { name: /Approve all/ })).toBeEnabled();
+  expect(await statuses()).toEqual({ [keyOf(TITLES[0])]: 'approved', [keyOf(TITLES[1])]: 'rejected', [keyOf(TITLES[2])]: 'pending' });
+});
+
+test('Inbox: a swipe the server refuses brings the card back and says why', async ({ page }) => {
+  await openInbox(page, TITLES);
+  await page.route('**/api/review', (r) => (r.request().postDataJSON().action === 'approve' ? r.fulfill({ status: 500, json: { error: 'boom' } }) : r.fallback()));
+  await swipeCard(page, card(page, TITLES[0]), 'approve');
+  await expect(message(page)).toContainText('boom');
+  await expect(card(page, TITLES[0])).toBeVisible();
+  await atRest(page);
+  expect(await pullOf(page, TITLES[0])).toBe(0);
+});
+
+test('Inbox: the first card shows once that it slides, and the legend stays while the list scrolls', async ({ page }) => {
+  await openInbox(page, Array.from({ length: 12 }, (_, i) => `E2E Inbox Long ${i + 10}`));
+  const nudged = page.locator('.review-card.nudge');
+  await expect(nudged).toHaveCount(1);
+  await expect(nudged).toHaveCount(0);
+  await page.mouse.wheel(0, 900);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(400);
+  await expect(page.locator('.swipe-legend')).toBeInViewport({ ratio: 0.9 });
+  await proofShot(page, 'inbox-swipe-scrolled');
+  await page.reload();
+  await expect(page.locator('.review-item')).toHaveCount(12);
+  await expect(nudged).toHaveCount(0);
+});
+
+test('Inbox: with the keyboard, Approve and Reject show once they have focus', async ({ page }) => {
+  await openInbox(page, TITLES);
+  const first = card(page, TITLES[0]);
+  await first.getByRole('button', { name: 'Edit' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(first.getByRole('button', { name: 'Approve' })).toBeFocused();
+  await expect(first.locator('.actions')).toHaveCSS('clip-path', 'none');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.toast')).toContainText(`Rejected: ${TITLES[0]}`);
+});
 
 test('Inbox editor: a typed date is kept as typed, and a cleared time stops the approval', async ({ page }) => {
   await openInbox(page, [TITLES[0]]);
@@ -119,13 +207,13 @@ test('class page: a replaced syllabus offers a moved exam as a date change, and 
   try {
     await signIn(page);
     await upload('February 18');
-    await page.locator('.review-item').getByRole('button', { name: 'Approve' }).click();
+    await swipeCard(page, page.locator('.review-item'), 'approve');
     await expect.poll(exams).toEqual([zonedToUtc('2027-02-18', '18:00', NY).getTime()]);
     await upload('February 25');
     await expect(card(page, 'Midterm 1')).toContainText('Changed');
     await expect(card(page, 'Midterm 1').locator('s')).toContainText('Feb 18');
     await proofShot(page, 'inbox-moved-exam');
-    await page.locator('.review-item').getByRole('button', { name: 'Approve' }).click();
+    await swipeCard(page, page.locator('.review-item'), 'approve');
     await expect.poll(exams).toEqual([zonedToUtc('2027-02-25', '18:00', NY).getTime()]);
   } finally {
     await cleanup();

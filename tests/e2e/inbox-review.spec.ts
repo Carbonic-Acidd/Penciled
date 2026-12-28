@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { CS_ID, DEV_USER_ID, MATH_ID, phone, proofShot, service, signIn, startClean } from './helpers';
+import { CS_ID, DEV_USER_ID, MATH_ID, phone, proofShot, service, signIn, startClean, swipeCard } from './helpers';
 import { animationsDone, controlTime, letTimePass } from './quiet';
 
 test.beforeEach(startClean);
@@ -35,16 +35,15 @@ test('review list: reject, undo, reject all', async ({ page }) => {
 
   if (phone(page)) {
     await test.step('a swipe the system interrupts puts the card back undecided', async () => {
-      const touch = (steps: [string, number][]) => cards.first().locator('.review-card').evaluate((el, steps) => {
-        const r = el.getBoundingClientRect();
-        for (const [type, share] of steps) {
-          const at = [new Touch({ identifier: 1, target: el, clientX: r.left + r.width * share, clientY: r.top + 20 })];
-          el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchcancel' ? [] : at, changedTouches: at }));
-        }
-      }, steps);
-      await touch([['touchstart', 0.05], ['touchmove', 0.1], ['touchmove', 0.95]]);
+      const finger = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchCancel', x?: number) =>
+        finger.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: box.y + box.height / 2 }] });
+      const box = (await cards.first().boundingBox())!;
+      await touch('touchStart', box.x + box.width * 0.2);
+      for (const share of [0.3, 0.5, 0.8]) await touch('touchMove', box.x + box.width * share);
       await expect(cards.first()).toHaveClass(/armed/);
-      await touch([['touchcancel', 0.95]]);
+      await touch('touchCancel');
+      await finger.detach();
       await animationsDone(page);
       await letTimePass(page, 800);
       await expect(cards).toHaveCount(8);
@@ -53,14 +52,14 @@ test('review list: reject, undo, reject all', async ({ page }) => {
     });
   }
 
-  await cards.first().getByRole('button', { name: 'Reject', exact: true }).click();
+  await swipeCard(page, cards.first(), 'reject');
   await expect(cards).toHaveCount(7);
   await expect(page.locator('.toast .toast-action')).not.toHaveClass(/item-color/); // a reject stays yellow
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(cards).toHaveCount(8);
 
   // Approving one: its Undo takes the class's color.
-  await cards.first().getByRole('button', { name: 'Approve', exact: true }).click();
+  await swipeCard(page, cards.first(), 'approve');
   await expect(cards).toHaveCount(7);
   await expect(page.locator('.toast').filter({ hasText: 'Approved' }).locator('.toast-action')).toHaveClass(/item-color/);
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
@@ -105,7 +104,7 @@ test('a past-due syllabus item waits in the Inbox set to go in done; flipped off
     await b.getByRole('button', { name: 'Past due' }).click();
     await expect(b.getByRole('button', { name: 'Past due' })).toHaveAttribute('aria-pressed', 'false');
     for (const card of [a, b]) {
-      await card.getByRole('button', { name: 'Approve', exact: true }).click();
+      await swipeCard(page, card, 'approve');
       await expect(card).toHaveCount(0);
     }
     await expect.poll(async () => {
