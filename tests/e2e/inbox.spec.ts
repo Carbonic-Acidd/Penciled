@@ -83,10 +83,32 @@ test('Inbox: the next card can be swiped while the last one is still saving', as
   await swipeCard(page, card(page, TITLES[1]), 'reject');
   await expect(card(page, TITLES[1])).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Approve all/ })).toBeDisabled();
+  await expect(page.locator('.review-list')).toHaveAttribute('data-unsaved');
   save();
-  await expect(page.locator('.toast')).toContainText(`Rejected: ${TITLES[1]}`);
+  await expect(page.locator('.toast')).toContainText('1 approved, 1 rejected');
   await expect(page.getByRole('button', { name: /Approve all/ })).toBeEnabled();
   expect(await statuses()).toEqual({ [keyOf(TITLES[0])]: 'approved', [keyOf(TITLES[1])]: 'rejected', [keyOf(TITLES[2])]: 'pending' });
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.review-item')).toHaveCount(3);
+  await expect.poll(statuses).toEqual(Object.fromEntries(TITLES.map((title) => [keyOf(title), 'pending'])));
+});
+
+test('Inbox: a mouse let go outside the card does not keep pulling it', async ({ page }) => {
+  test.skip(phone(page), 'a finger always ends on the card it started on');
+  await openInbox(page, TITLES);
+  await atRest(page);
+  const box = (await card(page, TITLES[0]).boundingBox())!;
+  await page.mouse.move(box.x + 200, box.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y - 60);
+  await page.mouse.up();
+  await page.mouse.move(box.x + 200, box.y + 6);
+  await page.mouse.move(box.x + 500, box.y + 8, { steps: 8 });
+  await expect(card(page, TITLES[0])).not.toHaveClass(/swiping/);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.locator('.review-item')).toHaveCount(3);
+  expect(await pullOf(page, TITLES[0])).toBe(0);
 });
 
 test('Inbox: a swipe the server refuses brings the card back and says why', async ({ page }) => {
@@ -101,16 +123,14 @@ test('Inbox: a swipe the server refuses brings the card back and says why', asyn
 
 test('Inbox: the first card shows once that it slides, and the legend stays while the list scrolls', async ({ page }) => {
   await openInbox(page, Array.from({ length: 12 }, (_, i) => `E2E Inbox Long ${i + 10}`));
-  const nudged = page.locator('.review-card.nudge');
-  await expect(nudged).toHaveCount(1);
-  await expect(nudged).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('penciled-inbox-nudged'))).toBe('1');
   await page.mouse.wheel(0, 900);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(400);
   await expect(page.locator('.swipe-legend')).toBeInViewport({ ratio: 0.9 });
   await proofShot(page, 'inbox-swipe-scrolled');
   await page.reload();
   await expect(page.locator('.review-item')).toHaveCount(12);
-  await expect(nudged).toHaveCount(0);
+  await expect(page.locator('.review-card.nudge')).toHaveCount(0);
 });
 
 test('Inbox: with the keyboard, Approve and Reject show once they have focus', async ({ page }) => {

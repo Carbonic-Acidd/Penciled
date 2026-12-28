@@ -80,13 +80,20 @@ export function SwipeCard({ className, disabled, nudge, onNudged, onSwipe, child
     item.classList.toggle('armed', done === 1);
   };
   const onPointerDown = (e: PointerEvent) => {
-    if (disabled || !e.isPrimary || e.button || (e.target as Element).closest('button, input, select, .review-editor')) return;
+    start.current = null;
+    if (disabled || !e.isPrimary || e.button || e.ctrlKey || (e.target as Element).closest('button, input, select, .review-editor')) return;
     if (nudge) onNudged();
     start.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, swiping: false };
+  };
+  const onPointerCancel = (e: PointerEvent) => {
+    if (start.current?.pointer !== e.pointerId) return;
+    start.current = null;
+    setPull(0);
   };
   const onPointerMove = (e: PointerEvent) => {
     const from = start.current;
     if (from?.pointer !== e.pointerId) return;
+    if (!(e.buttons & 1)) return onPointerCancel(e);
     const x = e.clientX - from.x;
     const y = e.clientY - from.y;
     if (!from.swiping) {
@@ -100,12 +107,7 @@ export function SwipeCard({ className, disabled, nudge, onNudged, onSwipe, child
   const onPointerUp = (e: PointerEvent) => {
     if (start.current?.pointer !== e.pointerId) return;
     start.current = null;
-    if (Math.abs(pull.current) >= reach()) return onSwipe(pull.current > 0 ? 1 : -1, card.current!);
-    setPull(0);
-  };
-  const onPointerCancel = (e: PointerEvent) => {
-    if (start.current?.pointer !== e.pointerId) return;
-    start.current = null;
+    if (!disabled && Math.abs(pull.current) >= reach()) return onSwipe(pull.current > 0 ? 1 : -1, card.current!);
     setPull(0);
   };
   return (

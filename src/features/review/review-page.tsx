@@ -194,16 +194,16 @@ export function ReviewPage() {
   const { nudge, onNudged } = useFirstNudge(visible[0]?.id);
   // The past-due chip, where the user flipped it: item id → add as done.
   const [marks, setMarks] = useState<Record<string, boolean>>({});
-  const [jobs, setJobs] = useState(0);
-  const busy = jobs > 0;
+  const [saving, setSaving] = useState(0);
+  const busy = saving > 0;
   const [decidingAll, setDecidingAll] = useState(false);
-  const lastDecision = useRef<Promise<unknown>>(Promise.resolve());
+  const unsettled = useRef<Promise<Step> | null>(null);
   async function track<T>(job: () => Promise<T>): Promise<T> {
-    setJobs((n) => n + 1);
+    setSaving((n) => n + 1);
     try {
       return await job();
     } finally {
-      setJobs((n) => n - 1);
+      setSaving((n) => n - 1);
     }
   }
   const [message, setMessage] = useState('');
@@ -321,12 +321,15 @@ export function ReviewPage() {
   async function decideOne(item: Item, action: 'approve' | 'reject', leaving$: () => Promise<() => void>) {
     if (decidingAll || leaving.current.has(item.id)) return;
     leaving.current.add(item.id);
-    setMessage('');
+    if (!busy) setMessage('');
     await track(async () => {
       const restore = await leaving$();
-      const saved = lastDecision.current.then(() => decide(action, [item.id], action === 'approve'));
-      lastDecision.current = saved;
-      if ((await saved).refused.length) restore();
+      const before = unsettled.current ?? Promise.resolve(NO_STEP);
+      const saved = before.then((step) => decide(action, [item.id], action === 'approve', step));
+      unsettled.current = saved;
+      const step = await saved;
+      if (unsettled.current === saved) unsettled.current = null;
+      if (step.refused.includes(item.id)) restore();
     }).finally(() => leaving.current.delete(item.id));
   }
   const approveOne = (item: Item) => decideOne(item, 'approve', () => leave([item.id], flyToCalendar(cardOf(item.id))));
@@ -415,7 +418,7 @@ export function ReviewPage() {
         </div>
       )}
       {visible.length > 0 && <SwipeLegend />}
-      <ul className="review-list" data-settle data-unsaved={visible.some((i) => i.id in editing || i.id in marks) || undefined}>
+      <ul className="review-list" data-settle data-unsaved={busy || visible.some((i) => i.id in editing || i.id in marks) || undefined}>
         {visible.map((item) => {
           const edit = editing[item.id];
           const p = (edit ?? item.payload) as P;
