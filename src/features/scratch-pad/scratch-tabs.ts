@@ -115,16 +115,19 @@ async function send(p: Pending): Promise<boolean> {
   }
 
   const changed = Object.keys(p.changes).length > 0;
-  if (changed) {
-    const { body } = p.changes;
+  const { body } = p.changes;
+  let version: string | undefined;
+  if (body !== undefined) {
     const seen = versions.get(id);
-    let version = body !== undefined && seen && p.knownBodies.has(seen.body) ? seen.updated_at : undefined;
-    if (body !== undefined && !version) {
+    if (seen && p.knownBodies.has(seen.body)) version = seen.updated_at;
+    else {
       const { data: found, error } = await table().select(COLUMNS).match({ user_id, id }).maybeSingle();
       if (error || (found && !await keepOtherText(p, remember(found), body))) return false;
       version = found?.updated_at;
     }
-    if (body !== undefined) p.knownBodies.add(body);
+    p.knownBodies.add(body);
+  }
+  if (version || (changed && body === undefined)) {
     const { data, error } = await table().update(p.changes).match({ user_id, id, ...(version && { updated_at: version }) }).select(COLUMNS);
     if (error) return false;
     if (data.length) return keep(user_id, (tabs) => withTab(tabs, remember(data[0])));
@@ -136,6 +139,7 @@ async function send(p: Pending): Promise<boolean> {
   const { data, error } = await table().upsert({ ...p.tab, ...p.changes }, { ignoreDuplicates: true }).select(COLUMNS);
   if (error) return false;
   if (data.length) return keep(user_id, (tabs) => withTab(tabs, remember(data[0])));
+  if (body !== undefined) return send(p);
   await revalidate(cacheKey(user_id));
   return !changed;
 }

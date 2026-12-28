@@ -212,6 +212,20 @@ it('a change that lands on the server between the check and the save is kept too
   expect(bodies()).toEqual([['home', 'milk!'], ['home (other device)', 'eggs']]);
 });
 
+it('two devices making the first note at the same moment keep both texts', async () => {
+  both('new-user');
+  const [first] = view('new-user').tabs;
+  const otherSavesFirst = () => {
+    Object.assign(db, { beforeUpdate: () => {}, beforeUpsert: () => {} });
+    onServer(tab('new-user', { user_id: 'new-user', name: 'Notes', body: 'eggs' }));
+  };
+  Object.assign(db, { beforeUpdate: otherSavesFirst, beforeUpsert: otherSavesFirst });
+  editTab(first, { body: 'milk' });
+  await flushTabs('new-user');
+  expect(bodies()).toEqual([['Notes', 'milk'], ['Notes (other device)', 'eggs']]);
+  expect(view('new-user').status).toBe('saved');
+});
+
 it('text this device sent itself is never taken for another device’s, even when the answer was lost or more was typed', async () => {
   both('user-a', tab('home', { body: 'milk' }));
   editTab(tab('home', { body: 'milk' }), { body: 'milk and eggs' });
