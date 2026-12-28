@@ -1,8 +1,9 @@
 import process from 'node:process';
-import type { PlanAction } from '../shared/quick-add.js';
+import type { PlanAction, QuickAddPlan } from '../shared/quick-add.js';
 import { zonedToUtc } from '../shared/time.js';
 import type { SnapClass, SnapEvent, Snapshot, SnapWork } from '../server/quick-add/context.js';
 import { readPlan } from '../server/quick-add/parse-gemini.js';
+import { resolveAction } from '../server/quick-add/resolve.js';
 
 const tz = 'America/New_York';
 const at = (date: string, time: string) => zonedToUtc(date, time, tz).toISOString();
@@ -10,11 +11,11 @@ const klass = (ref: string, name: string, weekdays: number[], start_time: string
   id: ref, ref, name, color: '#3b82f6', start_date: '2027-01-11', end_date: '2027-04-28', patterns: [{ kind: 'meeting', weekdays, start_time, end_time }],
 });
 const work = (ref: string, class_id: string, kind: string, title: string, due: string): SnapWork => ({
-  id: ref, ref, class_id, kind, title, due_at: due, is_completed: false, progress: null, source: 'manual', is_edited: false,
+  id: ref, ref, class_id, kind, title, due_at: due, is_completed: false, progress: null, details: null, source: 'manual', is_edited: false,
 });
 const event = (ref: string, title: string, starts_at: string, more: Partial<SnapEvent> = {}): SnapEvent => ({
   id: ref, ref, title, starts_at, duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null,
-  is_completed: false, location: null, color: null, source: 'manual', is_edited: false, ...more,
+  is_completed: false, location: null, color: null, notes: null, source: 'manual', is_edited: false, ...more,
 });
 
 const classes = [
@@ -74,6 +75,46 @@ const cases: [string, Expected[]][] = [
   ['climbing w the crew sat 2-4', [{ op: 'add_event', check: (a) => a.date === '2027-01-16' && a.time === '14:00' && a.durationMinutes === 120 }]],
 ];
 
+const PARTY = '#9333ea';
+const GREEN = '#16a34a';
+const saturday: Snapshot = {
+  ...snap,
+  today: '2026-12-26',
+  now: new Date(at('2026-12-26', '14:00')),
+  classes: [],
+  coursework: [],
+  events: [
+    event('e1', 'Movie night', at('2026-12-22', '20:00')),
+    event('e2', 'Shift', at('2026-12-21', '09:00')),
+    event('e3', 'Dentist', at('2026-12-30', '15:00')),
+    event('e4', 'Ski trip', at('2027-01-02', '08:00'), { notes: '• Goggles\n• Gloves\n• Hand warmers' }),
+  ],
+  saved: [{ name: 'Exercise', hex: GREEN }, { name: 'Party!', hex: PARTY }, { name: 'Food w friends', hex: '#ea580c' }],
+};
+const adds = (want: Partial<Omit<Extract<QuickAddPlan, { action: 'add' }>, 'action'>>) => (plans: QuickAddPlan[]) =>
+  plans.length === 1 && plans[0].action === 'add' && Object.entries(want).every(([key, value]) => (plans[0] as Record<string, unknown>)[key] === value);
+const edits = (id: string, check: (set: Extract<QuickAddPlan, { action: 'move' | 'update' }>['set']) => boolean) => (plans: QuickAddPlan[]) =>
+  plans.length > 0 && plans.every((p) => p.action === 'update' && p.id === id) && check(Object.assign({}, ...plans.map((p) => (p.action === 'update' ? p.set : {}))));
+const lines = (notes: string | null | undefined) => notes?.split('\n') ?? [];
+const isList = (notes: string | null | undefined, count: number) => lines(notes).length === count && lines(notes).every((line) => line.startsWith('• '));
+const saturdayCases: [string, (plans: QuickAddPlan[]) => boolean][] = [
+  ['add party for monday', adds({ date: '2026-12-28', color: PARTY })],
+  ['birthday party for tuesday', adds({ date: '2026-12-29', color: PARTY })],
+  ['add movie night for monday', adds({ date: '2026-12-28' })],
+  ['team meeting monday this week 5pm', adds({ date: '2026-12-28', time: '17:00', color: null })],
+  ['leg day thursday 6pm', adds({ date: '2026-12-31', color: GREEN })],
+  ['trying the new ramen place w priya wed 7pm', adds({ date: '2026-12-30', color: '#ea580c' })],
+  ['celebrating jakes 21st friday 9pm', adds({ date: '2027-01-01', color: PARTY })],
+  ['push the dentist to 4pm and its at 12 mission hill ave now', (plans) => plans.some((p) => p.action === 'move' && p.set.starts_at === at('2026-12-30', '16:00')) && plans.some((p) => p.action === 'update' && /mission/i.test(p.set.location ?? ''))],
+  ['make the dentist purple', edits('e3', (set) => set.color === PARTY)],
+  ['change the dentist color to blue and its at 400 huntington ave now', edits('e3', (set) => set.color === '#2563eb' && /huntington/i.test(set.location ?? ''))],
+  ['add notes to the dentist: parking is behind the building and the door code is 4412', edits('e3', (set) => /4412/.test(set.notes ?? ''))],
+  ['for the ski trip also pack sunscreen, lip balm and snacks, put that in the notes', edits('e4', (set) => isList(set.notes, 6))],
+  ['add a note to the dentist that i need to ask about my wisdom teeth', edits('e3', (set) => lines(set.notes).length === 1 && !set.notes?.startsWith('•'))],
+  ['remove the notes from the ski trip', edits('e4', (set) => set.notes === null)],
+  ['potluck sunday 6pm, notes: bring plates, cups and a dessert', (plans) => plans.length === 1 && plans[0].action === 'add' && plans[0].date === '2026-12-27' && isList(plans[0].notes, 3)],
+];
+
 function matches(actions: PlanAction[], expected: Expected[]): boolean {
   if (actions.length !== expected.length) return false;
   const left = [...actions];
@@ -86,14 +127,32 @@ function matches(actions: PlanAction[], expected: Expected[]): boolean {
   });
 }
 
-async function main() {
-  if (!process.env.GEMINI_API_KEY) {
-    console.log('GEMINI_API_KEY is not set, so there is nothing to evaluate. Run: GEMINI_API_KEY=... npm run eval:quick-add');
-    return;
+const GAP_MS = 4500;
+
+async function evalSaturday(): Promise<number> {
+  const results = await Promise.all(saturdayCases.map(async ([sentence, check], i) => {
+    await new Promise((r) => setTimeout(r, i * GAP_MS));
+    const plan = await readPlan(sentence, saturday);
+    let plans: QuickAddPlan[] = [];
+    let problem = plan ? '' : 'no usable answer';
+    try {
+      plans = plan?.actions.flatMap((action) => resolveAction(action, saturday, sentence)) ?? [];
+    } catch (e) {
+      problem = (e as Error).message;
+    }
+    return { sentence, ok: !problem && check(plans), problem, plans };
+  }));
+  for (const { sentence, ok, problem, plans } of results) {
+    console.log(`\n${ok ? 'PASS' : 'FAIL'} ${sentence}${problem ? `\n  ${problem}` : ''}`);
+    for (const plan of plans) console.log(`  ${JSON.stringify(plan)}`);
   }
+  return results.filter((r) => r.ok).length;
+}
+
+async function evalActions(): Promise<number> {
   let passed = 0;
   for (const [i, [sentence, expected]] of cases.entries()) {
-    if (i) await new Promise((r) => setTimeout(r, 4500));
+    if (i) await new Promise((r) => setTimeout(r, GAP_MS));
     const plan = await readPlan(sentence, snap);
     const ok = !!plan && matches(plan.actions, expected);
     if (ok) passed++;
@@ -106,8 +165,28 @@ async function main() {
     if (plan.assumptions.length) console.log(`  assumptions: ${plan.assumptions.join(' | ')}`);
     for (const action of plan.actions) console.log(`  ${JSON.stringify(Object.fromEntries(Object.entries(action).filter(([, v]) => v !== null)))}`);
   }
-  console.log(`\n${passed}/${cases.length} passed`);
-  if (passed < cases.length) process.exitCode = 1;
+  return passed;
+}
+
+async function main() {
+  if (!process.env.GEMINI_API_KEY) {
+    console.log('GEMINI_API_KEY is not set, so there is nothing to evaluate. Run: GEMINI_API_KEY=... npm run eval:quick-add');
+    return;
+  }
+  const only = process.env.EVAL_ONLY;
+  let passed = 0;
+  let total = 0;
+  if (only !== 'actions') {
+    passed += await evalSaturday();
+    total += saturdayCases.length;
+    if (!only) await new Promise((r) => setTimeout(r, GAP_MS));
+  }
+  if (only !== 'saturday') {
+    passed += await evalActions();
+    total += cases.length;
+  }
+  console.log(`\n${passed}/${total} passed`);
+  if (passed < total) process.exitCode = 1;
 }
 
 await main();

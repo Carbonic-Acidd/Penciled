@@ -5,6 +5,7 @@
   padding: 6px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow);
   animation: pop var(--dur-fast) var(--ease);
 }
+.item-menu { position: fixed; right: auto; min-width: 170px; }
 .menu-title { padding: 8px 10px 4px; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); }
 .menu-item, .check-row {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 10px;

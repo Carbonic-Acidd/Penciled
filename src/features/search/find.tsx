@@ -9,9 +9,11 @@ import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { buildEntries, matchEntries, type Entry, type FindData } from './find-matches';
+import { explain, type Piece } from './mark-matches';
 
 const SHOWN = 50;
 const optionId = (i: number) => `find-option-${i}`;
+const inked = (pieces: Piece[]) => pieces.map((piece, i) => (piece.marked ? <mark key={i} role="none">{piece.text}</mark> : piece.text));
 
 async function loadEverything(): Promise<FindData> {
   const [classes, coursework, events, completions] = await Promise.all([
@@ -60,7 +62,7 @@ function FindSheet({ onClose }: { onClose: () => void }) {
 
   const entries = useMemo(() => (data && tz ? buildEntries(data, { tz, now, view }) : null), [data, tz, now, view]);
   const found = useMemo(() => matchEntries(entries ?? [], query).filter((e) => !gone.has(e.id)), [entries, query, gone]);
-  const shown = found.slice(0, SHOWN);
+  const shown = useMemo(() => found.slice(0, SHOWN).map((entry) => ({ ...entry, why: explain(entry, query) })), [found, query]);
   const current = Math.min(active, shown.length - 1);
 
   const visit = (entry: Entry) => {
@@ -121,8 +123,9 @@ function FindSheet({ onClose }: { onClose: () => void }) {
               <span className="edge" />
               <span className="agenda-open">
                 <span className="what">
-                  <span className="title"><span className="ink">{entry.title}</span>{entry.done && <span className="sr-only">, done</span>}</span>
-                  <span className="meta">{entry.detail}</span>
+                  <span className="title"><span className="ink">{inked(entry.why.title)}</span>{entry.done && <span className="sr-only">, done</span>}</span>
+                  <span className="meta">{inked(entry.why.detail)}</span>
+                  {entry.why.hidden && <span className="meta why">{inked(entry.why.hidden)}</span>}
                 </span>
               </span>
             </li>

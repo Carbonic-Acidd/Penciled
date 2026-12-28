@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { addDays, todayIn, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
@@ -7,6 +7,7 @@ import { Toast } from '../../components/toast';
 import { settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
+import { itemElements, wash } from '../../lib/land';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
 import { markRecent } from '../../lib/recent';
 import { Link, navigate, useSearchParams } from '../../lib/router';
@@ -14,16 +15,20 @@ import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
-import { moveItem, setCompleted } from './actions';
-import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
+import { moveItem, resizeItem, setCompleted } from './actions';
+import { buildItems, editPath, groupByDate, ITEM_TYPES, type CalendarItem, type Length } from './build-items';
 import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
+import { EmptyDay } from './empty-day';
 import { HourGrid } from './hour-grid';
+import { ItemMenu, menuSpot, type MenuSpot } from './item-menu';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
+import { dayAndTime, movedTo, type Place } from './move-day';
 import { MonthView } from './month-view';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
+import { TodayLeaf } from './today-leaf';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
 
@@ -59,8 +64,9 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, error } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error, showLength } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MenuSpot | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   // Done / not done shows on the item itself; screen readers hear it here instead of in a toast.
   const [said, setSaid] = useState('');
@@ -113,6 +119,15 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     query.delete('open');
     navigate(`/?${query}`, true);
   };
+  const inMenu = menu && everything.find((i) => i.key === menu.key);
+  if (menu && !inMenu) setMenu(null);
+  const openMenu = (e: MouseEvent) => {
+    const spot = menuSpot(e);
+    if (!spot) return;
+    e.preventDefault();
+    setMenu(spot);
+  };
+  const closeMenu = useCallback(() => setMenu(null), []);
   const closeToast = useCallback(() => setToast(null), []);
 
   // Phone week list: bring today into view once per week shown, not on every reload.
@@ -171,22 +186,59 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       markFailed(item, done);
     }
   }
-  async function move(item: CalendarItem, start: Date) {
+  function checkOff(item: CalendarItem) {
+    if (!item.isCompleted) markRecent('struck', item.key);
+    void swipeDone(item, !item.isCompleted);
+  }
+  async function move(item: CalendarItem, place: Place) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
-      await moveItem(item, start);
+      await moveItem(item, place);
     } catch {
       notifyDataChanged();
       return setToast({ text: `Couldn’t move ${item.title}. Check your connection and try again.` });
     }
     notifyDataChanged();
-    const day = formatDate(utcToZoned(start, tz).date, { weekday: 'short' });
-    setToast({ text: `Moved to ${day} ${formatTime(start, tz)}`, undo: () => moveItem(item, item.coursework ? new Date(item.coursework.due_at) : item.startsAt, !!(item.event ?? item.coursework)?.is_edited) }); // an exam in a class slot is drawn at the slot, not its stored time
+    const row = item.event ?? item.coursework;
+    const from: Place = {
+      start: item.coursework ? new Date(item.coursework.due_at) : item.startsAt,
+      minutes: place.minutes === undefined ? undefined : row?.duration_minutes,
+    };
+    setToast({ text: `Moved to ${dayAndTime(place.start, today, tz)}`, undo: () => moveItem(item, from, !!row?.is_edited) });
+    void settled().then(() => itemElements(item.itemId).slice(0, 1).forEach(wash));
+  }
+  async function saveLength(item: CalendarItem, to: Length, from: Length) {
+    showLength(item, to);
+    try {
+      await saveInOrder(item.itemId, () => resizeItem(item, to.minutes, to.edited));
+    } catch (e) {
+      showLength(item, from);
+      throw e;
+    }
+  }
+  async function resize(item: CalendarItem, endsAt: Date) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+    const row = item.event ?? item.coursework;
+    const to = { minutes: Math.round((endsAt.getTime() - item.startsAt.getTime()) / 60_000), edited: true };
+    const from = { minutes: row?.duration_minutes ?? null, edited: !!row?.is_edited };
+    try {
+      await saveLength(item, to, from);
+    } catch {
+      notifyDataChanged();
+      return setToast({ text: `Couldn’t change when ${item.title} ends. Check your connection and try again.` });
+    }
+    notifyDataChanged();
+    setToast({ text: `Now ends at ${formatTime(endsAt, tz)}`, undo: () => saveLength(item, from, to) });
   }
   function pencilIn(date: string, start: string, end: string) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     navigate(`/events/new?date=${date}&start=${start}&end=${end}&view=${view}`);
   }
+  const emptyDay = (date: string) => {
+    const onDay = groupByDate(everything, from, to, tz).get(date) ?? [];
+    const hiddenHere = hidden.filter((t) => onDay.some((i) => i.type === t)).map((t) => TYPE_LABELS[t].toLowerCase());
+    return <EmptyDay date={date} tz={tz} hidden={hiddenHere} onAdd={pencilIn} />;
+  };
   async function undoToast() {
     if (!toast?.undo) return;
     setToast(null);
@@ -214,10 +266,13 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   );
 
   return (
-    <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} {...swipe}>
+    <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} onContextMenu={openMenu} {...swipe}>
       {!wide && <PullMark />}
       <header className="cal-head">
-        <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
+        <div className="cal-title">
+          {view !== 'day' && <TodayLeaf today={today} onToday={showsToday ? undefined : () => go(view, today)} />}
+          <h1 ref={titleRef} className="cal-h1 display" aria-live="polite">{title}</h1>
+        </div>
         <div className="cal-nav">
           <div className="seg" role="group" aria-label="View">
             {(['month', 'week', 'day'] as View[]).map((v) => (
@@ -225,7 +280,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
             ))}
           </div>
           <span className="spacer" />
-          {!showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
+          {view === 'day' && !showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
           <button type="button" className="icon-button" aria-label="Previous" onClick={() => go(view, step(view, anchor, -1, today))}><Icon name="left" /></button>
           <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1, today))}><Icon name="right" /></button>
         </div>
@@ -274,7 +329,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
-          onMove={move}
+          onMove={(item, start) => move(item, { start })}
+          onResize={resize}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
         />
@@ -290,10 +346,14 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
           relative={view !== 'week' || !wide}
           headings={view !== 'day'}
+          empty={view === 'day' && isThisRange && !error ? emptyDay : undefined}
         />
       )}
       {selected && (
-        <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
+        <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onMove={(date) => move(selected, movedTo(selected, date, tz))} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
+      )}
+      {inMenu && (
+        <ItemMenu item={inMenu} spot={menu} onClose={closeMenu} onToggle={() => checkOff(inMenu)} onEdit={() => (isOnline() ? navigate(editPath(inMenu)) : setToast({ text: OFFLINE_EDIT }))} />
       )}
       <p className="sr-only" role="status">{said}</p>
       {toast && (
