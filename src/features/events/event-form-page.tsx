@@ -12,7 +12,7 @@ import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
-import { newEventTimes, savedEventPath } from './new-event';
+import { happensBy, newEventTimes, savedEventPath, type ShowDay } from './new-event';
 import { withScheme } from './with-scheme';
 
 type State = {
@@ -49,11 +49,13 @@ const rowOf = (s: State, startsAt: Date, endsAt: Date, timezone: string) => ({
   link: withScheme(s.link.trim()) || null,
 });
 
-export function EventFormPage({ id }: { id?: string }) {
-  return <EventForm key={useSearchParams().toString()} id={id} />;
+type Props = { id?: string; day: ShowDay };
+
+export function EventFormPage(props: Props) {
+  return <EventForm key={useSearchParams().toString()} {...props} />;
 }
 
-function EventForm({ id }: { id?: string }) {
+function EventForm({ id, day }: Props) {
   const tz = useProfile()?.timezone;
   const params = useSearchParams();
   const { colors, save: saveColor } = useSavedColors();
@@ -108,6 +110,8 @@ function EventForm({ id }: { id?: string }) {
   const endsAt = endDate && state.endTime ? zonedToUtc(endDate, state.endTime, tz) : null;
   const badEnd = !!error && !!startsAt && !!endsAt && endsAt <= startsAt;
   const weekdays = weekdaysOf(state);
+  const neverHappens = state.repeat === 'weekly' && !!state.startDate && !!state.repeatUntil && !happensBy(state.startDate, weekdays, state.repeatUntil);
+  const badUntil = !!error && neverHappens;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -115,6 +119,7 @@ function EventForm({ id }: { id?: string }) {
     if (!state.title.trim()) return fail('Give the event a title.');
     if (!startsAt || !endsAt) return fail('Choose a date and time.');
     if (endsAt <= startsAt) return fail('The end must be after the start.');
+    if (neverHappens) return fail('This event would end before its first day. Choose a later “Until” date.');
     const row = rowOf(state, startsAt, endsAt, tz);
     const together = elsewhere.current ? [...REPEATS] : state.repeat === 'weekly' && !state.weekdays.length ? ['starts_at' as const, 'weekdays' as const] : [];
     setBusy(true);
@@ -151,6 +156,7 @@ function EventForm({ id }: { id?: string }) {
         <input type="checkbox" checked={state.multiDay} onChange={(e) => set({ multiDay: e.target.checked, endDate: e.target.checked && state.endDate < state.startDate ? state.startDate : state.endDate })} />
         Multiple days
       </label>
+      {day(state.startDate, startsAt && endsAt && { ...rowOf(state, startsAt, endsAt, tz), id: id ?? newId })}
       <div className="label">
         Repeat
         <div className="seg full" role="group" aria-label="Repeat">
@@ -164,7 +170,7 @@ function EventForm({ id }: { id?: string }) {
             On
             <WeekdayPicker value={weekdays} onChange={(weekdays) => set({ weekdays })} />
           </div>
-          <label>Until (optional)<input type="date" value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
+          <label>Until (optional)<input type="date" aria-invalid={badUntil || undefined} aria-describedby={badUntil ? 'event-form-error' : undefined} value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
         </>
       )}
       {visible('location') && <label>Location<input autoFocus={shown.includes('location')} value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>}

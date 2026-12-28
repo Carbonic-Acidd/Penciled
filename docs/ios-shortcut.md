@@ -12,7 +12,7 @@ Open **Settings → Quick add from your iPhone → Manage** (`/settings/shortcut
 
 To check it, run the shortcut and say **"test"**: Penciled answers without adding anything.
 
-Hold the action button and say "Generate club meeting Wednesday 7pm for an hour in Curry". The item is created right away. With notifications on (Settings → Notifications → Turn on), Penciled's push arrives as one short line ("Generate club meeting at Curry Wed 7–8pm"); tap it to open the item with Undo.
+Hold the action button and say "Generate club meeting Wednesday 7pm for an hour in Curry". The item is created right away. With notifications on (Settings → Notifications → Turn on), Penciled's push arrives as one short line ("Generate club meeting at Curry Wed 7–8pm"); tap it to open the item with Undo. If it couldn't be added, the push says so and why, with the words it heard under it ("Failed: Didn't catch that." / "um").
 
 ## Build the shortcut by hand
 
@@ -24,7 +24,10 @@ On the iPhone, in **Shortcuts → +**, name it "Penciled" and add:
    - Method: **POST**
    - Headers: `Authorization` = `Bearer <your key>`
    - Request Body: **JSON**, one Text field `text` = *Dictated Text*
-3. Only if notifications are off in Penciled: **Get Dictionary Value** for key `summary` from *Contents of URL*, then **Show Notification** with *Dictionary Value*.
+3. **Get Dictionary Value** for key `alert` from *Contents of URL*.
+4. **If** *Dictionary Value* **has any value**, **Show Notification** with *Dictionary Value*.
+
+Steps 3 and 4 cover what a push can't. Penciled sends `alert`, the line to show, only when no push reached an Apple device: the key is wrong or was replaced (so it can't tell whose phone to notify), notifications are off, or the push failed. A shortcut made before `alert` existed needs both steps added.
 
 ## The shared shortcut (maintainer, once)
 
@@ -42,7 +45,7 @@ Coursework goes under the class it names, by code or a short name ("diff eq test
 
 "test" (also "Testing.", "test Penciled") with a key is the connection check: it answers `200 { "action": "test", "summary": "Penciled is connected. Nothing was added." }`, writes nothing, and sends the same push a real add would. The in-app bar doesn't treat "test" specially.
 
-If the sentence isn't a calendar request (gibberish, an accidental press), the call returns HTTP 422 with `{ "error": "…" }` and nothing is added. A "done" sentence that matches nothing also returns 422; one whose item is already done returns 409. A wrong or replaced key returns 401.
+If the sentence isn't a calendar request (gibberish, an accidental press), the call returns HTTP 422 with `{ "error": "…" }` and nothing is added. A "done" sentence that matches nothing also returns 422; one whose item is already done returns 409. A wrong or replaced key returns 401. Every failure with a working key is also pushed as "Failed: " and the reason; when that push can't reach an Apple device, the answer has the same line in `alert`.
 
 From a laptop or anywhere else, the same call works:
 
