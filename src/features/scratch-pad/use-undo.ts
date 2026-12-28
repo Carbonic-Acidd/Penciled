@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { showCaret } from '../../components/sketch-keyboard/show-caret';
+import { plainText } from './note-format';
 import { editTab, latestBody, type ScratchTab } from './scratch-tabs';
 import { caretAfter, record, stepBack, stepForward, type History } from './undo-history';
 
@@ -10,24 +11,27 @@ export function useUndo(tab: ScratchTab | undefined, field: RefObject<HTMLTextAr
   const back = tab && stepBack(history, tab.body);
   const forward = tab && stepForward(history, tab.body);
 
-  function type(body: string) {
+  function type(body: string, alone = false) {
     if (!tab) return;
     const before = latestBody(tab);
     const at = Date.now();
-    setHistories((all) => ({ ...all, [tab.id]: record(all[tab.id], before, body, at) }));
+    setHistories((all) => ({ ...all, [tab.id]: record(all[tab.id], before, body, at, alone ? 'replacing' : undefined) }));
     editTab(tab, { body });
   }
 
   function go(to: History | undefined) {
-    if (!tab || !to) return;
+    const el = field.current;
+    if (!tab || !to || !el) return;
+    const before = el.value;
+    let { selectionStart: start, selectionEnd: end } = el;
     flushSync(() => {
       setHistories((all) => ({ ...all, [tab.id]: to }));
       editTab(tab, { body: to.text });
     });
-    const el = field.current;
-    if (!el || document.activeElement !== el) return;
-    const caret = caretAfter(tab.body, to.text);
-    el.setSelectionRange(caret, caret);
+    if (document.activeElement !== el) return;
+    const text = plainText(to.text);
+    if (text !== before) start = end = caretAfter(before, text);
+    el.setSelectionRange(start, end);
     showCaret(el);
   }
 
@@ -39,5 +43,5 @@ export function useUndo(tab: ScratchTab | undefined, field: RefObject<HTMLTextAr
     go(key === 'y' || e.shiftKey ? forward : back);
   }
 
-  return { type, onKeyDown, undo: back && (() => go(back)), redo: forward && (() => go(forward)) };
+  return { type, latest: () => (tab ? latestBody(tab) : ''), onKeyDown, undo: back && (() => go(back)), redo: forward && (() => go(forward)) };
 }

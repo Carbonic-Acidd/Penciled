@@ -108,7 +108,7 @@ export function moveCaret(f: Field, by: number): Field {
  */
 export function wantsCaps(f: Field): boolean {
   const before = f.value.slice(0, f.start);
-  if (/(^|\n)\s*$/.test(before)) return true;
+  if (/(^|\n)((?:[•☐☒]|\d+\.)\u2002)?\s*$/.test(before)) return true;
   const end = /([.!?])[)\]"'’”]*\s+$/.exec(before);
   if (!end) return false;
   if (end[1] !== '.') return true;
