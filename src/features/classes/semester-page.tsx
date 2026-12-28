@@ -7,6 +7,7 @@ import { notifyDataChanged } from '../../lib/data-events';
 import { trackEdits } from '../../lib/edited-fields';
 import { Link, navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { ARCHIVE_CONFIRM, CLASS_FIELDS, ClassGrid, SEMESTER_DATES_ERROR, SEMESTER_NAME_ERROR, SEMESTER_SAVE_ERROR, semesterDates, type Semester } from './classes-page';
 
@@ -31,8 +32,8 @@ export function SemesterPage({ id }: { id: string }) {
     if (error) throw (console.error(error), new Error(message));
     return data;
   }, [id]);
-  // `now`: when the classes were loaded, for "Next class" and "Overdue".
-  const { data: semester, error: loadError, at: now } = useCached(`semester:${id}`, fetchSemester);
+  const now = useNow().getTime();
+  const { data: semester, error: loadError } = useCached(`semester:${id}`, fetchSemester);
   const [base, setBase] = useState(() => baseOf(form));
   if (semester && (semester.name !== base.form.name || semester.start_date !== base.form.start || semester.end_date !== base.form.end)) {
     const next = baseOf({ name: semester.name, start: semester.start_date, end: semester.end_date });

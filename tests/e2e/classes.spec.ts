@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, NY, proofShot, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
+import { cleanWork, DEV_USER_ID, firstClassId, keepSignedIn, NY, proofShot, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -175,5 +175,32 @@ test('class form: a failed save of the meeting times saves once on retry, and a 
     expect(done).toEqual([{ occurrence_date: lastMonday, occurrence_time: '11:30:00' }]);
   } finally {
     await cleanup();
+  }
+});
+
+test('opened again two days later, class pages count from now, not from the day they were saved', async ({ page }) => {
+  await cleanWork();
+  const classId = await firstClassId();
+  const today = todayIn(NY);
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: classId, kind: 'assignment', title: WORK, due_at: zonedToUtc(addDays(today, 1), '12:00', NY).toISOString() }).throwOnError();
+  try {
+    await signIn(page);
+    await keepSignedIn(page);
+    await page.clock.setFixedTime(zonedToUtc(today, '09:00', NY));
+    const row = page.locator(`a.notebook[href="/classes/${classId}"] .notebook-due-row`, { hasText: WORK });
+    await page.goto('/classes');
+    await expect(row).toContainText('Tomorrow');
+    await page.goto(`/classes/${classId}`);
+    await expect(page.locator('.work-row', { hasText: WORK })).not.toContainText('Overdue');
+
+    await page.clock.setFixedTime(zonedToUtc(addDays(today, 2), '09:00', NY));
+    await page.goto('/classes');
+    await expect(row).toContainText('Overdue');
+    await proofShot(page, 'classes-two-days-later');
+    await page.goto(`/classes/${classId}`);
+    await expect(page.locator('.work-row', { hasText: WORK })).toContainText('Overdue');
+    await proofShot(page, 'class-two-days-later');
+  } finally {
+    await cleanWork();
   }
 });
