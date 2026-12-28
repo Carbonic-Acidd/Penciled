@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sendNotification } from 'web-push';
 import type { Db } from '../supabase.js';
-import { webPushSender } from './sender.js';
+import { getPushSender, webPushSender } from './sender.js';
 
-vi.mock('web-push', () => ({ sendNotification: vi.fn(), setVapidDetails: vi.fn() }));
+vi.mock('web-push', { spy: true });
 const send = vi.mocked(sendNotification);
 
 type Row = { id: string; endpoint: string; p256dh: string; auth: string; user_id?: string };
@@ -32,8 +32,23 @@ function fakeDb() {
 
 const message = { title: 'Added: Dentist', body: 'Tap to view or undo.', url: '/' };
 
+describe('getPushSender', () => {
+  it.each([
+    ['subject', { VAPID_PRIVATE_KEY: Buffer.alloc(32, 1).toString('base64url'), VAPID_SUBJECT: 'me@example.com' }],
+    ['private key', { VAPID_PRIVATE_KEY: 'nope', VAPID_SUBJECT: 'mailto:me@example.com' }],
+  ])('a bad VAPID %s counts as not sent, so it can’t fail an add that was already saved', async (_, env) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    try {
+      expect(await getPushSender().send('u1', message)).toEqual({ reachedApple: false });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('webPushSender', () => {
-  beforeEach(() => send.mockReset());
+  beforeEach(() => send.mockReset().mockResolvedValue({ statusCode: 201, body: '', headers: {} }));
 
   it('sends the message to every subscribed device', async () => {
     const { db } = fakeDb();
@@ -46,8 +61,19 @@ describe('webPushSender', () => {
     const { db, deleted } = fakeDb();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     send.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 410 })).mockRejectedValueOnce(Object.assign(new Error('boom'), { statusCode: 500 }));
-    await expect(webPushSender(db).send('u1', message)).resolves.toBeUndefined();
+    await expect(webPushSender(db).send('u1', message)).resolves.toEqual({ reachedApple: false });
     expect(deleted).toEqual(['a']);
+  });
+
+  it('says whether an Apple device got it: another laptop alone, a failed iPhone or no device doesn’t count', async () => {
+    const { db } = fakeDb();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const boom = Object.assign(new Error('boom'), { statusCode: 500 });
+    send.mockRejectedValueOnce(boom);
+    expect(await webPushSender(db).send('u1', message)).toEqual({ reachedApple: true });
+    send.mockResolvedValueOnce({ statusCode: 201, body: '', headers: {} }).mockRejectedValueOnce(boom);
+    expect(await webPushSender(db).send('u1', message)).toEqual({ reachedApple: false });
+    expect(await webPushSender(db).send('nobody', message)).toEqual({ reachedApple: false });
   });
 
   it('skips and removes endpoints that are not https on a known push service', async () => {

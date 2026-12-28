@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
-import { findCached, NOT_SAVED, useCached } from '../../lib/cache';
+import { findCached, NOT_SAVED, read, setCached, useCached } from '../../lib/cache';
 import { useOnline } from '../../lib/online';
-import type { CalendarData } from './build-items';
+import { withLength, type CalendarData, type CalendarItem, type Length } from './build-items';
 import { loadRange } from './load-range';
 import { coversRange } from './saved-ahead';
 
@@ -12,14 +12,19 @@ const SAVED_RANGES = 3;
  * Loads everything that can appear between the local dates [from, to]. From the shared cache: a range seen before
  * draws at once and refreshes behind it; announced data changes refetch it.
  */
-export function useCalendarData(from: string, to: string, tz: string | undefined) {
+export function useCalendarData(from: string, to: string, tz: string | undefined, { keep = SAVED_RANGES }: { keep?: number } = {}) {
   const fetch = useCallback(() => loadRange({ from, to, tz: tz! }), [from, to, tz]);
-  const { data, error, reload } = useCached(tz ? `calendar:${tz}:${from}:${to}` : null, fetch, { keep: SAVED_RANGES });
+  const key = tz ? `calendar:${tz}:${from}:${to}` : null;
+  const { data, error, reload } = useCached(key, fetch, { keep });
+  const showLength = (item: CalendarItem, to: Length) => {
+    const shown = key && read<CalendarData>(key).data;
+    if (shown) setCached(key, () => withLength(shown, item, to));
+  };
   // Moving to a range not loaded yet keeps the last one on screen until it arrives, so the grid doesn't blank.
   const [last, setLast] = useState<CalendarData | null>(null);
   if (data && data !== last) setLast(data);
   const offline = !useOnline() || error === NOT_SAVED;
-  if (!tz || !offline) return { data: data ?? last, error, reload, notSaved: false };
-  const saved = findCached<CalendarData>((key) => coversRange(key, { tz, from, to }))?.data ?? null;
-  return { data: saved, error: null, reload, notSaved: !saved };
+  if (!tz || !offline) return { data: data ?? last, current: data ?? null, isThisRange: !!data, error, reload, showLength, notSaved: false };
+  const saved = findCached<CalendarData>((k) => coversRange(k, { tz, from, to }))?.data ?? null;
+  return { data: saved, current: saved, isThisRange: !!saved, error: saved ? null : NOT_SAVED, reload, showLength, notSaved: !saved };
 }

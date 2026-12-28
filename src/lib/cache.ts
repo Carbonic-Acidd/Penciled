@@ -30,7 +30,6 @@ const idbStorage: CacheStorage = {
 let storage: CacheStorage = idbStorage;
 export const setCacheStorage = (s: CacheStorage) => void (storage = s);
 
-/** What a screen reads: `at` is when this data was fetched (for "Overdue" and "Next class"). */
 export type Snapshot<T> = { data: T | undefined; error: string | null; at: number };
 const EMPTY: Snapshot<never> = { data: undefined, error: null, at: 0 };
 
@@ -112,13 +111,15 @@ function forget() {
 }
 
 function save(key: string, e: Entry) {
-  if (!owner || !e.keep) return;
+  if (!owner || !(e.keep || e.saved)) return;
   e.saved = true;
   void storage.put({ key, owner, data: e.snap.data, at: e.snap.at, usedAt: e.usedAt });
+  if (!e.keep) return;
   const group = groupOf(key);
   const same = [...entries].filter(([k, x]) => x.saved && groupOf(k) === group).sort((a, b) => b[1].usedAt - a[1].usedAt);
   for (const [k, x] of same.slice(e.keep)) {
     x.saved = false;
+    x.keep = undefined;
     void storage.remove(k);
   }
 }
@@ -188,6 +189,13 @@ export function revalidate(key: string): Promise<void> {
   return promise;
 }
 
+export function refetch(key: string): Promise<void> {
+  const e = entry(key);
+  e.stale = true;
+  e.gen++;
+  return revalidate(key);
+}
+
 /** Marks every key stale; the ones on screen are fetched again now. */
 export function invalidateAll(): void {
   for (const e of entries.values()) {
@@ -223,7 +231,10 @@ export function watch(key: string, fetch: () => Promise<unknown>, { keep }: { ke
   else fetchers.set(key, { fetch, count: 1 });
   const e = entry(key);
   e.usedAt = Date.now();
-  if (keep) e.keep = keep;
+  if (keep) {
+    e.keep = keep;
+    if (e.json !== undefined && !e.saved) save(key, e);
+  }
   trim(groupOf(key));
   if (e.stale || Date.now() - e.fetchedAt > FRESH_MS) void revalidate(key);
   return () => {
@@ -301,8 +312,8 @@ export function useCached<T>(key: string | null, fetch: () => Promise<T>, option
   const snap = useSyncExternalStore(sub, () => (key ? read<T>(key) : EMPTY));
   const { keep } = options;
   useEffect(() => (key ? watch(key, () => latest.current(), { keep }) : undefined), [key, keep]);
-  const reload = useCallback(() => (key ? revalidate(key) : Promise.resolve()), [key]);
-  return { data: snap.data, error: snap.error, at: snap.at, reload };
+  const reload = useCallback(() => (key ? refetch(key) : Promise.resolve()), [key]);
+  return { data: snap.data, error: snap.error, reload };
 }
 
 if (typeof window !== 'undefined') onDataChanged(invalidateAll);

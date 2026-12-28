@@ -11,7 +11,7 @@ const cw = (assignment: CanvasAssignment, extra: Partial<StoredCoursework> = {})
   title: assignment.name, due_at: assignment.due_at, kind: classify(assignment), ...extra,
 });
 const review = (assignment: CanvasAssignment, status: string, id = `r-${assignment.id}-${status}`): StoredReview => ({
-  id, external_key: `canvas:${assignment.id}`, fingerprint: fingerprint(assignment), status, created_at: '2026-12-01T00:00:00Z',
+  id, external_key: `canvas:${assignment.id}`, fingerprint: fingerprint(assignment), status, class_id: 'class-1', created_at: '2026-12-01T00:00:00Z',
 });
 
 describe('classify', () => {
@@ -46,7 +46,7 @@ describe('diffCanvas', () => {
 
   it('does nothing for unchanged items', () => {
     const x = a(1);
-    expect(diffCanvas([x], classes, [cw(x)], [review(x, 'approved')])).toEqual({ reviews: [], supersededReviewIds: [] });
+    expect(diffCanvas([x], classes, [cw(x)], [review(x, 'approved')])).toEqual({ reviews: [], supersededReviewIds: [], moves: [] });
   });
 
   it('does not re-queue an item already pending', () => {
@@ -92,7 +92,7 @@ describe('diffCanvas', () => {
   it('drops a pending change once Canvas changes back to what the calendar has', () => {
     const x = a(1);
     const moved = a(1, { due_at: '2026-12-21T04:59:00Z' });
-    expect(diffCanvas([x], classes, [cw(x)], [review(moved, 'pending', 'stale')])).toEqual({ reviews: [], supersededReviewIds: ['stale'] });
+    expect(diffCanvas([x], classes, [cw(x)], [review(moved, 'pending', 'stale')])).toEqual({ reviews: [], supersededReviewIds: ['stale'], moves: [] });
   });
 
   it('does not bring back an item deleted after an approved change', () => {
@@ -110,6 +110,21 @@ describe('diffCanvas', () => {
       { ...review(b, 'pending'), created_at: '2026-12-02T00:00:00Z' },
       review(x, 'approved'),
     ];
-    expect(diffCanvas([b], classes, [cw(x)], history)).toEqual({ reviews: [], supersededReviewIds: [] });
+    expect(diffCanvas([b], classes, [cw(x)], history)).toEqual({ reviews: [], supersededReviewIds: [], moves: [] });
+  });
+
+  it('moves a waiting new item to the class its course is matched to now', () => {
+    const x = a(1);
+    const older = { ...review(a(1, { name: 'HW 1 v0' }), 'rejected'), created_at: '2026-11-01T00:00:00Z' };
+    const wrong = { ...review(x, 'pending', 'wrong-class'), class_id: 'class-2' };
+    expect(diffCanvas([x], classes, [], [wrong, older])).toEqual({ reviews: [], supersededReviewIds: [], moves: [{ id: 'wrong-class', class_id: 'class-1' }] });
+  });
+
+  it('leaves decided items, and changes to work already on the calendar, in their class', () => {
+    const x = a(1);
+    const later = a(1, { due_at: '2026-12-21T04:59:00Z' });
+    const inClass2 = (r: StoredReview) => ({ ...r, class_id: 'class-2' });
+    for (const status of ['approved', 'rejected']) expect(diffCanvas([x], classes, [], [inClass2(review(x, status))]).moves).toEqual([]);
+    expect(diffCanvas([later], classes, [cw(x)], [inClass2(review(later, 'pending'))])).toEqual({ reviews: [], supersededReviewIds: [], moves: [] });
   });
 });
