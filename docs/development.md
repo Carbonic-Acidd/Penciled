@@ -41,6 +41,10 @@ Locally, Canvas uses a built-in sample feed (`CANVAS_USE_FIXTURES=true`) until a
   - Site URL is the live URL. Sign-ups are open and "Confirm email" is off.
 - **Cron:** `vercel.json` runs `/api/cron/canvas-sync` daily, and Vercel sends `CRON_SECRET` with it. The daily database activity should also keep the free Supabase project from pausing.
 
+## iOS
+
+- WebKit on iOS adds 3px of padding on each side inside every `<textarea>`, and `getComputedStyle` doesn't report it. Anything drawn over a text field, like the scratch pad's link underlines, has to add the same 3px. This comes from WebKit's source and hasn't been measured on a phone.
+
 ## To do
 
 - **Turn on push in production:** sending is built (`web-push`); without VAPID keys the server only logs what it would send.

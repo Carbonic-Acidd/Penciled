@@ -1,6 +1,8 @@
 import { withScheme } from '../../lib/with-scheme';
 
-export type NoteLink = { href: string; label: string; start: number; end: number };
+export type NoteLink = { href: string; label: string; start: number; end: number; plain: boolean };
+
+const PLAIN_MARK = '\u200c';
 
 const COMMON_ENDINGS = new Set(['com', 'org', 'net', 'edu', 'gov', 'io', 'app', 'dev', 'ai', 'co', 'us', 'uk', 'ca', 'ly', 'info']);
 const FILE_ENDINGS = new Set(['pdf', 'py', 'js', 'ts', 'md', 'txt', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'java', 'cpp', 'zip', 'json', 'html', 'css']);
@@ -10,7 +12,7 @@ const NEVER = /^(javascript|data|vbscript|file|blob):/i;
 const LABELLED_SCHEME = /^([^./\\?#@]*[:([{=,]|.*\]\()?(?=https?:\/\/)/i;
 const EMAIL = /^[\p{L}\p{M}\p{N}._+-]+@(?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}{2,}$/u;
 const BARE = /^((?:[\p{L}\p{M}\p{N}-]+\.)+(\p{L}{2,}|xn--[a-z\d-]+))(:\d+)?([/?#].*)?$/iu;
-const LONGEST_LABEL = 32;
+const LONGEST_LABEL = 24;
 const BRACKETS = ['()', '[]', '{}'];
 
 const count = (text: string, char: string) => text.split(char).length - 1;
@@ -55,35 +57,24 @@ const keepEnd = (name: string) => (name.length > LONGEST_LABEL ? `…${name.slic
 const nameOf = (url: URL) => keepEnd(url.protocol === 'mailto:' ? decodeURIComponent(url.pathname) : url.host.replace(/^www\.(?=.+\.)/, ''));
 
 function linkIn(match: RegExpMatchArray): NoteLink | null {
-  const word = match[0].replace(LEAD, '');
+  const typed = match[0].replaceAll(PLAIN_MARK, '');
+  const marks = match[0].length - typed.length;
+  const word = typed.replace(LEAD, '');
   if (NEVER.test(word)) return null;
-  const lead = match[0].length - word.length + (word.match(LABELLED_SCHEME)?.[0].length ?? 0);
-  const raw = trimEnd(match[0].slice(lead));
+  const lead = typed.length - word.length + (word.match(LABELLED_SCHEME)?.[0].length ?? 0);
+  const raw = trimEnd(typed.slice(lead));
   const href = address(raw);
   const url = href ? parse(href) : null;
   if (!url) return null;
   const start = match.index! + lead;
-  return { href: url.href, label: nameOf(url), start, end: start + raw.length };
+  return { href: url.href, label: nameOf(url), start, end: start + raw.length + marks, plain: marks > 0 };
 }
 
-const pathOf = (href: string) => href.slice(href.indexOf('/', href.indexOf('//') + 2) + 1);
+export const findLinks = (text: string): NoteLink[] => [...text.matchAll(WORD)].map(linkIn).filter((link) => link !== null);
 
-function sharedStart(paths: string[]): number {
-  let n = 0;
-  while (paths[0][n] !== undefined && paths.every((p) => p[n] === paths[0][n])) n++;
-  return Math.max(paths[0].lastIndexOf('/', n - 1) + 1, paths[0].lastIndexOf('=', n - 1) + 1, n - 6);
-}
-
-function tellApart(link: NoteLink, all: NoteLink[]): NoteLink {
-  const twins = all.filter((other) => other.label === link.label).map((other) => pathOf(other.href));
-  const tail = twins.length > 1 ? pathOf(link.href).slice(sharedStart(twins)) : '';
-  if (!tail) return link;
-  const [first] = tail.split('/');
-  return { ...link, label: `${link.label} …${first.length > 10 ? `${first.slice(0, 10)}…` : tail.slice(0, 12)}` };
-}
-
-export function findLinks(text: string): NoteLink[] {
-  const found = [...text.matchAll(WORD)].map(linkIn).filter((link) => link !== null);
-  const once = [...new Map(found.map((link) => [link.href, link])).values()];
-  return once.map((link) => tellApart(link, once));
+export function togglePlain(text: string, { start, end, plain }: NoteLink): string {
+  const link = text.slice(start, end);
+  const [first] = link;
+  const next = plain ? link.replaceAll(PLAIN_MARK, '') : first + PLAIN_MARK + link.slice(first.length);
+  return text.slice(0, start) + next + text.slice(end);
 }

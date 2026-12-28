@@ -1,14 +1,19 @@
-.pad:has(+ .note-links) { --links-h: 46px; }
-.note-links { display: flex; align-items: flex-start; gap: 8px; margin-top: 2px; padding: 0 4px; }
-.note-links > .icon { flex: none; margin-top: 14px; color: var(--ink-soft); }
-.note-links ul { display: flex; flex-wrap: wrap; column-gap: 18px; min-width: 0; max-height: 88px; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 0; list-style: none; }
-.note-links a {
-  display: flex; align-items: center; min-width: 44px; min-height: 44px; color: var(--ink); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere;
-  text-decoration: underline var(--accent) 2px; text-underline-offset: 4px;
+.scratch-lines { position: relative; display: flow-root; }
+.link-lines { position: absolute; overflow: hidden; pointer-events: none; color: transparent; animation: page-in var(--dur) var(--ease); }
+.link-lines[data-from] { animation-name: page-across; }
+.link-lines[data-from='next'] { --from: 28px; }
+.link-lines[data-from='prev'] { --from: -28px; }
+.link-lines > div {
+  padding: 0 8px 0 10px; font-size: var(--text-base); line-height: 28px; white-space: pre-wrap; overflow-wrap: break-word;
+  transform: translateY(var(--scrolled, 0));
 }
-.note-links a:focus-visible { outline-offset: -2px; }
-@media (hover: hover) { .note-links a:hover { text-decoration-thickness: 3px; } }
-@media (pointer: coarse) {
-  .note-links ul { flex-wrap: nowrap; padding-right: 20px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
-  .note-links li { flex: none; }
+.pad.plain .link-lines > div { padding-left: 14px; }
+@supports (-webkit-touch-callout: none) {
+  .link-lines > div { padding: 0 11px 0 13px; }
+  .pad.plain .link-lines > div { padding-left: 17px; }
 }
+.link-lines a { color: transparent; text-decoration: underline var(--accent) 3px; text-underline-offset: 4px; }
+.link-tools { display: flex; align-items: center; gap: 16px; min-width: 0; margin-right: auto; }
+.link-tools :is(a, button) { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0; font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
+.link-tools :is(a, button)::after { content: ''; position: absolute; inset: -8px -6px; }
+.link-tools .icon { flex: none; color: var(--ink-soft); }

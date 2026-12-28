@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { findLinks } from './find-links';
+import { findLinks, togglePlain } from './find-links';
 
 const hrefs = (text: string) => findLinks(text).map((l) => l.href);
 const labels = (text: string) => findLinks(text).map((l) => l.label);
@@ -73,7 +73,7 @@ describe('links in a note', () => {
 
   test('shortens a very long name from the front, so the real domain stays', () => {
     const [link] = findLinks(`https://zoom.us.${'a'.repeat(40)}.evil.com/${'q'.repeat(200)}`);
-    expect(link.label.length).toBeLessThanOrEqual(32);
+    expect(link.label.length).toBeLessThanOrEqual(24);
     expect(link.label.startsWith('…')).toBe(true);
     expect(link.label.endsWith('.evil.com')).toBe(true);
     expect(link.href).toContain('q'.repeat(200));
@@ -94,21 +94,27 @@ describe('links in a note', () => {
     expect(hrefs('https://a.com,https://b.com/x')).toEqual(['https://a.com/', 'https://b.com/x']);
   });
 
-  test('shows the same link once', () => {
-    expect(hrefs('zoom.us/j/1 and https://zoom.us/j/1 again zoom.us/j/1.')).toEqual(['https://zoom.us/j/1']);
-  });
-
-  test('tells two links on the same host apart', () => {
-    expect(labels('docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit docs.google.com/document/d/9ZyXwVuTsRqPoNm/edit b.com')).toEqual([
-      'docs.google.com …1AbCdEfGhI…', 'docs.google.com …9ZyXwVuTsR…', 'b.com',
-    ]);
-    expect(labels('a.com/homework-week-1 a.com/homework-week-2')).toEqual(['a.com …-week-1', 'a.com …-week-2']);
-    expect(labels('zoom.us zoom.us/j/456')).toEqual(['zoom.us', 'zoom.us …j/456']);
+  test('finds every place the same link is typed', () => {
+    expect(hrefs('zoom.us/j/1 and zoom.us/j/1')).toEqual(['https://zoom.us/j/1', 'https://zoom.us/j/1']);
   });
 
   test('knows where each link sits in the note', () => {
     const text = 'a zoom.us/j/1, b (c.com)';
     const links = findLinks(text);
     expect(links.map((l) => text.slice(l.start, l.end))).toEqual(['zoom.us/j/1', 'c.com']);
+  });
+
+  test.each(['hw.co', '(see hw.co).', 'form: https://forms.gle/x, then', '[zoom.us](https://zoom.us/j/1)', '𝒜b.com', 'Email prof@neu.edu!'])('turns the link in %s off and back on', (text) => {
+    const [link] = findLinks(text);
+    const off = togglePlain(text, link);
+    expect(off.replaceAll('\u200c', '')).toBe(text);
+    const [plain] = findLinks(off);
+    expect(plain).toEqual({ ...link, end: link.end + 1, plain: true });
+    expect(togglePlain(off, plain)).toBe(text);
+  });
+
+  test('turning one link off leaves the same word elsewhere a link', () => {
+    const text = 'hw.co and hw.co';
+    expect(findLinks(togglePlain(text, findLinks(text)[1])).map((l) => l.plain)).toEqual([false, true]);
   });
 });
