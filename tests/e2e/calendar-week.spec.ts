@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { cleanWork, CS_ID, DEV_USER_ID, firstClassId, NY, phone, proofShot, service, signIn, startClean, TITLE, WORK } from './helpers';
 
@@ -139,6 +139,16 @@ test('month view: dragging 11:59pm work across a clock change keeps its time, an
     await toast.getByRole('button', { name: 'Undo' }).click();
     await expect(chip('2031-03-07')).toBeVisible();
     await expect.poll(stored).toEqual([due('2031-03-07'), false]);
+
+    const refuse = (route: Route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { message: 'no' } }) : route.fallback());
+    await page.route('**/rest/v1/coursework*', refuse);
+    await lift(page, WORK, '2031-03-07', '2031-03-10');
+    await page.mouse.up();
+    await expect(page.locator('.toast')).toContainText(`Couldn’t move ${WORK}`);
+    await expect(chip('2031-03-07')).toBeVisible();
+    await expect(chip('2031-03-10')).toHaveCount(0);
+    expect(await stored()).toEqual([due('2031-03-07'), false]);
+    await page.unroute('**/rest/v1/coursework*', refuse);
 
     await chip('2031-03-07').click();
     await expect(page.getByRole('dialog')).toBeVisible();
