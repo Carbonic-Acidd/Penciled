@@ -5,9 +5,8 @@ const PAUSE_MS = 1000;
 const LONGEST_STEP_MS = 10_000;
 const MAX_STEPS = 200;
 
-export function record(history: History | undefined, before: string, after: string, at: number): History {
+export function record(history: History | undefined, before: string, after: string, at: number, run: Run = runOf(before, after)): History {
   const known = history?.text === before ? history : undefined;
-  const run = runOf(before, after);
   const sameStep = run !== 'replacing' && known?.run === run && at - known.at < PAUSE_MS && at - known.began < LONGEST_STEP_MS;
   const past = known?.past ?? [];
   return { past: sameStep ? past : [...past, before].slice(-MAX_STEPS), future: [], text: after, run, began: sameStep ? known.began : at, at };

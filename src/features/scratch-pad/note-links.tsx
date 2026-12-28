@@ -5,8 +5,15 @@ import { findLinks, togglePlain, type NoteLink } from './find-links';
 import type { ScratchTab } from './scratch-tabs';
 
 const LINE_SLACK = 4;
+const TAP_SLACK = 10;
 
-export function useNoteLinks(tab: ScratchTab | undefined, field: RefObject<HTMLTextAreaElement | null>, onType: (body: string) => void) {
+type Point = Pick<MouseEvent, 'clientX' | 'clientY'>;
+
+const linkUnder = (lines: HTMLElement | null, { clientX: x, clientY: y }: Point) =>
+  [...lines?.querySelectorAll('a') ?? []].find((a) =>
+    [...a.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top - LINE_SLACK && y <= r.bottom + LINE_SLACK));
+
+export function useNoteLinks(tab: ScratchTab | undefined, field: RefObject<HTMLTextAreaElement | null>, onType: (body: string, how: { ownStep: boolean }) => void) {
   const lines = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState({ tabId: '', start: 0, end: 0 });
   const tabId = tab?.id;
@@ -24,17 +31,33 @@ export function useNoteLinks(tab: ScratchTab | undefined, field: RefObject<HTMLT
     return () => document.removeEventListener('selectionchange', onSelection);
   }, [field, tabId]);
 
-  function linkUnder({ clientX: x, clientY: y }: MouseEvent) {
-    return [...lines.current?.querySelectorAll('a') ?? []].find((a) =>
-      [...a.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top - LINE_SLACK && y <= r.bottom + LINE_SLACK));
-  }
+  useEffect(() => {
+    let pressed: { link: HTMLAnchorElement; at: Point } | undefined;
+    const onDown = (e: PointerEvent) => {
+      const link = e.target === field.current ? linkUnder(lines.current, e) : undefined;
+      pressed = link && { link, at: e };
+    };
+    const onClick = (e: globalThis.MouseEvent) => {
+      const tap = pressed;
+      pressed = undefined;
+      const el = field.current;
+      if (!tap || !el || el.selectionStart !== el.selectionEnd) return;
+      if (Math.hypot(e.clientX - tap.at.clientX, e.clientY - tap.at.clientY) <= TAP_SLACK) tap.link.click();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [field]);
 
   function toggle(link: NoteLink) {
     const el = field.current;
     if (!el) return;
     const text = togglePlain(body, link);
     const caret = Math.max(link.start, link.end + text.length - body.length);
-    flushSync(() => onType(text));
+    flushSync(() => onType(text, { ownStep: true }));
     el.setSelectionRange(caret, caret);
   }
 
@@ -44,11 +67,8 @@ export function useNoteLinks(tab: ScratchTab | undefined, field: RefObject<HTMLT
     atCaret,
     toggle,
     fieldProps: {
-      onClick: (e: MouseEvent<HTMLTextAreaElement>) => {
-        if (e.currentTarget.selectionStart === e.currentTarget.selectionEnd) linkUnder(e)?.click();
-      },
       onMouseMove: (e: MouseEvent<HTMLTextAreaElement>) => {
-        const link = linkUnder(e);
+        const link = linkUnder(lines.current, e);
         e.currentTarget.style.cursor = link ? 'pointer' : '';
         e.currentTarget.title = link?.href ?? '';
       },

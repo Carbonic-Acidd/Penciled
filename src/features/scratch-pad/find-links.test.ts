@@ -113,6 +113,12 @@ describe('links in a note', () => {
     expect(togglePlain(off, plain)).toBe(text);
   });
 
+  test('turning off one of two links joined by a comma leaves the other', () => {
+    const text = 'https://a.com,https://b.com/x';
+    const off = togglePlain(text, findLinks(text)[1]);
+    expect(findLinks(off).map((l) => [l.href, l.plain])).toEqual([['https://a.com/', false], ['https://b.com/x', true]]);
+  });
+
   test('turning one link off leaves the same word elsewhere a link', () => {
     const text = 'hw.co and hw.co';
     expect(findLinks(togglePlain(text, findLinks(text)[1])).map((l) => l.plain)).toEqual([false, true]);

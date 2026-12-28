@@ -6,7 +6,7 @@ const PLAIN_MARK = '\u200c';
 
 const COMMON_ENDINGS = new Set(['com', 'org', 'net', 'edu', 'gov', 'io', 'app', 'dev', 'ai', 'co', 'us', 'uk', 'ca', 'ly', 'info']);
 const FILE_ENDINGS = new Set(['pdf', 'py', 'js', 'ts', 'md', 'txt', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'java', 'cpp', 'zip', 'json', 'html', 'css']);
-const WORD = /(?:(?!,https?:)[^\s<>"“”«»—`])+/gi;
+const WORD = /(?:(?!,h\u200c?ttps?:)[^\s<>"“”«»—`])+/gi;
 const LEAD = /^[([{'‘*_~,•–-]+/;
 const NEVER = /^(javascript|data|vbscript|file|blob):/i;
 const LABELLED_SCHEME = /^([^./\\?#@]*[:([{=,]|.*\]\()?(?=https?:\/\/)/i;

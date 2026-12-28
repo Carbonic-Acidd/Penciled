@@ -163,6 +163,22 @@ test('scratch pad links: “Not a link” turns off a word that was linked by ac
   await expect(underlined(page)).toHaveText(['forms.gle/abc']);
 });
 
+test('scratch pad links: with the keys down, a tap opens the link under the finger though the sheet then moves up', async ({ page }) => {
+  test.skip(!phone(page), 'the keys are phone only');
+  await seedNotes({ name: 'Notes', body: Array.from({ length: 12 }, (_, i) => `link zoom.us/j/${i}`).join('\n') });
+  await page.context().route(/^https:\/\/zoom\.us\//, (r) => r.fulfill({ contentType: 'text/html', body: '<p>stub</p>' }));
+  await signIn(page);
+  await openPad(page);
+  await expect(page.locator('.phone-keys')).toBeVisible();
+  for (const n of [0, 3, 7]) {
+    await note(page).blur();
+    await expect(page.locator('.phone-keys')).toHaveCount(0);
+    await opens(page, () => tapOn(page, underlined(page).nth(n)), `https://zoom.us/j/${n}`);
+    await expect(page.locator('.phone-keys')).toBeVisible();
+  }
+  expect(page.context().pages()).toHaveLength(1);
+});
+
 test('scratch pad links: the keyboard can open a link and turn it off', async ({ page }) => {
   test.skip(phone(page), 'laptop keyboard');
   await seedNotes({ name: 'Notes', body: 'see zoom.us/j/1' });
