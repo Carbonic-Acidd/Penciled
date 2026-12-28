@@ -26,7 +26,11 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
     ]);
     const failed = [classes, events, coursework, completions].find((r) => r.error);
     if (failed?.error) throw new Error(failed.error.message);
-    return { classes: classes.data!, events: events.data!, coursework: coursework.data!, completions: completions.data! };
+    const loaded = new Set(classes.data!.map((c) => c.id));
+    const notMeeting = [...new Set(coursework.data!.map((w) => w.class_id))].filter((id) => !loaded.has(id));
+    const others = notMeeting.length ? await supabase.from('classes').select('*, class_patterns(*)').in('id', notMeeting) : null;
+    if (others?.error) throw new Error(others.error.message);
+    return { classes: [...classes.data!, ...(others?.data ?? [])], events: events.data!, coursework: coursework.data!, completions: completions.data! };
   }, [from, to, tz]);
   const { data, error, reload } = useCached(tz ? `calendar:${tz}:${from}:${to}` : null, fetch, { keep: SAVED_RANGES });
   // Moving to a range not loaded yet keeps the last one on screen until it arrives, so the grid doesn't blank.
