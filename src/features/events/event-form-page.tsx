@@ -12,7 +12,7 @@ import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
-import { happensBy, newEventTimes, savedEventPath, type ShowDay } from './new-event';
+import { happensBy, isDate, moveEndDate, newEventTimes, savedEventPath, type ShowDay } from './new-event';
 import { withScheme } from './with-scheme';
 
 type State = {
@@ -71,6 +71,7 @@ function EventForm({ id, day }: Props) {
   const date = params.get('date');
   const editsOf = useRef<ReturnType<typeof trackEdits<ReturnType<typeof rowOf>>>>(null);
   const elsewhere = useRef(false);
+  const lastStartDate = useRef('');
 
   useEffect(() => {
     if (!tz) return;
@@ -99,6 +100,10 @@ function EventForm({ id, day }: Props) {
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
+  const setStartDate = (startDate: string) => {
+    if (isDate(state.startDate)) lastStartDate.current = state.startDate;
+    set({ startDate, endDate: moveEndDate({ start: lastStartDate.current, end: state.endDate, newStart: startDate }) });
+  };
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
   const setOptional = (patch: Partial<Pick<State, Optional>>) => {
     setShown((fields) => [...new Set([...fields, ...OPTIONAL.map(([f]) => f).filter((f) => f in patch)])]);
@@ -146,7 +151,7 @@ function EventForm({ id, day }: Props) {
     <form className="form page" onSubmit={submit}>
       <FormBar title={id ? 'Edit event' : 'New event'} busy={busy} />
       <label>Title<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
-      <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
+      <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
       {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}
       <div className="two">
         <label>Start<input type="time" required value={state.startTime} onChange={(e) => set({ startTime: e.target.value, ...(!state.multiDay && { endTime: keepLength(state.startTime, state.endTime, e.target.value) }) })} /></label>
