@@ -1,7 +1,8 @@
+import type { Json } from '../../shared/database.types.js';
 import { getPushSender } from '../push/sender.js';
 import { selectAll, type Db } from '../supabase.js';
 import { getCanvasFeed } from './client.js';
-import { diffCanvas } from './diff.js';
+import { diffCanvas, type ClassMove } from './diff.js';
 import { parseCanvasFeed } from './feed.js';
 
 export type SyncResult =
@@ -51,7 +52,7 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
 
   const [coursework, reviews] = await Promise.all([
     selectAll((from, to) => service.from('coursework').select('id, canvas_assignment_id, canvas_fingerprint, title, due_at, kind').eq('user_id', userId).not('canvas_assignment_id', 'is', null).order('id').range(from, to)),
-    selectAll((from, to) => service.from('review_items').select('id, external_key, fingerprint, status, created_at').eq('user_id', userId).eq('source', 'canvas').order('id').range(from, to)),
+    selectAll((from, to) => service.from('review_items').select('id, external_key, fingerprint, status, class_id, created_at').eq('user_id', userId).eq('source', 'canvas').order('id').range(from, to)),
   ]);
   const plan = diffCanvas(assignments, classByCourse, coursework, reviews);
 
@@ -59,6 +60,7 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
     const { error } = await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', plan.supersededReviewIds);
     if (error) throw error;
   }
+  await moveWaiting(service, userId, plan.moves);
   let inserted: { id: string; kind: string }[] = [];
   if (plan.reviews.length) {
     const { data, error } = await service.from('review_items').insert(plan.reviews.map((r) => ({ ...r, user_id: userId, source: 'canvas' }))).select('id, kind');
@@ -80,6 +82,20 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
     changedItems: queued.filter((r) => r.kind === 'coursework_change').length,
     unmatchedCourses: (mapping ?? []).filter((m) => !m.class_id && !m.is_skipped).length,
   };
+}
+
+async function moveWaiting(service: Db, userId: string, moves: ClassMove[]): Promise<void> {
+  if (!moves.length) return;
+  const waiting = () => service.from('review_items');
+  const { data, error } = await waiting().select('id, payload').eq('user_id', userId).eq('status', 'pending').in('id', moves.map((m) => m.id));
+  if (error) throw error;
+  const classFor = new Map(moves.map((m) => [m.id, m.class_id]));
+  const moved = await Promise.all(data.map(({ id, payload }) => {
+    const class_id = classFor.get(id)!;
+    return waiting().update({ class_id, payload: { ...(payload as Record<string, Json>), class_id } }).eq('user_id', userId).eq('status', 'pending').eq('id', id);
+  }));
+  const failed = moved.find((r) => r.error);
+  if (failed) throw failed.error;
 }
 
 async function dropDuplicatePending(service: Db, userId: string): Promise<string[]> {

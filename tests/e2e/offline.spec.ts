@@ -2,6 +2,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { addDays, todayIn, weekdayOf } from '../../shared/time';
 import { cleanWork, CS_ID, DEV_USER_ID, OTHER_EMAIL, OTHER_USER_ID, item, proofShot, pullSheet, service, signIn, swipeAcross, WORK } from './helpers';
 
 // The built app on the preview server (playwright.config.ts "offline" project): its service worker keeps the app,
@@ -56,6 +57,15 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   await page.goto('/?view=week');
   await expect(page.locator('.agenda-item').first()).toBeVisible();
   await expect(page.getByText('isn’t saved on this device')).toHaveCount(0);
+  await page.goto('/?view=month');
+  await expect(page.locator('.month .bar')).toHaveCount(bars);
+
+  const month = todayIn('America/New_York').slice(0, 7);
+  await page.goto(`/events/new?date=${addDays(`${month}-14`, -weekdayOf(`${month}-13`))}&start=12:00&end=13:00`);
+  await expect(page.locator('.day-ruler-line')).toHaveText('Overlaps CS 3500, 11:45am–1:25pm');
+  await page.getByLabel('Date', { exact: true }).fill(addDays(todayIn('America/New_York'), 300));
+  await expect(page.locator('.day-ruler.closed')).toHaveCount(1);
+  page.once('dialog', (d) => void d.accept());
   await page.goto('/?view=month');
   await expect(page.locator('.month .bar')).toHaveCount(bars);
 
@@ -138,6 +148,11 @@ test.describe('marking done offline', () => {
       await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
       await expect(item(page, `${WORK} reading`)).not.toHaveClass(/done/);
       await proofShot(page, `done-offline-${view}`);
+    }
+    for (const [action, struck] of [['Mark not done', false], ['Mark done', true]] as const) {
+      await item(page, `${WORK} essay`).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: action }).click();
+      await expect(item(page, `${WORK} essay`)).toHaveClass(struck ? /done/ : /^(?!.*done)/);
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/classes/${CS_ID}`);

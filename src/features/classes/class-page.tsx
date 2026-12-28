@@ -9,6 +9,7 @@ import { goneError, useCached } from '../../lib/cache';
 import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { useWaitingMarks } from '../../lib/waiting-marks';
 import { splitName } from './class-info';
@@ -75,8 +76,8 @@ export function ClassPage({ id }: { id: string }) {
     if (c.error || w.error) throw (console.error(c.error ?? w.error), new Error(message));
     return { cls: c.data, coursework: w.data };
   }, [id]);
-  // Shared cache, saved on the device for offline. `now`: when it was loaded, for "Overdue" and the week groups.
-  const { data, error, at: now, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
+  const now = useNow().getTime();
+  const { data, error, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
   const cls = data?.cls;
   const waiting = useWaitingMarks();
   const coursework = (data?.coursework ?? []).map((w) => ({ ...w, is_completed: waiting.get(`coursework:${w.id}`)?.done ?? w.is_completed }));
