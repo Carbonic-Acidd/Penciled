@@ -143,7 +143,7 @@ async function strokeInto(target: HTMLElement, color: string, from: Element | nu
   await lift(svg, 90);
 }
 
-function wash(el: HTMLElement) {
+export function wash(el: HTMLElement) {
   el.classList.add('fresh');
   setTimeout(() => el.classList.remove('fresh'), 1900);
 }

@@ -129,9 +129,9 @@ export function buildItems(data: CalendarData, from: string, to: string, tz: str
   return items.filter((i) => !hidden.includes(i.type)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
 }
 
-export type Place = { minutes: number | null; edited: boolean };
+export type Length = { minutes: number | null; edited: boolean };
 
-export function placeItem(data: CalendarData, item: CalendarItem, { minutes, edited }: Place): CalendarData {
+export function withLength(data: CalendarData, item: CalendarItem, { minutes, edited }: Length): CalendarData {
   return item.type === 'event'
     ? { ...data, events: data.events.map((e) => (e.id === item.itemId ? { ...e, duration_minutes: minutes ?? e.duration_minutes, is_edited: edited } : e)) }
     : { ...data, coursework: data.coursework.map((c) => (c.id === item.itemId ? { ...c, duration_minutes: minutes, is_edited: edited } : c)) };

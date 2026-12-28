@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
+import { useNow } from '../../lib/use-now';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
 import { canResize, draggedEnd } from './event-length';
-import { nowAt, useNow } from './now';
+import { canMove } from './move-day';
+import { nowAt } from './now';
 
 const HOUR = 64; // px per hour
 const DAY = 24 * 60;
@@ -37,8 +39,6 @@ const minutesOf = (d: Date, tz: string) => {
   return h * 60 + m;
 };
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
-/** Classes and weekly events are series; moving one occurrence would move them all. */
-const canDrag = (i: CalendarItem) => i.type !== 'class' && i.event?.repeat !== 'weekly';
 
 type Placed = { item: CalendarItem; top: number; bottom: number; lane: number; lanes: number; before: boolean; after: boolean };
 
@@ -153,7 +153,7 @@ export function HourGrid(props: {
 
   function down(e: PointerEvent, p: Placed, col: number) {
     suppressClick.current = false;
-    if (e.pointerType !== 'mouse' || e.button !== 0 || !canDrag(p.item) || p.before) return;
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !canMove(p.item) || p.before) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const top = minutesOf(p.item.startsAt, tz); // a block pinned to the bottom still moves from its real time
     setDrag({ item: p.item, x: e.clientX, y: e.clientY, top, col, moved: false, toCol: col, toMin: top });
@@ -273,7 +273,7 @@ export function HourGrid(props: {
                 const pulling = stretched && stretch.date === date && stretched.key === q.item.key;
                 const p = pulling ? layout([stretched], date, tz)[0] : q;
                 const { item } = p;
-                const drags = canDrag(item) && !p.before;
+                const drags = canMove(item) && !p.before;
                 const isNow = date === today && running.includes(item.key);
                 const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${pulling ? ' resizing' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
                 const style = {

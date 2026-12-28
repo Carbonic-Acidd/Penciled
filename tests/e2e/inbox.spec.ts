@@ -271,3 +271,105 @@ test('Canvas settings: a course set to Don’t import stays that way after the n
     await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID);
   }
 });
+
+const FEED = 'https://school.instructure.com/feeds/calendars/user_E2eSecret123.ics';
+const BAD_FEED = 'https://school.instructure.com/courses/123456789';
+const BAD_FEED_ERROR = 'That doesn’t look like a Canvas Calendar Feed link.';
+
+type FakeCanvas = { connected?: boolean; statusFails?: boolean; saving?: Promise<void> };
+
+async function fakeCanvas(page: Page, fake: FakeCanvas = {}) {
+  let connected = !!fake.connected;
+  await page.route('**/api/canvas-feed', async (route) => {
+    if (route.request().method() === 'GET') {
+      if (fake.statusFails) return route.fulfill({ status: 500, json: { error: 'Something went wrong.' } });
+      return route.fulfill({ json: { connected, hint: connected ? 'school.instructure.com/feeds/calendars/…t123.ics' : null, usingFixtures: false } });
+    }
+    if (route.request().postDataJSON().url !== FEED) return route.fulfill({ status: 400, json: { error: BAD_FEED_ERROR } });
+    await fake.saving;
+    connected = true;
+    return route.fulfill({ json: { connected } });
+  });
+  await page.route('**/api/canvas-sync', async (route) => {
+    if (route.request().postDataJSON().ifStale) return route.fulfill({ json: { skipped: true } });
+    return route.fulfill({ json: connected ? { connected, newItems: 0, changedItems: 0, unmatchedCourses: 0 } : { connected } });
+  });
+}
+
+const connectCanvas = (page: Page) => page.getByRole('link', { name: 'Connect Canvas' });
+const checkCanvas = (page: Page) => page.getByRole('button', { name: 'Check Canvas now' });
+const openTab = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).first().click();
+const emptyTitle = (page: Page) => page.locator('.inbox-empty strong');
+
+test('Inbox: Connect Canvas opens the steps in Settings, and once connected the Inbox stops asking', async ({ page }) => {
+  await clearInbox();
+  await fakeCanvas(page);
+  await signIn(page);
+  await page.goto('/review');
+  await expect(emptyTitle(page)).toHaveText('Nothing to review');
+  await expect(checkCanvas(page)).toHaveCount(0);
+  await proofShot(page, 'inbox-connect-canvas');
+
+  await connectCanvas(page).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.locator('.canvas-steps > li')).toHaveCount(3);
+  const field = page.getByLabel('Calendar Feed link', { exact: true });
+  await expect(page.locator('.canvas-steps')).toBeInViewport({ ratio: 1 });
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await proofShot(page, 'settings-canvas-steps');
+
+  const connect = page.getByRole('button', { name: 'Connect', exact: true });
+  await field.fill(BAD_FEED);
+  await connect.click();
+  await expect(page.getByText(BAD_FEED_ERROR)).toBeVisible();
+  await expect(field).toHaveValue(BAD_FEED);
+
+  await field.fill(FEED);
+  await connect.click();
+  await expect(page.locator('#canvas .status-pill')).toHaveText('Connected');
+  await expect(page.locator('.sync-note')).toHaveText('Canvas connected. Synced: 0 new, 0 changed.');
+  await proofShot(page, 'settings-canvas-connected');
+  await openTab(page, 'Inbox');
+  await expect(emptyTitle(page)).toHaveText('All caught up');
+  await expect(checkCanvas(page)).toBeVisible();
+  await expect(connectCanvas(page)).toHaveCount(0);
+  await proofShot(page, 'inbox-canvas-connected');
+});
+
+test('Inbox: a connected student is not asked to connect Canvas', async ({ page }) => {
+  await clearInbox();
+  await fakeCanvas(page, { connected: true });
+  await signIn(page);
+  await page.goto('/settings');
+  await expect(page.locator('#canvas .status-pill')).toHaveText('Connected');
+  await openTab(page, 'Inbox');
+  await expect(checkCanvas(page)).toBeVisible();
+  await expect(emptyTitle(page)).toHaveText('All caught up');
+  await expect(connectCanvas(page)).toHaveCount(0);
+});
+
+test('Inbox: when Canvas status is unknown, checking finds it is off and offers Connect Canvas', async ({ page }) => {
+  await clearInbox();
+  await fakeCanvas(page, { statusFails: true });
+  await signIn(page);
+  await page.goto('/review');
+  await expect(connectCanvas(page)).toHaveCount(0);
+  await checkCanvas(page).click();
+  await expect(connectCanvas(page)).toBeVisible();
+  await expect(page.getByText('Add your Calendar Feed link in Settings.')).toHaveCount(0);
+});
+
+test('Inbox: Connect Canvas goes away when a link still saving in Settings connects', async ({ page }) => {
+  await clearInbox();
+  let finishSaving = () => {};
+  await fakeCanvas(page, { saving: new Promise((done) => (finishSaving = done)) });
+  await signIn(page);
+  await page.goto('/settings');
+  await page.getByLabel('Calendar Feed link', { exact: true }).fill(FEED);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await openTab(page, 'Inbox');
+  await expect(connectCanvas(page)).toBeVisible();
+  finishSaving();
+  await expect(checkCanvas(page)).toBeVisible();
+  await expect(connectCanvas(page)).toHaveCount(0);
+});

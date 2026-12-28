@@ -195,3 +195,21 @@ test.describe('dragging the end of a block', () => {
     expect(await stored('events')).toEqual([{ duration_minutes: 80, is_edited: false }]);
   });
 });
+
+test('an event longer than a month stays on the calendar until it ends', async ({ page }) => {
+  const today = todayIn(NY);
+  const ev = (title: string, date: string, duration_minutes: number) => ({ user_id: DEV_USER_ID, title: `${TITLE} ${title}`, starts_at: zonedToUtc(date, '09:00', NY).toISOString(), duration_minutes });
+  await service.from('events').insert([ev('co-op', addDays(today, -90), 100 * 1440), ev('afterwards', addDays(today, 11), 60)]).throwOnError();
+  try {
+    await signIn(page);
+    await page.goto(`/?view=day&date=${today}`);
+    await expect(page.getByRole('button', { name: new RegExp(`${TITLE} co-op`) }).first()).toBeVisible();
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+    await proofShot(page, 'long-event');
+    await page.goto(`/?view=day&date=${addDays(today, 11)}`);
+    await expect(page.getByRole('button', { name: new RegExp(`${TITLE} afterwards`) }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: new RegExp(`${TITLE} co-op`) })).toHaveCount(0);
+  } finally {
+    await startClean();
+  }
+});

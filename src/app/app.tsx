@@ -6,6 +6,7 @@ import { announce } from '../components/toast';
 import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
+import { DayRuler } from '../features/calendar/day-ruler';
 import { DueSoon } from '../features/calendar/due-soon';
 import { ArchivePage } from '../features/classes/archive-page';
 import { ClassFormPage } from '../features/classes/class-form-page';
@@ -14,13 +15,14 @@ import { ClassesPage } from '../features/classes/classes-page';
 import { SemesterPage } from '../features/classes/semester-page';
 import { CourseworkFormPage } from '../features/coursework/coursework-form-page';
 import { EventFormPage } from '../features/events/event-form-page';
+import type { ShowDay } from '../features/events/new-event';
 import { QuickAdd } from '../features/quick-add/quick-add';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { Find } from '../features/search/find';
-import { preloadCanvasSettings } from '../features/settings/canvas-settings';
 import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
+import { preloadCanvas } from '../lib/canvas';
 import { startCache } from '../lib/cache';
 import { useOnline } from '../lib/online';
 import { startOutbox, useOutbox } from '../lib/outbox';
@@ -35,6 +37,8 @@ import { InboxNotice } from './inbox-notice';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
 
+const dayRuler: ShowDay = (date, plan) => <DayRuler date={date} plan={plan} />;
+
 // First match wins, so fixed paths come before :params.
 const routes: Route[] = [
   ['/', () => <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />],
@@ -44,8 +48,8 @@ const routes: Route[] = [
   ['/classes/:id/edit', (p) => <ClassFormPage key={p.id} id={p.id} />],
   ['/archive', () => <ArchivePage />],
   ['/semesters/:id', (p) => <SemesterPage key={p.id} id={p.id} />],
-  ['/events/new', () => <EventFormPage />],
-  ['/events/:id', (p) => <EventFormPage key={p.id} id={p.id} />],
+  ['/events/new', () => <EventFormPage day={dayRuler} />],
+  ['/events/:id', (p) => <EventFormPage key={p.id} id={p.id} day={dayRuler} />],
   ['/coursework/new', () => <CourseworkFormPage />],
   ['/coursework/:id', (p) => <CourseworkFormPage key={p.id} id={p.id} />],
   ['/settings', () => <SettingsPage />],
@@ -113,7 +117,7 @@ export function App() {
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
   useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);
-  useEffect(() => void (session && preloadCanvasSettings()), [session]);
+  useEffect(() => void (session && preloadCanvas()), [session]);
   // The sidebar is hidden on phones; not mounting its add sheet keeps a second N shortcut and toast out of the way.
   const wide = useMediaQuery(WIDE);
   // Changing tab: the pencil underline erases off the old tab while it draws under the new one.

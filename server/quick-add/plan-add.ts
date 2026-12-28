@@ -55,7 +55,7 @@ export function planAdd(
     const end = slot ? slot.meeting.endsAt : duration ? new Date(due.getTime() + duration * 60_000) : null;
     return {
       action: 'add', type: 'coursework', title: parsed.title, kind: parsed.kind, date, time, startsAt: due.toISOString(),
-      durationMinutes: duration, location: null, color: null, class: { id: cls.id, name: cls.name }, filled: [],
+      durationMinutes: duration, location: null, color: null, notes: parsed.notes, class: { id: cls.id, name: cls.name }, filled: [],
       summary: summarize({ title: parsed.title, date, due: parsed.kind !== 'exam' && !slot, start: due, end }, today, tz),
     };
   }
@@ -86,7 +86,8 @@ export function planAdd(
   const duration = pick(parsed.durationMinutes, learned.durationMinutes, 'duration', 60);
   const location = pick(parsed.location, learned.location, 'location', null);
   const title = splitLocation(parsed.title, location)?.title ?? parsed.title;
-  const color = learned.color ?? (parsed.color !== undefined ? parsed.color : matchSavedColor(title, saved)) ?? null;
+  const told = parsed.colorSaid ? parsed.color : null;
+  const color = told ?? learned.color ?? parsed.color ?? matchSavedColor(title, saved) ?? null;
   if (color) filled.push('color');
   const start = zonedToUtc(date, time, tz);
   const end = new Date(start.getTime() + duration * 60_000);
@@ -95,6 +96,6 @@ export function planAdd(
     : summarize({ title, date, location, start, end }, today, tz);
   return {
     action: 'add', type: 'event', title, kind: 'event', date, time, startsAt: start.toISOString(),
-    durationMinutes: duration, location, color, class: null, filled, ...(series ? { repeat: series.repeat } : {}), summary,
+    durationMinutes: duration, location, color, notes: parsed.notes, class: null, filled, ...(series ? { repeat: series.repeat } : {}), summary,
   };
 }

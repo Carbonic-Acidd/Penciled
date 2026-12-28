@@ -231,7 +231,7 @@ function ClassForm({ id }: { id?: string }) {
   }, [readySemester, fillFromSyllabus]);
 
   // The form's bar stays put from the reading screen to the filled form; only what's under it changes.
-  const formBar = <FormBar title={id ? 'Edit class' : 'New class'} busy={busy || !!reading} leaveFreely={!!reading} />;
+  const formBar = <FormBar title={id ? 'Edit class' : 'New class'} busy={busy || !!reading || fill.busy} leaveFreely={!!reading} />;
   // While semesters load too, so the screen doesn't restart once they're in.
   if (reading && (!state || semesters.length)) {
     return (
@@ -246,7 +246,7 @@ function ClassForm({ id }: { id?: string }) {
     return (
       <div className="page">
         <Link to="/classes" className="back-link"><Icon name="left" size={18} />Classes</Link>
-        <div className="empty"><strong>No semester yet</strong>Add a semester on the <Link to="/classes">Classes</Link> page first.</div>
+        <div className="empty"><strong>No semester yet</strong>Add a semester on the <Link to="/classes?add=semester">Classes</Link> page first.</div>
       </div>
     );
   }
@@ -441,7 +441,7 @@ function ClassForm({ id }: { id?: string }) {
           </div>
           {bad && errorText}
           {kind === 'office_hours' && (p.showRoom || p.location) && (
-            <label>Location<input autoFocus={p.showRoom && !p.location} value={p.location} onChange={(e) => setPattern(i, { location: e.target.value })} /></label>
+            <label>Location<input autoFocus={p.showRoom && !p.location} value={p.location} onChange={(e) => setPattern(i, { showRoom: true, location: e.target.value })} /></label>
           )}
           {(kind === 'office_hours' || count('meeting') > 1) && (
             <div className="add-chips">
@@ -463,7 +463,7 @@ function ClassForm({ id }: { id?: string }) {
       {formBar}
       {!id && (
         <>
-          <label className="syllabus-drop" aria-busy={fill.busy} onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), void fillFromSyllabus(e.dataTransfer.files[0], state.semesterId))}>
+          <label className="syllabus-drop" aria-busy={fill.busy} onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), !fill.busy && void fillFromSyllabus(e.dataTransfer.files[0], state.semesterId))}>
             {fill.busy ? <ReadingPage /> : <span className="syllabus-drop-icon"><Icon name="up" size={22} /></span>}
             <span>
               <strong>{fill.busy ? 'Reading the syllabus…' : draftPath ? 'Use a different syllabus' : 'Fill in from the syllabus'}</strong>
@@ -505,8 +505,8 @@ function ClassForm({ id }: { id?: string }) {
       {showTeacher && (
         <div className="group">
           <h2 className="group-title">Teacher</h2>
-          <label>Name<input aria-label="Teacher’s name" autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => set({ teacher: e.target.value })} /></label>
-          <label>Email<input type="email" spellCheck={false} value={state.teacherEmail} onChange={(e) => set({ teacherEmail: e.target.value })} /></label>
+          <label>Name<input aria-label="Teacher’s name" autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => (setTeacherOpen(true), set({ teacher: e.target.value }))} /></label>
+          <label>Email<input type="email" spellCheck={false} value={state.teacherEmail} onChange={(e) => (setTeacherOpen(true), set({ teacherEmail: e.target.value }))} /></label>
         </div>
       )}
 

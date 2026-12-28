@@ -3,13 +3,14 @@ import { Squiggle } from '../../components/squiggle';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { ClassGrid, semesterDates, useSemesters } from './classes-page';
 
 export function ArchivePage() {
   const tz = useProfile()?.timezone;
-  // `now`: when the classes were loaded, for "Next class" and "Overdue".
-  const { data: semesters, at: now } = useSemesters();
+  const now = useNow().getTime();
+  const { data: semesters } = useSemesters();
   if (!tz || !semesters) return <Squiggle />;
   // Newest first.
   const archived = semesters.filter((s) => s.is_archived).reverse();
