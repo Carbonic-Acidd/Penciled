@@ -168,7 +168,7 @@ test('today, an empty day starts at the next hour, and a day still loading takes
   let held = Promise.resolve();
   await page.route(/\/rest\/v1\/(classes|events|coursework)\?/, async (route) => {
     await held;
-    await route.fulfill({ json: [] });
+    await route.fulfill({ json: [], headers: { 'content-range': '*/0', 'access-control-expose-headers': 'Content-Range' } });
   });
   await page.goto(`/?view=day&date=${addDays(today, 200)}`);
   await expect(add).toBeVisible();
