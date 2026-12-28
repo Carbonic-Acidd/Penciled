@@ -165,7 +165,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
       created.push(body.id);
       const again = await resend(auth, 'Resent club meeting tomorrow 4pm', requestId);
       expect(again.status).toBe(200);
-      expect(await again.json()).toEqual(body);
+      expect(await again.json()).toEqual({ ...body, alert: undefined });
       expect(await count('events')).toBe(before! + 1);
     }
   });
@@ -191,7 +191,7 @@ describe.skipIf(!supabaseUp)('POST /api/quick-add', () => {
     const body = await res.json();
     created.push(body.id);
     expect(await count('events')).toBe(before! + 1);
-    expect(await claimed(requestId)).toEqual({ result: body });
+    expect(await claimed(requestId)).toEqual({ result: { ...body, alert: undefined } });
   });
 
   it('a request refused as unclear can be sent again and is refused the same way', async () => {

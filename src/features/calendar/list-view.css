@@ -71,6 +71,15 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .agenda-empty { display: none; }
 /* Day view has no visible day heading to say it, so the empty line shows. */
 .day-view .agenda-empty { display: block; margin: 18px 2px 24px; color: var(--ink-soft); }
+.day-view .agenda-empty p { margin: 0 0 12px; }
+.empty-row {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 58px;
+  border: 1.5px dashed var(--graphite); border-radius: var(--r-control); background: none;
+  color: var(--ink); font-weight: 600; font-size: var(--text-base);
+  transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+@media (hover: hover) { .empty-row:hover { background: var(--sheet-2); } }
+.empty-row:active { background: var(--marker-done); transform: translateY(1px); }
 /* Short phones (iPhone SE): shorter cells so the agenda starts above the fold. */
 @media (max-height: 700px) and (max-width: 759px) { .month.compact .month-cell { min-height: 50px; } }
 .agenda-day.quiet { margin-bottom: 12px; }

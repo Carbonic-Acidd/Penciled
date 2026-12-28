@@ -12,7 +12,7 @@ import { utcToZoned, weekdayOf, zonedToUtc } from '../../shared/time';
 import { DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
 vi.mock('../../server/gemini', () => ({ geminiEnabled: vi.fn(() => true), geminiJson: vi.fn(async () => null) }));
-vi.mock('../../server/push/sender', () => ({ getPushSender: () => ({ send: vi.fn(async () => {}) }) }));
+vi.mock('../../server/push/sender', () => ({ getPushSender: () => ({ send: vi.fn(async () => ({ reachedApple: true })) }) }));
 
 const TZ = 'America/New_York';
 const SEMESTER_END = '2027-04-28';

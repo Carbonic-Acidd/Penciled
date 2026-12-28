@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { todayIn, zonedToUtc } from '../../shared/time';
-import { DEV_USER_ID, item, NY, openAddSheet, phone, proofShot, pullSheet, service, signIn, startClean, swipeAcross, TITLE } from './helpers';
+import { addDays, todayIn, zonedToUtc } from '../../shared/time';
+import { cleanWork, CS_ID, DEV_USER_ID, item, NY, openAddSheet, phone, proofShot, pullSheet, service, signIn, startClean, swipeAcross, TITLE, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -138,4 +138,25 @@ test('an event’s notes keep each bullet on its own line', async ({ page }) => 
   await expect(shown).toBeVisible();
   expect(await shown.evaluate((el: HTMLElement) => el.innerText)).toBe(notes);
   await proofShot(page, 'notes-popup');
+});
+
+test('a final after the last day of class keeps its class’s color and name', async ({ page }) => {
+  const cls = (await service.from('classes').select('name, color, end_date').eq('id', CS_ID).single().throwOnError()).data!;
+  const date = addDays(cls.end_date, 9);
+  await cleanWork();
+  await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'exam', title: `${WORK} final`, due_at: zonedToUtc(date, '10:00', NY).toISOString(), duration_minutes: 120 }).throwOnError();
+  try {
+    await signIn(page);
+    await page.goto(`/?view=day&date=${date}`);
+    const final = item(page, `${WORK} final`);
+    await expect(final).toBeVisible();
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+    await proofShot(page, 'final-day');
+    expect(await final.evaluate((el) => el.style.getPropertyValue('--c'))).toBe(cls.color);
+    await final.getByText(`${WORK} final`).click();
+    await expect(page.getByRole('dialog').getByRole('link', { name: cls.name })).toBeVisible();
+    await proofShot(page, 'final-popup');
+  } finally {
+    await cleanWork();
+  }
 });
