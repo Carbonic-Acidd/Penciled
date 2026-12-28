@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MarkRefused, saveDone, saveWaitingMarks, sendMark, sentAs } from './save-done';
-import { composeMark, startMarks, stopMarks, waitingMarks, type DoneChange } from './waiting-marks';
+import { composeMark, saveInOrder, startMarks, stopMarks, waitingMarks, type DoneChange } from './waiting-marks';
 
 const server = vi.hoisted(() => ({ user: 'user-a', isOnline: true, writes: [] as unknown[], answer: { status: 204, error: null as { code: string } | null }, held: null as Promise<void> | null }));
 const device = vi.hoisted(() => new Map<string, { id: string; done: boolean }>());
@@ -73,6 +73,22 @@ describe('saveDone', () => {
     expect([...device.values()].map((m) => m.done)).toEqual([false]);
     await second();
     expect(waitingMarks().get('coursework:1')).toEqual({ done: false });
+  });
+
+  it('a tap shows at once while an older one is still on its way, and the last one saves', async () => {
+    server.isOnline = false;
+    await saveDone(change)();
+    server.isOnline = true;
+    let answer = () => {};
+    server.held = new Promise((resolve) => (answer = resolve));
+    const flushing = saveWaitingMarks();
+    await vi.waitFor(() => expect(server.writes).toHaveLength(1));
+    const tapped = saveInOrder(change.key, saveDone({ ...change, done: false }));
+    expect(waitingMarks().get('coursework:1')).toEqual({ done: false });
+    answer();
+    await Promise.all([flushing, tapped]);
+    expect(server.writes.map((w) => (w as [string, string, { is_completed: boolean }])[2].is_completed)).toEqual([true, false]);
+    expect(device.size).toBe(0);
   });
 
   it('one another tab is sending is left to that tab', async () => {

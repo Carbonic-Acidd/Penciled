@@ -1,6 +1,6 @@
 import { isNetworkError, isOnline } from './online';
 import { supabase } from './supabase';
-import { composeMark, flushMarks, forgetStored, isStillShown, keepWhileSending, waitToSave, type DoneChange, type Sent, type WaitingMark } from './waiting-marks';
+import { composeMark, flushMarks, forgetStored, isStillShown, keepWhileSending, showOverOlder, waitToSave, type DoneChange, type Sent, type WaitingMark } from './waiting-marks';
 
 const ALREADY_MARKED = '23505';
 const ITEM_DELETED = '23503';
@@ -52,6 +52,7 @@ export class MarkRefused extends Error {}
 
 export function saveDone(change: DoneChange): () => Promise<void> {
   const mark = composeMark(change);
+  showOverOlder(mark);
   const { kept, letGo } = keepWhileSending(mark);
   return async () => {
     try {

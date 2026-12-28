@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { useCached } from '../../lib/cache';
@@ -29,7 +29,6 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
     const { data, error } = await supabase
       .from('coursework')
       .select('*, classes(name, color)')
-      .eq('is_completed', false)
       .gte('due_at', zonedToUtc(addDays(today!, -OVERDUE_DAYS), '00:00', tz!).toISOString())
       .lt('due_at', zonedToUtc(addDays(today!, AHEAD_DAYS + 1), '00:00', tz!).toISOString())
       .order('due_at')
@@ -49,19 +48,10 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const gone = useHiddenItems();
   const marks = useDoneMarks();
   const waiting = useWaitingMarks();
-  const isDone = (id: string) => (waiting.get(`coursework:${id}`) ?? marks.get(`coursework:${id}`))?.done;
+  const isDone = (w: Due) => (waiting.get(`coursework:${w.id}`) ?? marks.get(`coursework:${w.id}`))?.done ?? w.is_completed;
   const from = tz && zonedToUtc(addDays(today!, -OVERDUE_DAYS), '00:00', tz).toISOString();
   const until = tz && zonedToUtc(addDays(today!, AHEAD_DAYS + 1), '00:00', tz).toISOString();
-  const items = loaded && loaded.filter((i) => !gone.has(i.id) && !isDone(i.id) && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
-
-  const section = useRef<HTMLElement>(null);
-  const height = useRef(0);
-  useLayoutEffect(() => {
-    if (!section.current) return;
-    const grew = section.current.offsetHeight - height.current;
-    if (variant === 'home' && grew > 0 && height.current && [...marks.values()].some((m) => !m.done)) window.scrollBy({ top: grew, behavior: 'instant' });
-    height.current = section.current.offsetHeight;
-  });
+  const items = loaded && loaded.filter((i) => !gone.has(i.id) && !isDone(i) && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
 
   if (!tz || !today || !items) return null;
   const when = (due: Date) => {
@@ -72,7 +62,7 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const overdue = items.filter((i) => new Date(i.due_at) < now).length;
 
   return (
-    <section ref={section} className={`due due-${variant}`} aria-label="Due soon" data-settle>
+    <section className={`due due-${variant}`} aria-label="Due soon" data-settle>
       <h2 className="due-title">
         Due soon
         {overdue > 0 && <span className="due-overdue">{overdue} overdue</span>}

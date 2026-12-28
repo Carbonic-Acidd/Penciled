@@ -177,6 +177,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
   async function complete(item: CalendarItem, done: boolean) {
     const mark = doneMarks().get(item.key);
+    if (done) markRecent('struck', item.key);
     try {
       await saveInOrder(item.key, saveDone(doneChange(item, done)));
     } catch (e) {

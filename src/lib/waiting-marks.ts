@@ -26,7 +26,7 @@ export type DoneTarget = z.infer<typeof targetSchema>;
 export type WaitingMark = z.infer<typeof waitingMarkSchema>;
 export type DoneChange = Pick<WaitingMark, 'key' | 'title' | 'target' | 'done'>;
 export type Sent = 'saved' | 'unreachable' | 'later' | 'refused';
-export type ShownMark = { done: boolean };
+type ShownMark = { done: boolean };
 type Entry = { mark: WaitingMark; isSaved: boolean };
 
 const RETRY_MS = 10_000;
@@ -160,8 +160,12 @@ export function keepWhileSending(mark: WaitingMark): { kept: Promise<void>; letG
 
 export async function waitToSave(mark: WaitingMark): Promise<void> {
   if (isReplaced(mark)) return;
-  drawEntry(mark.key, { mark, isSaved: false });
   await keepOnDevice(mark);
+  if (!isReplaced(mark)) drawEntry(mark.key, { mark, isSaved: false });
+}
+
+export function showOverOlder(mark: WaitingMark): void {
+  if (entries.has(mark.key)) drawEntry(mark.key, { mark, isSaved: false });
 }
 
 function nextUntried(tried: ReadonlySet<WaitingMark>): WaitingMark | undefined {

@@ -143,16 +143,20 @@ test.describe('marking done offline', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 820 });
+    const onCalendar = (name: string) => page.locator('.hg-block, .chip', { hasText: `${WORK} ${name}` });
+    const dueSoon = page.getByRole('region', { name: 'Due soon' });
     for (const view of ['week', 'month']) {
       await page.goto(day.replace('view=day', `view=${view}`));
-      await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
-      await expect(item(page, `${WORK} reading`)).not.toHaveClass(/done/);
+      await expect(onCalendar('essay')).toHaveClass(/done/);
+      await expect(onCalendar('reading')).not.toHaveClass(/done/);
+      await expect(dueSoon.getByRole('button', { name: `${WORK} reading` })).toBeVisible();
+      await expect(dueSoon.getByRole('button', { name: `${WORK} essay` })).toHaveCount(0);
       await proofShot(page, `done-offline-${view}`);
     }
     for (const [action, struck] of [['Mark not done', false], ['Mark done', true]] as const) {
-      await item(page, `${WORK} essay`).click({ button: 'right' });
+      await onCalendar('essay').click({ button: 'right' });
       await page.getByRole('menuitem', { name: action }).click();
-      await expect(item(page, `${WORK} essay`)).toHaveClass(struck ? /done/ : /^(?!.*done)/);
+      await expect(onCalendar('essay')).toHaveClass(struck ? /done/ : /^(?!.*done)/);
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/classes/${CS_ID}`);
