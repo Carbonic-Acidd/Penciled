@@ -20,9 +20,9 @@ import { QuickAdd } from '../features/quick-add/quick-add';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
 import { Find } from '../features/search/find';
-import { preloadCanvasSettings } from '../features/settings/canvas-settings';
 import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
+import { preloadCanvas } from '../lib/canvas';
 import { startCache } from '../lib/cache';
 import { useOnline } from '../lib/online';
 import { startOutbox, useOutbox } from '../lib/outbox';
@@ -117,7 +117,7 @@ export function App() {
   const onInbox = path.startsWith('/review');
   // Already looking at the Inbox: nothing to announce.
   useEffect(() => void (onInbox && clearNews()), [onInbox, news, clearNews]);
-  useEffect(() => void (session && preloadCanvasSettings()), [session]);
+  useEffect(() => void (session && preloadCanvas()), [session]);
   // The sidebar is hidden on phones; not mounting its add sheet keeps a second N shortcut and toast out of the way.
   const wide = useMediaQuery(WIDE);
   // Changing tab: the pencil underline erases off the old tab while it draws under the new one.

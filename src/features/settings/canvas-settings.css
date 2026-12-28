@@ -31,4 +31,3 @@
 .status-pill.on { color: var(--ink); }
 .status-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--graphite); flex: none; }
 .sync-note { padding: 10px 12px; border-radius: var(--r-control); background: var(--sheet-2); color: var(--ink); }
-.sync-note a { font-weight: 600; white-space: nowrap; }
