@@ -33,7 +33,7 @@ export type QuickAddParse = {
 
 // typedAt: when a sentence typed offline was typed (it's sent later), so "tomorrow" means the day after that.
 export const quickAddRequestSchema = z.object({
-  text: z.string().trim().min(1).max(MAX_TEXT),
+  text: z.string('Didn’t hear anything.').trim().min(1, 'Didn’t hear anything.').max(MAX_TEXT, 'That’s too long to add at once.'),
   preview: z.boolean().optional(),
   typedAt: z.iso.datetime({ offset: true }).optional(),
   requestId: z.uuid().optional(),
@@ -146,6 +146,7 @@ export type QuickAddResult = QuickAddItem & {
   assumptions: string[];
   undoId?: string;
   savedAt?: string;
+  alert?: string;
   skipped?: string[];
 };
 
@@ -179,7 +180,7 @@ export function stripTrigger(text: string): string {
 }
 
 /** What a quick-add key gets back for the sentence "test": proof that the Shortcut reached Penciled. Nothing is written. */
-export type QuickAddTestResult = { action: 'test'; summary: string };
+export type QuickAddTestResult = { action: 'test'; summary: string; alert?: string };
 export const TEST_SUMMARY = 'Penciled is connected. Nothing was added.';
 
 /**

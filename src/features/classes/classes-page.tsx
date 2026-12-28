@@ -7,12 +7,13 @@ import { Squiggle } from '../../components/squiggle';
 import { useCached } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate } from '../../lib/format';
-import { Link, useSearchParams } from '../../lib/router';
+import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { dayLabel, localDue, meetingLabel, nextMeeting, splitName } from './class-info';
 import { newClassFromSyllabus } from './class-form-page';
+import { draftOf, nextTerm, rename, setDate } from './next-term';
 
 /** Class columns for a notebook card; shared by the Classes, semester and archive pages. */
 export const CLASS_FIELDS =
@@ -115,8 +116,6 @@ async function fetchSemesters(): Promise<Semester[]> {
 /** Every semester with its classes, oldest first: shared by Classes and Archived, and saved on the device for offline. */
 export const useSemesters = () => useCached('semesters', fetchSemesters, { keep: 1 });
 
-const emptySemester = () => ({ id: crypto.randomUUID(), name: '', start: '', end: '' });
-
 function SemesterTabs({ semesters, selectedId, hasArchived }: { semesters: Semester[]; selectedId?: string; hasArchived: boolean }) {
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -136,15 +135,54 @@ function SemesterTabs({ semesters, selectedId, hasArchived }: { semesters: Semes
   );
 }
 
+function NewSemesterForm({ semesters, today, onClose }: { semesters: Semester[]; today: string; onClose: () => void }) {
+  const [form, setForm] = useState(() => ({ id: crypto.randomUUID(), ...draftOf(nextTerm(today, semesters)) }));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const add = useRef<HTMLButtonElement>(null);
+  useEffect(() => add.current?.focus(), []);
+  const guessed = !(form.byHand.start && form.byHand.end);
+  const describedBy = guessed ? 'semester-guess' : undefined;
+
+  async function addSemester(e: FormEvent) {
+    e.preventDefault();
+    if (!form.name.trim()) return setError(SEMESTER_NAME_ERROR);
+    if (form.end < form.start) return setError(SEMESTER_DATES_ERROR);
+    setBusy(true);
+    const { error } = await supabase.from('semesters').upsert({ id: form.id, name: form.name.trim(), start_date: form.start, end_date: form.end });
+    setBusy(false);
+    if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
+    onClose();
+    notifyDataChanged();
+  }
+
+  return (
+    <form className="form group new-semester" onSubmit={addSemester}>
+      <h2 className="group-title">New semester</h2>
+      <label>Name<input required placeholder="Spring 2027" value={form.name} onFocus={(e) => e.target.select()} onChange={(e) => setForm({ ...form, ...rename(form, e.target.value, semesters) })} /></label>
+      <div className="two">
+        <label>Starts<input type="date" required aria-describedby={describedBy} value={form.start} onChange={(e) => setForm({ ...form, ...setDate(form, 'start', e.target.value) })} /></label>
+        <label>Ends<input type="date" required aria-describedby={describedBy} min={form.start} value={form.end} onChange={(e) => setForm({ ...form, ...setDate(form, 'end', e.target.value) })} /></label>
+      </div>
+      {guessed && <p id="semester-guess" className="muted">These dates are a guess. Check your school’s calendar.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions group-actions">
+        <button type="submit" ref={add} className="btn primary" disabled={busy}>Add semester</button>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 export function ClassesPage() {
   const tz = useProfile()?.timezone;
   const picked = useSearchParams().get('semester');
   const now = useNow().getTime();
   const { data: semesters, error: loadError } = useSemesters();
-  const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState(emptySemester);
+  const asked = useSearchParams().get('add') === 'semester';
+  const [adding, setAdding] = useState(asked);
+  useEffect(() => void (asked && navigate('/classes', true)), [asked]);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
 
   if (loadError && !semesters) return <div className="page"><p className="error">{loadError}</p></div>;
   if (!tz || !semesters) return <Squiggle />;
@@ -167,22 +205,8 @@ export function ClassesPage() {
     notifyDataChanged();
   }
 
-  async function addSemester(e: FormEvent) {
-    e.preventDefault();
-    if (!form.name.trim()) return setError(SEMESTER_NAME_ERROR);
-    if (form.end < form.start) return setError(SEMESTER_DATES_ERROR);
-    setBusy(true);
-    const { error } = await supabase.from('semesters').upsert({ id: form.id, name: form.name.trim(), start_date: form.start, end_date: form.end });
-    setBusy(false);
-    if (error) return (console.error(error), setError(SEMESTER_SAVE_ERROR));
-    closeForm();
-    notifyDataChanged();
-  }
-
   function closeForm() {
     setAdding(false);
-    setError('');
-    setForm(emptySemester());
   }
 
   return (
@@ -225,21 +249,7 @@ export function ClassesPage() {
       )}
       {error && !adding && <p className="error" role="alert">{error}</p>}
 
-      {adding && (
-        <form className="form group" onSubmit={addSemester}>
-          <h2 className="group-title">New semester</h2>
-          <label>Name<input required autoFocus placeholder="Spring 2027" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          <div className="two">
-            <label>Starts<input type="date" required value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></label>
-            <label>Ends<input type="date" required min={form.start} value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></label>
-          </div>
-          {error && <p className="error" role="alert">{error}</p>}
-          <div className="actions group-actions">
-            <button type="submit" className="btn primary" disabled={busy}>Add semester</button>
-            <button type="button" className="btn" onClick={closeForm}>Cancel</button>
-          </div>
-        </form>
-      )}
+      {adding && <NewSemesterForm semesters={semesters} today={today} onClose={closeForm} />}
 
       {selected && <ClassGrid classes={selected.classes} tz={tz} now={now} addTo={selected.id} />}
       {!selected && !adding && (

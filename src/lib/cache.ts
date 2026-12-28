@@ -111,13 +111,15 @@ function forget() {
 }
 
 function save(key: string, e: Entry) {
-  if (!owner || !e.keep) return;
+  if (!owner || !(e.keep || e.saved)) return;
   e.saved = true;
   void storage.put({ key, owner, data: e.snap.data, at: e.snap.at, usedAt: e.usedAt });
+  if (!e.keep) return;
   const group = groupOf(key);
   const same = [...entries].filter(([k, x]) => x.saved && groupOf(k) === group).sort((a, b) => b[1].usedAt - a[1].usedAt);
   for (const [k, x] of same.slice(e.keep)) {
     x.saved = false;
+    x.keep = undefined;
     void storage.remove(k);
   }
 }
@@ -229,7 +231,10 @@ export function watch(key: string, fetch: () => Promise<unknown>, { keep }: { ke
   else fetchers.set(key, { fetch, count: 1 });
   const e = entry(key);
   e.usedAt = Date.now();
-  if (keep) e.keep = keep;
+  if (keep) {
+    e.keep = keep;
+    if (e.json !== undefined && !e.saved) save(key, e);
+  }
   trim(groupOf(key));
   if (e.stale || Date.now() - e.fetchedAt > FRESH_MS) void revalidate(key);
   return () => {

@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
@@ -14,15 +14,18 @@ import { supabase } from '../../lib/supabase';
 import { reducedMotion } from '../../lib/use-media-query';
 import { isAllDay, type CalendarItem } from './build-items';
 import { canUndoQuickAdd, undoQuickAdd } from './actions';
+import { canMove } from './move-day';
+import { MoveDays } from './move-days';
 
 const TYPE_LABEL: Record<string, string> = { class: 'Class', event: 'Event', ...COURSEWORK_LABELS };
 
 /** Item details as a sheet: what and when up top, only the filled fields, then one primary action. */
-export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFailed }: {
+export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, onUndoFailed }: {
   item: CalendarItem;
   tz: string;
   onClose: () => void;
   onChanged: () => void;
+  onMove: (date: string) => Promise<void>;
   onComplete: (done: boolean) => Promise<void>;
   onUndoFailed: (message: string) => void;
 }) {
@@ -31,6 +34,12 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
   // Offline the item still opens (from the saved copy), but nothing on it can change.
   const offline = !useOnline();
   const locked = busy || offline;
+  const [moving, setMoving] = useState(false);
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => void (isOpen.current = false);
+  }, []);
   const headRef = useRef<HTMLDivElement>(null);
   // Mark done: the pencil strikes the title on the sheet first, then it closes.
   const [striking, setStriking] = useState(false);
@@ -46,7 +55,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
     }
   });
 
-  async function run(action: () => Promise<void>, after?: () => void) {
+  async function run(action: () => Promise<void>, after?: () => unknown) {
     setBusy(true);
     setError('');
     try {
@@ -129,9 +138,13 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
       {error && <p className="error" role="alert">{error}</p>}
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
-        <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={locked} onClick={toggleDone}>
-          <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
-        </button>
+        {moving ? (
+          <MoveDays item={item} tz={tz} disabled={locked} onPick={(date) => run(() => onMove(date), () => isOpen.current && onClose())} />
+        ) : (
+          <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={locked} onClick={toggleDone}>
+            <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
+          </button>
+        )}
         <div className="secondary">
           {item.type === 'class' && (
             <button type="button" className="btn" onClick={() => navigate(`/classes/${item.itemId}`)}><Icon name="book" size={18} />Open class</button>
@@ -141,6 +154,9 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
             <button type="button" className="btn" disabled={locked} onClick={() => navigate(`/coursework/new?class=${item.itemId}&date=${item.date}&time=${item.time}&kind=exam`)}>
               <Icon name="plus" size={18} />Exam or quiz
             </button>
+          )}
+          {canMove(item) && (
+            <button type="button" className="btn" aria-expanded={moving} disabled={locked} onClick={() => setMoving(!moving)}><Icon name="calendar" size={18} />Move</button>
           )}
           <button type="button" className="btn" disabled={locked} onClick={() => navigate(editPath)}><Icon name="edit" size={18} />Edit</button>
           {cw?.canvas_url && <a className="btn" href={cw.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { makePdf } from '../fixtures/make-pdf';
-import { DEV_USER_ID, phone, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, phone, proofShot, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -91,4 +91,48 @@ test('new class from its syllabus: Cancel on the reading screen goes back to Cla
   expect(dialogs).toEqual([]);
   const { data } = await service.storage.from('syllabi').list(`${DEV_USER_ID}/drafts`);
   for (const d of data ?? []) await service.storage.from('syllabi').remove([`${DEV_USER_ID}/drafts/${d.name}/e2e-cancel.pdf`]);
+});
+
+test('new class form: Save and a second PDF wait while a syllabus is being read, so the syllabus is never left behind', async ({ page }) => {
+  const NAME = 'ZZZZ 9997 E2E Chemistry';
+  const cleanup = async () => {
+    const { data } = await service.from('classes').delete().eq('user_id', DEV_USER_ID).like('name', 'ZZZZ 9997%').select('syllabus_path');
+    const paths = (data ?? []).flatMap((c) => c.syllabus_path ?? []);
+    if (paths.length) await service.storage.from('syllabi').remove(paths);
+  };
+  await cleanup();
+  const pdf = makePdf([`${NAME} - Spring 2027`, 'Lectures: MWF 10:30-11:35am in Snell Library 108', 'Midterm 1: February 18 at 6:00pm']);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let reads = 0;
+  try {
+    await signIn(page);
+    await page.route('**/api/syllabus-draft', async (r) => (reads++, await held, r.fallback()));
+    await page.goto('/classes/new');
+    const asked = page.waitForRequest('**/api/syllabus-draft');
+    await page.locator('.syllabus-drop input[type=file]').setInputFiles({ name: 'e2e-chemistry.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) });
+    await asked;
+    await page.locator('.syllabus-drop').evaluate((tile) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['%PDF-1.4'], 'e2e-second.pdf', { type: 'application/pdf' }));
+      tile.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator('.syllabus-drop-status')).toContainText('Reading e2e-chemistry.pdf');
+    await page.getByLabel('Name', { exact: true }).fill('ZZZZ 9997 typed');
+    await page.getByRole('button', { name: 'Tuesday', exact: true }).first().click();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await page.getByLabel('Name', { exact: true }).press('Enter');
+    await expect(page).toHaveURL(/\/classes\/new/);
+    await proofShot(page, 'save-waits');
+    release();
+    await expect(page.locator('.syllabus-drop-status')).toContainText('Filled in from e2e-chemistry.pdf');
+    expect(reads).toBe(1);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+    const { data: cls } = await service.from('classes').select('syllabus_path').eq('user_id', DEV_USER_ID).eq('name', NAME).single();
+    expect(cls!.syllabus_path).toContain('e2e-chemistry.pdf');
+  } finally {
+    release();
+    await cleanup();
+  }
 });
