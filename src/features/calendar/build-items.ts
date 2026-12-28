@@ -163,3 +163,5 @@ export function isAllDay(start: Date, end: Date | null, tz: string): boolean {
   const e = utcToZoned(end, tz);
   return `${addDays(s.date, 1)} ${s.time}` <= `${e.date} ${e.time}`;
 }
+
+export const editPath = (item: CalendarItem) => (item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`);

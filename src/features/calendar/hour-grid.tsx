@@ -153,14 +153,14 @@ export function HourGrid(props: {
 
   function down(e: PointerEvent, p: Placed, col: number) {
     suppressClick.current = false;
-    if (e.pointerType !== 'mouse' || e.button !== 0 || !canMove(p.item) || p.before) return;
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey || !canMove(p.item) || p.before) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const top = minutesOf(p.item.startsAt, tz); // a block pinned to the bottom still moves from its real time
     setDrag({ item: p.item, x: e.clientX, y: e.clientY, top, col, moved: false, toCol: col, toMin: top });
   }
   const gridY = (e: PointerEvent) => e.clientY - cols.current!.getBoundingClientRect().top;
   function grabEnd(e: PointerEvent, item: CalendarItem, date: string) {
-    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey) return;
     e.stopPropagation();
     suppressClick.current = false;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -250,6 +250,7 @@ export function HourGrid(props: {
             key={item.key}
             type="button"
             data-item-id={item.itemId}
+            data-item-key={item.key}
             className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
             style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
             title={item.title}
@@ -290,7 +291,7 @@ export function HourGrid(props: {
                 const label = [item.title, isNow && 'now', day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
-                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
+                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
                     <span className="hg-title"><span className="ink">{item.title}</span></span>
                     <span className="hg-time">{time(item)}</span>
                     {item.location && <span className="hg-meta">{item.location}</span>}
