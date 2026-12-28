@@ -1,12 +1,13 @@
 import { eventOccurrences, shownDate, weeklyIn } from '../../shared/recurrence.js';
 import { addDays, dateRange, todayIn, utcToZoned, weekdayOf } from '../../shared/time.js';
 import type { Db } from '../supabase.js';
+import { hueName } from './color-names.js';
 import type { learnDefaults } from './learned-defaults.js';
 import { spanLabel, type CurrentClass, type DoneCompletion, type DoneCoursework, type DoneEvent } from './plan-done.js';
 
 export type SnapClass = CurrentClass & { ref: string; color: string | null };
-export type SnapWork = DoneCoursework & { ref: string; progress: number | null; source: string; is_edited: boolean };
-export type SnapEvent = DoneEvent & { ref: string; location: string | null; color: string | null; source: string; is_edited: boolean };
+export type SnapWork = DoneCoursework & { ref: string; progress: number | null; details: string | null; source: string; is_edited: boolean };
+export type SnapEvent = DoneEvent & { ref: string; location: string | null; color: string | null; notes: string | null; source: string; is_edited: boolean };
 export type SnapCompletion = DoneCompletion & { id: string; occurrence_time: string | null };
 export type PastEvent = Parameters<typeof learnDefaults>[1][number];
 
@@ -35,9 +36,9 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
     db.from('profiles').select('timezone').eq('user_id', userId).single(),
     db.from('semesters').select('start_date, end_date').eq('user_id', userId).eq('is_archived', false).order('start_date'),
     db.from('classes').select('id, name, color, start_date, end_date, class_patterns(kind, weekdays, start_time, end_time)').eq('user_id', userId).order('name'),
-    db.from('coursework').select('id, title, kind, class_id, due_at, duration_minutes, is_completed, progress, source, is_edited').eq('user_id', userId)
+    db.from('coursework').select('id, title, kind, class_id, due_at, duration_minutes, is_completed, progress, details, source, is_edited').eq('user_id', userId)
       .gte('due_at', around(-181)).lt('due_at', around(366)).order('due_at'),
-    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, is_completed, location, color, source, is_edited').eq('user_id', userId)
+    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, is_completed, location, color, notes, source, is_edited').eq('user_id', userId)
       .or(`repeat.eq.weekly,and(starts_at.gte."${around(-181)}",starts_at.lt."${around(366)}")`).order('starts_at'),
     db.from('occurrence_completions').select('id, class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId)
       .gte('occurrence_date', aroundDay(-61)).lte('occurrence_date', aroundDay(121)),
@@ -94,6 +95,10 @@ export function inView(snap: Snapshot) {
   return { classes, coursework, events, completions };
 }
 
+const NOTES_SHOWN = 500;
+export const isTooLong = (notes: string | null) => (notes?.length ?? 0) > NOTES_SHOWN;
+const notesText = (notes: string | null) => (!notes?.trim() ? '' : isTooLong(notes) ? ', notes too long to show' : `, notes ${JSON.stringify(notes)}`);
+
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 80);
 const dayName = (date: string) => DAYS[weekdayOf(date)];
 const weekdayList = (days: number[]) => [...days].sort((a, b) => a - b).map((d) => DAYS[d]).join(' ');
@@ -132,26 +137,27 @@ export function renderSnapshot(snap: Snapshot): string {
   const coursework = view.coursework.map((c) => {
     const cls = classRef.get(c.class_id);
     const progress = c.kind === 'project' && c.progress !== null ? `, progress ${c.progress}%` : '';
-    return `${c.ref} [${c.kind}] ${oneLine(c.title)}${cls ? ` (${cls})` : ''} due ${local(c.due_at)}, ${c.is_completed ? 'done' : 'open'}${progress}`;
+    return `${c.ref} [${c.kind}] ${oneLine(c.title)}${cls ? ` (${cls})` : ''} due ${local(c.due_at)}, ${c.is_completed ? 'done' : 'open'}${progress}${notesText(c.details)}`;
   });
   const events = view.events.map((e) => {
     const place = e.location ? ` at ${oneLine(e.location)}` : '';
-    if (e.repeat !== 'weekly') return `${e.ref} ${oneLine(e.title)} ${local(e.starts_at)} ${e.duration_minutes}min${place}${e.is_completed ? ', done' : ''}`;
+    if (e.repeat !== 'weekly') return `${e.ref} ${oneLine(e.title)} ${local(e.starts_at)} ${e.duration_minutes}min${place}${e.is_completed ? ', done' : ''}${notesText(e.notes)}`;
     const first = utcToZoned(new Date(e.starts_at), tz);
     const starts = first.date > today ? ` from ${first.date}` : '';
     const next = eventOccurrences(e, today, addDays(today, 7), tz)[0]?.startsAt ?? new Date(e.starts_at);
     const repeats = weeklyIn(e, tz, next);
     const until = repeats.until ? ` until ${repeats.until}` : '';
-    return `${e.ref} ${oneLine(e.title)} weekly ${weekdayList(repeats.weekdays)} ${utcToZoned(next, tz).time} ${e.duration_minutes}min${starts}${until}${place}`;
+    return `${e.ref} ${oneLine(e.title)} weekly ${weekdayList(repeats.weekdays)} ${utcToZoned(next, tz).time} ${e.duration_minutes}min${starts}${until}${place}${notesText(e.notes)}`;
   });
 
   return [
     `Today: ${dayName(today)} ${today} ${utcToZoned(now, tz).time}, timezone ${tz}. Weeks start Sunday. Semester: ${semester ? `${semester.start_date} to ${semester.end_date}` : 'none'}.`,
+    `Coming days: ${dateRange(today, addDays(today, 6)).map((d) => `${dayName(d)} ${d}${d === today ? ' (today)' : ''}`).join(', ')}`,
     ...dateTable(today),
     ...section('Classes', classes),
     ...section('Coursework', coursework),
     ...section('Events', events),
     ...view.completions.map((x) => `done: ${x.ref} ${x.date}${x.time ? ` ${x.time}` : ''}`),
-    `Saved colors: ${saved.map((c) => oneLine(c.name)).join(', ') || 'none'}`,
+    `Saved colors: ${saved.map((c) => `${oneLine(c.name)} (${hueName(c.hex)})`).join(', ') || 'none'}`,
   ].join('\n');
 }

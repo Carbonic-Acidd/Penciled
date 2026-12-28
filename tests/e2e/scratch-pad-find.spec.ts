@@ -76,6 +76,7 @@ test('find: a note line opens its tab at that line', async ({ page }) => {
   await expect(results(page).nth(0)).toContainText(EVENT);
   await expect(results(page).nth(1)).toHaveAccessibleName(`${LINE} Note, Gym`);
   await expect(results(page).nth(1).locator('.title')).toHaveText(LINE);
+  await expect(results(page).nth(1).locator('mark')).toHaveText('Locker');
   await expect(find(page).getByRole('group', { name: 'Notes' }).getByRole('option')).toHaveCount(1);
   await proofShot(page, 'find-notes');
   await inDark(page, true);

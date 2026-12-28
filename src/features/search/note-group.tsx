@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Icon } from '../../components/icon';
 import type { NoteHit } from './find-notes';
 
@@ -7,10 +7,11 @@ type Props = {
   from: number;
   current: number;
   optionId: (i: number) => string;
+  mark: (text: string) => ReactNode;
   onPick: (note: NoteHit) => void;
 };
 
-export function NoteGroup({ notes, from, current, optionId, onPick }: Props) {
+export function NoteGroup({ notes, from, current, optionId, mark, onPick }: Props) {
   return (
     <li className="find-notes" role="group" aria-labelledby="find-notes-heading">
       <div id="find-notes-heading" className="find-notes-heading" role="presentation">Notes</div>
@@ -20,7 +21,7 @@ export function NoteGroup({ notes, from, current, optionId, onPick }: Props) {
             <span className="note-tile"><Icon name="note" size={16} /></span>
             <span className="agenda-open">
               <span className="what">
-                <span className="title"><span className="ink">{note.title}</span></span>
+                <span className="title"><span className="ink">{mark(note.title)}</span></span>
                 <span className="meta"><span className="sr-only">Note, </span>{note.detail}</span>
               </span>
             </span>

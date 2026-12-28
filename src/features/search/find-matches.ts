@@ -28,12 +28,16 @@ export type Entry = {
   at: number;
   past: boolean;
   text: string;
+  tail: string;
+  hidden: string[];
 };
 
 const EXAM_MINUTES = 60;
 const joined = (parts: (string | null | undefined)[]) => parts.filter(Boolean).join(', ');
 export const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").toLowerCase();
 const searchable = (parts: (string | null | undefined)[]) => fold(parts.filter(Boolean).join('\n'));
+const present = (parts: (string | null | undefined)[]) => parts.flatMap((part) => (part ? [part] : []));
+export const startsWord = (text: string, i: number) => i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1]);
 
 function nextOrLast(event: EventRow, now: Date, tz: string): { occurrence: Occurrence | undefined; ended: boolean } {
   const first = utcToZoned(new Date(event.starts_at), tz).date;
@@ -57,12 +61,16 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
     const from = cls.start_date > today ? cls.start_date : today;
     const next = classOccurrences(cls, from, addDays(from, 7), tz).find((o) => o.endsAt > now);
     const past = cls.end_date < today;
+    const room = next?.location || cls.location;
+    const rooms = [cls.location, ...cls.patterns.map((p) => p.location)];
     return {
       id: cls.id,
       key: `class:${cls.id}`,
       href: `/classes/${cls.id}`,
       title: cls.name,
-      detail: joined([next ? `Next ${dayAndTime(next.startsAt)}` : `${past ? 'Ended' : 'Ends'} ${day(cls.end_date)}`, next?.location || cls.location]),
+      detail: joined([next ? `Next ${dayAndTime(next.startsAt)}` : `${past ? 'Ended' : 'Ends'} ${day(cls.end_date)}`, room]),
+      tail: room ?? '',
+      hidden: [...new Set(present(rooms))].filter((r) => r !== room),
       color: cls.color,
       done: false,
       at: (next?.startsAt ?? (past ? zonedToUtc(cls.end_date, '23:59', tz) : now)).getTime(),
@@ -83,6 +91,8 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
       ...onCalendar(`coursework:${work.id}`, utcToZoned(due, tz).date),
       title: work.title,
       detail: joined([`${isExam || slot ? '' : 'Due '}${dayAndTime(at)}`, cls?.name]),
+      tail: cls?.name ?? '',
+      hidden: present([work.details]),
       color: cls?.color ?? 'var(--pencil)',
       done: work.is_completed,
       at: at.getTime(),
@@ -103,6 +113,8 @@ export function buildEntries(data: FindData, { tz, now, view }: { tz: string; no
       ...onCalendar(`event:${event.id}:${occurrence.date}`, occurrence.date),
       title: event.title,
       detail: joined([`${weekly ? (ended ? 'Ended ' : 'Next ') : ''}${dayAndTime(occurrence.startsAt)}`, event.location]),
+      tail: event.location ?? '',
+      hidden: present([event.notes]),
       color: event.color ?? 'var(--pencil)',
       done: weekly ? done.has(completionKey(event.id, completionDate(event, occurrence))) : event.is_completed,
       at: occurrence.startsAt.getTime(),
@@ -119,7 +131,7 @@ type Hit = 'start' | 'inside' | null;
 export function hit(text: string, word: string): Hit {
   let found: Hit = null;
   for (let i = text.indexOf(word); i !== -1; i = text.indexOf(word, i + 1)) {
-    if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return 'start';
+    if (startsWord(text, i)) return 'start';
     found = 'inside';
   }
   return found;

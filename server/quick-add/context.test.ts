@@ -11,11 +11,11 @@ const klass = (n: number, name: string, patterns: [number[], string, string][], 
 });
 const work = (n: number, title: string, due: string, more: Partial<SnapWork> = {}): SnapWork => ({
   id: `work-${n}`, ref: `w${n}`, title, kind: 'assignment', class_id: 'class-1', due_at: due, is_completed: false,
-  progress: null, source: 'manual', is_edited: false, ...more,
+  progress: null, details: null, source: 'manual', is_edited: false, ...more,
 });
 const event = (n: number, title: string, starts_at: string, more: Partial<SnapEvent> = {}): SnapEvent => ({
   id: `event-${n}`, ref: `e${n}`, title, starts_at, duration_minutes: 60, repeat: 'once', weekdays: [], repeat_until: null,
-  is_completed: false, location: null, color: null, source: 'manual', is_edited: false, ...more,
+  is_completed: false, location: null, color: null, notes: null, source: 'manual', is_edited: false, ...more,
 });
 const classes = [
   klass(1, 'MATH 2341 Differential Equations', [[[1, 3, 4], '08:00:00', '09:05:00']]),
@@ -101,8 +101,24 @@ describe('renderSnapshot', () => {
     expect(text).not.toContain('done: e3');
   });
 
-  it('names the saved colors', () => {
-    expect(text).toContain('Saved colors: Exercise, Parties');
+  it('spells out the next seven days, so a weekday that has passed is never the nearest one', () => {
+    expect(lines[1]).toBe('Coming days: Wed 2027-03-10 (today), Thu 2027-03-11, Fri 2027-03-12, Sat 2027-03-13, Sun 2027-03-14, Mon 2027-03-15, Tue 2027-03-16');
+  });
+
+  it('shows the notes on an item, and says so when they are too long', () => {
+    const [dentist, ...rest] = snap.events;
+    const withNotes = renderSnapshot({
+      ...snap, events: [{ ...dentist, notes: '• Card\n• Forms' }, ...rest.map((e) => ({ ...e, notes: 'x'.repeat(501) }))],
+      coursework: snap.coursework.map((c) => ({ ...c, details: 'Four pages' })),
+    });
+    expect(withNotes).toContain('15:00 60min at Snell, notes "• Card\\n• Forms"');
+    expect(withNotes).toContain('until 2027-04-30, notes too long to show');
+    expect(withNotes).toContain('open, progress 30%, notes "Four pages"');
+    expect(withNotes).not.toContain('xxx');
+  });
+
+  it('names the saved colors and what they look like', () => {
+    expect(text).toContain('Saved colors: Exercise (green), Parties (purple)');
   });
 
   it('copes with an empty calendar', () => {

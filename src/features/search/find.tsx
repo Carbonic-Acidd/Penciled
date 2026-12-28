@@ -12,10 +12,12 @@ import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { buildEntries, matchEntries, type Entry, type FindData } from './find-matches';
 import { matchNotes, share, type Note, type NoteHit } from './find-notes';
+import { explain, markMatches, type Piece } from './mark-matches';
 import { NoteGroup } from './note-group';
 
 const SHOWN = 50;
 const optionId = (i: number) => `find-option-${i}`;
+const inked = (pieces: Piece[]) => pieces.map((piece, i) => (piece.marked ? <mark key={i} role="none">{piece.text}</mark> : piece.text));
 
 async function loadEverything(): Promise<FindData> {
   const [classes, coursework, events, completions] = await Promise.all([
@@ -69,7 +71,8 @@ function FindSheet({ notes, onClose }: { notes: Note[]; onClose: () => void }) {
   const found = useMemo(() => matchEntries(entries ?? [], query).filter((e) => !gone.has(e.id)), [entries, query, gone]);
   const lines = useMemo(() => matchNotes(notes, query), [notes, query]);
   const [eventRoom, noteRoom] = share(found.length, lines.length, SHOWN);
-  const shown = found.slice(0, eventRoom);
+  const explained = useMemo(() => found.slice(0, SHOWN).map((entry) => ({ ...entry, why: explain(entry, query) })), [found, query]);
+  const shown = explained.slice(0, eventRoom);
   const shownLines = lines.slice(0, noteRoom);
   const rows = shown.length + shownLines.length;
   const total = found.length + lines.length;
@@ -138,13 +141,14 @@ function FindSheet({ notes, onClose }: { notes: Note[]; onClose: () => void }) {
               <span className="edge" />
               <span className="agenda-open">
                 <span className="what">
-                  <span className="title"><span className="ink">{entry.title}</span>{entry.done && <span className="sr-only">, done</span>}</span>
-                  <span className="meta">{entry.detail}</span>
+                  <span className="title"><span className="ink">{inked(entry.why.title)}</span>{entry.done && <span className="sr-only">, done</span>}</span>
+                  <span className="meta">{inked(entry.why.detail)}</span>
+                  {entry.why.hidden && <span className="meta why">{inked(entry.why.hidden)}</span>}
                 </span>
               </span>
             </li>
           ))}
-          {shownLines.length > 0 && <NoteGroup notes={shownLines} from={shown.length} current={current} optionId={optionId} onPick={visitNote} />}
+          {shownLines.length > 0 && <NoteGroup notes={shownLines} from={shown.length} current={current} optionId={optionId} mark={(text) => inked(markMatches([text], query)[0])} onPick={visitNote} />}
         </ul>
       )}
       <p className={note ? 'find-note' : 'sr-only'} role="status">{note || (asked && count)}</p>
