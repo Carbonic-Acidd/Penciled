@@ -31,6 +31,9 @@ export const EXAMPLES: Example[] = [
   example('push my dentist thing to thursday same time', 'Move the dentist to Thu Jan 14, keeping 3pm.', [
     { op: 'move', said: 'push my dentist thing to thursday same time', target: { type: 'event', ids: ['e7'] }, toDate: '2027-01-14' },
   ]),
+  example('prof moved diff eq tmrw to 3', 'Only tomorrow’s Diff Eq, Wed Jan 13, moves to 3pm that day.', [
+    { op: 'move', said: 'prof moved diff eq tmrw to 3', target: { type: 'class', ids: ['c2'], ...day('2027-01-13') }, toTime: '15:00' },
+  ]),
   example('fundies hw 4 5 and 6 are done thank god', 'Three Fundies homeworks are finished.', [
     markDone('fundies hw 4 are done', 'coursework', ['w4']),
     markDone('fundies hw 5 are done', 'coursework', ['w5']),
@@ -91,7 +94,8 @@ const LANGUAGE = [
   '- mark_done: target. Cancel or skip a class meeting or event, or finish coursework.',
   '- delete: target. Take an item off the calendar for good. Only when the sentence says "delete" or "remove".',
   '- undo_done: target. Something marked done or canceled is back on.',
-  '- move: target, plus toDate and/or toTime, or shiftDays.',
+  '- move: target, plus toDate and/or toTime, or shiftDays. For one class meeting or one week of a weekly event, from/to and time in target say',
+  '  which one: the day and time it is on now, never the new ones. Leave them out when the sentence names no day.',
   '- update: target, plus any of title, location, durationMinutes, color, notes, replaceNotes, progress (0-100, projects).',
   '- unclear: reason. Not a calendar request, or something this planner cannot do.',
   'notes: what they want written on the item, one entry per separate thing: a list ("milk, eggs and candles") is an entry each, a sentence is',

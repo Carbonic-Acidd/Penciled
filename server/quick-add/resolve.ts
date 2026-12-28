@@ -10,6 +10,9 @@ import { namesColor } from './color-names.js';
 import { comingDay } from './coming-day.js';
 import { isTooLong, type SnapClass, type SnapEvent, type SnapWork, type Snapshot } from './context.js';
 import { matchClass } from './match-class.js';
+import { copyToMove, destinationOf, fits, hasEdits, moveOne } from './move-one.js';
+import { readMove } from './move-rule.js';
+import { findNamed } from './named-item.js';
 import { notesAfter, writeNotes } from './notes.js';
 import { detectKind, doneFallback, isDoneSentence, parseRule, saysDelete } from './parse-rule.js';
 import type { QuickAddRequest } from './parser.js';
@@ -175,7 +178,7 @@ function spanOf({ from, to }: PlanTarget): DateSpan | null {
   return { from: start, to: end };
 }
 
-type Found = { classes: SnapClass[]; events: SnapEvent[]; works: SnapWork[] };
+export type Found = { classes: SnapClass[]; events: SnapEvent[]; works: SnapWork[] };
 
 function byIds(target: PlanTarget, snap: Snapshot): Found {
   const ids = new Set(target.ids ?? []);
@@ -183,7 +186,7 @@ function byIds(target: PlanTarget, snap: Snapshot): Found {
   return { classes: pick(snap.allClasses, 'class'), events: pick(snap.events, 'event'), works: pick(snap.coursework, 'coursework') };
 }
 
-const isEmpty = (f: Found) => !f.classes.length && !f.events.length && !f.works.length;
+export const isEmpty = (f: Found) => !f.classes.length && !f.events.length && !f.works.length;
 const wordsOf = (action: PlanAction) => action.target?.words ?? action.title ?? action.said;
 
 function wordsParse(words: string, text: string, target: PlanTarget): QuickAddParse {
@@ -222,13 +225,6 @@ function locate(action: PlanAction, target: PlanTarget, snap: Snapshot): Found {
 function nearest<T>(items: T[], endsAt: (item: T) => Date, now: Date): T[] {
   const item = items.find((x) => endsAt(x) > now) ?? items.at(-1);
   return item ? [item] : [];
-}
-
-function fits(target: PlanTarget, o: Occurrence, tz: string): boolean {
-  if (target.weekdays?.length && !target.weekdays.includes(weekdayOf(o.date))) return false;
-  if (!target.time) return true;
-  const wanted = zonedToUtc(o.date, target.time, tz).getTime();
-  return (wanted >= o.startsAt.getTime() && wanted < o.endsAt.getTime()) || Math.abs(wanted - o.startsAt.getTime()) <= 30 * 60_000;
 }
 
 const LOOK_BACK = 14;
@@ -412,36 +408,48 @@ const workLabel = (work: SnapWork, snap: Snapshot) => {
 const editedFlag = (item: { source: string; is_edited: boolean }): { set: EditFields; before: EditFields } =>
   IMPORTED.includes(item.source) ? { set: { is_edited: true }, before: { is_edited: item.is_edited } } : { set: {}, before: {} };
 
-function move(action: PlanAction, target: PlanTarget, snap: Snapshot, input: string): QuickAddEditPlan[] {
-  if (target.type === 'class') throw new HttpError(422, 'Penciled can’t move a class meeting yet, so nothing was changed.');
-  const { events, works, classes } = locate(action, target, snap);
-  if (classes.length) throw new HttpError(422, 'Penciled can’t move a class meeting yet, so nothing was changed.');
-  const { toTime, shiftDays } = action;
+export function move(action: PlanAction, target: PlanTarget, snap: Snapshot, input: string): QuickAddPlan[] {
+  const given = byIds(target, snap);
+  const saidWords = wordsOf(action);
+  const words = (isEmpty(given) && saidWords && readMove(saidWords, snap.now, snap.tz, snap.allClasses)?.words) || saidWords;
+  if (isEmpty(given) && !words) throw unclear();
+  const found = isEmpty(given) ? findNamed(words!, target, snap) : given;
+  if (isEmpty(found)) throw new HttpError(422, `Couldn’t find ${words}, so nothing was changed.`);
+  const { works } = found;
   const said = action.said ?? input;
   const toDate = action.toDate && comingDay(action.toDate, [said.split(/\bto\b/i).at(-1) ?? said, said, input], snap.today);
-  const destination = (name: string, iso: string) => {
-    if (!toDate && !toTime && !shiftDays) throw new HttpError(422, `Say where to move ${name} to, so nothing was changed.`);
+  const several = [...found.classes, ...found.events.filter((e) => e.repeat === 'weekly')];
+  if (several.length > 1) throw new HttpError(422, `${several.slice(0, 2).map((x) => ('patterns' in x ? shortName(x.name) : x.title)).join(' or ')}? Say which one, so nothing was changed.`);
+  const copy = several.length ? copyToMove(several[0], { ...action, toDate }, target, snap, input) : undefined;
+  const classes = copy ? [] : found.classes;
+  const events = copy ? [copy] : found.events;
+  const { toTime } = action;
+  const destination = (name: string, iso: string, midnight: 'next day' | 'end of day') => {
     const was = utcToZoned(new Date(iso), snap.tz);
-    return { was, date: toDate ?? (shiftDays ? addDays(was.date, shiftDays) : was.date), time: toTime ?? was.time };
+    return { was, ...destinationOf({ ...action, toDate }, name, was, midnight) };
   };
   const moved = (name: string, before: string, after: Date) => {
     if (after.getTime() === Date.parse(before)) throw new HttpError(409, `${name} is already at that time.`);
   };
 
   return [
-    ...events.map((event): QuickAddEditPlan => {
-      if (event.repeat === 'weekly') throw new HttpError(422, 'Penciled can’t move one week of a repeating event yet, so nothing was changed.');
-      const { date, time } = destination(event.title, event.starts_at);
+    ...(copy && hasEdits(action) ? update({ ...action, op: 'update', title: action.newTitle, durationMinutes: null }, { type: 'event', ids: [copy.id] }, snap) : []),
+    ...classes.map((cls) => moveOne(cls, { ...action, toDate }, target, snap, input)),
+    ...events.map((event): QuickAddPlan => {
+      if (event.repeat === 'weekly') return moveOne(event, { ...action, toDate }, target, snap, input);
+      const { date, time } = destination(event.title, event.starts_at, 'next day');
+      const resized = action.durationMinutes && action.durationMinutes !== event.duration_minutes ? action.durationMinutes : null;
       const start = zonedToUtc(date, time, snap.tz);
       moved(event.title, event.starts_at, start);
       return {
         action: 'move', type: 'event', id: event.id, title: event.title, date, startsAt: start.toISOString(),
-        set: { starts_at: start.toISOString() }, before: { starts_at: new Date(event.starts_at).toISOString() },
-        summary: summarize({ title: `Moved ${event.title} to`, date, start }, snap.today, snap.tz),
+        set: { starts_at: start.toISOString(), ...(resized ? { duration_minutes: resized } : {}) },
+        before: { starts_at: new Date(event.starts_at).toISOString(), ...(resized ? { duration_minutes: event.duration_minutes } : {}) },
+        summary: summarize({ title: `Moved ${event.title} to`, date, start, end: resized ? new Date(start.getTime() + resized * 60_000) : null }, snap.today, snap.tz),
       };
     }),
     ...works.map((work): QuickAddEditPlan => {
-      const { was, date, time } = destination(work.title, work.due_at);
+      const { was, date, time } = destination(work.title, work.due_at, work.kind === 'exam' ? 'next day' : 'end of day');
       const given = zonedToUtc(date, time, snap.tz);
       const cls = classOf(work, snap);
       const duration = work.duration_minutes ?? null;

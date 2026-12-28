@@ -58,6 +58,7 @@ const cases: [string, Expected[]][] = [
   ['push my dentist thing to thursday same time', [{ op: 'move', refs: ['e7'], check: (a) => a.toDate === '2027-01-14' && (!a.toTime || a.toTime === '15:00') }]],
   ['fundies hw 4 5 and 6 are done thank god', ['w4', 'w5', 'w6'].map((ref) => ({ op: 'mark_done' as const, refs: [ref] }))],
   ['gym mwf 7am till the semester ends', [{ op: 'add_event', check: (a) => a.time === '07:00' && a.repeatWeekdays?.join() === '1,3,5' && a.repeatUntil === '2027-04-28' }]],
+  ['move diff eq tomorrow to 3pm', [{ op: 'move', refs: ['c2'], check: (a) => a.toTime === '15:00' && a.target?.from === '2027-01-13' && (!a.toDate || a.toDate === '2027-01-13') }]],
   ['physics midterm got pushed back a week', [{ op: 'move', refs: ['w12'], check: (a) => a.shiftDays === 7 || a.toDate === '2027-02-11' }]],
   ['finished the lab report, also skipping club soccer tonight its pouring', [{ op: 'mark_done', refs: ['w9'] }, { op: 'mark_done', refs: ['e3'], check: on('2027-01-12') }]],
   ['wait actually i DO have physics tmrw', [{ op: 'undo_done', refs: ['c3'], check: on('2027-01-13') }]],
@@ -93,7 +94,7 @@ const saturday: Snapshot = {
 };
 const adds = (want: Partial<Omit<Extract<QuickAddPlan, { action: 'add' }>, 'action'>>) => (plans: QuickAddPlan[]) =>
   plans.length === 1 && plans[0].action === 'add' && Object.entries(want).every(([key, value]) => (plans[0] as Record<string, unknown>)[key] === value);
-const edits = (id: string, check: (set: Extract<QuickAddPlan, { action: 'move' | 'update' }>['set']) => boolean) => (plans: QuickAddPlan[]) =>
+const edits = (id: string, check: (set: Extract<QuickAddPlan, { set: unknown }>['set']) => boolean) => (plans: QuickAddPlan[]) =>
   plans.length > 0 && plans.every((p) => p.action === 'update' && p.id === id) && check(Object.assign({}, ...plans.map((p) => (p.action === 'update' ? p.set : {}))));
 const lines = (notes: string | null | undefined) => notes?.split('\n') ?? [];
 const isList = (notes: string | null | undefined, count: number) => lines(notes).length === count && lines(notes).every((line) => line.startsWith('• '));
@@ -105,7 +106,7 @@ const saturdayCases: [string, (plans: QuickAddPlan[]) => boolean][] = [
   ['leg day thursday 6pm', adds({ date: '2026-12-31', color: GREEN })],
   ['trying the new ramen place w priya wed 7pm', adds({ date: '2026-12-30', color: '#ea580c' })],
   ['celebrating jakes 21st friday 9pm', adds({ date: '2027-01-01', color: PARTY })],
-  ['push the dentist to 4pm and its at 12 mission hill ave now', (plans) => plans.some((p) => p.action === 'move' && p.set.starts_at === at('2026-12-30', '16:00')) && plans.some((p) => p.action === 'update' && /mission/i.test(p.set.location ?? ''))],
+  ['push the dentist to 4pm and its at 12 mission hill ave now', (plans) => plans.some((p) => 'set' in p && p.action === 'move' && p.set.starts_at === at('2026-12-30', '16:00')) && plans.some((p) => p.action === 'update' && /mission/i.test(p.set.location ?? ''))],
   ['make the dentist purple', edits('e3', (set) => set.color === PARTY)],
   ['change the dentist color to blue and its at 400 huntington ave now', edits('e3', (set) => set.color === '#2563eb' && /huntington/i.test(set.location ?? ''))],
   ['add notes to the dentist: parking is behind the building and the door code is 4412', edits('e3', (set) => /4412/.test(set.notes ?? ''))],

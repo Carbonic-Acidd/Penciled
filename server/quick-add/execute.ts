@@ -3,17 +3,20 @@ import type { QuickAddAddPlan, QuickAddDeletePlan, QuickAddDonePlan, QuickAddEdi
 import { EVERY_WEEK, chunks, groupSets, inParallel, undoChanges, updateRows, type ItemTable, type RowSet } from '../../shared/quick-add-undo.js';
 import { hhmm } from '../../shared/completion.js';
 import { completionDate } from '../../shared/recurrence.js';
+import { utcToZoned } from '../../shared/time.js';
 import type { Db } from '../supabase.js';
 import type { Snapshot } from './context.js';
+import { shortName } from './plan-done.js';
 
-type Toggle = QuickAddDonePlan | QuickAddUndonePlan;
+type Toggle = (QuickAddDonePlan | QuickAddUndonePlan) & { movedTo?: { id: string; date: string } };
 type Added = QuickAddAddPlan & { id: string };
 type CompletionInsert = Meeting & { id: string; user_id: string };
 type Meeting = { class_id: string | null; event_id: string | null; occurrence_date: string; occurrence_time: string | null };
 
 const COMPLETION_COLUMNS = 'id, class_id, event_id, occurrence_date, occurrence_time';
 const tableOf = (type: 'event' | 'coursework' | 'class'): ItemTable => (type === 'coursework' ? 'coursework' : 'events');
-const isToggle = (plan: QuickAddPlan): plan is Toggle => plan.action === 'done' || plan.action === 'undone';
+const openKey = ({ type, id, date, startsAt }: Pick<Toggle, 'type' | 'id' | 'date' | 'startsAt'>) =>
+  type === 'class' ? `class:${id}:${startsAt}` : type === 'event' ? `event:${id}:${date}` : `coursework:${id}`;
 const meetingKey = (id: string | null, date: string) => `${id}:${date}`;
 const dateOf = (plans: Toggle[]) => new Map(plans.map((p) => [p.id, p.date]));
 
@@ -51,6 +54,11 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
   const deletes: QuickAddDeletePlan[] = [];
   for (const plan of plans) {
     if (plan.action === 'add') added.set(plan, { ...plan, id: randomUUID() });
+    else if ('occurrence' in plan) {
+      const id = randomUUID();
+      added.set(plan, { ...plan.added, id });
+      toggles.done.push({ ...plan.occurrence, movedTo: { id, date: plan.date } });
+    }
     else if (plan.action === 'done' || plan.action === 'undone') toggles[plan.action].push(plan);
     else if (plan.action === 'delete') deletes.push(plan);
     else edits.push(plan);
@@ -79,11 +87,19 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
       const color = plan.type === 'event' ? plan.color : colorOfClass(plan.class?.id);
       return { ...base, id, filled: plan.filled, color, url: `/?view=day&date=${date}&open=${open}` };
     }
+    if ('occurrence' in plan) {
+      const { id } = added.get(plan)!;
+      const moved = { key: openKey(plan.occurrence), name: plan.occurrence.type === 'class' ? shortName(title) : title, from: plan.occurrence.startsAt, to: plan.startsAt };
+      return { ...base, id, color: plan.added.color, moved, url: `/?view=day&date=${date}&open=event:${id}:${date}` };
+    }
     if (plan.action === 'delete') return { ...base, id: plan.id, color: colorOf(type, plan.id), url: `/?view=day&date=${date}` };
     const { id, startsAt } = plan;
-    const open = type === 'class' ? `class:${id}:${startsAt}` : type === 'event' ? `event:${id}:${date}` : `coursework:${id}`;
-    const url = `/?view=day&date=${date}&open=${open}`;
-    if (!isToggle(plan)) return { ...base, id, color: plan.set.color !== undefined ? plan.set.color : colorOf(type, id), url };
+    const url = `/?view=day&date=${date}&open=${openKey(plan)}`;
+    if ('set' in plan) {
+      const from = plan.action === 'move' ? plan.before.starts_at ?? plan.before.due_at : undefined;
+      const moved = from && { key: openKey({ type: plan.type, id, date: utcToZoned(new Date(from), snap.tz).date, startsAt: from }), name: title, from, to: startsAt };
+      return { ...base, id, color: plan.set.color !== undefined ? plan.set.color : colorOf(type, id), ...(moved ? { moved } : {}), url };
+    }
     const written = plan.action === 'done' ? marked : unmarked;
     const times = type === 'class' ? { times: written.get(meetingKey(id, date)) ?? [] } : {};
     return { ...base, id, perOccurrence: plan.perOccurrence, ...times, color: colorOf(type, id), url };
@@ -98,7 +114,7 @@ async function insertAdded(db: Db, userId: string, plans: Added[], undo: QuickAd
     undo.push(...events.map((p) => ({ undo: 'delete' as const, table: 'events' as const, id: p.id, date: p.repeat ? EVERY_WEEK : p.date })));
     check(await db.from('events').insert(events.map((p) => ({
       id: p.id, user_id: userId, title: p.title, starts_at: p.startsAt, duration_minutes: p.durationMinutes ?? 60,
-      location: p.location, color: p.color, notes: p.notes ?? null, source: 'quick_add',
+      location: p.location, color: p.color, notes: p.notes ?? null, link: p.link ?? null, source: 'quick_add',
       repeat: p.repeat ? 'weekly' : 'once', weekdays: p.repeat?.weekdays ?? [], repeat_until: p.repeat?.until ?? null,
     }))));
   }
@@ -114,13 +130,17 @@ async function insertAdded(db: Db, userId: string, plans: Added[], undo: QuickAd
 async function markDone(db: Db, userId: string, plans: Toggle[], snap: Snapshot, undo: QuickAddUndo[]) {
   const times = new Map<string, string[]>();
   const planned = new Map<string, string>();
+  const movedTo = new Map<string, string>();
   const rows = plans.filter((p) => p.perOccurrence).flatMap((p): CompletionInsert[] => {
     const event = snap.events.find((e) => e.id === p.id);
     const row = { user_id: userId, occurrence_date: event ? completionDate(event, { date: p.date, startsAt: new Date(p.startsAt) }) : p.date };
     const marks = p.type === 'class'
       ? (p.times ?? []).map((t) => ({ ...row, id: randomUUID(), class_id: p.id, event_id: null, occurrence_time: t }))
       : [{ ...row, id: randomUUID(), class_id: null, event_id: p.id, occurrence_time: null }];
-    for (const { id } of marks) planned.set(id, p.date);
+    for (const { id } of marks) {
+      planned.set(id, p.movedTo?.date ?? p.date);
+      if (p.movedTo) movedTo.set(id, p.movedTo.id);
+    }
     return marks;
   });
   if (rows.length) {
@@ -129,7 +149,11 @@ async function markDone(db: Db, userId: string, plans: Toggle[], snap: Snapshot,
     const inserted = check(await db.from('occurrence_completions')
       .upsert(rows, { onConflict: 'class_id,event_id,occurrence_date,occurrence_time', ignoreDuplicates: true })
       .select(COMPLETION_COLUMNS)) ?? [];
-    undo.splice(start, 1, ...byDate(inserted, planned).map(([date, day]) => ({ undo: 'delete-completions' as const, ids: day.map((r) => r.id), date })));
+    undo.splice(
+      start, 1,
+      ...byDate(inserted.filter((r) => !movedTo.has(r.id)), planned).map(([date, day]) => ({ undo: 'delete-completions' as const, ids: day.map((r) => r.id), date })),
+      ...inserted.filter((r) => movedTo.has(r.id)).map(({ id }) => ({ undo: 'delete-completions' as const, ids: [id], date: planned.get(id), movedTo: movedTo.get(id) })),
+    );
     addTimes(times, inserted);
   }
 

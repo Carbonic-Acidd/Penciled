@@ -41,7 +41,7 @@ export const quickAddRequestSchema = z.object({
   requestId: z.uuid().optional(),
 });
 
-export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan | QuickAddDeletePlan;
+export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan | QuickAddMoveOnePlan | QuickAddDeletePlan;
 
 /** Exactly what a quick add would write. Date/time are local to the user's timezone; startsAt is UTC. */
 export type QuickAddAddPlan = {
@@ -57,6 +57,7 @@ export type QuickAddAddPlan = {
   location: string | null;
   color: string | null;
   notes?: string | null;
+  link?: string | null;
   class: { id: string; name: string } | null;
   filled: string[];
   repeat?: { weekdays: number[]; until: string | null } | null;
@@ -109,6 +110,18 @@ export type QuickAddEditPlan = {
   summary: string;
 };
 
+export type QuickAddMoveOnePlan = {
+  action: 'move';
+  type: 'event';
+  id: string;
+  title: string;
+  date: string;
+  startsAt: string;
+  summary: string;
+  occurrence: QuickAddDonePlan;
+  added: QuickAddAddPlan;
+};
+
 export type QuickAddDeletePlan = {
   action: 'delete';
   type: 'event' | 'coursework';
@@ -138,7 +151,7 @@ export type DeletedRows = {
 
 export type QuickAddUndo = (
   | { undo: 'delete'; table: 'events' | 'coursework'; id: string }
-  | { undo: 'delete-completions'; ids: string[] }
+  | { undo: 'delete-completions'; ids: string[]; movedTo?: string }
   | { undo: 'restore-completions'; rows: CompletionRow[] }
   | { undo: 'restore'; rows: DeletedRows }
   | { undo: 'set'; table: 'events' | 'coursework'; id: string; values: EditFields & { is_completed?: boolean; completed_at?: string | null } }
@@ -172,6 +185,7 @@ export type QuickAddItem = {
   times?: string[];
   /** The item's calendar color (an event's own, else its class's); null for the default yellow. Fills the Undo button. */
   color: string | null;
+  moved?: { key: string; name: string; from: string; to: string };
   /** Calendar URL that opens the item (used by notifications and the toast). */
   url: string;
 };
@@ -238,7 +252,7 @@ export const planActionSchema = z.object({
   progress: maybe(z.number().int().min(0).max(100)),
   reason: maybe(z.string()),
 });
-export type PlanAction = z.infer<typeof planActionSchema>;
+export type PlanAction = z.infer<typeof planActionSchema> & { shiftMinutes?: number; halfUnsaid?: boolean; newTitle?: string; toPart?: 'morning' | 'afternoon' | 'evening' };
 
 export const quickAddPlanSchema = z.object({
   reading: z.string(),
@@ -275,7 +289,7 @@ const deletedRowsSchema = z.object({
 const undoDate = { date: z.string().optional() };
 const quickAddUndoSchema = z.discriminatedUnion('undo', [
   z.object({ undo: z.literal('delete'), table: itemTableSchema, id: z.string(), ...undoDate }),
-  z.object({ undo: z.literal('delete-completions'), ids: z.array(z.string()), ...undoDate }),
+  z.object({ undo: z.literal('delete-completions'), ids: z.array(z.string()), movedTo: z.string().optional(), ...undoDate }),
   z.object({ undo: z.literal('restore-completions'), rows: z.array(completionRowSchema), ...undoDate }),
   z.object({ undo: z.literal('restore'), rows: deletedRowsSchema, ...undoDate }),
   z.object({ undo: z.literal('set'), table: itemTableSchema, id: z.string(), values: rowValuesSchema, ...undoDate }),
@@ -291,6 +305,7 @@ const quickAddItemSchema = z.object({
   perOccurrence: z.boolean(),
   times: z.array(z.string()).optional(),
   color: z.string().nullable(),
+  moved: z.object({ key: z.string(), name: z.string(), from: z.string(), to: z.string() }).optional(),
   url: z.string(),
 });
 export const quickAddResultSchema = quickAddItemSchema.extend({

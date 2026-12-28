@@ -114,7 +114,8 @@ export async function unchangedSince(db: Client, undo: QuickAddUndo[], savedAt: 
     for (const row of data ?? []) changed.add(`${table}:${row.id}`);
     return { error };
   })));
-  const kept = undo.filter((change) => !(undoesRow(change) && changed.has(`${change.table}:${change.id}`)));
+  const isChanged = (change: QuickAddUndo) => (undoesRow(change) ? changed.has(`${change.table}:${change.id}`) : 'movedTo' in change && changed.has(`events:${change.movedTo}`));
+  const kept = undo.filter((change) => !isChanged(change));
   return { undo: kept, changed: undo.length - kept.length, error };
 }
 

@@ -5,9 +5,9 @@ import { hueName } from './color-names.js';
 import type { learnDefaults } from './learned-defaults.js';
 import { spanLabel, type CurrentClass, type DoneCompletion, type DoneCoursework, type DoneEvent } from './plan-done.js';
 
-export type SnapClass = CurrentClass & { ref: string; color: string | null };
+export type SnapClass = CurrentClass & { ref: string; color: string | null; location?: string | null };
 export type SnapWork = DoneCoursework & { ref: string; progress: number | null; details: string | null; source: string; is_edited: boolean };
-export type SnapEvent = DoneEvent & { ref: string; location: string | null; color: string | null; notes: string | null; source: string; is_edited: boolean };
+export type SnapEvent = DoneEvent & { ref: string; location: string | null; color: string | null; notes: string | null; link?: string | null; source: string; is_edited: boolean };
 export type SnapCompletion = DoneCompletion & { id: string; occurrence_time: string | null };
 export type PastEvent = Parameters<typeof learnDefaults>[1][number];
 
@@ -35,10 +35,10 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
   const results = await Promise.all([
     db.from('profiles').select('timezone').eq('user_id', userId).single(),
     db.from('semesters').select('start_date, end_date').eq('user_id', userId).eq('is_archived', false).order('start_date'),
-    db.from('classes').select('id, name, color, start_date, end_date, class_patterns(kind, weekdays, start_time, end_time)').eq('user_id', userId).order('name'),
+    db.from('classes').select('id, name, color, location, start_date, end_date, class_patterns(kind, weekdays, start_time, end_time, location)').eq('user_id', userId).order('name'),
     db.from('coursework').select('id, title, kind, class_id, due_at, duration_minutes, is_completed, progress, details, source, is_edited').eq('user_id', userId)
       .gte('due_at', around(-181)).lt('due_at', around(366)).order('due_at'),
-    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, is_completed, location, color, notes, source, is_edited').eq('user_id', userId)
+    db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, is_completed, location, color, notes, link, source, is_edited').eq('user_id', userId)
       .or(`repeat.eq.weekly,and(starts_at.gte."${around(-181)}",starts_at.lt."${around(366)}")`).order('starts_at'),
     db.from('occurrence_completions').select('id, class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId)
       .gte('occurrence_date', aroundDay(-61)).lte('occurrence_date', aroundDay(121)),

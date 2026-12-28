@@ -30,6 +30,7 @@
 @import '../features/quick-add/photo.css';
 @import '../components/sketch-keyboard/sketch-keyboard.css';
 @import '../features/quick-add/voice-line.css';
+@import '../features/quick-add/moved-note.css';
 @import '../features/scratch-pad/scratch-pad.css';
 @import './phone-keyboard.css';
 @import '../features/review/review-page.css';

@@ -1,4 +1,5 @@
 import { normalizeWords, datePhrase, detectKind, doneCue, isDeleteCommand, isPastTense, parseRule } from './parse-rule.js';
+import { inheritedMove, isCancelledAndMoved, isMove, isMoveCommand } from './move-rule.js';
 import { classMatchScore, matchClass, rankClasses } from './match-class.js';
 
 export type ClassName = { id: string; name: string };
@@ -53,14 +54,19 @@ function cut(left: string, separator: string, following: string[], context: Cont
   const raw = following[0].replace(/[\s;,.]+$/, '');
   const right = raw.replace(LEAD, '').replace(/^i\s+also\b/i, 'i');
   if (!hasTitle(left, context) || !/[\p{L}\p{N}]/u.test(right)) return null;
+  if (isCancelledAndMoved(left + separator + right)) return null;
   const own: Piece = { text: right, inherited: false };
 
   if (isOnlyDay(right, context)) {
+    if (isMove(left, now, tz)) return null;
     const moved = moveToDay(left, right, separator, context);
     return moved ? { text: moved, inherited: false } : null;
   }
   if (!hasTitle(right, context)) return null;
-  if (startsCommand(right, context)) return own;
+  const isBesideCancel = (doneCue(left) === 'strong' && isMove(right, now, tz)) || (doneCue(right) === 'strong' && isMove(left, now, tz));
+  if (isBesideCancel || startsCommand(right, context) || isMoveCommand(right, now, tz)) return own;
+  const moved = inheritedMove(left, right, now, tz);
+  if (moved) return { text: moved, inherited: false };
 
   const soft = SOFT.test(separator);
   const leftDay = datePhrase(left, now, tz);

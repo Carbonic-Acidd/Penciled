@@ -56,7 +56,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
       .sort((a, b) => `${a.date} ${a.time} ${a.id}`.localeCompare(`${b.date} ${b.time} ${b.id}`));
   };
 
-  const event = async (title: string, date: string, time: string, more: { repeat?: string; weekdays?: number[]; repeat_until?: string; user_id?: string } = {}) =>
+  const event = async (title: string, date: string, time: string, more: { repeat?: string; weekdays?: number[]; location?: string; repeat_until?: string; user_id?: string } = {}) =>
     ok(await service.from('events').insert({ user_id: DEV_USER_ID, title, starts_at: at(date, time).toISOString(), ...more }).select('*').single())!;
 
   const work = async (classId: string, title: string, date: string, time: string, more: { kind?: string; progress?: number; source?: string } = {}) =>
@@ -186,6 +186,21 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     expect(Date.parse((await eventRow(dentist.id)).starts_at)).toBe(at('2027-01-14', '15:00').getTime());
     expect(result.summary).toBe('Moved ZQ Dentist to Thu 3pm');
     expect(result.details).toEqual([]);
+    await undoRestores(result, before);
+  });
+
+  it('a move and a new place for one week of a weekly event leave the series alone', async () => {
+    const soccer = await event('ZQ Club soccer', '2027-01-07', '21:00', { repeat: 'weekly', weekdays: [4], location: 'Carter Field' });
+    const before = await state();
+    const text = 'move club soccer thursday to 8pm in curry';
+    const target = (ref: Ref) => ({ type: 'event' as const, ids: [ref(soccer.id)], from: '2027-01-14', to: '2027-01-14' });
+    const result = await say(text, (ref) => [
+      { op: 'move', said: 'move club soccer thursday to 8pm', target: target(ref), toTime: '20:00' },
+      { op: 'update', said: 'in curry', target: target(ref), location: 'Curry' },
+    ]);
+    expect(await eventRow(soccer.id)).toEqual(soccer);
+    expect(await eventRow(result.items[0].id)).toMatchObject({ location: 'Curry', repeat: 'once' });
+    expect(result.items).toHaveLength(1);
     await undoRestores(result, before);
   });
 

@@ -220,7 +220,6 @@ describe('delete without Gemini', () => {
   });
 
   it.each([
-    'delete the dentist and move the capstone project to friday',
     'delete the dentist and keep the capstone project',
     'delete the dentist, not the capstone project',
     'delete the dentist and work on the capstone project',
@@ -287,10 +286,8 @@ describe('move', () => {
     expect(move('event', 'dentist', { shiftDays: 7 })[0]).toMatchObject({ startsAt: at('2027-01-19', '15:00') });
   });
 
-  it('refuses a weekly event, no destination, and a class', () => {
-    expect(refusal(() => move('event', 'soccer', { shiftDays: 1 }))).toBe('422 Penciled can’t move one week of a repeating event yet, so nothing was changed.');
+  it('refuses no destination and the time it already has', () => {
     expect(refusal(() => move('event', 'dentist', {}))).toMatch(/^422 Say where to move Dentist/);
-    expect(refusal(() => move('class', 'deq', { shiftDays: 1 }))).toMatch(/^422 Penciled can’t move a class/);
     expect(refusal(() => move('event', 'dentist', { toDate: '2027-01-12' }))).toMatch(/^409 Dentist is already/);
   });
 
