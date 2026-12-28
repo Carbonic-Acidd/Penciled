@@ -18,6 +18,7 @@ import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format'
 import { Link } from '../../lib/router';
 import { settle } from '../../lib/settle';
 import { supabase } from '../../lib/supabase';
+import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { flyToCalendar, leave, slideOut, wait } from './leave';
 
@@ -207,8 +208,8 @@ async function fetchReview() {
 export function ReviewPage() {
   const tz = useProfile()?.timezone;
   // Shared cache (not saved for offline: approving needs the server anyway).
-  // `at`: when it was fetched, the "now" that decides what's past due.
-  const { data, error: loadError, at } = useCached('review', fetchReview);
+  const now = useNow();
+  const { data, error: loadError } = useCached('review', fetchReview);
   const items = data?.items ?? null;
   const classes = data?.classes ?? NO_CLASSES;
   const hidden = useHiddenItems();
@@ -460,8 +461,8 @@ export function ReviewPage() {
         {visible.map((item) => {
           const edit = editing[item.id];
           const p = (edit ?? item.payload) as P;
-          const pastDue = item.kind === 'coursework_new' && Date.parse(String(p.due_at)) < at;
-          const done = pastDue ? (marks[item.id] ?? doneOnApprove(p, new Date(at))) : null;
+          const pastDue = item.kind === 'coursework_new' && Date.parse(String(p.due_at)) < now.getTime();
+          const done = pastDue ? (marks[item.id] ?? doneOnApprove(p, now)) : null;
           // Card buttons repeat on every card; this names the item they act on.
           const desc = `review-${item.id}`;
           const onKeyDown = (e: KeyboardEvent) => {

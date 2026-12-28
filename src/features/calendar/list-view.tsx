@@ -2,8 +2,9 @@ import type { CSSProperties, ReactNode } from 'react';
 import { addDays, utcToZoned } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
+import { useNow } from '../../lib/use-now';
 import { isAllDay, type CalendarItem } from './build-items';
-import { nowAt, useNow } from './now';
+import { nowAt } from './now';
 import { SwipeRow } from './swipe-row';
 
 const KIND: Record<string, string> = { assignment: 'Assignment', quiz: 'Quiz', project: 'Project' };

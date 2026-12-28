@@ -30,7 +30,6 @@ const idbStorage: CacheStorage = {
 let storage: CacheStorage = idbStorage;
 export const setCacheStorage = (s: CacheStorage) => void (storage = s);
 
-/** What a screen reads: `at` is when this data was fetched (for "Overdue" and "Next class"). */
 export type Snapshot<T> = { data: T | undefined; error: string | null; at: number };
 const EMPTY: Snapshot<never> = { data: undefined, error: null, at: 0 };
 
@@ -190,6 +189,13 @@ export function revalidate(key: string): Promise<void> {
   return promise;
 }
 
+export function refetch(key: string): Promise<void> {
+  const e = entry(key);
+  e.stale = true;
+  e.gen++;
+  return revalidate(key);
+}
+
 /** Marks every key stale; the ones on screen are fetched again now. */
 export function invalidateAll(): void {
   for (const e of entries.values()) {
@@ -285,8 +291,8 @@ export function useCached<T>(key: string | null, fetch: () => Promise<T>, option
   const snap = useSyncExternalStore(sub, () => (key ? read<T>(key) : EMPTY));
   const { keep } = options;
   useEffect(() => (key ? watch(key, () => latest.current(), { keep }) : undefined), [key, keep]);
-  const reload = useCallback(() => (key ? revalidate(key) : Promise.resolve()), [key]);
-  return { data: snap.data, error: snap.error, at: snap.at, reload };
+  const reload = useCallback(() => (key ? refetch(key) : Promise.resolve()), [key]);
+  return { data: snap.data, error: snap.error, reload };
 }
 
 if (typeof window !== 'undefined') onDataChanged(invalidateAll);

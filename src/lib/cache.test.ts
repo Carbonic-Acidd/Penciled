@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, revalidate, setCacheStorage, settled, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
+import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, refetch, revalidate, setCacheStorage, settled, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
 import { isOnline, trackedFetch } from './online';
 
 /** The device storage, as a Map. */
@@ -53,6 +53,19 @@ afterEach(async () => {
 });
 
 describe('cache', () => {
+  it('asks again when told to reload, instead of waiting for a fetch that started before', async () => {
+    const [before, after] = [deferred<string>(), deferred<string>()];
+    const fetch = vi.fn().mockReturnValueOnce(before.promise).mockReturnValueOnce(after.promise);
+    show('due-soon', fetch);
+    void refetch('due-soon');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    after.resolve('today');
+    await tick();
+    before.resolve('yesterday');
+    await tick();
+    expect(read('due-soon').data).toBe('today');
+  });
+
   it('draws a screen seen before at once, without fetching again while fresh', async () => {
     const fetch = vi.fn(async () => ['Fall 2026']);
     show('semesters', fetch);
