@@ -13,7 +13,7 @@ import { api } from '../../lib/api';
 import { cachedCanvas, fetchCanvas } from '../../lib/canvas';
 import { erase, eraseItem } from '../../lib/erase';
 import { useCached } from '../../lib/cache';
-import { notifyDataChanged, setItemHidden, useHiddenItems } from '../../lib/data-events';
+import { notifyDataChanged, setItemHidden, useDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link } from '../../lib/router';
 import { settle } from '../../lib/settle';
@@ -247,10 +247,15 @@ export function ReviewPage() {
   const [check, setCheck] = useState<'idle' | 'checking' | 'none'>('idle');
   const leaving = useRef(new Set<string>());
   const [canvasStatus, setCanvasStatus] = useState(() => cachedCanvas()?.status ?? null);
-  useEffect(() => {
-    fetchCanvas().then(({ status }) => status && setCanvasStatus(status)).catch(() => {});
+  const loadCanvasStatus = useCallback((fresh: boolean) => {
+    fetchCanvas(fresh).then(({ status }) => status && setCanvasStatus(status)).catch(() => {});
   }, []);
+  useEffect(() => loadCanvasStatus(false), [loadCanvasStatus]);
   const needsCanvas = canvasStatus !== null && !canvasStatus.connected && !canvasStatus.usingFixtures;
+  const offersCanvas = needsCanvas && !visible.length;
+  useDataChanged(useCallback(() => {
+    if (offersCanvas) loadCanvasStatus(true);
+  }, [offersCanvas, loadCanvasStatus]));
   // True when the list empties while the page is open, so the empty-state check draws itself only then.
   const [cleared, setCleared] = useState(false);
   const [seen, setSeen] = useState(visible.length);
@@ -334,6 +339,7 @@ export function ReviewPage() {
       if (!r.connected) {
         setCheck('idle');
         setCanvasStatus({ connected: false, usingFixtures: false, hint: null });
+        announce('Canvas is not connected.');
         return setSyncMessage('Canvas is not connected. Add your Calendar Feed link in Settings.');
       }
       announce(`Checked Canvas: ${r.newItems} new, ${r.changedItems} changed.`);
@@ -447,7 +453,7 @@ export function ReviewPage() {
               <Link to="/settings" className="btn primary">Connect Canvas</Link>
             </>
           ) : checkButton}
-          <span className="inbox-message" role="status">{syncMessage}</span>
+          <span className="inbox-message" role="status">{needsCanvas ? '' : syncMessage}</span>
         </div>
       )}
       <ul className="review-list" data-settle data-unsaved={visible.some((i) => i.id in editing || i.id in marks) || undefined}>
