@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { CanvasLinkForm, CanvasSteps, FeedPrivacy } from '../../components/canvas-link';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../components/icon';
 import { api } from '../../lib/api';
-import { cachedCanvas, connectCanvas, fetchCanvas, syncCanvas, type LoadedCanvas, type SyncResult } from '../../lib/canvas';
+import { cachedCanvas, fetchCanvas, type LoadedCanvas } from '../../lib/canvas';
 import { timeAgo } from '../../lib/format';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+
+type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
 
 export function CanvasSettings() {
   const profile = useProfile();
@@ -43,22 +44,29 @@ export function CanvasSettings() {
     }
   }
 
-  function report(r: SyncResult): string {
+  async function sync(): Promise<string> {
+    const r = await api<SyncResult>('/api/canvas-sync', {});
     setSyncedAt(new Date().toISOString());
+    notifyDataChanged();
     if (!r.connected) return 'Canvas is not connected.';
     return `Synced: ${r.newItems} new, ${r.changedItems} changed.${r.unmatchedCourses ? ` ${r.unmatchedCourses} course${r.unmatchedCourses === 1 ? ' needs' : 's need'} a class below.` : ''}`;
   }
-  const sync = async () => report(await syncCanvas());
 
   // Saving the link syncs right away, so there's no separate "now press Sync now" step.
-  const save = (url: string) => run(async () => {
-    const r = await connectCanvas(url, () => {
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await api('/api/canvas-feed', { url: feedUrl });
       setFeedUrl('');
       refocus.current = replacing;
       setReplacing(false);
+      try {
+        return `Canvas connected. ${await sync()}`;
+      } catch (err) {
+        return `Canvas connected, but the first sync failed: ${(err as Error).message} Try Sync now.`;
+      }
     });
-    return 'syncError' in r ? `Canvas connected, but the first sync failed: ${r.syncError} Try Sync now.` : `Canvas connected. ${report(r.sync)}`;
-  });
+  };
 
   const syncNow = () => run(sync);
 
@@ -100,7 +108,12 @@ export function CanvasSettings() {
 
   // The link field: always open when not connected; when connected, tapping the saved link opens it to change it.
   const linkForm = (
-    <CanvasLinkForm value={feedUrl} onChange={setFeedUrl} onSubmit={save} busy={busy} label={connected ? 'New Calendar Feed link' : 'Calendar Feed link'} action={connected ? 'Save' : 'Connect'} autoFocus={replacing}>
+    <form className="feed-form" onSubmit={save}>
+      <label className="feed-label" htmlFor="canvas-feed">{connected ? 'New Calendar Feed link' : 'Calendar Feed link'}</label>
+      <div className="feed-form-row">
+        <input id="canvas-feed" type="password" name="canvas-feed" autoComplete="off" spellCheck={false} autoFocus={replacing} placeholder="https://….instructure.com/feeds/calendars/user_….ics" value={feedUrl} onChange={(e) => setFeedUrl(e.target.value)} />
+        <button type="submit" className="btn primary small" disabled={busy || feedUrl.trim().length < 20}>{connected ? 'Save' : 'Connect'}</button>
+      </div>
       {replacing ? (
         <div className="feed-edit-actions">
           <button type="button" className="text-button" onClick={cancelEdit}>Cancel</button>
@@ -108,9 +121,9 @@ export function CanvasSettings() {
           <button type="button" className="text-button danger" disabled={busy} onClick={disconnect}>Disconnect Canvas</button>
         </div>
       ) : (
-        <FeedPrivacy />
+        <p className="pref-sub feed-note">The link doesn’t expire. Keep it private: anyone with it can see your Canvas calendar.</p>
       )}
-    </CanvasLinkForm>
+    </form>
   );
   // Sync results and errors: under the header when connected, under the link field when not (where Connect was pressed).
   const note = message && (
@@ -138,7 +151,11 @@ export function CanvasSettings() {
       ) : (
         <div className="canvas-block">
           <p className="setting-text">Bring in your assignments, quizzes and exams. New work waits in your Inbox until you approve it. Canvas doesn’t share what you’ve turned in, so mark work done here.</p>
-          <CanvasSteps />
+          <ol className="canvas-steps">
+            <li><span className="setup-step-n" aria-hidden>1</span><span>In Canvas, open <strong>Calendar</strong>.</span></li>
+            <li><span className="setup-step-n" aria-hidden>2</span><span>At the bottom of the page, choose <strong>Calendar Feed</strong> and copy the link.</span></li>
+            <li><span className="setup-step-n" aria-hidden>3</span><span>Paste it here.</span></li>
+          </ol>
           {linkForm}
           {note}
         </div>

@@ -8,6 +8,15 @@
 .sync-button { min-height: 44px; padding: 0; }
 .canvas-sync .checked { margin-top: -10px; }
 .canvas-block { padding: 12px 0 14px; border-top: 1px solid var(--rule); }
+.canvas-steps { display: grid; gap: 10px; margin: 0 0 16px; padding: 0; list-style: none; color: var(--ink); font-size: var(--text-md); }
+.canvas-steps > li { display: flex; align-items: center; gap: 10px; }
+.canvas-steps .setup-step-n { width: 24px; height: 24px; font-size: var(--text-xs); font-weight: 800; }
+.feed-form { margin: 0; }
+.feed-label { display: block; margin-bottom: 6px; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 600; }
+.feed-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.feed-form-row input { flex: 1 1 0; min-width: 0; width: auto; }
+.feed-form-row .btn { min-height: 48px; }
+.feed-note { margin: 8px 0 0; }
 .secret.feed-saved { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0; font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; user-select: none; }
 .feed-saved .feed-hint { flex: 1; min-width: 0; }
 .feed-saved > svg { flex: none; color: var(--action); }

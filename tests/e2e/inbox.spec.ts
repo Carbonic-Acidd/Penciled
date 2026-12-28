@@ -276,136 +276,81 @@ const FEED = 'https://school.instructure.com/feeds/calendars/user_E2eSecret123.i
 const BAD_FEED = 'https://school.instructure.com/courses/123456789';
 const BAD_FEED_ERROR = 'That doesn’t look like a Canvas Calendar Feed link.';
 
-type FakeCanvas = { connected?: boolean; statusFails?: boolean; newItems?: number; unmatchedCourses?: number; arrive?: () => Promise<unknown> };
+type FakeCanvas = { connected?: boolean; statusFails?: boolean };
 
 async function fakeCanvas(page: Page, fake: FakeCanvas = {}) {
-  const calls = { saved: [] as string[], syncs: 0 };
   let connected = !!fake.connected;
   await page.route('**/api/canvas-feed', async (route) => {
     if (route.request().method() === 'GET') {
       if (fake.statusFails) return route.fulfill({ status: 500, json: { error: 'Something went wrong.' } });
       return route.fulfill({ json: { connected, hint: connected ? 'school.instructure.com/feeds/calendars/…t123.ics' : null, usingFixtures: false } });
     }
-    const { url } = route.request().postDataJSON();
-    calls.saved.push(url);
-    await new Promise((done) => setTimeout(done, 300));
-    if (url !== FEED) return route.fulfill({ status: 400, json: { error: BAD_FEED_ERROR } });
+    if (route.request().postDataJSON().url !== FEED) return route.fulfill({ status: 400, json: { error: BAD_FEED_ERROR } });
     connected = true;
     return route.fulfill({ json: { connected } });
   });
   await page.route('**/api/canvas-sync', async (route) => {
     if (route.request().postDataJSON().ifStale) return route.fulfill({ json: { skipped: true } });
-    calls.syncs++;
-    if (!connected) return route.fulfill({ json: { connected } });
-    await fake.arrive?.();
-    return route.fulfill({ json: { connected, newItems: fake.newItems ?? 0, changedItems: 0, unmatchedCourses: fake.unmatchedCourses ?? 0 } });
+    return route.fulfill({ json: connected ? { connected, newItems: 0, changedItems: 0, unmatchedCourses: 0 } : { connected } });
   });
-  return calls;
 }
 
-const feedField = (page: Page) => page.getByLabel('Calendar Feed link', { exact: true });
-const connectButton = (page: Page) => page.getByRole('button', { name: 'Connect', exact: true });
+const connectCanvas = (page: Page) => page.getByRole('link', { name: 'Connect Canvas' });
 const checkCanvas = (page: Page) => page.getByRole('button', { name: 'Check Canvas now' });
+const emptyTitle = (page: Page) => page.locator('.inbox-empty strong');
 
-const savedOnDevice = (page: Page) => page.evaluate(async () => {
-  const stored: unknown[] = [{ ...localStorage }, { ...sessionStorage }];
-  for (const { name } of await indexedDB.databases()) {
-    const db = await new Promise<IDBDatabase>((done) => { const open = indexedDB.open(name!); open.onsuccess = () => done(open.result); });
-    for (const store of db.objectStoreNames) {
-      stored.push(await new Promise((done) => { const all = db.transaction(store).objectStore(store).getAll(); all.onsuccess = () => done(all.result); }));
-    }
-    db.close();
-  }
-  return JSON.stringify(stored);
-});
-
-test('Inbox: connect Canvas from the empty Inbox and the first items appear there', async ({ page }) => {
-  await clearInbox();
-  const key = 'canvas:e2e-inbox-connect';
-  const calls = await fakeCanvas(page, {
-    newItems: 1,
-    arrive: async () => service.from('review_items').insert({
-      user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: MATH_ID, external_key: key, fingerprint: key,
-      payload: { title: TITLES[0], kind: 'assignment', class_id: MATH_ID, due_at: zonedToUtc('2035-02-10', '23:59', NY).toISOString() },
-    }).throwOnError(),
-  });
-  await signIn(page);
-  await page.goto('/review');
-  await expect(feedField(page)).toBeVisible();
-  await expect(feedField(page)).toHaveAttribute('type', 'password');
-  await expect(page.locator('.inbox-empty > strong')).toHaveText('Nothing to review');
-  await expect(checkCanvas(page)).toHaveCount(0);
-  await proofShot(page, 'canvas-connect');
-
-  await page.getByText('Where do I find it?').click();
-  await expect(page.locator('.canvas-steps > li')).toHaveCount(3);
-  await expect(page.getByText('Keep it private')).toBeVisible();
-  await proofShot(page, 'canvas-connect-steps');
-  await page.getByText('Where do I find it?').click();
-
-  await feedField(page).fill(BAD_FEED);
-  await connectButton(page).click();
-  await expect(page.getByRole('alert')).toHaveText(BAD_FEED_ERROR);
-  await expect(feedField(page)).toHaveValue(BAD_FEED);
-  expect(calls.syncs).toBe(0);
-  await proofShot(page, 'canvas-connect-bad-link');
-
-  await feedField(page).fill(FEED);
-  await connectButton(page).dblclick();
-  await expect(card(page, TITLES[0])).toBeVisible();
-  await expect(feedField(page)).toHaveCount(0);
-  expect(calls).toEqual({ saved: [BAD_FEED, FEED], syncs: 1 });
-  expect(await statuses()).toEqual({ [key]: 'pending' });
-  await proofShot(page, 'canvas-connected-items');
-  expect(await savedOnDevice(page)).not.toContain('E2eSecret123');
-
-  await page.getByRole('link', { name: 'Settings' }).first().click();
-  await expect(page.locator('#canvas .status-pill')).toHaveText('Connected');
-});
-
-test('Inbox: connecting with nothing to review says so', async ({ page }) => {
+test('Inbox: Connect Canvas opens the steps in Settings, and once connected the Inbox stops asking', async ({ page }) => {
   await clearInbox();
   await fakeCanvas(page);
   await signIn(page);
   await page.goto('/review');
-  await feedField(page).fill(FEED);
-  await connectButton(page).click();
-  await expect(page.locator('.inbox-note')).toHaveText('Canvas connected. Nothing to review yet.');
-  await expect(checkCanvas(page)).toBeVisible();
-  await proofShot(page, 'canvas-connected-empty');
-});
+  await expect(emptyTitle(page)).toHaveText('Nothing to review');
+  await expect(checkCanvas(page)).toHaveCount(0);
+  await proofShot(page, 'inbox-connect-canvas');
 
-test('Inbox: courses that need a class after connecting link to Settings', async ({ page }) => {
-  await clearInbox();
-  await fakeCanvas(page, { unmatchedCourses: 2 });
-  await signIn(page);
-  await page.goto('/review');
-  await feedField(page).fill(FEED);
-  await connectButton(page).click();
-  await expect(page.locator('.inbox-note')).toHaveText('Canvas connected. 2 courses need a class. Choose in Settings');
-  await page.getByRole('link', { name: 'Choose in Settings' }).click();
+  await connectCanvas(page).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.locator('.canvas-steps > li')).toHaveCount(3);
+  const field = page.getByLabel('Calendar Feed link', { exact: true });
+  await expect(page.locator('.canvas-steps')).toBeInViewport({ ratio: 1 });
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await proofShot(page, 'settings-canvas-steps');
+
+  const connect = page.getByRole('button', { name: 'Connect', exact: true });
+  await field.fill(BAD_FEED);
+  await connect.click();
+  await expect(page.getByText(BAD_FEED_ERROR)).toBeVisible();
+  await expect(field).toHaveValue(BAD_FEED);
+
+  await field.fill(FEED);
+  await connect.click();
   await expect(page.locator('#canvas .status-pill')).toHaveText('Connected');
+  await proofShot(page, 'settings-canvas-connected');
+  await page.getByRole('link', { name: 'Open Inbox' }).click();
+  await expect(emptyTitle(page)).toHaveText('All caught up');
+  await expect(checkCanvas(page)).toBeVisible();
+  await expect(connectCanvas(page)).toHaveCount(0);
+  await proofShot(page, 'inbox-canvas-connected');
 });
 
-test('Inbox: a connected student sees no connect form', async ({ page }) => {
+test('Inbox: a connected student is not asked to connect Canvas', async ({ page }) => {
   await clearInbox();
   await fakeCanvas(page, { connected: true });
   await signIn(page);
+  const status = page.waitForResponse('**/api/canvas-feed');
   await page.goto('/review');
+  await status;
   await expect(checkCanvas(page)).toBeVisible();
-  await expect(page.locator('.inbox-empty > strong')).toHaveText('All caught up');
-  await expect(feedField(page)).toHaveCount(0);
+  await expect(emptyTitle(page)).toHaveText('All caught up');
+  await expect(connectCanvas(page)).toHaveCount(0);
 });
 
-test('Inbox: an unknown Canvas status keeps Check Canvas now, which leads to the connect form', async ({ page }) => {
+test('Inbox: when Canvas status is unknown, checking finds it is off and offers Connect Canvas', async ({ page }) => {
   await clearInbox();
   await fakeCanvas(page, { statusFails: true });
   await signIn(page);
   await page.goto('/review');
-  await expect(checkCanvas(page)).toBeVisible();
-  await expect(feedField(page)).toHaveCount(0);
+  await expect(connectCanvas(page)).toHaveCount(0);
   await checkCanvas(page).click();
-  await expect(feedField(page)).toBeVisible();
-  await expect(page.getByText('Add your Calendar Feed link in Settings.')).toHaveCount(0);
-  await expect(page.getByText('Canvas is not connected. Paste your Calendar Feed link to connect it.')).toBeAttached();
+  await expect(connectCanvas(page)).toBeVisible();
 });
