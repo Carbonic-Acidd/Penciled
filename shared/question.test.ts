@@ -16,7 +16,10 @@ describe('readQuestion', () => {
     ['whats on my calendar this week', agenda('this week')],
     ['whats my schedule thursday', agenda('thursday')],
     ['whats my schedule look like thursday', agenda('thursday')],
-    ['what does my week look like', agenda()],
+    ['what does my week look like', agenda('this week')],
+    ['hows my weekend looking', agenda('this weekend')],
+    ['whats my friday look like', agenda('friday')],
+    ['what does friday look like', agenda('friday')],
     ['how is my day looking', agenda()],
     ['whats tomorrow look like', agenda('tomorrow')],
     ['whats going on this weekend', agenda('this weekend')],
@@ -73,6 +76,12 @@ describe('readQuestion', () => {
     ['do i have a dentist appointment friday?', when('dentist appointment', 'friday', { asks: 'whether' })],
     ['is physics canceled tomorrow?', when('physics', 'tomorrow', { asks: 'whether' })],
     ['is there a club meeting tonight', when('club meeting', 'tonight', { asks: 'whether' })],
+    ['is my dentist tomorrow?', when('dentist', 'tomorrow', { asks: 'whether' })],
+    ['is my essay done', when('essay', '', { asks: 'whether' })],
+    ['how many hours til my exam', when('exam')],
+    ['what time is my class tomorrow', agenda('tomorrow', { classesOnly: true })],
+    ['where is my class', { kind: 'next', thing: 'class' }],
+    ['free tomorrow?', { kind: 'free', when: 'tomorrow' }],
     ['am i free friday at 3', { kind: 'free', when: 'friday at 3' }],
     ['Am I free Friday at 3pm?', { kind: 'free', when: 'friday at 3pm' }],
     ['am i free tomorrow', { kind: 'free', when: 'tomorrow' }],
@@ -90,7 +99,7 @@ describe('readQuestion', () => {
   it.each([
     'what should i wear friday', 'who is coming to dinner friday?', 'how many credits do i have', 'why is physics so hard?',
     'did i finish my essay', 'did i finish my essay?', 'should i go to the gym at 5?', 'when should i study for the midterm',
-    'what do i have tomorrow and add gym at 5', 'is it going to rain friday?',
+    'what do i have tomorrow and add gym at 5', 'is it going to rain friday?', 'what day is it', 'whats the weather', 'do i have to turn in the essay friday',
   ])('knows it can’t work out “%s”', (text) => {
     expect(readQuestion(text)).toEqual({ kind: 'other' });
   });
@@ -102,7 +111,7 @@ describe('readQuestion', () => {
     'am i next club friday 5pm', 'Where’s Waldo sat 2pm', 'where is waldo party sat 8pm', 'Anything Goes sat 8pm', 'anything goes sat 8pm',
     'What We Do in the Shadows watch party fri 9pm', 'What If book club mon 7pm', 'Is God Is play fri 8pm', 'Do the Right Thing screening thu 7pm',
     'can you add lunch friday noon?', 'can you cancel my dentist?', 'can you push my dentist to thursday?', 'could you put gym at 5 tomorrow?',
-    'add what do i have tomorrow', 'lunch with sam friday?', 'lunch friday noon?', 'can we do lunch friday?', 'how about lunch friday noon?',
+    'add what do i have tomorrow', 'what is the constitution talk thu 7pm', 'free tomorrow', 'lunch with sam friday?', 'lunch friday noon?', 'can we do lunch friday?', 'how about lunch friday noon?',
     'dentist tomorrow 3pm', 'i have a dentist appointment friday 2pm', 'do my laundry friday 5pm', 'did my statics homework', 'cancel physics tomorrow',
     'homework due friday', 'no class tomorrow', 'schedule lunch friday noon', 'schedule review friday 3pm', 'free friday lunch at noon', 'free yoga sat 10am',
     'busy bees meeting mon 6pm', 'any given sunday watch party sun 3pm', 'next step dance fri 6pm', 'meeting with dr who fri 3pm', 'got lunch with sam friday noon',

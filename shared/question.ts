@@ -96,7 +96,7 @@ const CLASSES = '(?:class|classes|clases|school|lectures?)';
 const DO_I_HAVE = '(?:(?:do|did|will|would) (?:i|we) (?:still |even |actually |already )?(?:have|got|get)(?: got)?|have i got)';
 const IS_THERE = `(?:${DO_I_HAVE}|is there|are there|(?:got|have)(?= any))`;
 const STUFF = '(?: (?:else|going on|planned|scheduled|coming up|happening|left|up|on (?:my|the) (?:calendar|schedule|agenda|plate|planner|plan)|on|to do|to be at))*';
-const MY_TIME = '(?:day|week|weekend|month|schedule|agenda|calendar|plans?|classes)';
+const MY_TIME = '(?:(?<period>week|weekend|month)|day|schedule|agenda|calendar|plans?)';
 
 type Read = (match: RegExpMatchArray, tail: { about: string; when: string }, said: string) => Question | null;
 const past = (text: string) => /\b(?:did|was|were|had|yesterday|last)\b/.test(text);
@@ -111,12 +111,13 @@ const RULES: [string, Read][] = [
   [`(?:${IS_THERE}|is|are|any)(?: any| anything| some| much| an?)? (?<work>${WORK})(?: to (?:do|finish|turn in))?(?: coming up)?(?: due)?(?: coming up)?`, due],
   [`(?:${IS_THERE} |is )?(?:anything|something|stuff)(?: else)?(?: that is)?(?: is)?(?: due| to (?:turn in|submit|hand in))`, due],
   [`(?:${IS_THERE}(?: any| a)?|what|which|how many|any)(?: of my)? ${CLASSES}(?: (?:${DO_I_HAVE}|i have|are there|is there|are on))?`, (m, tail, said) => (/^(?:what|which|how many) \w+$/.test(m[0]) && !tail.when ? null : agenda(true)(m, tail, said))],
-  [`(?:what are my|what is my|when is my|when are my|when do i have|when is|what time is|what time are|what time do i have)(?: first| last)? ${CLASSES}`, agenda(true)],
+  [`what (?:are|is) my(?: first| last)? ${CLASSES}`, agenda(true)],
+  [`(?:when|what time|where) (?:is|are|do i have|does)(?: my)?(?: first| last)? ${CLASSES}(?: start| end| next)?`, (m, tail, said) => (tail.when ? agenda(true)(m, tail, said) : { kind: 'next', thing: 'class' })],
   [`what(?: all| else)? (?:${DO_I_HAVE}|i have|i am doing|(?:am|are) (?:i|we) (?:doing|up to))${STUFF}`, agenda(false)],
   [`what (?:is|are|was)(?: all)?(?: (?:happening|going on|planned|scheduled|coming up|(?:on|in) (?:my|the) (?:calendar|schedule|agenda|plate|planner)|on|left|there|(?:the|my) (?:plans?|schedule|agenda|move)))+(?: for me)?`, agenda(false)],
-  [`(?:what|how) (?:is|are|does|do) (?:my|the) ${MY_TIME}(?: (?:look|looks|looking)(?: like)?)?`, agenda(false)],
+  [`(?:what|how) (?:is|are|does|do) (?:my|the) ${MY_TIME}(?: (?:look|looks|looking)(?: like)?)?`, (m, tail, said) => agenda(false)(m, { ...tail, when: tail.when || (m.groups?.period ? `this ${m.groups.period}` : '') }, said)],
   [`what (?:is|was)(?: up)?`, needsDay(agenda(false))],
-  [`how (?:is|does)`, (m, tail, said) => (/ look/.test(said) ? needsDay(agenda(false))(m, tail, said) : null)],
+  [`(?:how|what) (?:is|does|do)(?: my)?`, (m, tail, said) => (/ look/.test(said) ? needsDay(agenda(false))(m, tail, said) : null)],
   [`(?:${IS_THERE}|(?:am|are) (?:i|we) doing) (?:anything|something|stuff|things|much|any(?: other)? (?:plans|events|meetings|appointments|things|stuff)|plans)${STUFF}`, agenda(false)],
   [`anything${STUFF}`, (m, tail, said) => (m[0] !== 'anything' || tail.when ? agenda(false)(m, tail, said) : null)],
   [`my (?:schedule|agenda|calendar)`, needsDay(agenda(false))],
@@ -145,9 +146,10 @@ const PLAINLY_ASKS = /^(?:my|the|our|i|we)\b|\b(?:meets?|starts?|begins?|ends?|d
 const ANOTHER_REQUEST = /\b(?:and|then|also)\b.*\b(?:add|put|cancel|move|push|schedule|delete|remove|mark|remind)\b/;
 const NOBODY = /^(?:it|that|this|there|he|she|they|you|everyone|everything|someone|who|what)?$/;
 
-const WHEN_IS = /^(when|where|what time|what day|what date|which day|how soon|what room|what building|which room|which building|how long (?:until|till|til)|how many (?:more )?days (?:until|till|til)) (?:(is|are|was|were|does|do|did|will|am) )?(.+)$/;
-const HAVE_X = new RegExp(`^(?:do i (?:still |even |actually )?have|have i got|is there|are there) (?:to go to |to be at )?(.+)$`);
-const IS_X = /^(?:is|are) (.+?) (?:still )?(canceled|cancelled|on|happening|off|due|meeting)(?: (.+))?$/;
+const WHEN_IS = /^(when|where|what time|what day|what date|which day|how soon|what room|what building|which room|which building|how long (?:until|till|til)|how many (?:more )?(?:hours|days|weeks) (?:until|till|til)) (?:(is|are|was|were|does|do|did|will|am) )?(.+)$/;
+const HAVE_X = new RegExp(`^(?:do i (?:still |even |actually )?have|have i got|is there|are there) (?:to go to |to be at )?(?!to\\b)(.+)$`);
+const IS_X = /^(?:is|are) (.+?) (?:still )?(?:canceled|cancelled|on|happening|off|due|done|finished|meeting)(?: (.+))?$/;
+const IS_X_THEN = /^(?:is|are) (.+)$/;
 
 type Context = { hasMark: boolean; namesClock: boolean; isName: boolean; past: boolean };
 
@@ -165,19 +167,22 @@ function readWhen(said: string, { hasMark, namesClock, isName, past }: Context):
     return { kind: 'when', about: thing, when, asks: /^where|room|building/.test(word) ? 'where' : 'when', isCertain: word !== 'where' || hasMark || isAboutMine || verb === 'does' || verb === 'do', past: past || verb === 'was' || verb === 'did' };
   }
   const have = said.match(HAVE_X);
-  const is = have ? null : said.match(IS_X);
-  const rest = have?.[1] ?? (is ? `${is[1]} ${is[3] ?? ''}`.trim() : '');
+  const is = have ? null : said.match(IS_X) ?? (hasMark ? said.match(IS_X_THEN) : null);
+  const rest = have?.[1] ?? (is ? `${is[1]} ${is[2] ?? ''}`.trim() : '');
   if (!rest || (is && !hasMark && isName)) return null;
   if (ANOTHER_REQUEST.test(rest)) return { kind: 'other' };
   const { about, when } = splitWhen(rest);
   const thing = bare(about);
-  if (NOBODY.test(thing) || (is && /^(?:this|that|we|i|you|they|it|there)\b/.test(is[1]))) return null;
+  if (is && !hasMark && !when && !/^(?:my|the)\b/.test(rest)) return null;
+  if (NOBODY.test(thing) || (is && IS_X_THEN.test(said) && !IS_X.test(said) && !when) || (is && /^(?:this|that|we|i|you|they|it|there)\b/.test(is[1]))) return null;
   return { kind: 'when', about: thing, when, asks: 'whether', isCertain: true, past };
 }
 
 const SUGGESTS = /^(?:(?:how|what) about|what if|why not|why dont|how to|(?:can|could|will|would|should|shall) (?:you|we)|do you|did you)\b/;
 const ASKING_WORD = /^(?:what|when|where|who|whose|which|why|how|do|does|did|am|is|are|was|were|will|would|should|can i|could i|have i|has|any(?:thing|one|body)?)\b/;
 const ABOUT_ME = /^(?:(?:what|when|where|which|how (?:many|much|long|often|late|early)|who)(?: \S+){0,3} (?:do|did|should|will|can|am|have) i\b|(?:do|did|should|have) i\b)/;
+
+const ASKS_OPENLY = /^(?:what (?:is|are|was) (?:the|my|a)\b|what (?:day|time|date) is it\b|how (?:is|are|was) (?:the|my)\b|how (?:many|much|long)\b|why (?:is|are|do|does|did)\b)/;
 
 const NAMED = /\s(?:Is|Are|Am|Do|Does|Did|Have|Has|The|My|Up|It|Was|To|A|An|On|This|That|Your|You|We|Met|Next|Love|Not|Be)\b/;
 const isTitled = (text: string) => NAMED.test(text) && /\p{Ll}/u.test(text);
@@ -204,12 +209,15 @@ export function readQuestion(text: string): Question | null {
   }
   const freeDay = said.match(/^(?:is|are) (.+) (?:free|open|clear)$/);
   if (freeDay && isWhen(freeDay[1])) return { kind: 'free', when: freeDay[1] };
+  const freeThen = hasMark ? said.match(/^(?:free|busy|available) (.+)$/) : null;
+  if (freeThen && isWhen(freeThen[1])) return { kind: 'free', when: freeThen[1] };
 
   const isName = isTitled(typed);
-  const when = readWhen(said, { hasMark, isName, namesClock: new RegExp(`\\b${CLOCK}\\b`).test(said), past: past(said) });
+  const namesClock = new RegExp(`\\b${CLOCK}(?= |$)`).test(said);
+  const when = readWhen(said, { hasMark, isName, namesClock, past: past(said) });
   if (when) return when;
   if (isName || SUGGESTS.test(said)) return null;
-  if ((hasMark && ASKING_WORD.test(said)) || ABOUT_ME.test(said)) return { kind: 'other' };
+  if ((hasMark && ASKING_WORD.test(said)) || ABOUT_ME.test(said) || (ASKS_OPENLY.test(said) && !namesClock)) return { kind: 'other' };
   return null;
 }
 

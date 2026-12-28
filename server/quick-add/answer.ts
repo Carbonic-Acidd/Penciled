@@ -58,7 +58,7 @@ function fitsHours(entry: Entry, date: string, hours: AskedHours | null, tz: str
 }
 
 const isOpen = ({ entry }: Found) => !entry.isDone;
-const isAhead = (snap: Snapshot) => ({ entry }: Found) => entry.isDue || entry.endsAt > snap.now;
+const isAhead = (snap: Snapshot) => ({ entry }: Found) => (entry.isDue ? entry.date >= snap.today : entry.endsAt > snap.now);
 
 function soon(snap: Snapshot): AskedDays {
   return { days: dateRange(snap.today, addDays(snap.today, SOON_DAYS)), label: 'in the next 7 days', isSaid: false };
