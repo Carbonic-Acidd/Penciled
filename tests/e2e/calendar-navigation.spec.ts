@@ -186,6 +186,57 @@ test('month: this month’s past days are crossed off, yesterday’s last, and n
   await expect(page.locator('.month-cell.passed')).toHaveCount(0);
 });
 
+test('zooming the phone calendar with two fingers never turns the month; one finger still turns it', async ({ page }) => {
+  test.skip(!phone(page), 'touch only');
+  await signIn(page);
+  const heading = page.getByRole('heading', { level: 1 });
+  const month = (await heading.textContent())!;
+  const cdp = await page.context().newCDPSession(page);
+  type Finger = { id: number; x: number; y: number };
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: Finger[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const left = { id: 0, x: 120, y: 300 };
+  const right = { id: 1, x: 260, y: 310 };
+  const settled = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+  await test.step('a two-finger tap', async () => {
+    await touch('touchStart', left);
+    await touch('touchStart', left, right);
+    await touch('touchEnd', right);
+    await touch('touchEnd');
+    await settled();
+    await expect(heading).toHaveText(month);
+  });
+
+  await test.step('one finger', async () => {
+    await touch('touchStart', left);
+    for (let x = 140; x <= 280; x += 20) await touch('touchMove', { ...left, x });
+    await touch('touchEnd');
+    await expect(heading).not.toHaveText(month);
+    await page.getByRole('button', { name: /^Today,/ }).click();
+    await expect(heading).toHaveText(month);
+  });
+
+  await test.step('a pinch', async () => {
+    await touch('touchStart', left);
+    await touch('touchStart', left, right);
+    for (let by = 10; by <= 60; by += 10) await touch('touchMove', { ...left, x: 120 - by }, { ...right, x: 260 + by });
+    await touch('touchEnd', { ...right, x: 320 });
+    await touch('touchEnd');
+    await settled();
+    expect(await page.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1);
+    await expect(heading).toHaveText(month);
+    await proofShot(page, 'pinched-month');
+  });
+
+  await test.step('one finger dragging the zoomed page around', async () => {
+    await touch('touchStart', left);
+    for (let x = 140; x <= 280; x += 20) await touch('touchMove', { ...left, x });
+    await touch('touchEnd');
+    await settled();
+    await expect(heading).toHaveText(month);
+  });
+});
+
 test('a calendar leaf shows today by the month and week, and anywhere else a tap on it goes back to today', async ({ page }) => {
   const wednesday = '2026-09-30';
   const leaf = page.locator('.cal-leaf');

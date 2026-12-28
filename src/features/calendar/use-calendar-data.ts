@@ -3,7 +3,7 @@ import { addDays, zonedToUtc } from '../../../shared/time';
 import { findCached, NOT_SAVED, read, setCached, useCached } from '../../lib/cache';
 import { useOnline } from '../../lib/online';
 import { supabase } from '../../lib/supabase';
-import type { CalendarData, CalendarItem } from './build-items';
+import { withLength, type CalendarData, type CalendarItem, type Length } from './build-items';
 import { placeItem, type Placement } from './move-day';
 
 /** How many calendar ranges stay saved on the device for offline: the last few looked at. */
@@ -39,6 +39,10 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
     const shown = key && read<CalendarData>(key).data;
     if (shown) setCached(key, () => placeItem(shown, item, to));
   };
+  const showLength = (item: CalendarItem, to: Length) => {
+    const shown = key && read<CalendarData>(key).data;
+    if (shown) setCached(key, () => withLength(shown, item, to));
+  };
   // Moving to a range not loaded yet keeps the last one on screen until it arrives, so the grid doesn't blank.
   const [last, setLast] = useState<CalendarData | null>(null);
   if (data && data !== last) setLast(data);
@@ -52,5 +56,5 @@ export function useCalendarData(from: string, to: string, tz: string | undefined
     })
     : undefined;
   const current = data ?? covering ?? null;
-  return { data: current ?? last, current, isThisRange: !!current, error: covering ? null : error, reload, place };
+  return { data: current ?? last, current, isThisRange: !!current, error: covering ? null : error, reload, place, showLength };
 }
