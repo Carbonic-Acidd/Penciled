@@ -1,4 +1,4 @@
-import { addDays } from '../../../shared/time';
+import { addDays, daysBetween, weekdayOf } from '../../../shared/time';
 
 const isClock = (t: string | null): t is string => !!t && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 
@@ -15,6 +15,11 @@ export function newEventTimes({ date, start, end, today }: { date: string | null
     return { startDate, startTime: '12:00', endDate: startDate, endTime: '13:00', multiDay: false };
   }
   return { startDate, startTime: start, endDate: toMidnight ? addDays(startDate, 1) : startDate, endTime: end, multiDay: toMidnight };
+}
+
+export function happensBy(start: string, weekdays: number[], until: string): boolean {
+  const daysToFirst = Math.min(...weekdays.map((day) => (day - weekdayOf(start) + 7) % 7));
+  return daysBetween(start, until) >= daysToFirst;
 }
 
 export const savedEventPath = (view: string | null, date: string) => `/?${view === 'week' || view === 'day' ? `view=${view}&` : ''}date=${date}`;
