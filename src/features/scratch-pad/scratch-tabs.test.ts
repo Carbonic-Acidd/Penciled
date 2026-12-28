@@ -7,6 +7,7 @@ const db = vi.hoisted(() => ({
   cache: new Map<string, unknown>(),
   rows: [] as { user_id: string; id: string }[],
   sent: [] as unknown[],
+  reads: 0,
   oldNotes: {} as Record<string, string>,
   online: true,
   fail: (_request: { id: string }): boolean => false,
@@ -35,7 +36,7 @@ vi.mock('../../lib/supabase', () => {
     if (db.fail(request)) return { data: null, error: new Error('boom') };
     const data = run();
     if (data.length) db.sent.push(request);
-    return { data, error: null };
+    return { data: data.map((r) => ({ ...r, updated_at: version(r) })), error: null };
   };
   return {
     supabase: {
@@ -43,6 +44,7 @@ vi.mock('../../lib/supabase', () => {
         select: () => ({
           match: (key: Row) => ({
             maybeSingle: async () => {
+              db.reads++;
               const hold = db.hold;
               db.hold = null;
               await hold;
@@ -145,6 +147,32 @@ it('a tab deleted on another device comes back whole if it’s still being typed
   both('user-a', tab('work'));
   await flushTabs('user-a');
   expect(db.sent).toMatchObject([{ id: 'home', name: 'Groceries', body: 'milk' }]);
+});
+
+it('a save after the first is one request, so text typed just before the app is hidden still goes out', async () => {
+  editTab(view().tabs[0], { body: 'Buy' });
+  await flushTabs('user-a');
+  db.reads = 0;
+  editTab(view().tabs[0], { body: 'Buy milk' });
+  await flushTabs('user-a');
+  expect(db.reads).toBe(0);
+  expect(db.rows[0]).toMatchObject({ body: 'Buy milk' });
+});
+
+it('text rewritten after a note’s first save lost its answer makes no copy of the earlier text', async () => {
+  both('user-a');
+  const added = addTab(view('user-a').tabs);
+  editTab(added, { body: 'milk' });
+  db.beforeUpsert = () => {
+    if (db.rows.length === 0) return;
+    db.beforeUpsert = () => {};
+    onServer(...(db.rows as ScratchTab[]), { ...added, body: 'milk' });
+    throw new Error('answer lost');
+  };
+  await flushTabs('user-a').catch(() => {});
+  editTab(added, { body: 'eggs' });
+  await flushTabs('user-a');
+  expect(bodies()).toEqual([['Notes', ''], ['Note 2', 'eggs']]);
 });
 
 const bodies = () => db.rows.map((r) => [(r as ScratchTab).name, (r as ScratchTab).body]);

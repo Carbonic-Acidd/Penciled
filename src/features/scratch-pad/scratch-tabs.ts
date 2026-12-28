@@ -13,8 +13,9 @@ type Pending = { kind: 'save' | 'remove'; tab: ScratchTab; changes: TabEdit; fai
 export const NAME_MAX = 40;
 const FROM_ELSEWHERE = ' (other device)';
 const SAVE_AFTER_MS = 600;
-const COLUMNS = 'user_id, id, name, color, body, created_at, position';
+const COLUMNS = 'user_id, id, name, color, body, created_at, position, updated_at';
 
+const versions = new Map<string, { body: string; updated_at: string }>();
 let pending: ReadonlyMap<string, Pending> = new Map();
 let last: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -115,26 +116,33 @@ async function send(p: Pending): Promise<boolean> {
 
   const changed = Object.keys(p.changes).length > 0;
   if (changed) {
-    let onlyVersion = {};
-    if (p.changes.body !== undefined) {
-      const { data: found, error } = await table().select(`${COLUMNS}, updated_at`).match({ user_id, id }).maybeSingle();
-      if (error) return false;
-      if (found) {
-        const { updated_at, ...current } = found;
-        if (!await keepOtherText(p, current, p.changes.body)) return false;
-        onlyVersion = { updated_at };
-      }
+    const { body } = p.changes;
+    const seen = versions.get(id);
+    let version = body !== undefined && seen && p.knownBodies.has(seen.body) ? seen.updated_at : undefined;
+    if (body !== undefined && !version) {
+      const { data: found, error } = await table().select(COLUMNS).match({ user_id, id }).maybeSingle();
+      if (error || (found && !await keepOtherText(p, remember(found), body))) return false;
+      version = found?.updated_at;
     }
-    const { data, error } = await table().update(p.changes).match({ user_id, id, ...onlyVersion }).select(COLUMNS);
+    if (body !== undefined) p.knownBodies.add(body);
+    const { data, error } = await table().update(p.changes).match({ user_id, id, ...(version && { updated_at: version }) }).select(COLUMNS);
     if (error) return false;
-    if (!data.length && 'updated_at' in onlyVersion) return send(p);
-    if (data.length) return keep(user_id, (tabs) => withTab(tabs, data[0]));
+    if (data.length) return keep(user_id, (tabs) => withTab(tabs, remember(data[0])));
+    if (version) {
+      versions.delete(id);
+      return send(p);
+    }
   }
   const { data, error } = await table().upsert({ ...p.tab, ...p.changes }, { ignoreDuplicates: true }).select(COLUMNS);
   if (error) return false;
-  if (data.length) return keep(user_id, (tabs) => withTab(tabs, data[0]));
+  if (data.length) return keep(user_id, (tabs) => withTab(tabs, remember(data[0])));
   await revalidate(cacheKey(user_id));
   return !changed;
+}
+
+function remember({ updated_at, ...tab }: Tables<'scratch_tabs'>): ScratchTab {
+  versions.set(tab.id, { body: tab.body, updated_at });
+  return tab;
 }
 
 async function keepOtherText(p: Pending, current: ScratchTab, body: string): Promise<boolean> {
@@ -145,7 +153,7 @@ async function keepOtherText(p: Pending, current: ScratchTab, body: string): Pro
     if (error) return false;
     keep(current.user_id, (tabs) => withTab(tabs, copy));
   }
-  p.knownBodies.add(current.body).add(body);
+  p.knownBodies.add(current.body);
   return true;
 }
 
@@ -180,7 +188,7 @@ export function tabsFor(owner: Owner | null, saved: ScratchTab[] | undefined) {
 async function fetchTabs(): Promise<ScratchTab[]> {
   const { data, error } = await supabase.from('scratch_tabs').select(COLUMNS).order('created_at');
   if (error) throw error;
-  return inOrder(data);
+  return inOrder(data.map(remember));
 }
 
 export const refreshTabs = (userId: string) => void revalidate(cacheKey(userId));
