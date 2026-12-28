@@ -9,7 +9,7 @@ import { addDays, todayIn, weekdayOf } from '../../shared/time';
 import { DEV_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
 
 vi.mock('../../server/gemini', () => ({ geminiEnabled: vi.fn(() => false), geminiJson: vi.fn(async () => null) }));
-const send = vi.hoisted(() => vi.fn(async () => {}));
+const send = vi.hoisted(() => vi.fn(async () => ({ reachedApple: true })));
 vi.mock('../../server/push/sender', () => ({ getPushSender: () => ({ send }) }));
 
 const TZ = 'America/New_York';

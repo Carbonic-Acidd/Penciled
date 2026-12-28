@@ -43,7 +43,7 @@ describe.skipIf(!supabaseUp)('GET /api/tokens and the Shortcut connection check'
     for (const text of ['test', 'Testing.', 'test Penciled']) {
       const res = await quickAdd(key, text);
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ action: 'test', summary: TEST_SUMMARY });
+      expect(await res.json()).toEqual({ action: 'test', summary: TEST_SUMMARY, alert: TEST_SUMMARY });
     }
     expect([await count('events'), await count('coursework'), await count('occurrence_completions')]).toEqual(before);
     expect(Date.now() - new Date((await lastUsed())!).getTime()).toBeLessThan(60_000);

@@ -28,6 +28,30 @@ describe('parseRule', () => {
     expect(parseRule('Movie friday', satEvening, NY)).toMatchObject({ date: '2026-12-25' });
   });
   afterEach(() => void vi.useRealTimers());
+
+  it.each([
+    ['2027-01-12T20:00:00Z', 'Dentist at 5', '2027-01-12', '17:00'],
+    ['2027-01-12T14:00:00Z', 'Meeting 3:30', '2027-01-12', '15:30'],
+    ['2027-01-12T20:00:00Z', 'Dentist tuesday at 5', '2027-01-12', '17:00'],
+    ['2027-01-12T23:00:00Z', 'Dentist at 5', '2027-01-13', '17:00'],
+    ['2027-01-12T23:00:00Z', 'Dentist tuesday at 5', '2027-01-19', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Dentist next tuesday at 5', '2027-01-19', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Dentist the following tuesday at 5', '2027-01-19', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Dentist wednesday at 5', '2027-01-13', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Dentist tomorrow at 5', '2027-01-13', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Dentist jan 20 at 5', '2027-01-20', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Rent due next month at 5', '2027-02-12', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Dentist in 2 months at 5', '2027-03-12', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Party in march at 5', '2027-03-01', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Dentist next year at 5', '2028-01-12', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Dentist in 2 weeks at 5', '2027-01-26', '17:00'],
+    ['2027-01-12T20:00:00Z', 'Run at 5am', '2027-01-13', '05:00'],
+    ['2027-01-12T20:00:00Z', 'Party saturday at 5', '2027-01-16', '17:00'],
+    ['2027-01-13T03:30:00Z', 'Call mom at 4', '2027-01-13', '16:00'],
+  ])('an afternoon time without pm is the next one still to come: at %s, "%s" is %s %s', (at, text, date, time) => {
+    vi.useFakeTimers({ now: new Date(at), toFake: ['Date'] });
+    expect(parseRule(text, new Date(), NY)).toMatchObject({ date, time });
+  });
   it('keeps "Generate" in the title (it is a club name)', () => {
     expect(parseRule('Generate club meeting Wednesday 7pm in Curry', now, NY)).toEqual({
       intent: 'add', title: 'Generate club meeting', kind: 'event', date: '2026-12-16', time: '19:00', durationMinutes: null, location: 'Curry',

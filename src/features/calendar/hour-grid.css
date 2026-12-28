@@ -86,3 +86,13 @@
 .hg-pencil.tiny { padding-block: 0; }
 .hg-pencil.tiny .hg-time { line-height: 9px; white-space: nowrap; }
 .hg:has(.hg-pencil), .hg:has(.hg-pencil) .hg-cols * { cursor: crosshair; }
+.hg-edge { position: absolute; inset: auto 0 0; height: 8px; cursor: ns-resize; }
+.hg-edge::after {
+  content: ''; position: absolute; left: 50%; bottom: 3px; width: 24px; height: 3px; margin-left: -12px; background: var(--ink); opacity: 0;
+  clip-path: polygon(0 45%, 22% 10%, 55% 25%, 100% 0, 97% 60%, 60% 90%, 25% 75%, 3% 100%); transition: opacity var(--dur-fast) var(--ease);
+}
+@media (hover: hover) { .hg-block:hover .hg-edge::after { opacity: 0.4; } }
+.hg-block:hover .hg-edge:hover::after, .hg-block.resizing .hg-edge::after { opacity: 0.85; }
+.hg-block.resizing { z-index: 3; min-height: max-content; box-shadow: inset 4px 0 0 var(--c), var(--shadow); transition: height 90ms var(--ease); }
+.hg-block.resizing .hg-time { font-weight: 700; color: var(--ink); white-space: normal; }
+.hg:has(.resizing), .hg:has(.resizing) .hg-cols * { cursor: ns-resize; }
