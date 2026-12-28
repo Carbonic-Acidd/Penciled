@@ -56,7 +56,7 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
       .sort((a, b) => `${a.date} ${a.time} ${a.id}`.localeCompare(`${b.date} ${b.time} ${b.id}`));
   };
 
-  const event = async (title: string, date: string, time: string, more: { repeat?: string; weekdays?: number[]; repeat_until?: string; user_id?: string } = {}) =>
+  const event = async (title: string, date: string, time: string, more: { repeat?: string; weekdays?: number[]; location?: string; repeat_until?: string; user_id?: string } = {}) =>
     ok(await service.from('events').insert({ user_id: DEV_USER_ID, title, starts_at: at(date, time).toISOString(), ...more }).select('*').single())!;
 
   const work = async (classId: string, title: string, date: string, time: string, more: { kind?: string; progress?: number; source?: string } = {}) =>
