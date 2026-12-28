@@ -327,8 +327,9 @@ test('Inbox: Connect Canvas opens the steps in Settings, and once connected the 
   await field.fill(FEED);
   await connect.click();
   await expect(page.locator('#canvas .status-pill')).toHaveText('Connected');
+  await expect(page.locator('.sync-note')).toHaveText('Canvas connected. Synced: 0 new, 0 changed.');
   await proofShot(page, 'settings-canvas-connected');
-  await page.getByRole('link', { name: 'Open Inbox' }).click();
+  await openTab(page, 'Inbox');
   await expect(emptyTitle(page)).toHaveText('All caught up');
   await expect(checkCanvas(page)).toBeVisible();
   await expect(connectCanvas(page)).toHaveCount(0);

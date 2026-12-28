@@ -126,11 +126,7 @@ export function CanvasSettings() {
     </form>
   );
   // Sync results and errors: under the header when connected, under the link field when not (where Connect was pressed).
-  const note = message && (
-    <p className="setting-text sync-note" role="status">
-      {message} {message.includes('Synced') && <Link to="/review">Open Inbox</Link>}
-    </p>
-  );
+  const note = message && <p className="setting-text sync-note" role="status">{message}</p>;
   return (
     <>
       {head}
