@@ -100,9 +100,9 @@ function EventForm({ id, day }: Props) {
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
-  const setColor = (color: string | null) => {
-    setShown((fields) => [...fields, 'color']);
-    set({ color });
+  const setOptional = (patch: Partial<Pick<State, Optional>>) => {
+    setShown((fields) => [...new Set([...fields, ...OPTIONAL.map(([f]) => f).filter((f) => f in patch)])]);
+    set(patch);
   };
 
   const endDate = state.multiDay ? state.endDate : state.startDate;
@@ -173,13 +173,13 @@ function EventForm({ id, day }: Props) {
           <label>Until (optional)<input type="date" aria-invalid={badUntil || undefined} aria-describedby={badUntil ? 'event-form-error' : undefined} value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
         </>
       )}
-      {visible('location') && <label>Location<input autoFocus={shown.includes('location')} value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>}
-      {visible('notes') && <label>Notes<textarea autoFocus={shown.includes('notes')} rows={3} value={state.notes} onChange={(e) => set({ notes: e.target.value })} /></label>}
-      {visible('link') && <label>Link<input autoFocus={shown.includes('link')} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} value={state.link} onChange={(e) => set({ link: e.target.value })} /></label>}
+      {visible('location') && <label>Location<input autoFocus={shown.includes('location')} value={state.location} onChange={(e) => setOptional({ location: e.target.value })} /></label>}
+      {visible('notes') && <label>Notes<textarea autoFocus={shown.includes('notes')} rows={3} value={state.notes} onChange={(e) => setOptional({ notes: e.target.value })} /></label>}
+      {visible('link') && <label>Link<input autoFocus={shown.includes('link')} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} value={state.link} onChange={(e) => setOptional({ link: e.target.value })} /></label>}
       {visible('color') && (
         <div className="label">
           <span>Color{!state.color && <span className="muted">, yellow until you pick one</span>}</span>
-          <ColorPicker autoFocus={shown.includes('color')} value={state.color} onChange={setColor} saved={colors} onSave={saveColor} />
+          <ColorPicker autoFocus={shown.includes('color')} value={state.color} onChange={(color) => setOptional({ color })} saved={colors} onSave={saveColor} />
         </div>
       )}
       {OPTIONAL.some(([f]) => !visible(f)) && (
