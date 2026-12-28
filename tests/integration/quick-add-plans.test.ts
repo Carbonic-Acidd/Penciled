@@ -189,6 +189,21 @@ describe.skipIf(!supabaseUp)('quick add: plans run end to end and undo exactly',
     await undoRestores(result, before);
   });
 
+  it('a move and a new place for one week of a weekly event leave the series alone', async () => {
+    const soccer = await event('ZQ Club soccer', '2027-01-07', '21:00', { repeat: 'weekly', weekdays: [4], location: 'Carter Field' });
+    const before = await state();
+    const text = 'move club soccer thursday to 8pm in curry';
+    const target = (ref: Ref) => ({ type: 'event' as const, ids: [ref(soccer.id)], from: '2027-01-14', to: '2027-01-14' });
+    const result = await say(text, (ref) => [
+      { op: 'move', said: 'move club soccer thursday to 8pm', target: target(ref), toTime: '20:00' },
+      { op: 'update', said: 'in curry', target: target(ref), location: 'Curry' },
+    ]);
+    expect(await eventRow(soccer.id)).toEqual(soccer);
+    expect(await eventRow(result.items[0].id)).toMatchObject({ location: 'Curry', repeat: 'once' });
+    expect(result.items).toHaveLength(1);
+    await undoRestores(result, before);
+  });
+
   it('marks three homeworks done with a short headline and details', async () => {
     const homework: Awaited<ReturnType<typeof work>>[] = [];
     for (const n of [4, 5, 6]) homework.push(await work(classes.fundies, `ZQ HW ${n}`, `2027-01-${11 + n}`, '23:59'));
