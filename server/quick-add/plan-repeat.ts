@@ -1,12 +1,13 @@
 import { UNCLEAR_MESSAGE, type QuickAddAddPlan, type QuickAddParse } from '../../shared/quick-add.js';
-import { utcToZoned, weekdayOf } from '../../shared/time.js';
+import { addDays, utcToZoned, weekdayOf } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { Snapshot } from './context.js';
 import { learnDefaults } from './learned-defaults.js';
 import { matchClass } from './match-class.js';
 import { parseRule } from './parse-rule.js';
 import { planAdd } from './plan-add.js';
-import { firstDay, lastDay, namesNothing, readRepeat, refuseRepeat, showDays, type Repeat } from './repeat.js';
+import { lastDay } from './repeat-dates.js';
+import { firstDay, namesNothing, readRepeat, refuseRepeat, type Repeat } from './repeat.js';
 import { MONTH_DAY } from './span.js';
 
 const PART_STARTS: Record<string, string> = { morning: '09:00', afternoon: '14:00', evening: '18:00', night: '20:00' };
@@ -36,38 +37,44 @@ function spellOutRange(text: string): string {
   });
 }
 
-function readRest({ rest, restOnDay, dayWord, partOfDay }: Repeat, { now, tz }: Snapshot): QuickAddParse {
+function readRest({ rest, restOnDay, dayWord, partOfDay, show }: Repeat, { now, tz }: Snapshot): QuickAddParse {
   const read = (text: string) => parseRule(text, now, tz, { asAdd: true });
   const readings = [restOnDay, rest].map(read);
   const [onDay, alone] = readings.some((p) => p.time) ? readings : [restOnDay, rest].map((text) => read(spellOutRange(text)));
   const best = (onDay.time || partOfDay) && !onDay.title.toLowerCase().includes(dayWord) ? onDay : alone;
   const isEarly = partOfDay === 'morning' && best.time && best.time >= '13:00' && !/\d\s*p\.?m/i.test(rest);
   const time = isEarly && best.time ? `${String(Number(best.time.slice(0, 2)) - 12).padStart(2, '0')}${best.time.slice(2)}` : best.time;
-  const title = showDays(best.intent === 'unclear' ? rest : best.title);
-  return { ...best, intent: 'add', time, title: title[0].toUpperCase() + title.slice(1), location: best.location && showDays(best.location) };
+  const title = show(best.intent === 'unclear' ? rest : best.title);
+  return { ...best, intent: 'add', time, title: title[0].toUpperCase() + title.slice(1), location: best.location && show(best.location) };
 }
 
-function timeOf(parsed: QuickAddParse, repeat: Repeat, said: string, snap: Snapshot): Partial<QuickAddParse> {
+export function timeOf(parsed: QuickAddParse, weekdays: number[], said: string, snap: Snapshot, partOfDay: string | null = null): Partial<QuickAddParse> {
   if (parsed.time || learnDefaults(parsed.title, snap.past, snap.tz).time) return {};
-  if (repeat.partOfDay) return { time: PART_STARTS[repeat.partOfDay] };
+  if (partOfDay) return { time: PART_STARTS[partOfDay] };
   if (parsed.kind === 'event') return {};
   if (parsed.kind === 'assignment' || parsed.kind === 'project') return DUE_AT_NIGHT;
-  const meeting = matchClass(said, snap.classes)?.patterns.find((p) => (p.kind ?? 'meeting') === 'meeting' && repeat.weekdays.every((day) => p.weekdays.includes(day)));
+  const cls = snap.classes.find((c) => c.id === parsed.classId) ?? matchClass(said, snap.classes);
+  const meeting = cls?.patterns.find((p) => (p.kind ?? 'meeting') === 'meeting' && weekdays.every((day) => p.weekdays.includes(day)));
   return meeting ? { time: meeting.start_time.slice(0, 5) } : {};
 }
 
-export function planRepeat(said: string, snap: Snapshot, rulesOnly: boolean, refusal?: string): QuickAddAddPlan | null {
+const LONGEST_REPEAT = 366;
+
+export function planRepeat(said: string, snap: Snapshot, rulesOnly: boolean): QuickAddAddPlan | null {
   const repeat = readRepeat(said, { now: snap.now, tz: snap.tz, semesterEnd: snap.semester?.end_date ?? null });
   if (!repeat) return null;
-  if ('refusal' in repeat) throw new HttpError(422, refusal ?? repeat.refusal);
-  const { rest, weekdays, lasts } = repeat;
+  if ('refusal' in repeat) throw new HttpError(422, repeat.refusal);
+  const { weekdays, lasts } = repeat;
+  const rest = repeat.show(repeat.rest);
   if (namesNothing(rest)) throw new HttpError(422, UNCLEAR_MESSAGE, 'unclear');
   const read = readRest(repeat, snap);
   if (read.refusal) throw new HttpError(422, read.refusal);
-  const parsed = { ...read, ...timeOf(read, repeat, said, snap) };
+  const parsed = { ...read, ...timeOf(read, weekdays, said, snap, repeat.partOfDay) };
   const saysDate = !weekdays.length || new RegExp(MONTH_DAY, 'iu').test(rest);
   const from = repeat.start ?? (saysDate ? parsed.date : null);
   const date = startsOn({ ...parsed, date: from }, weekdays, snap);
   const days = weekdays.length ? weekdays : [weekdayOf(date)];
-  return planAdd(showDays(rest), { ...parsed, date }, parsed, snap, rulesOnly, { weekdays: days, until: lasts ? lastDay(date, lasts) : repeat.until });
+  const until = lasts ? lastDay(date, lasts) : repeat.until;
+  const latest = addDays(snap.today, LONGEST_REPEAT);
+  return planAdd(rest, { ...parsed, date }, parsed, snap, rulesOnly, { weekdays: days, until: until && until > latest ? latest : until });
 }

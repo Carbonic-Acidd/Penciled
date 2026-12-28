@@ -5,6 +5,7 @@ import { utcToZoned, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { SnapClass, Snapshot } from './context.js';
 import { parseRequests } from './parser.js';
+import { holdDayLists, readRepeat } from './repeat.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
 
 vi.mock('../gemini.js', () => ({ geminiEnabled: () => false, geminiJson: async () => null }));
@@ -64,7 +65,6 @@ describe('a repeating plan becomes one weekly event', () => {
     ['yoga tue and thu 6pm every week', `Yoga | 2027-01-12 18:00 | TR until ${END}`],
     ['gym twice a week on tue and thu 7am', `Gym | 2027-01-14 07:00 | TR until ${END}`],
     ['club weekly on thursdays 8pm', `Club | 2027-01-14 20:00 | R until ${END}`],
-    ['weekly team meeting thu 3pm', `Weekly team meeting | 2027-01-14 15:00 | R until ${END}`],
     ['lunch with sam tomorrow noon every week', `Lunch with sam | 2027-01-13 12:00 | W until ${END}`],
     ['standup every weekday 9am', `Standup | 2027-01-13 09:00 | MTWRF until ${END}`],
     ['gym every weekday except friday 7am', `Gym | 2027-01-13 07:00 | MTWR until ${END}`],
@@ -185,7 +185,7 @@ describe('sentences that stay one-time adds', () => {
 
 const ONLY_WEEKLY = 'Penciled can only repeat things every week, so nothing was added.';
 const TOO_RARE = [
-  'piano every other tuesday 4pm', 'piano every other week on tuesday 4pm', 'piano every 2 weeks tue 4pm', 'piano biweekly tuesday 4pm', 'biweekly sync thu 3pm',
+  'piano every other tuesday 4pm', 'piano every other week on tuesday 4pm', 'piano every 2 weeks tue 4pm', 'piano biweekly tuesday 4pm',
   'gym every other day 7am', 'water plants every 3 days', 'meds every 8 hours', 'rent every month', 'rent monthly on the 1st', 'rent on the 1st of every month',
   'book club first monday of every month 7pm', 'call grandma every second sunday 3pm', 'mom’s birthday every year', 'cleaning alternate mondays 4pm',
 ];
@@ -221,8 +221,9 @@ describe('the same with Gemini', () => {
     expect(answer({ op: 'unclear', said })).toBe(ONLY_WEEKLY);
   });
 
-  it('refuses when only the whole sentence says it is every other week', () => {
-    expect(answer({ op: 'add_event', said: 'piano tuesday 4pm', title: 'Piano', date: '2027-01-12', time: '16:00', repeatWeekdays: [2] }, 'every other week, piano tuesday 4pm')).toBe(ONLY_WEEKLY);
+  it('keeps the plan beside something that is every other week', () => {
+    const gym: PlanAction = { op: 'add_event', said: 'add gym mondays 7am', title: 'Gym', date: '2027-01-18', time: '07:00', repeatWeekdays: [1], repeatUntil: '2027-03-01' };
+    expect(answer(gym, 'cancel my every other week therapy and add gym mondays 7am')).toBe('Gym | 2027-01-18 07:00 | M until 2027-03-01');
   });
 
   it('starts next week when today’s time has passed', () => {
@@ -235,9 +236,71 @@ describe('the same with Gemini', () => {
     ['diff eq quiz every friday 9am', `Diff eq quiz | 2027-01-15 09:00 | F until ${END}`],
     ['diff eq quiz every friday', `Diff eq quiz | 2027-01-15 11:45 | F until ${END}`],
     ['diff eq hw due every friday', `Diff eq hw | 2027-01-15 23:00 | F until ${END}`],
-  ])('adds “%s” as a weekly event with its full name either way', (said, expected) => {
-    expect(read(said)).toBe(expected);
-    expect(answer({ op: 'add_coursework', said, title: 'Quiz', kind: 'quiz', classId: 'deq', date: '2027-01-15' })).toBe(expected);
-    expect(answer({ op: 'add_coursework', said, title: 'Quiz', kind: 'quiz', classId: 'deq', date: '2027-01-15', repeatWeekdays: [5] })).toBe(expected);
+  ])('adds “%s” as a weekly event', (said, expected) => expect(read(said)).toBe(expected));
+
+  it('adds coursework weekly only when Gemini says it repeats, with everything Gemini read', () => {
+    const quiz: PlanAction = { op: 'add_coursework', said: 'diff eq quiz every friday until march 5', title: 'Diff Eq quiz', kind: 'quiz', classId: 'deq', date: '2027-01-15', notes: ['Bring a pencil'], color: '#123456' };
+    expect(resolveAction({ ...quiz, repeatWeekdays: [5], repeatUntil: '2027-03-05' }, tuesday, quiz.said ?? '')).toMatchObject([
+      { type: 'event', title: 'Diff Eq quiz', time: '11:45', repeat: { weekdays: [5], until: '2027-03-05' }, notes: expect.stringContaining('Bring a pencil'), color: '#123456' },
+    ]);
+    expect(resolveAction({ ...quiz, said: 'diff eq reading at MSU 7pm', kind: 'assignment', time: '19:00' }, tuesday, 'diff eq reading at MSU 7pm')).toMatchObject([{ type: 'coursework', date: '2027-01-15' }]);
+  });
+});
+
+describe('what a review found', () => {
+  it.each([
+    'game at MSU 7pm', 'football game vs FSU 3pm', 'Be at TSA 5am', 'meeting with my TF at 4pm', 'exam 9am MTH 215', 'finish MTH 5pm', 'call WF 9am', 'dinner at TR 7pm',
+    'meeting w/ TF 3pm', 'MR 3pm mri scan', 'study at 3pm MTH 101', 'trip next fri/sat 5pm', 'hackathon fri/sat/sun 5pm', 'conference thu/fri 9am-5pm', 'midterm tue/thu 9am',
+    'move gym to tuesdays 5pm', 'skip gym mondays', 'every first year student mixer fri 5pm', 'run every quarter mile sat 8am', 'biweekly timesheet due fri 5pm', 'Taking Back Sundays 8pm',
+    'gym next 6 mondays 7am', 'two fridays from now dentist 3pm', 'Fridays for Future march 3pm', 'office hours with prof sun mondays 2pm', 'the sundays concert 8pm', 'first fridays art walk 6pm', 'weekly team meeting thu 3pm',
+  ])('adds “%s” once', (said) => expect(read(said)).toMatch(/\| once$/));
+
+  it.each([
+    ['gym mondays 7am through next week', 'Gym | 2027-01-18 07:00 | M until 2027-01-23'],
+    ['gym mondays 7am through next month', 'Gym | 2027-01-18 07:00 | M until 2027-02-28'],
+    ['gym mondays 7am until dec 31', 'Gym | 2027-01-18 07:00 | M until 2027-12-31'],
+    ['gym mondays 7am until may 1 2030', 'Gym | 2027-01-18 07:00 | M until 2028-01-13'],
+    ['gym every monday 7am 6 weeks', 'Gym | 2027-01-18 07:00 | M until 2027-02-28'],
+    ['gym every monday 7am for six more weeks', 'Gym | 2027-01-18 07:00 | M until 2027-02-28'],
+    ['party every friday 9pm till late', `Party till late | 2027-01-15 21:00 | F until ${END}`],
+    ['gym every monday 7am, ends march 1', 'Gym | 2027-01-18 07:00 | M until 2027-03-01'],
+    ['gym mondays in january and february 7am', 'Gym | 2027-01-18 07:00 | M until 2027-02-28'],
+    ['gym every day 7am from monday to friday', `Gym | 2027-01-13 07:00 | MTWRF until ${END}`],
+    ['gym every day monday through friday 7am', `Gym | 2027-01-13 07:00 | MTWRF until ${END}`],
+    ['gym every day m-f 7am', `Gym | 2027-01-13 07:00 | MTWRF until ${END}`],
+    ['study for the sat every sunday 2pm', `Study for the sat | 2027-01-17 14:00 | S until ${END}`],
+    ['lunch with mon every tue 1pm', `Lunch with mon | 2027-01-12 13:00 | T until ${END}`],
+    ['SAT every saturday 9am', `SAT | 2027-01-16 09:00 | U until ${END}`],
+    ['march madness every day 7pm', `March madness | 2027-01-12 19:00 | SMTWRFU until ${END}`],
+  ])('%s', (said, expected) => expect(read(said)).toBe(expected));
+
+  it.each([
+    'gym mwf 7am, tth 8am', 'math mwf 9am and tth 10am', 'walk dog weekdays 7am and weekends 9am', 'gym mondays 7am and wednesdays 8am', 'gym 7am mwf and 8am tth', 'gym mwf 7am, tth 8am until may',
+    'yoga every tuesday at 6pm and every thursday at 7pm', 'vitamins every morning and night',
+  ])('refuses the two times in “%s”', (said) => expect(read(said)).toMatch(/^That repeats at two different times/));
+
+  it.each(['gym every mon 7am except spring break', 'gym every mon 7am except thanksgiving', 'gym every mon 7am, skip feb 4'])('refuses the skipped day in “%s”', (said) => {
+    expect(read(said)).toMatch(/^Penciled can’t leave out a date yet/);
+  });
+
+  it.each(['gym mondays 7am until i graduate', 'gym every monday 7am after feb 1', 'gym every monday 7am before mar 1'])('refuses the unclear dates in “%s”', (said) => expect(read(said)).toMatch(/^Couldn’t tell those dates/));
+
+  it('never makes an event out of a day code', () => {
+    expect(read('tth 8am')).toBe('Say what repeats, so nothing was added.');
+    expect(read('dentist friday 3pm and add gym mwf 7am, tth 8am')).toMatch(/so nothing was added/);
+  });
+
+  it('asks which days for twice weekly', () => expect(read('gym twice weekly 7am')).toBe('Say which days it repeats on, so nothing was added.'));
+
+  it.each([
+    'gym mon, tue, wed, ', 'gym mondays, tuesdays, ', 'every mon and ', 'mwf ', 'mon/', 'weekly ', '7am and ', 'every other ', 'until ', 'from jan 5 to ', ' ', 'the end of ', 'except ', 'Aa ', '1, ', 'mondays nights ',
+  ])('reads 4000 characters of “%s” quickly', (part) => {
+    for (const end of ['', 'x', ' every monday 7am', ' mondays!']) {
+      const long = part.repeat(Math.ceil(4000 / part.length)).slice(0, 4000) + end;
+      const started = performance.now();
+      const { held } = holdDayLists(long);
+      readRepeat(held, { now: tuesday.now, tz, semesterEnd: END });
+      expect(performance.now() - started).toBeLessThan(1000);
+    }
   });
 });

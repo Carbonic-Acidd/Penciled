@@ -10,7 +10,11 @@ export type QuickAddRequest = { said: string; parsed: QuickAddParse; rule: Quick
 export function parseRequests(
   text: string, now: Date, tz: string, classes: ClassChoice[] = [], { geminiFailed = false }: { geminiFailed?: boolean } = {},
 ): QuickAddRequest[] {
-  const { held, restore } = holdDayLists(stripTrigger(text));
+  const { held, restore, refusal } = holdDayLists(stripTrigger(text));
+  if (refusal) {
+    const rule = { ...readRule(text, now, tz), intent: 'add' as const, refusal };
+    return [{ said: text, parsed: rule, rule }];
+  }
   const pieces = splitRequests(held, now, tz, classes).map(restore);
   return (pieces.length > 1 ? pieces : [text]).map((said) => {
     const rule = readRule(said, now, tz);
