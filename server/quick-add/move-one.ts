@@ -5,6 +5,7 @@ import { addDays, pad, utcToZoned, weekdayOf, zonedToUtc } from '../../shared/ti
 import { HttpError } from '../http.js';
 import type { SnapClass, SnapEvent, SnapWork, Snapshot } from './context.js';
 import { meansEveryWeek } from './move-rule.js';
+import { notesAfter } from './notes.js';
 import { summarize } from './plan-add.js';
 import { shortName, spanLabel } from './plan-done.js';
 
@@ -87,11 +88,36 @@ function pickOccurrence(item: SnapClass | SnapEvent, name: string, action: PlanA
   throw refuse(isClass(item) ? `${name} doesn’t meet${when}` : `${name} isn’t${when}`);
 }
 
+const titleOf = (item: SnapClass | SnapEvent) => (isClass(item) ? item.name : item.title);
+
+export function copyToMove(item: SnapClass | SnapEvent, action: PlanAction, target: PlanTarget, snap: Snapshot, input: string): SnapEvent | undefined {
+  const title = titleOf(item);
+  if (meansEveryWeek(action.said ?? input, title)) return undefined;
+  const { from } = target;
+  const to = target.to ?? from;
+  const series = occurrencesOf(item, from ?? snap.today, to ?? addDays(snap.today, LOOK_AHEAD), snap)
+    .find((h) => isOpen(h) && (!!from || h.o.endsAt > snap.now) && fits(target, h.o, snap.tz));
+  if (from && series) return undefined;
+  return snap.events.find((e) => {
+    if (e.repeat === 'weekly' || e.title !== title || e.is_completed) return false;
+    const { date } = utcToZoned(new Date(e.starts_at), snap.tz);
+    const o = { itemId: e.id, date, startsAt: new Date(e.starts_at), endsAt: new Date(Date.parse(e.starts_at) + e.duration_minutes * 60_000) };
+    if (!fits(target, o, snap.tz)) return false;
+    return from ? date >= from && date <= (to ?? from) : o.endsAt > snap.now && (!series || o.startsAt < series.o.startsAt);
+  });
+}
+
+export const hasEdits = ({ newTitle, location, color, notes, replaceNotes }: PlanAction) => !!(newTitle || location || color || notes?.length || replaceNotes);
+
+function edited({ newTitle, location, color, notes, replaceNotes }: PlanAction): string {
+  return [location && `at ${location}`, newTitle && `now ${newTitle}`, color && 'new color', (notes?.length || replaceNotes) && 'notes updated'].filter(Boolean).join(', ');
+}
+
 export function moveOne(item: SnapClass | SnapEvent, action: PlanAction, target: PlanTarget, snap: Snapshot, input: string): QuickAddMoveOnePlan {
   const { tz, today, now } = snap;
   const name = isClass(item) ? shortName(item.name) : item.title;
-  const title = isClass(item) ? item.name : item.title;
-  if (meansEveryWeek(action.said ?? input) || (target.all && target.from !== target.to)) {
+  const title = titleOf(item);
+  if (meansEveryWeek(action.said ?? input, title) || (target.all && target.from !== target.to)) {
     throw refuse(`Quick add moves one ${isClass(item) ? 'class' : 'week'} at a time`);
   }
   const o = pickOccurrence(item, name, action, target, snap);
@@ -112,12 +138,15 @@ export function moveOne(item: SnapClass | SnapEvent, action: PlanAction, target:
     action: 'done', type: isClass(item) ? 'class' : 'event', id: item.id, title, date: o.date, startsAt: o.startsAt.toISOString(), perOccurrence: true,
     ...(o.time ? { times: [o.time] } : {}), summary: `Marked done: ${name}`,
   };
-  const summary = `Moved ${name} ${label(was.date, o.startsAt)} to ${to}`;
+  const summary = [`Moved ${name} ${label(was.date, o.startsAt)} to ${to}`, edited(action)].filter(Boolean).join(' ');
+  const oldNotes = isClass(item) ? null : item.notes;
+  const notes = action.notes?.length || action.replaceNotes ? notesAfter(oldNotes, [{ notes: action.notes ?? [], replace: !!action.replaceNotes }]) : oldNotes;
+  const newTitle = action.newTitle?.trim() || title;
   return {
-    action: 'move', type: 'event', id: item.id, title, date, startsAt: start.toISOString(), summary, occurrence,
+    action: 'move', type: 'event', id: item.id, title: newTitle, date, startsAt: start.toISOString(), summary, occurrence,
     added: {
-      action: 'add', type: 'event', title, kind: 'event', date, time, startsAt: start.toISOString(), durationMinutes: minutes,
-      location: (isClass(item) ? o.location || item.location : item.location) ?? null, color: item.color, notes: isClass(item) ? null : item.notes,
+      action: 'add', type: 'event', title: newTitle, kind: 'event', date, time, startsAt: start.toISOString(), durationMinutes: minutes,
+      location: action.location ?? (isClass(item) ? o.location || item.location : item.location) ?? null, color: action.color ?? item.color, notes,
       link: isClass(item) ? null : item.link ?? null, class: null, filled: [], summary,
     },
   };

@@ -9,10 +9,11 @@ export type MoveReading = {
   words: string;
   verb: string;
   shape: 'moved' | 'hours' | 'nowhere';
+  asEvent?: string;
 };
 
 type Context = { now: Date; tz: string; today: string; classes: { id: string; name: string }[] };
-type Destination = Pick<PlanAction, 'toDate' | 'toTime' | 'toPart' | 'durationMinutes' | 'shiftDays' | 'shiftMinutes' | 'halfUnsaid'> & { bareWeekday?: boolean };
+type Destination = Pick<PlanAction, 'toDate' | 'toTime' | 'toPart' | 'durationMinutes' | 'shiftDays' | 'shiftMinutes' | 'halfUnsaid'> & { bareWeekday?: boolean; text?: string };
 type Source = { words: string; from?: string; to?: string; time?: string };
 
 const PAST_VERB = 'moved|pushed|shifted|rescheduled|resched(?:ed)?|bumped|postponed|switched|changed|delayed';
@@ -23,12 +24,18 @@ const LEAD = /^(?:(?:please|pls|plz|hey|ok|okay|also|then|and|plus|oh|so|just|al
 const NOT_TO = new RegExp(`^(?:don['’]?t|do\\s+not|never)\\s+(?:${VERB})\\b`, 'i');
 const COMMAND = new RegExp(`^(${VERB})\\s+(.+)$`, 'i');
 const HAPPENED = new RegExp(`^(.+?)\\s+(${PAST_VERB}|(?<=(?:\\b(?:is|are)|['’]s)\\s+)moving)\\s+(.+)$`, 'i');
+const CANCELLED = /^(.+?)\s+(?:(?:is|was|got)\s+)?cancel\w*\s*(.*?)\s*(?:(?:,|\band\b|\bbut\b)\s*)+(?:(?:it['’]?s|is|was|got)\s+)*(?:moved|rescheduled|pushed)\s+to\s+(.+)$/i;
 const AUXILIARY = /(?:\s+(?:is|are|was|were|got|gets|getting|has|have|had|been|being|just|now)|['’]s)+$/i;
 const NOW_AT = /^(.+?)(?:\s+(?:is|are)|['’]s)\s+(?:(now|actually)\s+)?(?:(?:at|on)\s+)?(.+?)((?:\s+(?:now|instead))*)$/i;
 const INSTEAD = /^(.+?)\s+(?:at|on)\s+(.+?)\s+instead$/i;
 
-const EVERY_WEEK = /\b(?:every|each)\s+(?:week|time|day|month|(?:sun|mon|tues|wednes|thurs|fri|satur)days?)\b|\b(?:from\s+now\s+on|going\s+forward|always|permanently|for\s+good|weekly|for\s+(?:the\s+)?(?:whole\s+|entire\s+)?(?:rest\s+of\s+(?:the|this)\s+)?(?:semester|term|quarter|year)|the\s+rest\s+of\s+(?:the|this)\s+(?:semester|term|quarter|year))\b|\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/gi;
-export const meansEveryWeek = (said: string) => said.search(EVERY_WEEK) >= 0;
+const EVERY_WEEK = /\b(?:every|each)\s+(?:week|time|day|month|(?:sun|mon|tues|wednes|thurs|fri|satur)days?)\b|\b(?:from\s+now\s+on|going\s+forward|always|permanently|for\s+good|weekly(?=\s*$)|for\s+(?:the\s+)?(?:whole\s+|entire\s+)?(?:rest\s+of\s+(?:the|this)\s+)?(?:semester|term|quarter|year)|the\s+rest\s+of\s+(?:the|this)\s+(?:semester|term|quarter|year))\b/gi;
+const ON_MONDAYS = /\b(?:to|on)\s+(?:\w+\s+and\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)days\b/i;
+const MONDAYS = /\b((?:sun|mon|tues|wednes|thurs|fri|satur)day)s\b/gi;
+export function meansEveryWeek(said: string, title: string): boolean {
+  const rest = said.toLowerCase().replace(title.toLowerCase(), ' ');
+  return rest.search(EVERY_WEEK) >= 0 || ON_MONDAYS.test(rest);
+}
 
 const WEEKDAY = '(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?';
 const RELATIVE_DAY = 'today|tonight|tomorrow|yesterday';
@@ -76,8 +83,12 @@ function withHours(text: string): string {
     .replace(new RegExp(`(?<=\\b(?:${WEEKDAY}|${RELATIVE_DAY})\\s+)(${HOUR})$`, 'i'), 'at $1');
 }
 
-function destinationIn(said: string, { now, tz }: Context): Destination | 'nowhere' | null {
-  const text = squeeze(said.replace(PADDING, ' ').replace(EVERY_WEEK, (every) => every.match(/^(\w+day)s$/i)?.[1] ?? ' '));
+function destinationIn(said: string, { now, tz }: Pick<Context, 'now' | 'tz'>): Destination | 'nowhere' | null {
+  const text = squeeze(said.replace(PADDING, ' ').replace(EVERY_WEEK, ' ').replace(MONDAYS, '$1'));
+  const [, first, second] = text.match(/^(.+?)\s*(?:,|&|\band\b|\bor\b)\s*(.+)$/i) ?? [];
+  if (first && second && destinationIn(first, { now, tz }) && destinationIn(second, { now, tz })) {
+    throw refuse('Say one day or time to move it to, so nothing was changed.');
+  }
   if (NO_PLACE.test(text)) return 'nowhere';
   if (/^(?:the\s+)?(?:next|following)\s+week$|^the\s+week\s+after$/i.test(text)) return { shiftDays: 7 };
   const later = SHIFT_DIRECTION.test(text) ? shiftOf(text) : null;
@@ -94,6 +105,7 @@ function destinationIn(said: string, { now, tz }: Context): Destination | 'nowhe
     ...(read.durationMinutes ? { durationMinutes: read.durationMinutes } : {}),
     ...(read.time && !CLOCK_HALF.test(text) ? { halfUnsaid: true } : {}),
     bareWeekday: BARE_WEEKDAY.test(text) && !OTHER_WEEK.test(text),
+    text: withHours(text),
   };
 }
 
@@ -101,7 +113,7 @@ const PRONOUN = /^(?:it|that|this|them|those|these|everything|all|one|thing|thin
 const WHOLE_WEEK = /\b(this|next|last)\s+week['’]?s?\b/i;
 
 function sourceIn(said: string, { now, tz, today, classes }: Context): Source {
-  let text = squeeze(said.replace(EVERY_WEEK, ' '))
+  let text = squeeze(said.replace(EVERY_WEEK, ' ').replace(MONDAYS, '$1'))
     .replace(new RegExp(`\\b(${WEEKDAY}|${RELATIVE_DAY}|\\d{1,2}(?:st|nd|rd|th)?)['’]s(?=\\s|$)`, 'gi'), '$1')
     .replace(/^(?:the\s+)?(?:start\s+)?(?:time|date|day)\s+(?:of|for)\s+/i, '')
     .replace(/^(?:my|the)\s+(\d{1,2}(?::\d\d)?)(?=$|\s+(?!\d|[ap]\.?m))/i, 'at $1 ');
@@ -150,15 +162,17 @@ const ENDS_IN_HOUR = new RegExp(`(?<!\\b${MONTH}\\s+(?:the\\s+)?|/)(?<!\\d)\\d{1
 const STARTS_WITH_HOUR = /^\s*(?:at\s+)?\d{1,2}(?::\d\d)?(?!\d|\/|\s*(?:st|nd|rd|th|days?|weeks?)\b)/i;
 
 function reading(said: string, verb: string, from: Source, to: Destination | 'nowhere', shape: MoveReading['shape'], { today }: Context): MoveReading {
-  const { bareWeekday, ...destination } = to === 'nowhere' ? { bareWeekday: false } : to;
+  const { bareWeekday, text, ...destination } = to === 'nowhere' ? { bareWeekday: false } : to;
   const day = from.from;
   if (bareWeekday && destination.toDate && day && day > today) {
     const weekOf = (date: string) => addDays(date, -weekdayOf(date));
     destination.toDate = addDays(destination.toDate, Math.max(0, daysBetween(weekOf(destination.toDate), weekOf(day))));
   }
   const target = { type: 'event' as const, words: from.words || null, from: from.from, to: from.to, time: from.time };
-  return { action: { op: 'move', said, target, ...destination }, words: from.words, verb, shape };
+  return { action: { op: 'move', said, target, ...destination }, words: from.words, verb, shape, ...(text && from.words ? { asEvent: `${from.words} ${text}` } : {}) };
 }
+
+export const isStatement = ({ verb, action }: MoveReading) => !COMMAND.test((action.said ?? '').replace(LEAD, '')) || verb === 'is';
 
 export function readMove(typed: string, now: Date, tz: string, classes: Context['classes'] = []): MoveReading | null {
   if (startsWithAdd(typed)) return null;
@@ -185,6 +199,10 @@ export function readMove(typed: string, now: Date, tz: string, classes: Context[
     return NEVER_A_NAME.test(verb) || /^push/i.test(verb) ? done(verb, rest, 'nowhere') : null;
   }
 
+  const [, cancelled, day, place] = text.match(CANCELLED) ?? [];
+  const instead = place ? destinationIn(place, context) : null;
+  if (instead) return done('moved', `${cancelled} ${day}`, instead);
+
   const happened = text.match(HAPPENED);
   if (happened) {
     const [, before, verb, after] = happened;
@@ -200,9 +218,9 @@ export function readMove(typed: string, now: Date, tz: string, classes: Context[
   const isNow = text.match(NOW_AT);
   const to = isNow && (isNow[2] || isNow[4]) ? destinationIn(isNow[3], context) : null;
   if (isNow && to) return done('is', isNow[1], to);
-  const instead = text.match(INSTEAD);
-  const there = instead ? destinationIn(instead[2], context) : null;
-  return instead && there ? done('is', instead[1], there) : null;
+  const swapped = text.match(INSTEAD);
+  const there = swapped ? destinationIn(swapped[2], context) : null;
+  return swapped && there ? done('is', swapped[1], there) : null;
 }
 
 export function inheritedMove(left: string, right: string, now: Date, tz: string): string | null {
@@ -221,4 +239,6 @@ function readMoveOrNull(text: string, now: Date, tz: string): MoveReading | null
   }
 }
 
-export const isMoveCommand = (text: string, now: Date, tz: string) => readMoveOrNull(text, now, tz)?.shape === 'moved' && COMMAND.test(text.replace(LEAD, ''));
+export const isMove = (text: string, now: Date, tz: string) => readMoveOrNull(text, now, tz)?.shape === 'moved';
+export const isCancelledAndMoved = (text: string) => CANCELLED.test(text);
+export const isMoveCommand = (text: string, now: Date, tz: string) => isMove(text, now, tz) && COMMAND.test(text.replace(LEAD, ''));

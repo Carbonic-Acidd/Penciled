@@ -10,7 +10,9 @@ import { namesColor } from './color-names.js';
 import { comingDay } from './coming-day.js';
 import { isTooLong, type SnapClass, type SnapEvent, type SnapWork, type Snapshot } from './context.js';
 import { matchClass } from './match-class.js';
-import { destinationOf, fits, moveOne } from './move-one.js';
+import { copyToMove, destinationOf, fits, hasEdits, moveOne } from './move-one.js';
+import { readMove } from './move-rule.js';
+import { findNamed } from './named-item.js';
 import { notesAfter, writeNotes } from './notes.js';
 import { detectKind, doneFallback, isDoneSentence, parseRule, saysDelete } from './parse-rule.js';
 import type { QuickAddRequest } from './parser.js';
@@ -104,7 +106,7 @@ function planDone(said: string, parsed: QuickAddParse, rule: QuickAddParse, snap
 const ALL = /\b(?:all|every)\b/i;
 const whichOnes = () => new HttpError(422, 'Say which ones, so nothing was deleted.');
 
-export function isNamedBy(said: string, { classes, events, works }: Found, snap: Snapshot): boolean {
+function isNamedBy(said: string, { classes, events, works }: Found, snap: Snapshot): boolean {
   return [...classes.map((c) => [c.name, c.name]), ...events.map((e) => [e.title]), ...works.map((w) => [w.title, classOf(w, snap)?.name])]
     .some(([title, className]) => !!title && namesOnly(said, title, className));
 }
@@ -197,7 +199,7 @@ function wordsParse(words: string, text: string, target: PlanTarget): QuickAddPa
   };
 }
 
-export function locate(action: PlanAction, target: PlanTarget, snap: Snapshot): Found {
+function locate(action: PlanAction, target: PlanTarget, snap: Snapshot): Found {
   const found = byIds(target, snap);
   if (!isEmpty(found)) return found;
   const words = wordsOf(action);
@@ -215,7 +217,7 @@ export function locate(action: PlanAction, target: PlanTarget, snap: Snapshot): 
     return byIds({ type, ids: [id] }, snap);
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
-    const message = e.message.includes('so nothing was marked done') ? e.message.replace('marked done', 'changed') : `Couldn’t find ${words}, so nothing was changed.`;
+    const message = e.code === 'ambiguous' ? e.message.replace('marked done', 'changed') : `Couldn’t find ${words}, so nothing was changed.`;
     throw new HttpError(422, message);
   }
 }
@@ -407,11 +409,20 @@ const editedFlag = (item: { source: string; is_edited: boolean }): { set: EditFi
   IMPORTED.includes(item.source) ? { set: { is_edited: true }, before: { is_edited: item.is_edited } } : { set: {}, before: {} };
 
 export function move(action: PlanAction, target: PlanTarget, snap: Snapshot, input: string): QuickAddPlan[] {
-  const { events, works, classes } = locate(action, target, snap);
+  const given = byIds(target, snap);
+  const saidWords = wordsOf(action);
+  const words = (isEmpty(given) && saidWords && readMove(saidWords, snap.now, snap.tz, snap.allClasses)?.words) || saidWords;
+  if (isEmpty(given) && !words) throw unclear();
+  const found = isEmpty(given) ? findNamed(words!, target, snap) : given;
+  if (isEmpty(found)) throw new HttpError(422, `Couldn’t find ${words}, so nothing was changed.`);
+  const { works } = found;
   const said = action.said ?? input;
   const toDate = action.toDate && comingDay(action.toDate, [said.split(/\bto\b/i).at(-1) ?? said, said, input], snap.today);
-  const several = [...classes, ...events.filter((e) => e.repeat === 'weekly')];
+  const several = [...found.classes, ...found.events.filter((e) => e.repeat === 'weekly')];
   if (several.length > 1) throw new HttpError(422, `${several.slice(0, 2).map((x) => ('patterns' in x ? shortName(x.name) : x.title)).join(' or ')}? Say which one, so nothing was changed.`);
+  const copy = several.length ? copyToMove(several[0], { ...action, toDate }, target, snap, input) : undefined;
+  const classes = copy ? [] : found.classes;
+  const events = copy ? [copy] : found.events;
   const { toTime } = action;
   const destination = (name: string, iso: string, midnight: 'next day' | 'end of day') => {
     const was = utcToZoned(new Date(iso), snap.tz);
@@ -422,6 +433,7 @@ export function move(action: PlanAction, target: PlanTarget, snap: Snapshot, inp
   };
 
   return [
+    ...(copy && hasEdits(action) ? update({ ...action, op: 'update', title: action.newTitle, durationMinutes: null }, { type: 'event', ids: [copy.id] }, snap) : []),
     ...classes.map((cls) => moveOne(cls, { ...action, toDate }, target, snap, input)),
     ...events.map((event): QuickAddPlan => {
       if (event.repeat === 'weekly') return moveOne(event, { ...action, toDate }, target, snap, input);

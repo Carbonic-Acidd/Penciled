@@ -8,7 +8,7 @@ import type { Db } from '../supabase.js';
 import type { Snapshot } from './context.js';
 import { shortName } from './plan-done.js';
 
-type Toggle = (QuickAddDonePlan | QuickAddUndonePlan) & { undoneOn?: string };
+type Toggle = (QuickAddDonePlan | QuickAddUndonePlan) & { movedTo?: { id: string; date: string } };
 type Added = QuickAddAddPlan & { id: string };
 type CompletionInsert = Meeting & { id: string; user_id: string };
 type Meeting = { class_id: string | null; event_id: string | null; occurrence_date: string; occurrence_time: string | null };
@@ -55,8 +55,9 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
   for (const plan of plans) {
     if (plan.action === 'add') added.set(plan, { ...plan, id: randomUUID() });
     else if ('occurrence' in plan) {
-      added.set(plan, { ...plan.added, id: randomUUID() });
-      toggles.done.push({ ...plan.occurrence, undoneOn: plan.date });
+      const id = randomUUID();
+      added.set(plan, { ...plan.added, id });
+      toggles.done.push({ ...plan.occurrence, movedTo: { id, date: plan.date } });
     }
     else if (plan.action === 'done' || plan.action === 'undone') toggles[plan.action].push(plan);
     else if (plan.action === 'delete') deletes.push(plan);
@@ -129,13 +130,17 @@ async function insertAdded(db: Db, userId: string, plans: Added[], undo: QuickAd
 async function markDone(db: Db, userId: string, plans: Toggle[], snap: Snapshot, undo: QuickAddUndo[]) {
   const times = new Map<string, string[]>();
   const planned = new Map<string, string>();
+  const movedTo = new Map<string, string>();
   const rows = plans.filter((p) => p.perOccurrence).flatMap((p): CompletionInsert[] => {
     const event = snap.events.find((e) => e.id === p.id);
     const row = { user_id: userId, occurrence_date: event ? completionDate(event, { date: p.date, startsAt: new Date(p.startsAt) }) : p.date };
     const marks = p.type === 'class'
       ? (p.times ?? []).map((t) => ({ ...row, id: randomUUID(), class_id: p.id, event_id: null, occurrence_time: t }))
       : [{ ...row, id: randomUUID(), class_id: null, event_id: p.id, occurrence_time: null }];
-    for (const { id } of marks) planned.set(id, p.undoneOn ?? p.date);
+    for (const { id } of marks) {
+      planned.set(id, p.movedTo?.date ?? p.date);
+      if (p.movedTo) movedTo.set(id, p.movedTo.id);
+    }
     return marks;
   });
   if (rows.length) {
@@ -144,7 +149,11 @@ async function markDone(db: Db, userId: string, plans: Toggle[], snap: Snapshot,
     const inserted = check(await db.from('occurrence_completions')
       .upsert(rows, { onConflict: 'class_id,event_id,occurrence_date,occurrence_time', ignoreDuplicates: true })
       .select(COMPLETION_COLUMNS)) ?? [];
-    undo.splice(start, 1, ...byDate(inserted, planned).map(([date, day]) => ({ undo: 'delete-completions' as const, ids: day.map((r) => r.id), date })));
+    undo.splice(
+      start, 1,
+      ...byDate(inserted.filter((r) => !movedTo.has(r.id)), planned).map(([date, day]) => ({ undo: 'delete-completions' as const, ids: day.map((r) => r.id), date })),
+      ...inserted.filter((r) => movedTo.has(r.id)).map(({ id }) => ({ undo: 'delete-completions' as const, ids: [id], date: planned.get(id), movedTo: movedTo.get(id) })),
+    );
     addTimes(times, inserted);
   }
 

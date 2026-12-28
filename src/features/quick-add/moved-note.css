@@ -1,7 +1,6 @@
-.moved-note { display: grid; gap: 6px; }
+.moved-note { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .moved-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .moved-slips, .moved-to { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-.moved-to { flex-wrap: nowrap; }
 .moved-slip {
   position: relative; padding: 2px 7px 3px; border: 1.5px solid var(--charcoal); border-radius: 7px 5px 8px 5px;
   background: #fffdf7; color: var(--charcoal); font-size: var(--text-sm); font-weight: 700; line-height: 1.35; white-space: nowrap;

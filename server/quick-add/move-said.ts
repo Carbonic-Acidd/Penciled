@@ -2,17 +2,19 @@ import type { PlanTarget, QuickAddPlan } from '../../shared/quick-add.js';
 import { addDays, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { SnapClass, SnapEvent, Snapshot } from './context.js';
-import { rankClasses } from './match-class.js';
 import { occurrencesOf } from './move-one.js';
-import { readMove, type MoveReading } from './move-rule.js';
-import { detectKind } from './parse-rule.js';
+import { isStatement, readMove, type MoveReading } from './move-rule.js';
+import { findNamed } from './named-item.js';
 import { shortName, spanLabel } from './plan-done.js';
-import { isEmpty, isNamedBy, locate, move, type Found } from './resolve.js';
+import { isEmpty, move, planRuleRequest, type Found } from './resolve.js';
+import { readRule } from './span.js';
 
 const COMMAND_ONLY = /^(?:mov|resched|postpon|delay)/i;
 const NAMES_AN_HOUR = /\b(?:my|the)\s+\d/i;
 const SESSION_ONLY = /^(?:(?:next|class|classes|lecture|lab|recitation|seminar|discussion|section)\s*)+$/i;
 const EVERYTHING = /^(?:all|every|both)\b/i;
+const PRONOUN = /\b(?:it|that|this|them|those|these)\b/i;
+const AND = /\s*(?:,|&|\band\b)\s*/i;
 const WEEK = 7;
 const NEARBY_MINUTES = 30;
 
@@ -48,64 +50,69 @@ function onlyClass(target: PlanTarget, snap: Snapshot): Found {
   return { ...none, classes };
 }
 
-function find({ action, words, verb, shape }: MoveReading, snap: Snapshot): Found | null {
+function byDescription({ action, words, shape }: MoveReading, snap: Snapshot): Found | null {
   const target = action.target!;
-  if (!words || (target.time && SESSION_ONLY.test(words))) {
-    if (shape === 'nowhere' || (shape === 'hours' && !COMMAND_ONLY.test(verb) && !NAMES_AN_HOUR.test(action.said ?? ''))) return null;
-    if (!target.time) throw refuse('Say what to move');
-    const found = atClock(target, snap);
-    if (isEmpty(found)) throw refuse('Couldn’t find anything at that time');
-    return found;
-  }
-  if (EVERYTHING.test(words) && shape === 'moved') throw refuse('Quick add moves one thing at a time');
-  if (SESSION_ONLY.test(words) && shape !== 'nowhere') return onlyClass(target, snap);
-  const type = detectKind(words) === 'event' ? 'event' : 'coursework';
-  const anyDay = { ...target, type, from: null, to: null } as const;
-  const isGuess = shape !== 'moved' || (verb === 'is' && !/\binstead\b/i.test(action.said ?? ''));
-  try {
-    return locate(action, target.from === target.to ? { ...target, type } : anyDay, snap);
-  } catch (e) {
-    if (!(e instanceof HttpError)) throw e;
-    const isMissing = e.message.startsWith('Couldn’t find');
-    const [best, next] = rankClasses(words, snap.classes);
-    if (isMissing && type === 'event' && best && best.score !== next?.score) return { ...none, classes: [best.cls] };
-    if (!isGuess) throw e;
-    if (isMissing || !COMMAND_ONLY.test(verb) || !target.from) return null;
-    return find({ action: { ...action, target: anyDay }, words, verb, shape }, snap);
-  }
+  if (words && !(target.time && SESSION_ONLY.test(words))) return SESSION_ONLY.test(words) && shape !== 'nowhere' ? onlyClass(target, snap) : null;
+  if (!target.time) throw refuse('Say what to move');
+  const found = atClock(target, snap);
+  if (isEmpty(found)) throw refuse('Couldn’t find anything at that time');
+  return found;
 }
 
-const AND = /\s*(?:,|&|\band\b)\s*/i;
-
-function findEach(reading: MoveReading, snap: Snapshot): Found[] | null {
-  const parts = reading.words.split(AND).filter(Boolean);
-  if (parts.length > 1) {
-    try {
-      const found = parts.map((words) => find({ ...reading, words, action: { ...reading.action, target: { ...reading.action.target!, words } } }, snap));
-      const ids = found.map((f) => (f ? [...f.classes, ...f.events, ...f.works][0]?.id : undefined));
-      if (ids.every(Boolean) && new Set(ids).size === ids.length) return found.filter((f) => f !== null);
-    } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-    }
-  }
-  const found = find(reading, snap);
-  return found && [found];
+function findEach(reading: MoveReading, snap: Snapshot): Found[] {
+  const { words, action, shape } = reading;
+  const mustBeSure = isStatement(reading);
+  const target = shape === 'nowhere' ? {} : action.target!;
+  const whole = findNamed(words, target, snap, mustBeSure);
+  if (!isEmpty(whole)) return [whole];
+  const parts = words.split(AND).filter(Boolean);
+  if (parts.length < 2) return [];
+  const names = parts.map((part, i) => (/^\d+$/.test(part) ? parts[i - 1]?.replace(/\d+$/, part) ?? part : part));
+  const found = names.map((name) => findNamed(name, target, snap, mustBeSure));
+  if (found.every(isEmpty)) return [];
+  const missing = names.find((_name, i) => isEmpty(found[i]));
+  if (missing) throw refuse(`Couldn’t find ${missing}`);
+  return found;
 }
 
-const titlesOf = ({ classes, events, works }: Found) => [...classes.map((c) => c.name), ...events.map((e) => e.title), ...works.map((w) => w.title)];
+const itemsOf = (f: Found) => [...f.classes, ...f.events, ...f.works];
+const titlesOf = (f: Found) => itemsOf(f).map((x) => ('name' in x ? x.name : x.title));
 
-export function moveSaid(said: string, snap: Snapshot): QuickAddPlan[] | null {
+function asDestination(reading: MoveReading, found: Found[], snap: Snapshot): MoveReading['action'] {
+  const { action, verb } = reading;
+  const { from, to, time, halfUnsaid } = { halfUnsaid: false, ...action.target! };
+  if (!COMMAND_ONLY.test(verb) || !time || found.length !== 1) return action;
+  const [item] = [...found[0].classes, ...found[0].events];
+  if (!item) return action;
+  const isOnDay = !from || occurrencesOf(item, from, to ?? from, snap).length > 0;
+  const { said, target } = action;
+  return isOnDay
+    ? { op: 'move', said, target: { ...target!, time: null }, toTime: time, halfUnsaid }
+    : { op: 'move', said, target: { ...target!, from: null, to: null, time: null }, toDate: from, toTime: time, halfUnsaid };
+}
+
+function planMoves(action: MoveReading['action'], found: Found[], snap: Snapshot, said: string): QuickAddPlan[] {
+  return found.flatMap((f) => move(action, { ...action.target!, type: f.classes.length ? 'class' : f.events.length ? 'event' : 'coursework', ids: itemsOf(f).map((x) => x.id) }, snap, said));
+}
+
+export function moveSaid(said: string, snap: Snapshot, rulesOnly = false): QuickAddPlan[] | null {
   const reading = readMove(said, snap.now, snap.tz, snap.allClasses);
-  const found = reading && findEach(reading, snap);
-  if (!reading || !found) return null;
-  const { action, words, verb, shape } = reading;
-  if (shape !== 'moved' && words) {
-    const isPartOfName = found.some((f) => titlesOf(f).some((title) => title.toLowerCase().includes(verb.toLowerCase())));
-    if (isPartOfName || !found.every((f) => isNamedBy(words, f, snap))) return null;
+  if (!reading) return null;
+  const { action, words, verb, shape, asEvent } = reading;
+  const isBare = !words && (shape === 'nowhere' || (!COMMAND_ONLY.test(verb) && !NAMES_AN_HOUR.test(said) && !PRONOUN.test(said)));
+  if (isBare || /^\d+$/.test(words)) return null;
+  if (EVERYTHING.test(words) && shape === 'moved') throw refuse('Quick add moves one thing at a time');
+  const described = byDescription(reading, snap);
+  if (described) return planMoves(action, [described], snap, said);
+
+  const found = findEach(reading, snap);
+  if (!found.length) {
+    if (shape !== 'moved') return null;
+    if (!isStatement(reading) || !asEvent) throw refuse(`Couldn’t find ${words}`);
+    const rule = readRule(asEvent, snap.now, snap.tz);
+    return planRuleRequest({ said: asEvent, parsed: rule, rule }, snap, rulesOnly);
   }
-  return found.flatMap((f) => {
-    const type = f.classes.length ? 'class' : f.events.length ? 'event' : 'coursework';
-    const ids = [...f.classes, ...f.events, ...f.works].map((x) => x.id);
-    return move(action, { ...action.target!, type, ids }, snap, said);
-  });
+  if (shape === 'moved') return planMoves(action, found, snap, said);
+  if (found.some((f) => titlesOf(f).some((title) => title.toLowerCase().includes(verb.toLowerCase())))) return null;
+  return planMoves(shape === 'nowhere' ? asDestination(reading, found, snap) : action, found, snap, said);
 }

@@ -3,6 +3,7 @@ import type { PlanAction, PlanTarget, QuickAddPlan } from '../../shared/quick-ad
 import { zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { SnapClass, SnapCompletion, SnapEvent, SnapWork, Snapshot } from './context.js';
+import { foldEdits } from './fold-edits.js';
 import { moveSaid } from './move-said.js';
 import { parseRequests } from './parser.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
@@ -24,6 +25,7 @@ const work = (id: string, title: string, kind: string, class_id: string, due_at:
   ref: id, id, title, kind, class_id, due_at, is_completed: false, duration_minutes, progress: null, details: null, source: 'manual', is_edited: false,
 });
 const coursework = [
+  work('cap', 'Capstone project', 'project', 'ood', at('2027-01-20', '23:59')),
   work('hw4', 'HW 4', 'assignment', 'fund', at('2027-01-15', '23:59')),
   work('mid', 'Midterm 1', 'exam', 'phys', at('2027-02-04', '09:15'), 65),
   work('deqx', 'Exam 1', 'exam', 'deq', at('2027-02-03', '11:45'), 65),
@@ -38,6 +40,7 @@ const events = [
   event('gym', 'Gym', at('2027-01-11', '17:00'), weekly([1, 3])),
   event('dentist', 'Dentist', at('2027-01-13', '15:00')),
   event('dinner', 'Dinner with Sam', at('2027-01-15', '19:00')),
+  event('standup', 'Weekly standup', at('2027-01-13', '10:00'), weekly([3])),
 ];
 const done = (o: Partial<SnapCompletion>): SnapCompletion => ({ id: 'k', class_id: null, event_id: null, occurrence_date: '2027-01-13', occurrence_time: null, ...o });
 const make = (more: Partial<Snapshot> = {}): Snapshot => ({
@@ -99,6 +102,12 @@ describe('moving one class meeting or one week of a weekly event', () => {
     ['switch diff eq from wednesday to friday', 'Moved MATH 2341 Wed 11:45am to Fri 11:45am–12:50pm'],
     ['move diff eq jan 14 to jan 15', 'Moved MATH 2341 Thu 11:45am to Fri 11:45am–12:50pm'],
     ['change gym from 5 to 7', 'Moved Gym Wed 5pm to 7–8pm'],
+    ['move weekly standup tomorrow to 3pm', 'Moved Weekly standup Wed 10am to 3–4pm'],
+    ['move mondays gym to tuesday', 'Moved Gym Mon 5pm to Jan 19 5–6pm'],
+    ['move diff eq tomorrow 3pm', 'Moved MATH 2341 Wed 11:45am to 3–4:05pm'],
+    ['reschedule gym friday 2pm', 'Moved Gym Wed 5pm to Fri 2–3pm'],
+    ['diff eq cancelled tomorrow and moved to friday at 3', 'Moved MATH 2341 Wed 11:45am to Fri 3–4:05pm'],
+    ['diff eq is cancelled tomorrow, moved to friday at 3', 'Moved MATH 2341 Wed 11:45am to Fri 3–4:05pm'],
     ['push gym to 8', 'Moved Gym Wed 5pm to 8–9pm'],
     ['push gym back an hour', 'Moved Gym Wed 5pm to 6–7pm'],
     ['push back gym to 8', 'Moved Gym Wed 5pm to 8–9pm'],
@@ -153,10 +162,18 @@ describe('moving one class meeting or one week of a weekly event', () => {
     ['move dentist forward 2 days', 'Say the new day or time, so nothing was changed.'],
     ['move it to friday', 'Say what to move, so nothing was changed.'],
     ['move class to 3', '2 classes meet on Tue, Jan 12. Say which one, so nothing was changed.'],
-    ['move cs to 5', 'CS 2510 or CS 3500? Say which one, so nothing was changed.'],
+    ['move cs to 5', 'CS 3500 or CS 2510? Say which one, so nothing was changed.'],
     ['move my 6am to 3', 'Couldn’t find anything at that time, so nothing was changed.'],
     ['push yoga to thursday', 'Couldn’t find yoga, so nothing was changed.'],
-    ['yoga got moved to 3pm', 'Couldn’t find yoga, so nothing was changed.'],
+    ['move club meeting to friday', 'Couldn’t find club meeting, so nothing was changed.'],
+    ['move diff eq tutoring to 6pm', 'Couldn’t find diff eq tutoring, so nothing was changed.'],
+    ['move work dinner to friday', 'Couldn’t find work dinner, so nothing was changed.'],
+    ['move hw 4 and hw 5 to monday', 'Couldn’t find hw 5, so nothing was changed.'],
+    ['move hw 4 and 5 to monday', 'Couldn’t find hw 5, so nothing was changed.'],
+    ['move gym to tuesday and thursday', 'Say one day or time to move it to, so nothing was changed.'],
+    ['move gym to 5 or 6', 'Say one day or time to move it to, so nothing was changed.'],
+    ['move hw 4 friday to monday the 18th at 3 or 4', 'Say one day or time to move it to, so nothing was changed.'],
+    ['zumba got pushed back an hour', 'Couldn’t find zumba, so nothing was changed.'],
     ['move all my classes tomorrow to friday', 'Quick add moves one thing at a time, so nothing was changed.'],
     ['don’t move dentist to friday', 'That says not to, so nothing was changed.'],
     ['move dentist to feb 30', 'There’s no February 30, so nothing was changed.'],
@@ -206,7 +223,7 @@ describe('sentences that only look like a move', () => {
     'Bump fire concert fri', 'Bump fire concert fri 8pm to 11pm', 'Switch tournament sat 2pm', 'change oil saturday 10am', 'change oil saturday 10 to 11am',
     'Move your body dance class thu 6pm', 'change flight friday 3pm to 5pm', 'moving day saturday', 'move out friday', 'reschedule haircut friday 3pm',
     'talk to dean about moving to friday', 'flight to boston friday 3pm', 'house party moved fri 8 to 11', 'push notifications demo friday 2pm',
-    'add move diff eq to 3pm', 'lunch with maya is at 1 now',
+    'add move diff eq to 3pm', 'shift 4 to 9', 'shift 1 to 5', 'change 4 to 5', 'shift from 4 to 9', 'shift 4 to 9 at the cafe',
   ])('stays an add, exactly as before: %s', (text) => {
     const snap = make();
     const before = parseRequests(text, snap.now, tz, classes).flatMap((r) => planRuleRequest(r, snap, true));
@@ -218,6 +235,89 @@ describe('sentences that only look like a move', () => {
     const cafe = make({ events: [event('shift', 'Shift at cafe', at('2027-01-14', '16:00')), event('oil', 'Change oil', at('2027-01-13', '10:00'))] });
     expect(say('Shift at cafe thu 4 to 9pm', cafe)).toMatchObject([{ action: 'add', durationMinutes: 300 }]);
     expect(say('change oil saturday 10am', cafe)).toMatchObject([{ action: 'add' }]);
+  });
+});
+
+describe('something else that was moved', () => {
+  it.each([
+    ['haircut moved to friday 3pm', 'Haircut', '2027-01-15', '15:00'],
+    ['yoga got moved to 3pm', 'Yoga', '2027-01-12', '15:00'],
+    ['lunch with maya is at 1 now', 'Lunch with maya', '2027-01-12', '13:00'],
+    ['lunch with Maya at 1 instead', 'Lunch with Maya', '2027-01-12', '13:00'],
+    ['physics office hours moved to thursday 3pm', 'Physics office hours', '2027-01-14', '15:00'],
+    ['diff eq tutoring moved to 6pm', 'Diff eq tutoring', '2027-01-12', '18:00'],
+    ['science fair moved to friday 10am', 'Science fair', '2027-01-15', '10:00'],
+    ['computer science club moved to friday 6pm', 'Computer science club', '2027-01-15', '18:00'],
+    ['engineering career fair moved to thursday 1pm', 'Engineering career fair', '2027-01-14', '13:00'],
+    ['club meeting rescheduled for wednesday 7pm', 'Club meeting', '2027-01-13', '19:00'],
+    ['club meeting is at 7pm now', 'Club meeting', '2027-01-12', '19:00'],
+    ['work dinner moved to friday 6pm', 'Work dinner', '2027-01-15', '18:00'],
+    ['dinner moved to 8pm', 'Dinner', '2027-01-12', '20:00'],
+    ['capstone meeting moved to friday 2pm', 'Capstone meeting', '2027-01-15', '14:00'],
+    ['project meeting moved to friday 2pm', 'Project meeting', '2027-01-15', '14:00'],
+  ])('is added where it goes, under its own name: %s', (text, title, date, time) => {
+    expect(say(text)).toMatchObject([{ action: 'add', type: 'event', title, date, time }]);
+  });
+
+  it('a class’s work that isn’t on the calendar is added as work', () => {
+    expect(say('physics lab report moved to friday')).toMatchObject([{ action: 'add', type: 'coursework', title: 'Physics lab report', date: '2027-01-15', class: { id: 'phys' } }]);
+  });
+});
+
+describe('moving a meeting that was moved already', () => {
+  const title = 'MATH 2341 Differential Equations';
+  const again = make({ events: [...events, event('copy', title, at('2027-01-13', '15:00'))], completions: [done({ class_id: 'deq', occurrence_time: '11:45:00' })] });
+
+  it.each([
+    ['actually move diff eq to 4pm', at('2027-01-13', '16:00')],
+    ['move diff eq tomorrow to 4', at('2027-01-13', '16:00')],
+    ['diff eq tomorrow is at 5 now', at('2027-01-13', '17:00')],
+    ['move diff eq tomorrow to friday', at('2027-01-15', '15:00')],
+  ])('moves the one-time copy: %s', (text, starts_at) => {
+    expect(say(text, again)).toMatchObject([{ action: 'move', id: 'copy', set: { starts_at } }]);
+  });
+
+  it('leaves the copy alone when another day is named', () => {
+    expect(say('move diff eq thursday to 5', again)).toMatchObject([{ occurrence: { id: 'deq', date: '2027-01-14' } }]);
+  });
+
+  it('works for a weekly event, and for a plan that names the class', () => {
+    const gym = make({ events: [...events, event('copy', 'Gym', at('2027-01-13', '19:00'))], completions: [done({ event_id: 'gym' })] });
+    expect(say('move gym to 8', gym)).toMatchObject([{ id: 'copy', set: { starts_at: at('2027-01-13', '20:00') } }]);
+    const planned: PlanAction = { op: 'move', target: { type: 'class', ids: ['deq'], from: '2027-01-13', to: '2027-01-13' }, toTime: '16:00' };
+    expect(resolveAction(planned, again, 'x')).toMatchObject([{ id: 'copy' }]);
+  });
+});
+
+describe('a move and a change Gemini planned for one meeting', () => {
+  const plans = (actions: PlanAction[]) => foldEdits(actions, make()).flatMap((a) => resolveAction(a, make(), a.said ?? 'x'));
+  const thursday = { from: '2027-01-14', to: '2027-01-14' };
+  const soccer = (o: Partial<PlanAction>): PlanAction => ({ op: 'update', target: { type: 'event', ids: ['soccer'] }, ...o });
+
+  it('changes the moved copy, never the series', () => {
+    const got = plans([
+      { op: 'move', said: 'move club soccer thursday to 8pm', target: { type: 'event', ids: ['soccer'], ...thursday }, toTime: '20:00' },
+      soccer({ said: 'in curry', location: 'Curry' }), soccer({ color: '#123456' }), soccer({ notes: ['Shin guards'] }), soccer({ title: 'Finals' }), soccer({ durationMinutes: 45 }),
+    ]);
+    expect(got).toMatchObject([{
+      occurrence: { id: 'soccer', date: '2027-01-14' },
+      added: { title: 'Finals', location: 'Curry', color: '#123456', notes: 'Cleats\nShin guards', durationMinutes: 45, startsAt: at('2027-01-14', '20:00') },
+    }]);
+    expect(got[0].summary).toBe('Moved Club soccer Thu 9pm to 8–8:45pm at Curry, now Finals, new color, notes updated');
+  });
+
+  it('works for a class, and keeps its name when the move repeats it', () => {
+    const got = plans([
+      { op: 'move', title: 'Diff Eq', color: '#ffffff', target: { type: 'class', ids: ['deq'], from: '2027-01-13', to: '2027-01-13' }, toTime: '15:00' },
+      { op: 'update', target: { type: 'class', ids: ['deq'] }, location: 'Snell 200' },
+    ]);
+    expect(got).toMatchObject([{ added: { title: 'MATH 2341 Differential Equations', color: '#16a34a', location: 'Snell 200' } }]);
+  });
+
+  it('leaves a change to the whole series, or to something else, as it is', () => {
+    const move: PlanAction = { op: 'move', target: { type: 'event', ids: ['soccer'], ...thursday }, toTime: '20:00' };
+    expect(plans([move, soccer({ said: 'its in curry every week', location: 'Curry' })])).toMatchObject([{ added: { location: 'Carter Field' } }, { action: 'update', id: 'soccer' }]);
+    expect(plans([move, { op: 'update', target: { type: 'event', ids: ['dentist'] }, location: 'Curry' }])).toMatchObject([{}, { action: 'update', id: 'dentist' }]);
   });
 });
 

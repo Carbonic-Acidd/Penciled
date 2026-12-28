@@ -151,7 +151,7 @@ export type DeletedRows = {
 
 export type QuickAddUndo = (
   | { undo: 'delete'; table: 'events' | 'coursework'; id: string }
-  | { undo: 'delete-completions'; ids: string[] }
+  | { undo: 'delete-completions'; ids: string[]; movedTo?: string }
   | { undo: 'restore-completions'; rows: CompletionRow[] }
   | { undo: 'restore'; rows: DeletedRows }
   | { undo: 'set'; table: 'events' | 'coursework'; id: string; values: EditFields & { is_completed?: boolean; completed_at?: string | null } }
@@ -252,7 +252,7 @@ export const planActionSchema = z.object({
   progress: maybe(z.number().int().min(0).max(100)),
   reason: maybe(z.string()),
 });
-export type PlanAction = z.infer<typeof planActionSchema> & { shiftMinutes?: number; halfUnsaid?: boolean; toPart?: 'morning' | 'afternoon' | 'evening' };
+export type PlanAction = z.infer<typeof planActionSchema> & { shiftMinutes?: number; halfUnsaid?: boolean; newTitle?: string; toPart?: 'morning' | 'afternoon' | 'evening' };
 
 export const quickAddPlanSchema = z.object({
   reading: z.string(),
@@ -289,7 +289,7 @@ const deletedRowsSchema = z.object({
 const undoDate = { date: z.string().optional() };
 const quickAddUndoSchema = z.discriminatedUnion('undo', [
   z.object({ undo: z.literal('delete'), table: itemTableSchema, id: z.string(), ...undoDate }),
-  z.object({ undo: z.literal('delete-completions'), ids: z.array(z.string()), ...undoDate }),
+  z.object({ undo: z.literal('delete-completions'), ids: z.array(z.string()), movedTo: z.string().optional(), ...undoDate }),
   z.object({ undo: z.literal('restore-completions'), rows: z.array(completionRowSchema), ...undoDate }),
   z.object({ undo: z.literal('restore'), rows: deletedRowsSchema, ...undoDate }),
   z.object({ undo: z.literal('set'), table: itemTableSchema, id: z.string(), values: rowValuesSchema, ...undoDate }),

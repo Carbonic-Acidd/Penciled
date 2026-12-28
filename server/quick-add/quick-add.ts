@@ -7,6 +7,7 @@ import { saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
 import { notesAfter } from './notes.js';
+import { foldEdits } from './fold-edits.js';
 import { moveSaid } from './move-said.js';
 import { readPlan } from './parse-gemini.js';
 import { parseRequests } from './parser.js';
@@ -20,13 +21,13 @@ type Ask = { said: string | null | undefined; plan: () => QuickAddPlan[] };
 type Planned = { snap: Snapshot; plans: QuickAddPlan[]; summary: string; headline: string; details: string[]; assumptions: string[]; skipped: string[] };
 
 function geminiAsks(reply: GeminiPlan, snap: Snapshot, text: string): Ask[] {
-  return reply.actions.map((action) => ({ said: action.said, plan: () => resolveAction(action, snap, text) }));
+  return foldEdits(reply.actions, snap).map((action) => ({ said: action.said, plan: () => resolveAction(action, snap, text) }));
 }
 
 function ruleAsks(text: string, snap: Snapshot, rulesOnly: boolean, geminiFailed: boolean): Ask[] {
   const classes = snap.classes.map(({ id, name }) => ({ id, name }));
   return parseRequests(text, snap.now, snap.tz, classes, { geminiFailed })
-    .map((request) => ({ said: request.said, plan: () => moveSaid(request.said, snap) ?? planRuleRequest(request, snap, rulesOnly) }));
+    .map((request) => ({ said: request.said, plan: () => moveSaid(request.said, snap, rulesOnly) ?? planRuleRequest(request, snap, rulesOnly) }));
 }
 
 function resolveAll(asks: Ask[]): { plans: QuickAddPlan[]; skipped: HttpError[] } {

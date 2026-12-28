@@ -79,6 +79,15 @@ describe.skipIf(!supabaseUp)('quick add: moving one meeting', () => {
     expect(await marks()).toEqual([]);
   });
 
+  it('keeps both halves when the moved one was changed since', async () => {
+    const result = await say(`move marsupial studies ${said(next)} to 3pm`);
+    await service.from('events').update({ location: 'Den 4', updated_at: new Date(Date.now() + 60_000).toISOString() }).eq('id', result.items[0].id).throwOnError();
+    const later = { ...result, savedAt: new Date(Date.now() - 60_000).toISOString() };
+    expect(await undoBatch(await signIn('dev@penciled.local'), later)).toMatchObject({ message: 'Nothing was undone: it was all changed since.' });
+    expect(await moved()).toHaveLength(1);
+    expect(await marks()).toHaveLength(1);
+  });
+
   it('leaves nothing behind when the old meeting can’t be marked done', async () => {
     const snap = await loadSnapshot(service, DEV_USER_ID, new Date());
     const plans = moveSaid(`move marsupial studies ${said(next)} to 3pm`, snap)!;

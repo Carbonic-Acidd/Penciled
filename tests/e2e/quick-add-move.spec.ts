@@ -88,6 +88,24 @@ test('quick add: a moved meeting is undone from its notification link', async ({
   await expect.poll(marks).toEqual([]);
 });
 
+test('quick add: moved off the day on screen, it comes from the + and its long times stay clear of Undo', async ({ page }) => {
+  await signIn(page);
+  if (phone(page)) await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`/?view=day&date=${wednesday}`);
+  await expect(item(page, NAME)).toBeVisible();
+  const start = strokeStart(page);
+  await say(page, `move marsupial studies ${said(wednesday)} to ${said(addDays(wednesday, 9))} at 12:45pm`);
+  const leaves = await start;
+  const plus = (await page.locator('.fab, .add-anything .plus').filter({ visible: true }).boundingBox())!;
+  expect(Math.abs(leaves.x - plus.x - plus.width / 2)).toBeLessThan(3);
+  expect(Math.abs(leaves.y - plus.y - plus.height / 2)).toBeLessThan(3);
+  const undo = page.locator('.toast').getByRole('button', { name: 'Undo' });
+  await undo.focus();
+  const right = Math.max(...await page.locator('.moved-slip').evaluateAll((slips) => slips.map((s) => s.getBoundingClientRect().right)));
+  expect(right).toBeLessThanOrEqual((await undo.boundingBox())!.x);
+  await proofShot(page, 'moved-to-another-day');
+});
+
 test('quick add: moving a whole series changes nothing and says so', async ({ page }) => {
   await signIn(page);
   await say(page, 'move marsupial studies to 8am every week');
