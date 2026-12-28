@@ -8,6 +8,7 @@ import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
+import { LinkLines, LinkTools, useNoteLinks } from './note-links';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 import { useUndo } from './use-undo';
@@ -29,6 +30,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const offline = !useOnline();
   const selected = tabs.find((t) => t.id === selectedId) ?? tabs[0];
   const typing = useUndo(selected, text);
+  const { lines, links, atCaret, toggle, fieldProps } = useNoteLinks(selected, text, typing.type);
 
   useEffect(() => (userId ? () => void flushTabs(userId) : undefined), [userId]);
 
@@ -112,23 +114,28 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
           </div>
         </>}>
           <PadTabs tabs={tabs} selected={selected} readOnly={offline} onSelect={select} onOpen={openTab} onAdd={() => selectAndType(addTab(tabs))} onEdit={editTab} onRemove={remove} onMove={(id, to) => moveTab(tabs, id, to)}>
-            <textarea
-              ref={text}
-              className="scratch"
-              data-from={turn}
-              {...swipe}
-              aria-label="Scratch pad"
-              placeholder="Anything to remember…"
-              autoFocus
-              inputMode={ownKeys ? 'none' : undefined}
-              onFocus={(e) => caretToEnd(e.currentTarget)}
-              value={selected.body}
-              readOnly={offline}
-              onChange={(e) => typing.type(e.target.value)}
-              onKeyDown={offline ? undefined : typing.onKeyDown}
-            />
+            <div className="scratch-lines">
+              <textarea
+                ref={text}
+                className="scratch"
+                data-from={turn}
+                {...swipe}
+                {...fieldProps}
+                aria-label="Scratch pad"
+                placeholder="Anything to remember…"
+                autoFocus
+                inputMode={ownKeys ? 'none' : undefined}
+                onFocus={(e) => caretToEnd(e.currentTarget)}
+                value={selected.body}
+                readOnly={offline}
+                onChange={(e) => typing.type(e.target.value)}
+                onKeyDown={offline ? undefined : typing.onKeyDown}
+              />
+              <LinkLines key={selected.id} body={selected.body} links={links} field={text} ref={lines} from={turn} />
+            </div>
           </PadTabs>
           <div className="pad-foot">
+            {atCaret && !(atCaret.plain && offline) && <LinkTools link={atCaret} onToggle={offline ? undefined : () => toggle(atCaret)} />}
             <div className="pad-removed" aria-live="polite">
               {removed && !offline && <>Deleted {removed.name}. <button ref={undoDelete} type="button" className="text-button" data-keeps-keys onClick={() => undoRemove(removed)}>Undo</button></>}
             </div>

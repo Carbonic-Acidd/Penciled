@@ -10,11 +10,11 @@ export function useUndo(tab: ScratchTab | undefined, field: RefObject<HTMLTextAr
   const back = tab && stepBack(history, tab.body);
   const forward = tab && stepForward(history, tab.body);
 
-  function type(body: string) {
+  function type(body: string, { ownStep = false } = {}) {
     if (!tab) return;
     const before = latestBody(tab);
     const at = Date.now();
-    setHistories((all) => ({ ...all, [tab.id]: record(all[tab.id], before, body, at) }));
+    setHistories((all) => ({ ...all, [tab.id]: record(all[tab.id], before, body, at, ownStep ? 'replacing' : undefined) }));
     editTab(tab, { body });
   }
 

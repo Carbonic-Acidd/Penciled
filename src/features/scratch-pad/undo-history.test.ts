@@ -24,6 +24,14 @@ describe('undoing typing in a note', () => {
     expect(stepBack(once, 'Mi')?.text).toBe('');
   });
 
+  it('keeps a change marked as its own step apart from the typing around it', () => {
+    let history = record(typed([['hw.co', 0]]), 'hw.co', 'h-w.co', 100, 'replacing');
+    history = record(history, 'h-w.co', 'h-w.co!', 200);
+    const once = stepBack(history, 'h-w.co!')!;
+    expect(once.text).toBe('h-w.co');
+    expect(stepBack(once, 'h-w.co')?.text).toBe('hw.co');
+  });
+
   it('starts a new step after a pause', () => {
     const history = typed([['Milk', 0], ['Milk eggs', 5000]]);
     expect(stepBack(history, 'Milk eggs')?.text).toBe('Milk');

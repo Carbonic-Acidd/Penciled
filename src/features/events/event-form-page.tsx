@@ -12,8 +12,8 @@ import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 import { useSavedColors } from '../../lib/use-saved-colors';
+import { withScheme } from '../../lib/with-scheme';
 import { happensBy, newEventTimes, savedEventPath, type ShowDay } from './new-event';
-import { withScheme } from './with-scheme';
 
 type State = {
   title: string;
