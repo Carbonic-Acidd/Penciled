@@ -1,6 +1,7 @@
 import { completionDate } from '../../../shared/recurrence';
 import { supabase } from '../../lib/supabase';
 import type { CalendarItem } from './build-items';
+import type { Place } from './move-day';
 
 /** Complete or un-complete an item: per meeting for classes, per date for weekly events, whole item otherwise. */
 export async function setCompleted(item: CalendarItem, completed: boolean): Promise<void> {
@@ -31,10 +32,10 @@ export async function setCourseworkCompleted(id: string, completed: boolean): Pr
 }
 
 /** `edited` is false only when Undo puts an unedited item back, so quick-add Undo stays available. */
-export async function moveItem(item: CalendarItem, start: Date, edited = true): Promise<void> {
+export async function moveItem(item: CalendarItem, { start, minutes }: Place, edited = true): Promise<void> {
   const { error } = item.type === 'event'
-    ? await supabase.from('events').update({ starts_at: start.toISOString(), is_edited: edited }).eq('id', item.itemId)
-    : await supabase.from('coursework').update({ due_at: start.toISOString(), is_edited: edited }).eq('id', item.itemId);
+    ? await supabase.from('events').update({ starts_at: start.toISOString(), duration_minutes: minutes ?? undefined, is_edited: edited }).eq('id', item.itemId)
+    : await supabase.from('coursework').update({ due_at: start.toISOString(), duration_minutes: minutes, is_edited: edited }).eq('id', item.itemId);
   if (error) throw error;
 }
 

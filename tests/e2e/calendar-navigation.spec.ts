@@ -1,8 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
+import { formatDate } from '../../src/lib/format';
 import { keepSignedIn, NY, phone, proofShot, signIn, signInWithForm, startClean } from './helpers';
 
 test.beforeEach(startClean);
+
+const longDay = (date: string) => formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' });
 
 test('sign in and move around the calendar', async ({ page }) => {
   await signInWithForm(page);
@@ -151,9 +154,11 @@ test('today moves to the new day at midnight while the calendar stays open', asy
   const named = (date: string) => new RegExp(`^${new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}, today`);
   const current = page.locator('[aria-current="date"]');
   await expect(current).toHaveAttribute('aria-label', named(addDays(today, -1)));
+  await expect(page.locator('.cal-leaf .sr-only')).toHaveText(`Today is ${longDay(addDays(today, -1))}`);
   await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
   await page.clock.fastForward(90_000);
   await expect(current).toHaveAttribute('aria-label', named(today));
+  await expect(page.locator('.cal-leaf .sr-only')).toHaveText(`Today is ${longDay(today)}`);
 });
 
 test('month: this month’s past days are crossed off, yesterday’s last, and no other month is', async ({ page }) => {
@@ -207,7 +212,7 @@ test('zooming the phone calendar with two fingers never turns the month; one fin
     for (let x = 140; x <= 280; x += 20) await touch('touchMove', { ...left, x });
     await touch('touchEnd');
     await expect(heading).not.toHaveText(month);
-    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    await page.getByRole('button', { name: /^Today,/ }).click();
     await expect(heading).toHaveText(month);
   });
 
@@ -230,4 +235,79 @@ test('zooming the phone calendar with two fingers never turns the month; one fin
     await settled();
     await expect(heading).toHaveText(month);
   });
+});
+
+test('a calendar leaf shows today by the month and week, and anywhere else a tap on it goes back to today', async ({ page }) => {
+  const wednesday = '2026-09-30';
+  const leaf = page.locator('.cal-leaf');
+  const words = leaf.locator('[aria-hidden]');
+  const back = page.getByRole('button', { name: 'Today, Sep 30', exact: true });
+  const pill = page.getByRole('button', { name: 'Today', exact: true });
+  const title = page.getByRole('heading', { level: 1 });
+  await signIn(page);
+  await page.clock.setFixedTime(zonedToUtc(wednesday, '23:59', NY));
+  await page.goto('/');
+  await expect(title).toHaveText('September 2026');
+  await expect(leaf.locator('.sr-only')).toHaveText(`Today is ${longDay(wednesday)}`);
+  await expect(words).toHaveText('Wed30');
+  await expect(back).toHaveCount(0);
+  await proofShot(page, 'leaf-1-month');
+
+  await page.getByRole('button', { name: 'Previous' }).click();
+  await expect(title).toHaveText('August 2026');
+  await expect(words).toHaveText('Sep30');
+  await expect(pill).toHaveCount(0);
+  const target = (await back.boundingBox())!;
+  expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+  await proofShot(page, 'leaf-2-another-month');
+  await back.click();
+  await expect(title).toHaveText('September 2026');
+  await expect(words).toHaveText('Wed30');
+
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await expect(title).toHaveText('Sep 27 – Oct 3');
+  await expect(words).toHaveText('Wed30');
+  await page.evaluate(() => scrollTo(0, 0));
+  await proofShot(page, 'leaf-3-week');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(title).toHaveText('Oct 4 – 10');
+  await back.click();
+  await expect(title).toHaveText('Sep 27 – Oct 3');
+
+  await page.getByRole('button', { name: 'Day', exact: true }).click();
+  await expect(title).toHaveText('Wed, Sep 30');
+  await expect(leaf).toHaveCount(0);
+  await page.getByRole('button', { name: 'Next' }).click();
+  await pill.click();
+  await expect(title).toHaveText('Wed, Sep 30');
+});
+
+test('the calendar’s header keeps its height and fits its row as the months, weeks and days turn', async ({ page }) => {
+  await signIn(page);
+  await page.clock.setFixedTime(zonedToUtc('2026-09-30', '12:00', NY));
+  if (phone(page)) await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('scrollbar-width', 'none')));
+  for (const width of phone(page) ? [320, 360, 390] : [760, 1024, 1100, 1180, 1280]) {
+    await page.setViewportSize({ width, height: 820 });
+    const heights = new Set<number>();
+    for (const shown of ['month&date=2026-09-30', 'month&date=2026-08-01', 'month&date=2027-05-01', 'week&date=2026-09-30', 'week&date=2027-05-30', 'week&date=2026-11-30', 'day&date=2026-09-30']) {
+      await page.goto(`/?view=${shown}`);
+      await expect(page.locator('.cal-leaf')).toHaveCount(shown.startsWith('day') ? 0 : 1);
+      const { height, lines, wide, overlaps } = await page.locator('.cal-head').evaluate((head) => {
+        const title = head.querySelector('.cal-h1')!;
+        const text = document.createRange();
+        text.selectNodeContents(title);
+        const words = text.getBoundingClientRect();
+        const others = [...head.querySelectorAll('.cal-nav, .cal-tools, .cal-leaf')].map((el) => el.getBoundingClientRect());
+        return {
+          height: head.clientHeight,
+          lines: Math.round(title.clientHeight / parseFloat(getComputedStyle(title).lineHeight)),
+          wide: document.documentElement.scrollWidth > innerWidth,
+          overlaps: others.some((o) => o.left < words.right && o.right > words.left && o.top < words.bottom && o.bottom > words.top),
+        };
+      });
+      heights.add(height);
+      expect({ width, shown, lines, wide, overlaps }).toEqual({ width, shown, lines: 1, wide: false, overlaps: false });
+    }
+    expect([...heights], `header heights at ${width}px`).toHaveLength(1);
+  }
 });
