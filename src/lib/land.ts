@@ -5,6 +5,30 @@ const MARK = '.bar, .dot, .diamond';
 const FLIGHT_MS = 560;
 // Flight plus drawing the item in: the last stretch slows down so the build-up along the item can be seen.
 const DRAW_MS = 820;
+const TRAVEL_MS = 600;
+
+type Spot = Pick<Element, 'getBoundingClientRect'>;
+class Slot implements Spot {
+  constructor(readonly box: DOMRect) {}
+  getBoundingClientRect() {
+    return this.box;
+  }
+}
+
+const isSameSpot = (a: DOMRect, b: DOMRect) => Math.abs(a.left - b.left) < 4 && Math.abs(a.top - b.top) < 4;
+
+export function slotOf(key: string): () => Slot | null {
+  const item = [...document.querySelectorAll<HTMLElement>(`[data-item-key="${CSS.escape(key)}"]`)].find((el) => !el.closest('.modal, .toast') && el.getClientRects().length > 0);
+  const day = item?.closest('.month-cell, .hg-col, .agenda-day');
+  if (!item || !day) return () => null;
+  const [was, around] = [item.getBoundingClientRect(), day.getBoundingClientRect()];
+  return () => {
+    if (!day.isConnected) return null;
+    const now = day.getBoundingClientRect();
+    const box = new DOMRect(now.left + was.left - around.left, now.top + was.top - around.top, was.width, was.height);
+    return box.bottom > 0 && box.top < window.innerHeight ? new Slot(box) : null;
+  };
+}
 
 /** Where an item shows on the calendar (outside sheets and toasts): text versions first, then its Due soon row, then marks. */
 export function itemElements(id: string): HTMLElement[] {
@@ -39,7 +63,7 @@ function waitFor<T>(find: () => T | undefined, ms: number): Promise<T | undefine
  * gets the highlighter wash (as does any item with reduced motion). `onLaunch` runs as the stroke leaves.
  * Returns the item's color, or '' if it never showed (another page, or it didn't load in time).
  */
-export async function landItem(id: string, from: () => Element | null, onLaunch: () => void): Promise<string> {
+export async function landItem(id: string, from: () => Spot | null, onLaunch: () => void): Promise<string> {
   const els = await waitFor(() => { const e = itemElements(id); return e.length ? e : undefined; }, 2500);
   onLaunch();
   if (!els) return '';
@@ -48,9 +72,11 @@ export async function landItem(id: string, from: () => Element | null, onLaunch:
   const target = mark ?? text!;
   const color = getComputedStyle(target).getPropertyValue('--c').trim();
   bringIntoView(target);
-  const reduced = reducedMotion();
+  const start = from();
+  const stays = start instanceof Slot && isSameSpot(start.box, target.getBoundingClientRect());
+  const reduced = reducedMotion() || stays;
   if (!reduced) {
-    await (mark ? strokeInto(target, color, from()) : drawInto(target, color, from()));
+    await (mark ? strokeInto(target, color, start) : drawInto(target, color, start));
     if (mark) target.animate({ transform: ['scale(1.25, 2.4)', 'none'] }, { duration: 360, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
   }
   // Phone month: the stroke became the bar in the grid; the agenda row below is what it jumps you to.
@@ -64,8 +90,13 @@ export async function landItem(id: string, from: () => Element | null, onLaunch:
 const NS = 'http://www.w3.org/2000/svg';
 
 /** The flight from the + to (x, y): leaves upward on a phone (it sits low), rightward from the laptop sidebar, then comes in flat from the left. */
-function flight(from: Element | null, x: number, y: number): string {
+function flight(from: Spot | null, x: number, y: number): string {
   const f = from?.getBoundingClientRect();
+  if (f && from instanceof Slot) {
+    const [left, top] = [f.left + f.width / 2, f.top + f.height / 2];
+    const lift = 24 + Math.min(70, Math.hypot(x - left, y - top) / 5);
+    return `M${left} ${top} C${left + (x - left) * 0.3} ${Math.max(14, Math.min(top, y) - lift)} ${Math.max(14, x - 80)} ${y} ${x} ${y}`;
+  }
   const sx = f ? f.left + f.width / 2 : window.innerWidth / 2;
   const sy = f ? f.top + f.height / 2 : window.innerHeight - 80;
   const c1 = sy > window.innerHeight / 2 ? `${sx} ${sy - 170}` : `${sx + 140} ${sy}`;
@@ -95,13 +126,13 @@ async function lift(svg: SVGSVGElement, ms: number) {
  * right edge. The line runs on along the item to keep the timing, but is hidden over it (an even-odd clip with a hole
  * where the item is), so only the item shows.
  */
-async function drawInto(target: HTMLElement, color: string, from: Element | null) {
+async function drawInto(target: HTMLElement, color: string, from: Spot | null) {
   const to = target.getBoundingClientRect();
   const y = to.top + to.height / 2;
   const { svg, smudge, core, lead, total, len } = pencil(flight(from, to.left, y) + ` L${to.right} ${y}`, color);
   const before = total - to.width; // path length up to the item's left edge
   svg.style.clipPath = `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z M${to.left} ${to.top - 6}H${to.right + 8}V${to.bottom + 6}H${to.left}Z")`;
-  const opts: KeyframeAnimationOptions = { duration: DRAW_MS, easing: 'cubic-bezier(0.35, 0, 0.25, 1)', fill: 'forwards' };
+  const opts: KeyframeAnimationOptions = { duration: from instanceof Slot ? TRAVEL_MS : DRAW_MS, easing: 'cubic-bezier(0.35, 0, 0.25, 1)', fill: 'forwards' };
   for (const [p, l] of [[smudge, len * 1.7], [core, len]] as const) p.animate({ strokeDasharray: [`${l} 9999`, `${l} 9999`], strokeDashoffset: [l, l - total] }, opts);
   const head = lead.animate({ strokeDasharray: [`${len} 9999`, `${len} 9999`], strokeDashoffset: [len, len - total] }, opts);
   target.style.clipPath = 'inset(0 100% 0 0)';
@@ -117,7 +148,7 @@ async function drawInto(target: HTMLElement, color: string, from: Element | null
 }
 
 /** Into a phone month mark: the stroke runs along the bar (a dot or diamond is a zero-length stroke) and thickens into it. */
-async function strokeInto(target: HTMLElement, color: string, from: Element | null) {
+async function strokeInto(target: HTMLElement, color: string, from: Spot | null) {
   const to = target.getBoundingClientRect();
   // The stroke runs between its round caps' centers.
   const round = target.matches('.dot, .diamond');

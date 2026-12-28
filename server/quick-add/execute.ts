@@ -6,6 +6,7 @@ import { completionDate } from '../../shared/recurrence.js';
 import { utcToZoned } from '../../shared/time.js';
 import type { Db } from '../supabase.js';
 import type { Snapshot } from './context.js';
+import { shortName } from './plan-done.js';
 
 type Toggle = (QuickAddDonePlan | QuickAddUndonePlan) & { undoneOn?: string };
 type Added = QuickAddAddPlan & { id: string };
@@ -87,7 +88,7 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
     }
     if ('occurrence' in plan) {
       const { id } = added.get(plan)!;
-      const moved = { key: openKey(plan.occurrence), from: plan.occurrence.startsAt, to: plan.startsAt };
+      const moved = { key: openKey(plan.occurrence), name: plan.occurrence.type === 'class' ? shortName(title) : title, from: plan.occurrence.startsAt, to: plan.startsAt };
       return { ...base, id, color: plan.added.color, moved, url: `/?view=day&date=${date}&open=event:${id}:${date}` };
     }
     if (plan.action === 'delete') return { ...base, id: plan.id, color: colorOf(type, plan.id), url: `/?view=day&date=${date}` };
@@ -95,7 +96,7 @@ async function write(db: Db, userId: string, plans: QuickAddPlan[], snap: Snapsh
     const url = `/?view=day&date=${date}&open=${openKey(plan)}`;
     if ('set' in plan) {
       const from = plan.action === 'move' ? plan.before.starts_at ?? plan.before.due_at : undefined;
-      const moved = from && { key: openKey({ type: plan.type, id, date: utcToZoned(new Date(from), snap.tz).date, startsAt: from }), from, to: startsAt };
+      const moved = from && { key: openKey({ type: plan.type, id, date: utcToZoned(new Date(from), snap.tz).date, startsAt: from }), name: title, from, to: startsAt };
       return { ...base, id, color: plan.set.color !== undefined ? plan.set.color : colorOf(type, id), ...(moved ? { moved } : {}), url };
     }
     const written = plan.action === 'done' ? marked : unmarked;

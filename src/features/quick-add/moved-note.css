@@ -1,0 +1,17 @@
+.moved-note { display: grid; gap: 6px; }
+.moved-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moved-slips, .moved-to { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.moved-to { flex-wrap: nowrap; }
+.moved-slip {
+  position: relative; padding: 2px 7px 3px; border: 1.5px solid var(--charcoal); border-radius: 7px 5px 8px 5px;
+  background: #fffdf7; color: var(--charcoal); font-size: var(--text-sm); font-weight: 700; line-height: 1.35; white-space: nowrap;
+}
+.moved-slip.was { background: #e9e2cf; color: #5e5d58; font-weight: 600; }
+.moved-strike { position: absolute; left: 4px; top: 0; width: calc(100% - 8px); height: 100%; }
+.moved-strike path, .moved-arrow path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: moved-draw 220ms var(--ease-draw) both; }
+.moved-strike path { stroke: var(--charcoal); stroke-width: 1.8; vector-effect: non-scaling-stroke; }
+.moved-arrow { flex: none; overflow: visible; }
+.moved-arrow path { stroke: currentcolor; stroke-width: 2.2; animation-delay: 160ms; animation-duration: 180ms; }
+.moved-arrow path + path { animation-delay: 320ms; animation-duration: 120ms; }
+@keyframes moved-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (max-width: 759px) { .toast .link:has(.moved-note) { display: block; } .toast:has(.moved-note) .added-check { display: none; } .toast:has(.moved-note) { padding-left: 12px; gap: 8px; } .moved-slip { padding-inline: 4px; font-size: var(--text-xs); } .moved-slips, .moved-to { column-gap: 3px; } .moved-arrow { width: 16px; } }

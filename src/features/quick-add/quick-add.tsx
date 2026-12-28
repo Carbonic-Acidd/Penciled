@@ -10,14 +10,17 @@ import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
 import { compose, dequeue, enqueue, flushOutbox, isMine, sendNow, takeBack, useHandedBack, useOutbox, type Queued } from '../../lib/outbox';
+import { settled } from '../../lib/cache';
+import { markRecent } from '../../lib/recent';
 import { eraseItem } from '../../lib/erase';
 import { WEEKDAY_NAMES, formatDate } from '../../lib/format';
-import { landItem } from '../../lib/land';
+import { landItem, slotOf } from '../../lib/land';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
+import { MovedNote } from './moved-note';
 import { usePhotoAdd } from './photo-add';
 import { VoiceLine } from './voice-line';
 
@@ -297,15 +300,19 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     try {
       const r = await sendNow(q, () => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt, requestId: q.id }, q.owner));
       if (!isMine(q)) return;
-      notifyDataChanged();
       const changed = r.items ?? [r];
-      const added = changed.find((i) => i.action === 'add');
+      const landing = changed.find((i) => i.action === 'add') ?? changed.find((i) => i.moved);
+      const moved = landing?.moved;
+      const slot = moved && slotOf(moved.key);
+      for (const item of changed) if (item.moved) markRecent('struck', item.moved.key);
+      notifyDataChanged();
       if (onCalendar && location.pathname === '/') {
         // The calendar jumps to the new item's day (another month too), and a pencil stroke flies out of the + into it.
         const view = new URLSearchParams(location.search).get('view') ?? 'month';
-        const day = (added ?? changed[0]).date;
+        const day = (landing ?? changed[0]).date;
         if (new URLSearchParams(location.search).get('date') !== day) navigate(`/?view=${view}&date=${day}`);
-        if (added) await landItem(added.id, addButton, () => setPending(''));
+        if (moved) await settled();
+        if (landing) await landItem(landing.id, () => slot?.() ?? addButton(), () => setPending(''));
       }
       setPending('');
       // From the server, not the page: the item may be hidden in a full month cell. No color → the base yellow.
@@ -587,7 +594,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                 <path className="mark" d="M9 15.5l4 4 8-9" />
               </svg>
               <span className="added-text">
-                <button type="button" className={`link${items.length > 1 ? ' several' : ''}`} onClick={() => (navigate(items[0].url), close())}>{items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
+                <button type="button" className={`link${items.length > 1 ? ' several' : ''}`} onClick={() => (navigate(items[0].url), close())}>{items.length === 1 && items[0].moved ? <MovedNote summary={result.summary} moved={items[0].moved} /> : items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
                 {result.skipped?.map((line, i) => <span key={i} className="toast-note muted">{line}</span>)}
                 {shownFilled.length > 0 && <span className="toast-note muted">Filled in from past events: {shownFilled.join(', ')}</span>}
               </span>

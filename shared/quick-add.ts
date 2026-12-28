@@ -185,7 +185,7 @@ export type QuickAddItem = {
   times?: string[];
   /** The item's calendar color (an event's own, else its class's); null for the default yellow. Fills the Undo button. */
   color: string | null;
-  moved?: { key: string; from: string; to: string };
+  moved?: { key: string; name: string; from: string; to: string };
   /** Calendar URL that opens the item (used by notifications and the toast). */
   url: string;
 };
@@ -305,7 +305,7 @@ const quickAddItemSchema = z.object({
   perOccurrence: z.boolean(),
   times: z.array(z.string()).optional(),
   color: z.string().nullable(),
-  moved: z.object({ key: z.string(), from: z.string(), to: z.string() }).optional(),
+  moved: z.object({ key: z.string(), name: z.string(), from: z.string(), to: z.string() }).optional(),
   url: z.string(),
 });
 export const quickAddResultSchema = quickAddItemSchema.extend({
