@@ -5,6 +5,7 @@ import { HttpError } from '../http.js';
 import type { SnapClass, SnapCompletion, SnapEvent, SnapWork, Snapshot } from './context.js';
 import { foldEdits } from './fold-edits.js';
 import { moveSaid } from './move-said.js';
+import { parseRule } from './parse-rule.js';
 import { parseRequests } from './parser.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
 import { summarizeChanges } from './summary.js';
@@ -174,6 +175,12 @@ describe('moving one class meeting or one week of a weekly event', () => {
     ['move gym to 5 or 6', 'Say one day or time to move it to, so nothing was changed.'],
     ['move hw 4 friday to monday the 18th at 3 or 4', 'Say one day or time to move it to, so nothing was changed.'],
     ['zumba got pushed back an hour', 'Couldn’t find zumba, so nothing was changed.'],
+    ['move physics final to april 20', 'Couldn’t find physics final, so nothing was changed.'],
+    ['move physics lab to friday', 'Couldn’t find physics lab, so nothing was changed.'],
+    ['move physics section to friday', 'Couldn’t find physics section, so nothing was changed.'],
+    ['move physics seminar to friday', 'Couldn’t find physics seminar, so nothing was changed.'],
+    ['move weekly meeting to 3', 'Couldn’t find weekly meeting, so nothing was changed.'],
+    ['gym was cancelled so dinner moved to 8', 'Say those one at a time, so nothing was changed.'],
     ['move all my classes tomorrow to friday', 'Quick add moves one thing at a time, so nothing was changed.'],
     ['don’t move dentist to friday', 'That says not to, so nothing was changed.'],
     ['move dentist to feb 30', 'There’s no February 30, so nothing was changed.'],
@@ -200,6 +207,9 @@ describe('moving one class meeting or one week of a weekly event', () => {
   it.each([
     ['move dentist to thursday and add gym at 5', ['move: Moved Dentist to Thu 3pm', 'add: Gym 5–6pm']],
     ['add gym at 5 and move dentist to thursday', ['add: Gym 5–6pm', 'move: Moved Dentist to Thu 3pm']],
+    ['gym was cancelled and dinner with sam moved to 8', ['done: Marked done: Gym Jan 11', 'move: Moved Dinner with Sam to Fri 8pm']],
+    ['gym was cancelled and dinner moved to 8pm', ['done: Marked done: Gym Jan 11', 'add: Dinner 8–9pm']],
+    ['dinner with sam moved to 8 and gym was cancelled', ['move: Moved Dinner with Sam to Fri 8pm', 'done: Marked done: Gym Jan 11']],
     ['cancel gym and move dentist to thursday', ['done: Marked done: Gym Wed', 'move: Moved Dentist to Thu 3pm']],
     ['delete the dentist and move hw 4 to monday', ['delete: Deleted: Dentist Wed', 'move: Moved HW 4 (CS 2510) to Mon 11:59pm']],
     ['move diff eq to 3pm and physics to 4pm', ['move: Moved MATH 2341 Wed 11:45am to 3–4:05pm', 'move: Moved PHYS 1151 Wed 9:15am to 4–5:05pm']],
@@ -259,8 +269,56 @@ describe('something else that was moved', () => {
     expect(say(text)).toMatchObject([{ action: 'add', type: 'event', title, date, time }]);
   });
 
+  it.each([
+    ['quiz 3 moved to jan 20', 'Quiz 3', '2027-01-20', null],
+    ['quiz 3 on jan 20 instead', 'Quiz 3', '2027-01-20', null],
+    ['quiz 3 friday moved to jan 20', 'Quiz 3', '2027-01-20', null],
+    ['hw 5 moved to jan 25', 'Hw 5', '2027-01-25', null],
+    ['lab 4 moved to jan 22', 'Lab 4', '2027-01-22', null],
+    ['physics exam 2 moved to feb 20', 'Physics exam 2', '2027-02-20', null],
+    ['midterm 2 moved to march 3', 'Midterm 2', '2027-03-03', null],
+    ['problem set 3 moved to february 2 at 5pm', 'Problem set 3', '2027-02-02', '17:00'],
+    ['yoga moved from 5 to 6', 'Yoga', '2027-01-12', '18:00'],
+    ['physics final moved to april 20 at 9am', 'Physics final', '2027-04-20', '09:00'],
+    ['physics final exam moved to april 20 at 9am', 'Physics final exam', '2027-04-20', '09:00'],
+    ['physics final is on april 20 now', 'Physics final', '2027-04-20', null],
+    ['weekly meeting moved to 3', 'Weekly meeting', '2027-01-12', '15:00'],
+    ['physics lab moved to friday 3pm', 'Physics lab', '2027-01-15', '15:00'],
+    ['physics discussion moved to friday 3pm', 'Physics discussion', '2027-01-15', '15:00'],
+    ['physics recitation moved to friday 3pm', 'Physics recitation', '2027-01-15', '15:00'],
+  ])('keeps its whole name and the day it moved to: %s', (text, title, date, time) => {
+    expect(say(text)).toMatchObject([{ action: 'add', title, date, ...(time ? { time } : {}) }]);
+  });
+
+  const names = ['quiz 3', 'hw 5', 'lab 4', 'exam 2', 'midterm 2', 'problem set 12', 'chapter 7', 'week 3', 'project 1', 'bio quiz 10', 'reading 30'];
+  const places = ['jan 20', 'march 3', 'february 2 at 5pm', 'friday', 'friday 3pm', 'tomorrow at 10am', '3pm', 'noon', 'the 21st', '1/25', 'thursday 4-5:30pm'];
+  it.each(names.flatMap((name) => places.map((place) => [name, place])))('%s moved to %s lands on that day and time', (name, place) => {
+    const wanted = parseRule(`Lunch ${place}`, make().now, tz);
+    const [plan, ...more] = say(`${name} moved to ${place}`);
+    expect(more).toEqual([]);
+    expect(plan).toMatchObject({ action: 'add', date: wanted.date, ...(wanted.time ? { time: wanted.time } : {}) });
+    expect(plan.title.toLowerCase()).toBe(name);
+  });
+
   it('a class’s work that isn’t on the calendar is added as work', () => {
     expect(say('physics lab report moved to friday')).toMatchObject([{ action: 'add', type: 'coursework', title: 'Physics lab report', date: '2027-01-15', class: { id: 'phys' } }]);
+  });
+});
+
+describe('which exam or session is meant', () => {
+  it('“exam” is the only one coming up, or asks', () => {
+    expect(say('move physics exam to feb 11')).toMatchObject([{ action: 'move', id: 'mid' }]);
+    const two = make({ coursework: [...coursework, work('fin', 'Final', 'exam', 'phys', at('2027-04-19', '09:00'), 120)] });
+    expect(refusal(() => say('move physics exam to feb 11', two))).toMatch(/Say which one, so nothing was changed\.$/);
+    expect(say('physics final moved to april 20 at 9am', two)).toMatchObject([{ action: 'move', id: 'fin' }]);
+    expect(say('move physics midterm to feb 11', two)).toMatchObject([{ action: 'move', id: 'mid' }]);
+  });
+
+  it('a lab is a class only when the class is named one', () => {
+    const chem = [klass('lec', 'CHEM 1211 General Chemistry', [3], '10:00', '11:00'), klass('lab', 'CHEM 1212 Chemistry Lab', [4], '10:00', '13:00')];
+    expect(say('move chem lab to friday', make({ classes: chem, allClasses: chem }))).toMatchObject([{ occurrence: { id: 'lab' } }]);
+    expect(say('physics lecture moved to friday')).toMatchObject([{ occurrence: { id: 'phys' } }]);
+    expect(say('move physics class to friday')).toMatchObject([{ occurrence: { id: 'phys' } }]);
   });
 });
 

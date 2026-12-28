@@ -1,19 +1,20 @@
-import { startsWithAdd, stripTrigger, type PlanAction } from '../../shared/quick-add.js';
+import { startsWithAdd, stripTrigger, type PlanAction, type QuickAddParse } from '../../shared/quick-add.js';
 import { addDays, daysBetween, utcToZoned, weekdayOf } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import { rankClasses, withoutClassNumbers } from './match-class.js';
 import { datePhrase, normalizeWords, parseRule } from './parse-rule.js';
 
+type Landing = Pick<QuickAddParse, 'date' | 'time' | 'durationMinutes'>;
 export type MoveReading = {
   action: PlanAction & { op: 'move' };
   words: string;
   verb: string;
   shape: 'moved' | 'hours' | 'nowhere';
-  asEvent?: string;
+  lands?: Landing;
 };
 
 type Context = { now: Date; tz: string; today: string; classes: { id: string; name: string }[] };
-type Destination = Pick<PlanAction, 'toDate' | 'toTime' | 'toPart' | 'durationMinutes' | 'shiftDays' | 'shiftMinutes' | 'halfUnsaid'> & { bareWeekday?: boolean; text?: string };
+type Destination = Pick<PlanAction, 'toDate' | 'toTime' | 'toPart' | 'durationMinutes' | 'shiftDays' | 'shiftMinutes' | 'halfUnsaid'> & { bareWeekday?: boolean; lands?: Landing };
 type Source = { words: string; from?: string; to?: string; time?: string };
 
 const PAST_VERB = 'moved|pushed|shifted|rescheduled|resched(?:ed)?|bumped|postponed|switched|changed|delayed';
@@ -105,7 +106,7 @@ function destinationIn(said: string, { now, tz }: Pick<Context, 'now' | 'tz'>): 
     ...(read.durationMinutes ? { durationMinutes: read.durationMinutes } : {}),
     ...(read.time && !CLOCK_HALF.test(text) ? { halfUnsaid: true } : {}),
     bareWeekday: BARE_WEEKDAY.test(text) && !OTHER_WEEK.test(text),
-    text: withHours(text),
+    lands: { date: read.date, time: read.time, durationMinutes: read.durationMinutes },
   };
 }
 
@@ -133,9 +134,10 @@ function sourceIn(said: string, { now, tz, today, classes }: Context): Source {
     const read = parseRule(`Thing ${withHours(squeeze(phrase))}`, now, tz, { asAdd: true });
     if (NAMES_DAY.test(phrase) && read.date) Object.assign(span, { from: read.date, to: read.date });
     time = read.time ?? undefined;
-    text = text.includes(phrase) ? text.replace(phrase, ' ') : text;
-    const hour = time ? undefined : text.match(new RegExp(`\\s(${HOUR})\\s*$`));
-    if (hour && !best) [time, text] = [parseRule(`Thing at ${hour[1]}`, now, tz, { asAdd: true }).time ?? undefined, text.replace(hour[0], ' ')];
+    const [before, after = ''] = text.split(phrase);
+    const hour = time ? null : after.match(new RegExp(`^\\s+(${HOUR})\\s*$`));
+    text = `${before} ${hour ? '' : after}`;
+    if (hour) time = parseRule(`Thing at ${hour[1]}`, now, tz, { asAdd: true }).time ?? undefined;
   }
   const words = squeeze(text)
     .replace(/^(?:(?:my|the|our|from|for|on|at|that|this|['’]s)\s+)+/i, '')
@@ -162,14 +164,14 @@ const ENDS_IN_HOUR = new RegExp(`(?<!\\b${MONTH}\\s+(?:the\\s+)?|/)(?<!\\d)\\d{1
 const STARTS_WITH_HOUR = /^\s*(?:at\s+)?\d{1,2}(?::\d\d)?(?!\d|\/|\s*(?:st|nd|rd|th|days?|weeks?)\b)/i;
 
 function reading(said: string, verb: string, from: Source, to: Destination | 'nowhere', shape: MoveReading['shape'], { today }: Context): MoveReading {
-  const { bareWeekday, text, ...destination } = to === 'nowhere' ? { bareWeekday: false } : to;
+  const { bareWeekday, lands, ...destination } = to === 'nowhere' ? { bareWeekday: false } : to;
   const day = from.from;
   if (bareWeekday && destination.toDate && day && day > today) {
     const weekOf = (date: string) => addDays(date, -weekdayOf(date));
     destination.toDate = addDays(destination.toDate, Math.max(0, daysBetween(weekOf(destination.toDate), weekOf(day))));
   }
   const target = { type: 'event' as const, words: from.words || null, from: from.from, to: from.to, time: from.time };
-  return { action: { op: 'move', said, target, ...destination }, words: from.words, verb, shape, ...(text && from.words ? { asEvent: `${from.words} ${text}` } : {}) };
+  return { action: { op: 'move', said, target, ...destination }, words: from.words, verb, shape, ...(lands ? { lands } : {}) };
 }
 
 export const isStatement = ({ verb, action }: MoveReading) => !COMMAND.test((action.said ?? '').replace(LEAD, '')) || verb === 'is';
@@ -208,7 +210,7 @@ export function readMove(typed: string, now: Date, tz: string, classes: Context[
     const [, before, verb, after] = happened;
     const source = before.replace(AUXILIARY, '');
     const from = after.match(/^from\s+(.+?)\s+to\s+(.+)$/i);
-    const joined = (rest: string) => (sourceIn(rest, context).words ? rest : `${source} ${from?.[1] ?? ''} ${rest}`);
+    const joined = (rest: string) => (sourceIn(rest, context).words ? rest : `${source} ${from ? `from ${from[1]}` : ''} ${rest}`);
     const to = split(from ? `to ${from[2]}` : after.replace(/^(?:back|up|over)\s+(?=(?:to|til|till|until|for)\s)/i, ''), OK_WITH_FOR.test(verb) ? TO_OR_FOR : TO, context);
     if (to) return done(verb, joined(to.source), to.to, looksLikeHours(to) ? 'hours' : undefined);
     const shifted = shiftOf(after);

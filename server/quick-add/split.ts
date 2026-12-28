@@ -63,7 +63,8 @@ function cut(left: string, separator: string, following: string[], context: Cont
     return moved ? { text: moved, inherited: false } : null;
   }
   if (!hasTitle(right, context)) return null;
-  if (startsCommand(right, context) || isMoveCommand(right, now, tz)) return own;
+  const isBesideCancel = (doneCue(left) === 'strong' && isMove(right, now, tz)) || (doneCue(right) === 'strong' && isMove(left, now, tz));
+  if (isBesideCancel || startsCommand(right, context) || isMoveCommand(right, now, tz)) return own;
   const moved = inheritedMove(left, right, now, tz);
   if (moved) return { text: moved, inherited: false };
 

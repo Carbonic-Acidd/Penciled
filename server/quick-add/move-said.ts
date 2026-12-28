@@ -1,17 +1,18 @@
-import type { PlanTarget, QuickAddPlan } from '../../shared/quick-add.js';
+import type { PlanTarget, QuickAddParse, QuickAddPlan } from '../../shared/quick-add.js';
 import { addDays, zonedToUtc } from '../../shared/time.js';
 import { HttpError } from '../http.js';
 import type { SnapClass, SnapEvent, Snapshot } from './context.js';
 import { occurrencesOf } from './move-one.js';
 import { isStatement, readMove, type MoveReading } from './move-rule.js';
 import { findNamed } from './named-item.js';
+import { detectKind, doneCue } from './parse-rule.js';
+import { planAdd } from './plan-add.js';
 import { shortName, spanLabel } from './plan-done.js';
-import { isEmpty, move, planRuleRequest, type Found } from './resolve.js';
-import { readRule } from './span.js';
+import { isEmpty, move, type Found } from './resolve.js';
 
 const COMMAND_ONLY = /^(?:mov|resched|postpon|delay)/i;
 const NAMES_AN_HOUR = /\b(?:my|the)\s+\d/i;
-const SESSION_ONLY = /^(?:(?:next|class|classes|lecture|lab|recitation|seminar|discussion|section)\s*)+$/i;
+const SESSION_ONLY = /^(?:(?:next|class|classes|lecture)\s*)+$/i;
 const EVERYTHING = /^(?:all|every|both)\b/i;
 const PRONOUN = /\b(?:it|that|this|them|those|these)\b/i;
 const AND = /\s*(?:,|&|\band\b)\s*/i;
@@ -98,7 +99,7 @@ function planMoves(action: MoveReading['action'], found: Found[], snap: Snapshot
 export function moveSaid(said: string, snap: Snapshot, rulesOnly = false): QuickAddPlan[] | null {
   const reading = readMove(said, snap.now, snap.tz, snap.allClasses);
   if (!reading) return null;
-  const { action, words, verb, shape, asEvent } = reading;
+  const { action, words, verb, shape, lands } = reading;
   const isBare = !words && (shape === 'nowhere' || (!COMMAND_ONLY.test(verb) && !NAMES_AN_HOUR.test(said) && !PRONOUN.test(said)));
   if (isBare || /^\d+$/.test(words)) return null;
   if (EVERYTHING.test(words) && shape === 'moved') throw refuse('Quick add moves one thing at a time');
@@ -108,9 +109,10 @@ export function moveSaid(said: string, snap: Snapshot, rulesOnly = false): Quick
   const found = findEach(reading, snap);
   if (!found.length) {
     if (shape !== 'moved') return null;
-    if (!isStatement(reading) || !asEvent) throw refuse(`Couldn’t find ${words}`);
-    const rule = readRule(asEvent, snap.now, snap.tz);
-    return planRuleRequest({ said: asEvent, parsed: rule, rule }, snap, rulesOnly);
+    if (!isStatement(reading) || !lands) throw refuse(`Couldn’t find ${words}`);
+    if (doneCue(words) === 'strong') throw refuse('Say those one at a time');
+    const parsed: QuickAddParse = { intent: 'add', title: words[0].toUpperCase() + words.slice(1), kind: detectKind(words), location: null, ...lands };
+    return [planAdd(words, parsed, parsed, snap, rulesOnly)];
   }
   if (shape === 'moved') return planMoves(action, found, snap, said);
   if (found.some((f) => titlesOf(f).some((title) => title.toLowerCase().includes(verb.toLowerCase())))) return null;

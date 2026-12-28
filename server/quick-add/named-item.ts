@@ -10,14 +10,16 @@ import type { Found } from './resolve.js';
 
 const DAY_MS = 86_400_000;
 const STILL_FRESH_DAYS = 7;
-const SESSION = ['class', 'lecture', 'lab', 'recitation', 'seminar', 'discussion', 'section', 'lesson'];
+const SESSION = ['class', 'lecture'];
+const HOW_OFTEN = new Set(['daily', 'weekly', 'biweekly', 'monthly']);
 const EVENT_FILLER = new Set(['appointment', 'appointments', 'appt', 'event', 'thing', 'session', 'practice', 'class', 'lesson']);
 const MEETING = 'meeting';
 const KIND_OF: Record<string, string> = {
-  homework: 'assignment', hw: 'assignment', assignment: 'assignment', exam: 'exam', test: 'exam', midterm: 'exam', final: 'exam', quiz: 'quiz', project: 'project',
+  homework: 'assignment', hw: 'assignment', assignment: 'assignment', exam: 'exam', test: 'exam', quiz: 'quiz', project: 'project',
 };
 
 const isSession = (word: string) => SESSION.some((s) => word === s || isTypo(word, s));
+const isPartOfClass = (word: string) => ['lab', 'recitation', 'seminar', 'discussion', 'section', 'lesson'].includes(word);
 const isNumber = (word: string) => /^\d+$/.test(word);
 const meaningful = (words: string) => tokens(words).filter((w) => !STOP_WORDS.has(w) && w !== 's');
 
@@ -34,14 +36,14 @@ function unexplainedBy(className: string | undefined, said: string[], left: stri
 
 export function namesClass(words: string, name: string): boolean {
   const said = meaningful(words);
-  return classMatchScore(words, name) > 0 && !unexplainedBy(name, said, said.filter((w) => !isSession(w))).length;
+  return classMatchScore(words, name) > 0 && !unexplainedBy(name, said, said.filter((w) => !isSession(w) && !(isPartOfClass(w) && tokens(name).includes(w)))).length;
 }
 
 function namesEvent(words: string, title: string, mustBeSure = false): number {
   const said = meaningful(words);
   const { score, matched, covered, unused, numberClash } = matchTitle(said, title);
   if (numberClash || !matched.some((w) => !isNumber(w))) return 0;
-  const isSure = covered || matched.some((w) => !isNumber(w) && !GENERIC_EVENT_WORDS.has(w) && !WEAK_WORDS.has(w));
+  const isSure = covered || matched.some((w) => !isNumber(w) && !GENERIC_EVENT_WORDS.has(w) && !HOW_OFTEN.has(w) && !WEAK_WORDS.has(w));
   const left = unused.filter((w) => !isSure || !(EVENT_FILLER.has(w) || w === MEETING));
   return left.length || (mustBeSure && !isSure) ? 0 : score + (covered ? 10 : 0);
 }
