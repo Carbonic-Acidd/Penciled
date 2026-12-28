@@ -37,8 +37,13 @@ const SCREENS: [name: string, path: string | null, ready: (page: Page) => Promis
   ['week', '/?view=week', (p) => expect(p).toHaveURL(/view=week/)],
   ['day', '/?view=day', (p) => expect(p).toHaveURL(/view=day/)],
   ['classes', '/classes', (p) => expect(p.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible()],
+  ['class', `/classes/${CS_ID}`, (p) => expect(p.locator('.class-card')).toBeVisible()],
+  ['class-details', SAME_PAGE, async (p) => {
+    if ((p.viewportSize()?.width ?? 0) < 760) await p.getByRole('button', { name: 'Details' }).click();
+    await expect(p.locator('#class-details')).toBeVisible();
+  }, true],
   // The selected semester's "…" menu, open.
-  ['classes-menu', SAME_PAGE, async (p) => {
+  ['classes-menu', '/classes', async (p) => {
     await p.getByRole('button', { name: /options$/ }).click();
     await expect(p.locator('.menu-panel')).toBeVisible();
   }],

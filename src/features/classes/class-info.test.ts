@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayLabel, nextMeeting, splitName } from './class-info';
+import { dayLabel, nextMeeting, ownRoom, splitName, telHref } from './class-info';
 
 describe('splitName', () => {
   it('splits a course code off the front', () => {
@@ -41,6 +41,22 @@ describe('nextMeeting', () => {
   it('finds next week’s meeting once a weekly class has met today', () => {
     const weekly = { ...cls, class_patterns: [{ kind: 'meeting', weekdays: [1], start_time: '10:00:00', location: null }] };
     expect(nextMeeting(weekly, { date: '2027-02-15', time: '15:00' })).toEqual({ date: '2027-02-22', time: '10:00:00', location: 'Richards 300' });
+  });
+});
+
+describe('ownRoom', () => {
+  it('names a meeting’s room only when it differs from the class’s', () => {
+    expect(ownRoom('Snell Library 033', 'Richards 300')).toBe('Snell Library 033');
+    expect(ownRoom('Snell Library 033', null)).toBe('Snell Library 033');
+    expect(ownRoom('richards  300', 'Richards 300')).toBeNull();
+    expect(ownRoom(null, 'Richards 300')).toBeNull();
+  });
+});
+
+describe('telHref', () => {
+  it('dials the number alone, without its punctuation or extension', () => {
+    expect(telHref('(617) 555-0123 x412')).toBe('tel:6175550123');
+    expect(telHref('+1 617.555.0123, ext. 9')).toBe('tel:+16175550123');
   });
 });
 

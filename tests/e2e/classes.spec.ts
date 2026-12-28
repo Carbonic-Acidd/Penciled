@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, keepSignedIn, NY, proofShot, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
+import { cleanWork, DEV_USER_ID, firstClassId, keepSignedIn, NY, phone, proofShot, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -38,6 +38,74 @@ test('classes page and class page: notebooks, then to-do and done work apart', a
     await expect(page.getByRole('link', { name: 'Edit class' })).toBeVisible();
   } finally {
     await cleanWork();
+  }
+});
+
+test('class page: the card shows the professor and room in full, and Details opens everything else', async ({ page }) => {
+  const NAME = 'ZZZZ 9995 E2E Card';
+  const TEACHER = 'Prof. Bartholomew Featherstonehaugh-Lerner';
+  const ROOM = 'Behrakis Health Sciences Center 320, lower lecture hall';
+  const cleanup = () => service.from('classes').delete().eq('user_id', DEV_USER_ID).like('name', `${NAME}%`);
+  await cleanup();
+  const base = { user_id: DEV_USER_ID, semester_id: SEMESTER_ID, start_date: '2026-09-09', end_date: '2026-12-18', color: '#2563eb' };
+  const add = async (cls: { name: string; teacher?: string; teacher_email?: string; teacher_phone?: string; location?: string }) =>
+    (await service.from('classes').insert({ ...base, ...cls }).select('id').single().throwOnError()).data!.id;
+  try {
+    const full = await add({ name: NAME, teacher: TEACHER, teacher_email: 'b.lerner@example.edu', teacher_phone: '617-555-0123', location: ROOM });
+    const empty = await add({ name: `${NAME} empty` });
+    await service.from('class_patterns').insert([
+      { user_id: DEV_USER_ID, class_id: full, kind: 'meeting', weekdays: [1, 4], start_time: '11:45', end_time: '13:25', location: null },
+      { user_id: DEV_USER_ID, class_id: full, kind: 'meeting', weekdays: [3], start_time: '14:50', end_time: '16:30', location: 'Snell Library 033' },
+      { user_id: DEV_USER_ID, class_id: full, kind: 'office_hours', weekdays: [2], start_time: '14:00', end_time: '15:00', location: 'WVH 308' },
+    ]).throwOnError();
+    await signIn(page);
+    await page.goto(`/classes/${full}`);
+    const about = page.getByRole('complementary', { name: 'About this class' });
+    const toggle = about.getByRole('button', { name: 'Details' });
+    const rest = ['Mon, Thu 11:45am – 1:25pm', 'Wed 2:50pm – 4:30pm', 'Snell Library 033', 'Tue 2pm – 3pm', 'WVH 308', 'b.lerner@example.edu', '617-555-0123', 'Sep 9 – Dec 18, 2026', 'Upload syllabus'];
+    const shown = async (visible: boolean) => {
+      for (const text of rest) await expect(about.getByText(text)).toBeVisible({ visible });
+    };
+    for (const icon of ['Professor', 'Location']) await expect(about.getByRole('img', { name: icon })).toBeVisible();
+    for (const text of [TEACHER, ROOM]) {
+      const line = about.getByText(text);
+      await expect(line).toBeVisible();
+      expect(await line.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    }
+    if (phone(page)) {
+      await shown(false);
+      await expect(page.getByRole('region', { name: 'Coursework' }).getByRole('button', { name: /^To do/ })).toBeInViewport();
+      await proofShot(page, 'class-card-folded');
+      const room = (await about.getByText(ROOM).boundingBox())!;
+      await page.mouse.click(room.x + room.width / 2, room.y + room.height / 2);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    } else {
+      await expect(toggle).toBeHidden();
+    }
+    await shown(true);
+    await about.getByText('Upload syllabus').scrollIntoViewIfNeeded();
+    await expect(about.getByText('Upload syllabus')).toBeInViewport();
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect(about.getByRole('link', { name: 'b.lerner@example.edu' })).toHaveAttribute('href', 'mailto:b.lerner@example.edu');
+    await expect(about.getByRole('link', { name: '617-555-0123' })).toHaveAttribute('href', 'tel:6175550123');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await proofShot(page, 'class-card-open');
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+    await proofShot(page, 'class-card-open-dark');
+    if (phone(page)) {
+      await toggle.press('Enter');
+      await shown(false);
+      await proofShot(page, 'class-card-folded-dark');
+    }
+
+    await page.goto(`/classes/${empty}`);
+    if (phone(page)) await toggle.click();
+    await expect(about.getByText('Upload syllabus')).toBeVisible();
+    await expect(about.getByRole('img')).toHaveCount(0);
+    for (const label of ['Meets', 'Contact', 'Office hours']) await expect(about.getByText(label, { exact: true })).toHaveCount(0);
+    await proofShot(page, 'class-card-empty');
+  } finally {
+    await cleanup();
   }
 });
 
