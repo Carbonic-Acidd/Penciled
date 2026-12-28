@@ -90,3 +90,22 @@ describe('scratch pad tab names are readable on every tab color', () => {
     expect(contrast(ink, mix(rgb(hex), token(block, 'sheet'), share(pad, 'page')))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('the highlighter on what Find matched', () => {
+  const root = css.match(/:root \{([\s\S]*?)\n\}/)![1];
+  const dark = css.match(/:root\[data-theme='dark'\] \{([\s\S]*?)\n\}/)![1];
+  const token = (block: string, name: string) => rgb(block.match(new RegExp(`--${name}: (#[0-9a-f]{6})`))![1]);
+  const themes = [
+    { theme: 'light', ink: token(root, 'charcoal'), sheet: token(root, 'sheet'), strength: /\n\.find-list \{[^}]*--found-mix: (\d+)%/, stands: 1.3 },
+    { theme: 'dark', ink: token(dark, 'ink'), sheet: token(dark, 'sheet'), strength: /\n:root\[data-theme='dark'\] \.find-list \{[^}]*--found-mix: (\d+)%/, stands: 2 },
+  ];
+  it.each(themes)('is easy to see and to read through in $theme', ({ ink, sheet, strength, stands }) => {
+    const wash = mix(token(root, 'pencil'), sheet, num(strength) / 100);
+    expect(contrast(ink, wash)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(wash, sheet)).toBeGreaterThanOrEqual(stands);
+    expect(css).toMatch(/\.find-list mark \{[^}]*background: color-mix\(in srgb, var\(--pencil\) var\(--found-mix\), var\(--sheet\)\)/);
+  });
+  it('lets the line through a done title show', () => {
+    expect(css).toMatch(/\.find-list mark \{[^}]*mix-blend-mode: var\(--marker-blend\)/);
+  });
+});

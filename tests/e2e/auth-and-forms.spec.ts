@@ -2,6 +2,7 @@ import { expect, test, type Dialog, type Page, type Request } from '@playwright/
 import { PRESETS } from '../../shared/colors';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { CS_ID, DEV_EMAIL, DEV_SERVER, DEV_USER_ID, openAddSheet, openColorWheel, proofShot, service, signIn } from './helpers';
+import { nextTerm } from '../../src/features/classes/next-term';
 import { controlTime, followRequests, letTimePass, requestsHandled } from './quiet';
 
 // Login and the coursework form, at phone and laptop widths. Cleans up after itself.
@@ -52,6 +53,18 @@ async function openSemesterForm(page: Page) {
   await page.getByRole('button', { name: /options$/ }).click();
   await page.getByRole('button', { name: /Add semester/ }).click();
 }
+
+async function fakeSemesters(page: Page, rows: object[] = []) {
+  await page.route('**/rest/v1/semesters*', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: rows }) : r.fallback()));
+}
+
+const newSemester = (page: Page) => ({
+  name: page.getByRole('textbox', { name: 'Name' }),
+  starts: page.getByLabel('Starts'),
+  ends: page.getByLabel('Ends'),
+  add: page.getByRole('button', { name: 'Add semester', exact: true }),
+  guess: page.getByText('These dates are a guess.'),
+});
 
 test.beforeEach(async () => {
   // No auto Canvas sync on open.
@@ -496,6 +509,127 @@ test('class form: two tabs saving one class keep its meetings once, and newly ap
     await other.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(other.getByRole('heading', { level: 1, name: `${TAG} tabs` })).toBeVisible();
     expect(await stored()).toEqual(['meeting 1 08:30', 'meeting 5 10:00', `office_hours ${left === 'Tuesday' ? 2 : 3} 09:00`, 'office_hours 4 09:00']);
+  } finally {
+    await cleanTagged();
+  }
+});
+
+test('classes: the new semester comes filled in, and one tap adds it', async ({ page }) => {
+  let id = '';
+  try {
+    await fakeSemesters(page);
+    await signIn(page);
+    await page.goto('/classes');
+    await page.getByRole('button', { name: 'Add semester' }).click();
+    const form = newSemester(page);
+    const offered = nextTerm(todayIn(NY), []);
+    await expect(form.add).toBeFocused();
+    await expect(form.name).toHaveValue(offered.name);
+    await expect(form.starts).toHaveAccessibleDescription(/These dates are a guess/);
+    await proofShot(page, 'new-semester-filled');
+
+    const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/rest/v1/semesters'));
+    await form.add.click();
+    id = (await sent).postDataJSON().id;
+    await expect(form.name).toHaveCount(0);
+    const { data } = await service.from('semesters').select('name, start_date, end_date').eq('id', id).single();
+    expect(data).toEqual({ name: offered.name, start_date: offered.start, end_date: offered.end });
+  } finally {
+    if (id) await service.from('semesters').delete().eq('id', id);
+  }
+});
+
+test('classes: another term’s name refits the new semester’s dates, and a date changed by hand stays', async ({ page }) => {
+  await fakeSemesters(page);
+  await signIn(page);
+  await page.goto('/classes');
+  await page.getByRole('button', { name: 'Add semester' }).click();
+  const form = newSemester(page);
+
+  await form.name.fill("Fall '27");
+  await expect(form.starts).toHaveValue('2027-09-08');
+  await expect(form.ends).toHaveValue('2027-12-17');
+  await form.name.fill('Fall 2027');
+  await proofShot(page, 'new-semester-renamed');
+
+  await form.ends.fill('2027-12-10');
+  await expect(form.guess).toBeVisible();
+  await form.name.fill('Spring 2028');
+  await expect(form.starts).toHaveValue('2028-01-10');
+  await expect(form.ends).toHaveValue('2027-12-10');
+  await form.starts.fill('2027-09-01');
+  await expect(form.guess).toHaveCount(0);
+});
+
+test('classes: what was typed in the linked semester form survives a reload and a failed save', async ({ page }) => {
+  const rows: object[] = [];
+  await fakeSemesters(page, rows);
+  await signIn(page);
+  await page.route('**/rest/v1/semesters*', (r) => (r.request().method() === 'POST' ? r.abort('failed') : r.fallback()));
+  await page.goto('/classes?add=semester');
+  const form = newSemester(page);
+  await form.name.fill('My own term');
+  await form.starts.fill('2027-09-01');
+  await form.ends.fill('2027-12-10');
+  const kept = async () => {
+    await expect(form.name).toHaveValue('My own term');
+    await expect(form.starts).toHaveValue('2027-09-01');
+    await expect(form.ends).toHaveValue('2027-12-10');
+  };
+
+  rows.push({ id: crypto.randomUUID(), name: `${TAG} arrived`, start_date: '2020-01-01', end_date: '2020-05-01', is_archived: false, classes: [] });
+  await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  await expect(page.getByRole('link', { name: `${TAG} arrived` })).toBeVisible();
+  await kept();
+
+  await form.add.click();
+  await expect(page.getByRole('alert')).toContainText('Check your connection and try again');
+  await kept();
+});
+
+test('classes: New class with no semester links to the open semester form', async ({ page }) => {
+  await fakeSemesters(page);
+  await signIn(page);
+  await page.goto('/classes/new');
+  await page.locator('.empty').getByRole('link', { name: 'Classes' }).click();
+  await expect(newSemester(page).add).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/\/classes$/);
+  await expect(newSemester(page).name).toHaveCount(0);
+});
+
+test('classes: a slow save from the linked semester form leaves you on the page you moved to', async ({ page }) => {
+  await fakeSemesters(page);
+  await signIn(page);
+  await page.goto('/classes?add=semester');
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rest/v1/semesters*', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    await held;
+    await r.fulfill({ status: 201 });
+  });
+  await newSemester(page).add.click();
+  await page.getByRole('link', { name: 'Settings' }).filter({ visible: true }).click();
+  await expect(page).toHaveURL('/settings');
+  const saved = page.waitForResponse((r) => r.url().includes('/rest/v1/semesters') && r.request().method() === 'POST');
+  release();
+  await saved;
+  await page.waitForLoadState('networkidle');
+  await expect(page).toHaveURL('/settings');
+});
+
+test('classes: a semester added from the menu gets its tab', async ({ page }) => {
+  await cleanTagged();
+  try {
+    await signIn(page);
+    await openSemesterForm(page);
+    const form = newSemester(page);
+    await expect(form.add).toBeFocused();
+    await form.name.fill(`${TAG} added`);
+    await form.add.click();
+    await expect(page.getByRole('link', { name: `${TAG} added` })).toBeVisible();
+    await proofShot(page, 'new-semester-added');
   } finally {
     await cleanTagged();
   }
@@ -1034,5 +1168,58 @@ test('forms: focus stays in place when the pressed button disappears', async ({ 
     await expect(toggle).toBeFocused();
   } finally {
     await cleanTagged();
+  }
+});
+
+test('forms: emptying an extra field to type something else keeps the field and the caret', async ({ page }) => {
+  const TITLE = 'E2E emptied field';
+  const starts = zonedToUtc(addDays(todayIn('America/New_York'), 2), '15:00', 'America/New_York').toISOString();
+  const [{ data: event }, { data: work }, { data: cls }] = await Promise.all([
+    service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: starts, location: 'Old room', notes: 'Old notes', link: 'https://old.example' }).select('id').single().throwOnError(),
+    service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment', title: TITLE, due_at: starts, details: 'Old details' }).select('id').single().throwOnError(),
+    service.from('classes').select('semester_id, start_date, end_date').eq('id', CS_ID).single().throwOnError(),
+  ]);
+  const { data: solo } = await service.from('classes').insert({ user_id: DEV_USER_ID, ...cls!, name: TITLE, teacher: 'Old teacher' }).select('id').single().throwOnError();
+  await service.from('class_patterns').insert([
+    { user_id: DEV_USER_ID, class_id: solo!.id, kind: 'meeting', weekdays: [1], start_time: '09:00', end_time: '10:00' },
+    { user_id: DEV_USER_ID, class_id: solo!.id, kind: 'office_hours', weekdays: [2], start_time: '09:00', end_time: '10:00', location: 'Old office' },
+  ]).throwOnError();
+  const retype = async (label: string, text: string, field = page.getByRole('textbox', { name: label, exact: true })) => {
+    await field.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await expect(field).toBeFocused();
+    await proofShot(page, `emptied-${label.toLowerCase().replace(/\W+/g, '-')}`);
+    await page.keyboard.type(text);
+    await expect(field).toHaveValue(text);
+  };
+  const save = async () => {
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  };
+  try {
+    await signIn(page);
+    await page.goto(`/events/${event!.id}`);
+    await retype('Location', 'New room');
+    await retype('Notes', 'New notes');
+    await retype('Link', 'https://new.example');
+    await save();
+    expect((await service.from('events').select('location, notes, link').eq('id', event!.id).single()).data).toEqual({ location: 'New room', notes: 'New notes', link: 'https://new.example' });
+
+    await page.goto(`/coursework/${work!.id}`);
+    await retype('Details', 'New details');
+    await save();
+    expect((await service.from('coursework').select('details').eq('id', work!.id).single()).data).toEqual({ details: 'New details' });
+
+    await page.goto(`/classes/${solo!.id}/edit`);
+    await retype('Teacher’s name', 'New teacher');
+    await retype('Location', 'New office', page.getByRole('group', { name: 'Office hours 1' }).getByLabel('Location'));
+    await save();
+    expect((await service.from('classes').select('teacher, class_patterns(kind, location)').eq('id', solo!.id).single()).data)
+      .toMatchObject({ teacher: 'New teacher', class_patterns: expect.arrayContaining([{ kind: 'office_hours', location: 'New office' }]) });
+  } finally {
+    await service.from('events').delete().eq('user_id', DEV_USER_ID).eq('title', TITLE);
+    await service.from('coursework').delete().eq('user_id', DEV_USER_ID).eq('title', TITLE);
+    await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', TITLE);
   }
 });

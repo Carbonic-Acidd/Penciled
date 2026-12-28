@@ -69,6 +69,27 @@ test('find: coursework more than a month away opens on its day', async ({ page }
   await expect(trigger(page)).toBeFocused();
 });
 
+test('find: marks what matched and shows the note behind a hidden match', async ({ page }) => {
+  await signIn(page);
+  await openFind(page);
+  const row = results(page).filter({ hasText: 'eigenvalues' });
+  const marks = row.locator('mark');
+  await field(page).fill('LINEAR cafe');
+  await expect(marks).toHaveText(['Linear', 'café', 'café']);
+  await expect(row.locator('.why')).toHaveText('Pick a café, any café');
+  await proofShot(page, 'find-notes');
+  await inDark(page, true);
+  await proofShot(page, 'find-notes-dark');
+  await inDark(page, false);
+  await expect(row).toHaveAccessibleName(/^Problem set 9: eigenvalues Due .*11:59pm, MATH 2331 Linear Algebra Pick a café, any café$/);
+  await field(page).fill('eigen');
+  await expect(marks).toHaveText(['eigen']);
+  await expect(row.locator('.why')).toHaveCount(0);
+  await expect(row).toHaveAccessibleName(/^Problem set 9: eigenvalues Due [^…]*Linear Algebra$/);
+  await field(page).fill('algebra eigen');
+  await expect.poll(() => row.locator('.meta').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('find: an item whose type is hidden on the calendar still opens', async ({ page }) => {
   await service.from('profiles').update({ hidden_types: ['assignment'] }).eq('user_id', DEV_USER_ID);
   await signIn(page);

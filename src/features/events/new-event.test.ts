@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newEventTimes, savedEventPath } from './new-event';
+import { happensBy, newEventTimes, savedEventPath } from './new-event';
 
 const today = '2026-12-25';
 const noon = { startTime: '12:00', endTime: '13:00', multiDay: false };
@@ -34,6 +34,20 @@ describe('newEventTimes', () => {
 
   it.each(['garbage', '2026-99-99', '2026-02-31', '2026-1-5'])('ignores the date %j', (date) => {
     expect(newEventTimes({ date, start: '22:30', end: '00:00', today })).toMatchObject({ startDate: today, endDate: '2026-12-26' });
+  });
+});
+
+describe('happensBy', () => {
+  const [monday, sunday] = ['2027-03-01', '2027-02-28'];
+  it.each([
+    ['its first day is the last day', monday, [1], monday, true],
+    ['it ends before it starts', monday, [1], sunday, false],
+    ['it ends before its weekday comes around', monday, [5], '2027-03-04', false],
+    ['one of its weekdays comes in time', monday, [0, 5], '2027-03-05', true],
+    ['it ends years later', monday, [0], '2030-01-01', true],
+    ['the year is still being typed', '20270-03-01', [1], '2027-03-01', false],
+  ])('%s', (_, start, weekdays, until, expected) => {
+    expect(happensBy(start, weekdays, until)).toBe(expected);
   });
 });
 
