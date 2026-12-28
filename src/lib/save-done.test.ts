@@ -42,16 +42,16 @@ describe('saveDone', () => {
     server.isOnline = false;
     await saveDone(change)();
     expect(server.writes).toEqual([]);
-    expect(waitingMarks().get('coursework:1')).toEqual({ done: true, isWaiting: true });
+    expect(waitingMarks().get('coursework:1')).toEqual({ done: true });
   });
 
   it('a connection that drops on the way: waits instead of failing', async () => {
     server.answer = { status: 0, error: { code: '' } };
     await saveDone(change)();
-    expect(waitingMarks().get('coursework:1')?.isWaiting).toBe(true);
+    expect(waitingMarks().get('coursework:1')).toEqual({ done: true });
   });
 
-  it('is on the device while its save is on the way, without looking like it waits or being sent twice', async () => {
+  it('is on the device while its save is on the way, without being sent twice', async () => {
     let answer = () => {};
     server.held = new Promise((resolve) => (answer = resolve));
     const saving = saveDone(change)();
@@ -72,7 +72,7 @@ describe('saveDone', () => {
     await first();
     expect([...device.values()].map((m) => m.done)).toEqual([false]);
     await second();
-    expect(waitingMarks().get('coursework:1')).toEqual({ done: false, isWaiting: true });
+    expect(waitingMarks().get('coursework:1')).toEqual({ done: false });
   });
 
   it('one another tab is sending is left to that tab', async () => {

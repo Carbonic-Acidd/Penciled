@@ -30,7 +30,6 @@ export type CalendarItem = {
   endsAt: Date | null;
   isMarker: boolean;
   isCompleted: boolean;
-  isWaiting?: boolean;
   location: string | null;
   cls?: ClassWithPatterns;
   event?: Tables<'events'>;

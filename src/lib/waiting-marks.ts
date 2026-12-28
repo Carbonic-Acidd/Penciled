@@ -26,7 +26,7 @@ export type DoneTarget = z.infer<typeof targetSchema>;
 export type WaitingMark = z.infer<typeof waitingMarkSchema>;
 export type DoneChange = Pick<WaitingMark, 'key' | 'title' | 'target' | 'done'>;
 export type Sent = 'saved' | 'unreachable' | 'later' | 'refused';
-export type ShownMark = { done: boolean; isWaiting: boolean };
+export type ShownMark = { done: boolean };
 type Entry = { mark: WaitingMark; isSaved: boolean };
 
 const RETRY_MS = 10_000;
@@ -53,7 +53,7 @@ const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.del
 
 function setEntries(next: ReadonlyMap<string, Entry>) {
   entries = next;
-  shown = new Map([...next].map(([key, e]) => [key, { done: e.mark.done, isWaiting: !e.isSaved }]));
+  shown = new Map([...next].map(([key, e]) => [key, { done: e.mark.done }]));
 }
 
 function setEntry(key: string, entry: Entry | null) {
@@ -202,7 +202,6 @@ function showSaved(mark: WaitingMark): Entry | undefined {
   if (!isCurrent(mark)) return;
   const entry: Entry = { mark, isSaved: true };
   setEntry(mark.key, entry);
-  tell();
   return entry;
 }
 

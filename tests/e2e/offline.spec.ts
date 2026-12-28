@@ -86,6 +86,7 @@ test.describe('marking done offline', () => {
   test.afterEach(cleanWork);
 
   const isDone = async (title: string) => (await service.from('coursework').select('is_completed').eq('user_id', DEV_USER_ID).eq('title', title).single().throwOnError()).data!.is_completed;
+  const looks = (page: Page) => Promise.all(['essay', 'reading'].map((name) => item(page, `${WORK} ${name}`).evaluate((el) => el.outerHTML)));
   const openDay = async (page: Page) => {
     const dueAt = new Date(Date.now() + 864e5);
     dueAt.setUTCHours(17, 0, 0, 0);
@@ -123,21 +124,19 @@ test.describe('marking done offline', () => {
 
     await page.goto(day);
     await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
-    await expect(item(page, `${WORK} essay`)).toContainText('waiting to save');
     await expect(item(page, `${WORK} reading`)).not.toHaveClass(/done/);
-    await expect(item(page, `${WORK} reading`)).toHaveClass(/waiting/);
-    await expect(item(page, `${WORK} essay`).locator('.wait-mark.waiting')).toBeVisible();
-    await expect(item(page, `${WORK} reading`).locator('.wait-mark.waiting')).toBeVisible();
-    await proofShot(page, 'done-offline-waiting');
+    const offline = await looks(page);
+    await proofShot(page, 'done-offline-day');
     await item(page, `${WORK} essay`).getByRole('button').click();
-    await expect(page.getByRole('dialog')).toContainText('This saves when you’re back online.');
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Mark not done' })).toBeEnabled();
     await proofShot(page, 'done-offline-sheet');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 820 });
     for (const view of ['week', 'month']) {
       await page.goto(day.replace('view=day', `view=${view}`));
-      await expect(page.locator('.wait-mark.waiting')).toHaveCount(2);
+      await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
+      await expect(item(page, `${WORK} reading`)).not.toHaveClass(/done/);
       await proofShot(page, `done-offline-${view}`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
@@ -156,24 +155,24 @@ test.describe('marking done offline', () => {
     expect([await isDone(`${WORK} essay`), await isDone(`${WORK} reading`)]).toEqual([false, true]);
 
     await page.goto(day);
-    await expect(page.locator('.wait-mark.waiting')).toHaveCount(2);
+    await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
     await context.setOffline(false);
-    await expect(page.locator('.wait-mark')).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(async () => [await isDone(`${WORK} essay`), await isDone(`${WORK} reading`)], { timeout: 15_000 }).toEqual([true, false]);
     await page.goto(day);
     await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
-    await expect(page.locator('.waiting')).toHaveCount(0);
+    expect(await looks(page)).toEqual(offline);
+    await proofShot(page, 'done-online-day');
   });
 
   test('one the server refuses when back online goes back and says so', async ({ page, context }) => {
     await openDay(page);
     await context.setOffline(true);
     await swipeAcross(page, item(page, `${WORK} essay`), 0.6);
-    await expect(item(page, `${WORK} essay`)).toHaveClass(/waiting/);
+    await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
     await context.route('**/rest/v1/coursework?id=*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 403, json: { code: '42501', message: 'no' }, headers: { 'access-control-allow-origin': '*' } }) : r.fallback()));
     await context.setOffline(false);
     await expect(page.locator('.toast')).toContainText(`Couldn’t mark ${WORK} essay done`, { timeout: 15_000 });
-    await expect(item(page, `${WORK} essay`)).not.toHaveClass(/done|waiting/);
+    await expect(item(page, `${WORK} essay`)).not.toHaveClass(/done/);
   });
 });
 

@@ -15,7 +15,7 @@ import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
 import { MarkRefused, saveDone } from '../../lib/save-done';
 import { useSwipe } from '../../lib/use-swipe';
-import { dismissRefused, saveInOrder, useRefusedMarks, useWaitingMarks, waitingMarks } from '../../lib/waiting-marks';
+import { dismissRefused, saveInOrder, useRefusedMarks, useWaitingMarks } from '../../lib/waiting-marks';
 import { doneChange, moveItem } from './actions';
 import { buildItems, groupByDate, ITEM_TYPES, type CalendarItem } from './build-items';
 import { doneMarks, markDone, remark, useDoneMarks } from './done-marks';
@@ -101,7 +101,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const everything = useMemo(
     () => (data ? buildItems(data, from, to, tz) : [])
       .filter((i) => !gone.has(i.itemId))
-      .map((i) => ({ ...i, isCompleted: waiting.get(i.key)?.done ?? marks.get(i.key)?.done ?? i.isCompleted, isWaiting: waiting.get(i.key)?.isWaiting })),
+      .map((i) => ({ ...i, isCompleted: waiting.get(i.key)?.done ?? marks.get(i.key)?.done ?? i.isCompleted })),
     [data, from, to, tz, gone, marks, waiting],
   );
   const items = useMemo(() => everything.filter((i) => !hidden.includes(i.type)), [everything, hidden]);
@@ -159,7 +159,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     setToast({ text: refusedText(refused) });
     dismissRefused();
   }, [refused]);
-  const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}${waitingMarks().get(item.key)?.isWaiting ? ', waiting to save' : ''}`);
+  const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
   async function complete(item: CalendarItem, done: boolean) {
     const mark = doneMarks().get(item.key);
     try {

@@ -32,11 +32,11 @@ beforeEach(async () => {
 describe('marks waiting on the device', () => {
   it('show at once, and are still there after the app is closed', async () => {
     await waitToSave(mark('1', true));
-    expect(waitingMarks().get('coursework:1')).toEqual({ done: true, isWaiting: true });
+    expect(waitingMarks().get('coursework:1')).toEqual({ done: true });
     stopMarks();
     expect(waitingMarks().size).toBe(0);
     await startMarks('user-a');
-    expect(waitingMarks().get('coursework:1')).toEqual({ done: true, isWaiting: true });
+    expect(waitingMarks().get('coursework:1')).toEqual({ done: true });
   });
 
   it('are never shown to or sent for another user, and wait for their own', async () => {
@@ -133,10 +133,10 @@ describe('marks waiting on the device', () => {
   it('a saved one stops waiting, and gives way once the screens have caught up', async () => {
     await waitToSave(mark('1', true));
     const seen: unknown[] = [];
-    window.addEventListener('penciled:data-changed', () => seen.push(waitingMarks().get('coursework:1')));
+    window.addEventListener('penciled:data-changed', () => seen.push([waitingMarks().get('coursework:1'), marksNotIn()]));
     await flushMarks(saves().send);
     await tick();
-    expect(seen).toEqual([{ done: true, isWaiting: false }]);
+    expect(seen).toEqual([[{ done: true }, 0]]);
     expect(waitingMarks().size).toBe(0);
   });
 

@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react';
-import { WaitMark } from '../../components/wait-mark';
 import { formatDate, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import type { CalendarItem } from './build-items';
@@ -23,9 +22,8 @@ export function ItemChip({ item, date, tz, onOpen }: {
     ? `${item.title}, due ${day} ${time}${item.isCompleted ? ', done' : item.startsAt < new Date() ? ', overdue' : ''}`
     : `${item.title}, ${day} ${item.date < date ? 'all day' : time}${item.isCompleted ? ', done' : ''}`; // later days of a span don't repeat its start time
   return (
-    <button type="button" className={`chip${item.isCompleted ? ' done' : ''}${item.isWaiting ? ' waiting' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}`} data-item-id={item.itemId} style={{ '--c': item.color } as CSSProperties} onClick={() => onOpen(item)} title={item.title} aria-label={item.isWaiting ? `${label}, waiting to save` : label}>
+    <button type="button" className={`chip${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}`} data-item-id={item.itemId} style={{ '--c': item.color } as CSSProperties} onClick={() => onOpen(item)} title={item.title} aria-label={label}>
       <span className="chip-text"><span className="ink">{title}</span></span>
-      <WaitMark waiting={item.isWaiting} done={item.isCompleted} />
     </button>
   );
 }

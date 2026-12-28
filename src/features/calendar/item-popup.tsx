@@ -1,12 +1,11 @@
 import { useRef, useState, type CSSProperties } from 'react';
-import { WaitMark } from '../../components/wait-mark';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { ProgressControl } from '../../components/progress-control';
 import { eraseItem } from '../../lib/erase';
-import { OFFLINE_EDIT, OFFLINE_WAITING, useOnline } from '../../lib/online';
+import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { formatDate, formatDateTime, formatDuration, formatTime, WEEKDAY_NAMES } from '../../lib/format';
 import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn } from '../../../shared/time';
@@ -83,14 +82,13 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
   const editPath = item.type === 'class' ? `/classes/${item.itemId}/edit` : item.type === 'event' ? `/events/${item.itemId}` : `/coursework/${item.itemId}`;
 
   const head = (
-    <div ref={headRef} className={`item-head${item.isCompleted || striking ? ' done' : ''}${item.isWaiting ? ' waiting' : ''}${striking ? ' striking' : ''}`} style={{ '--c': item.color } as CSSProperties}>
+    <div ref={headRef} className={`item-head${item.isCompleted || striking ? ' done' : ''}${striking ? ' striking' : ''}`} style={{ '--c': item.color } as CSSProperties}>
       <span className="edge" />
       <div>
-        <div className="item-kind">{TYPE_LABEL[item.type]}{item.isCompleted && ', done'}{item.isWaiting && ', waiting to save'}</div>
+        <div className="item-kind">{TYPE_LABEL[item.type]}{item.isCompleted && ', done'}</div>
         <h2 className="item-title"><span className="ink">{item.title}</span></h2>
         <div className="item-when">{when}</div>
       </div>
-      <WaitMark waiting={item.isWaiting} done={item.isCompleted} />
     </div>
   );
 
@@ -128,7 +126,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onComplete, onUndoFail
         }} onError={onUndoFailed} />
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      {offline && <p className="offline-note" role="status">{item.isWaiting ? OFFLINE_WAITING : OFFLINE_EDIT}</p>}
+      {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
         <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
           <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
