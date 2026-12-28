@@ -441,7 +441,7 @@ function ClassForm({ id }: { id?: string }) {
           </div>
           {bad && errorText}
           {kind === 'office_hours' && (p.showRoom || p.location) && (
-            <label>Location<input autoFocus={p.showRoom && !p.location} value={p.location} onChange={(e) => setPattern(i, { location: e.target.value })} /></label>
+            <label>Location<input autoFocus={p.showRoom && !p.location} value={p.location} onChange={(e) => setPattern(i, { showRoom: true, location: e.target.value })} /></label>
           )}
           {(kind === 'office_hours' || count('meeting') > 1) && (
             <div className="add-chips">
@@ -505,8 +505,8 @@ function ClassForm({ id }: { id?: string }) {
       {showTeacher && (
         <div className="group">
           <h2 className="group-title">Teacher</h2>
-          <label>Name<input aria-label="Teacher’s name" autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => set({ teacher: e.target.value })} /></label>
-          <label>Email<input type="email" spellCheck={false} value={state.teacherEmail} onChange={(e) => set({ teacherEmail: e.target.value })} /></label>
+          <label>Name<input aria-label="Teacher’s name" autoFocus={teacherOpen && !state.teacher} value={state.teacher} onChange={(e) => (setTeacherOpen(true), set({ teacher: e.target.value }))} /></label>
+          <label>Email<input type="email" spellCheck={false} value={state.teacherEmail} onChange={(e) => (setTeacherOpen(true), set({ teacherEmail: e.target.value }))} /></label>
         </div>
       )}
 
