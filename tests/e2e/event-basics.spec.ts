@@ -71,7 +71,7 @@ test('moving the start date of an overnight event moves its end too, earlier or 
   await signIn(page);
 
   for (const [name, start, end] of [['earlier', '2027-02-05', '2027-02-06'], ['later', '2027-02-19', '2027-02-20']]) {
-    await test.step(`a week or two ${name}`, async () => {
+    await test.step(`moved ${name}`, async () => {
       await page.goto(`/events/${data.id}`);
       await page.getByLabel('Start date').fill('');
       await page.getByLabel('Start date').fill(start);
