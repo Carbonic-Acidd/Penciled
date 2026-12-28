@@ -1,4 +1,5 @@
 import { normalizeWords, datePhrase, detectKind, doneCue, isDeleteCommand, isPastTense, parseRule } from './parse-rule.js';
+import { inheritedMove, isMoveCommand } from './move-rule.js';
 import { classMatchScore, matchClass, rankClasses } from './match-class.js';
 
 export type ClassName = { id: string; name: string };
@@ -60,7 +61,9 @@ function cut(left: string, separator: string, following: string[], context: Cont
     return moved ? { text: moved, inherited: false } : null;
   }
   if (!hasTitle(right, context)) return null;
-  if (startsCommand(right, context)) return own;
+  if (startsCommand(right, context) || isMoveCommand(right, now, tz)) return own;
+  const moved = inheritedMove(left, right, now, tz);
+  if (moved) return { text: moved, inherited: false };
 
   const soft = SOFT.test(separator);
   const leftDay = datePhrase(left, now, tz);

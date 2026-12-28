@@ -7,6 +7,7 @@ import { saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
 import { execute } from './execute.js';
 import { notesAfter } from './notes.js';
+import { moveSaid } from './move-said.js';
 import { readPlan } from './parse-gemini.js';
 import { parseRequests } from './parser.js';
 import { planRuleRequest, resolveAction } from './resolve.js';
@@ -25,7 +26,7 @@ function geminiAsks(reply: GeminiPlan, snap: Snapshot, text: string): Ask[] {
 function ruleAsks(text: string, snap: Snapshot, rulesOnly: boolean, geminiFailed: boolean): Ask[] {
   const classes = snap.classes.map(({ id, name }) => ({ id, name }));
   return parseRequests(text, snap.now, snap.tz, classes, { geminiFailed })
-    .map((request) => ({ said: request.said, plan: () => planRuleRequest(request, snap, rulesOnly) }));
+    .map((request) => ({ said: request.said, plan: () => moveSaid(request.said, snap) ?? planRuleRequest(request, snap, rulesOnly) }));
 }
 
 function resolveAll(asks: Ask[]): { plans: QuickAddPlan[]; skipped: HttpError[] } {
@@ -61,11 +62,12 @@ function mergePlans(plans: QuickAddPlan[]): QuickAddPlan[] {
   const merged = new Map<string, QuickAddPlan>();
   plans.forEach((plan, i) => {
     let key = `add:${i}`;
-    if (plan.action === 'done' || plan.action === 'undone') key = `${plan.action}:${plan.type}:${plan.id}:${plan.date}`;
+    if ('occurrence' in plan) key = `move:${plan.id}:${plan.occurrence.startsAt}`;
+    else if (plan.action === 'done' || plan.action === 'undone') key = `${plan.action}:${plan.type}:${plan.id}:${plan.date}`;
     else if (plan.action === 'move' || plan.action === 'update') key = `edit:${plan.type}:${plan.id}`;
     else if (plan.action === 'delete') key = `delete:${plan.type}:${plan.id}`;
     const same = merged.get(key);
-    if (!same) {
+    if (!same || 'occurrence' in plan || 'occurrence' in same) {
       merged.set(key, plan);
       return;
     }

@@ -41,7 +41,7 @@ export const quickAddRequestSchema = z.object({
   requestId: z.uuid().optional(),
 });
 
-export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan | QuickAddDeletePlan;
+export type QuickAddPlan = QuickAddAddPlan | QuickAddDonePlan | QuickAddUndonePlan | QuickAddEditPlan | QuickAddMoveOnePlan | QuickAddDeletePlan;
 
 /** Exactly what a quick add would write. Date/time are local to the user's timezone; startsAt is UTC. */
 export type QuickAddAddPlan = {
@@ -57,6 +57,7 @@ export type QuickAddAddPlan = {
   location: string | null;
   color: string | null;
   notes?: string | null;
+  link?: string | null;
   class: { id: string; name: string } | null;
   filled: string[];
   repeat?: { weekdays: number[]; until: string | null } | null;
@@ -107,6 +108,18 @@ export type QuickAddEditPlan = {
   before: EditFields;
   noteEdits?: { notes: string[]; replace: boolean }[];
   summary: string;
+};
+
+export type QuickAddMoveOnePlan = {
+  action: 'move';
+  type: 'event';
+  id: string;
+  title: string;
+  date: string;
+  startsAt: string;
+  summary: string;
+  occurrence: QuickAddDonePlan;
+  added: QuickAddAddPlan;
 };
 
 export type QuickAddDeletePlan = {
@@ -172,6 +185,7 @@ export type QuickAddItem = {
   times?: string[];
   /** The item's calendar color (an event's own, else its class's); null for the default yellow. Fills the Undo button. */
   color: string | null;
+  moved?: { key: string; from: string; to: string };
   /** Calendar URL that opens the item (used by notifications and the toast). */
   url: string;
 };
@@ -238,7 +252,7 @@ export const planActionSchema = z.object({
   progress: maybe(z.number().int().min(0).max(100)),
   reason: maybe(z.string()),
 });
-export type PlanAction = z.infer<typeof planActionSchema>;
+export type PlanAction = z.infer<typeof planActionSchema> & { shiftMinutes?: number; halfUnsaid?: boolean; toPart?: 'morning' | 'afternoon' | 'evening' };
 
 export const quickAddPlanSchema = z.object({
   reading: z.string(),
@@ -291,6 +305,7 @@ const quickAddItemSchema = z.object({
   perOccurrence: z.boolean(),
   times: z.array(z.string()).optional(),
   color: z.string().nullable(),
+  moved: z.object({ key: z.string(), from: z.string(), to: z.string() }).optional(),
   url: z.string(),
 });
 export const quickAddResultSchema = quickAddItemSchema.extend({
