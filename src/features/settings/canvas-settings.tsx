@@ -1,49 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Tables } from '../../../shared/database.types';
 import { Icon } from '../../components/icon';
 import { api } from '../../lib/api';
+import { cachedCanvas, fetchCanvas, type LoadedCanvas } from '../../lib/canvas';
 import { timeAgo } from '../../lib/format';
 import { notifyDataChanged } from '../../lib/data-events';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
 
-type Status = { connected: boolean; usingFixtures: boolean; hint: string | null };
 type SyncResult = { connected: false } | { connected: true; newItems: number; changedItems: number; unmatchedCourses: number };
-
-type Loaded = { status: Status | null; courses: Tables<'canvas_courses'>[]; classes: { id: string; name: string }[] };
-
-// Loaded once when the app opens and kept, so Settings opens already filled in (the feed check is a server call).
-let cached: Loaded | null = null;
-let inflight: Promise<Loaded> | null = null;
-let latest = 0;
-function fetchCanvas(fresh = false): Promise<Loaded> {
-  if (inflight && !fresh) return inflight;
-  const mine = ++latest;
-  inflight = (async () => {
-    try {
-      const [s, c, k] = await Promise.all([
-        api<Status>('/api/canvas-feed').catch(() => null),
-        supabase.from('canvas_courses').select('*').order('name'),
-        supabase.from('classes').select('id, name').order('name'),
-      ]);
-      const loaded = { status: s, courses: c.data ?? [], classes: k.data ?? [] };
-      if (mine === latest) cached = loaded;
-      return loaded;
-    } finally {
-      if (mine === latest) inflight = null;
-    }
-  })();
-  return inflight;
-}
-export function preloadCanvasSettings() {
-  void fetchCanvas().catch(() => {});
-}
-supabase.auth.onAuthStateChange((event) => event === 'SIGNED_OUT' && (cached = null));
 
 export function CanvasSettings() {
   const profile = useProfile();
-  const [data, setData] = useState<Loaded | null>(cached);
+  const [data, setData] = useState<LoadedCanvas | null>(cachedCanvas);
   const [feedUrl, setFeedUrl] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -157,11 +126,7 @@ export function CanvasSettings() {
     </form>
   );
   // Sync results and errors: under the header when connected, under the link field when not (where Connect was pressed).
-  const note = message && (
-    <p className="setting-text sync-note" role="status">
-      {message} {message.includes('Synced') && <Link to="/review">Open Inbox</Link>}
-    </p>
-  );
+  const note = message && <p className="setting-text sync-note" role="status">{message}</p>;
   return (
     <>
       {head}

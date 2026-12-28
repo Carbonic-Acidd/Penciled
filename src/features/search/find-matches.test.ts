@@ -48,6 +48,14 @@ describe('matching', () => {
     for (const query of ['algebra', 'richards', 'snell']) expect(titles(query, { classes })).toEqual(['MATH 2331 Linear Algebra']);
   });
 
+  it('keeps apart what the row shows from what it hides', () => {
+    const lab = { kind: 'meeting' as const, weekdays: [5], start_time: '14:00:00', end_time: '15:00:00', location: 'Snell 033' };
+    const classes = [cls({ class_patterns: [...cls().class_patterns, lab, lab] })];
+    expect(find('algebra', { classes })[0]).toMatchObject({ tail: 'Richards 300', hidden: ['Snell 033'] });
+    expect(find('homework', { coursework: [work({ details: 'Show work' })] })[0]).toMatchObject({ tail: 'MATH 2331 Linear Algebra', hidden: ['Show work'] });
+    expect(find('dentist', { events: [event({ notes: 'xray first' })] })[0]).toMatchObject({ tail: '', hidden: ['xray first'] });
+  });
+
   it('finds nothing for an empty query', () => {
     expect(titles('', {})).toEqual([]);
     expect(titles('   ', {})).toEqual([]);
