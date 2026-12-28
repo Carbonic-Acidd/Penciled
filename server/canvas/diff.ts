@@ -25,7 +25,7 @@ export type CanvasPayload = {
 };
 
 export type StoredCoursework = { id: string; canvas_assignment_id: number | null; canvas_fingerprint: string | null; title: string; due_at: string; kind: string };
-export type StoredReview = { id: string; external_key: string | null; fingerprint: string | null; status: string; created_at: string };
+export type StoredReview = { id: string; external_key: string | null; fingerprint: string | null; status: string; class_id: string | null; created_at: string };
 
 export type NewReview = {
   kind: 'coursework_new' | 'coursework_change';
@@ -37,7 +37,8 @@ export type NewReview = {
   previous: { title: string; due_at: string; kind: string } | null;
 };
 
-export type SyncPlan = { reviews: NewReview[]; supersededReviewIds: string[] };
+export type ClassMove = { id: string; class_id: string };
+export type SyncPlan = { reviews: NewReview[]; supersededReviewIds: string[]; moves: ClassMove[] };
 
 /**
  * Compare Canvas's current list with what's stored. Only new or changed items become review items:
@@ -54,7 +55,7 @@ export function diffCanvas(
   reviews: StoredReview[],
   now = new Date(),
 ): SyncPlan {
-  const plan: SyncPlan = { reviews: [], supersededReviewIds: [] };
+  const plan: SyncPlan = { reviews: [], supersededReviewIds: [], moves: [] };
   const cwByCanvasId = new Map(coursework.filter((c) => c.canvas_assignment_id != null).map((c) => [c.canvas_assignment_id!, c]));
   const reviewsByKey = new Map<string, StoredReview[]>();
   for (const r of [...reviews].sort((a, b) => b.created_at.localeCompare(a.created_at))) {
@@ -72,6 +73,7 @@ export function diffCanvas(
     const history = reviewsByKey.get(key) ?? [];
 
     plan.supersededReviewIds.push(...history.filter((r) => r.status === 'pending' && r.fingerprint !== fp).map((r) => r.id));
+    if (!cw) plan.moves.push(...history.filter((r) => r.status === 'pending' && r.fingerprint === fp && r.class_id !== classId).map((r) => ({ id: r.id, class_id: classId })));
     const seen = cw
       ? cw.canvas_fingerprint === fp || history[0]?.fingerprint === fp || history.some((r) => r.status === 'pending' && r.fingerprint === fp)
       : history.some((r) => r.status === 'approved' || r.fingerprint === fp);
