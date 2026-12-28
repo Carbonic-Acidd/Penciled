@@ -127,6 +127,19 @@ test('an open event popup keeps the calendar on its day until it closes', async 
   await startClean();
 });
 
+test('an event’s notes keep each bullet on its own line', async ({ page }) => {
+  const notes = 'Door code is 4412\n• Bring the cake\n• Candles\n• Paper plates and enough forks for everyone on the list';
+  const today = todayIn(NY);
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} party`, starts_at: zonedToUtc(today, '12:00', NY).toISOString(), notes });
+  await signIn(page);
+  await page.goto(`/?view=day&date=${today}`);
+  await item(page, `${TITLE} party`).first().click();
+  const shown = page.getByRole('dialog').locator('.field', { hasText: 'Notes' }).locator('.field-value');
+  await expect(shown).toBeVisible();
+  expect(await shown.evaluate((el: HTMLElement) => el.innerText)).toBe(notes);
+  await proofShot(page, 'notes-popup');
+});
+
 test('a final after the last day of class keeps its class’s color and name', async ({ page }) => {
   const cls = (await service.from('classes').select('name, color, end_date').eq('id', CS_ID).single().throwOnError()).data!;
   const date = addDays(cls.end_date, 9);
