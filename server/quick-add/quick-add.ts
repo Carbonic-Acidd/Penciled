@@ -1,10 +1,10 @@
-import { MAX_CHANGES, MAX_REQUESTS, TEST_SUMMARY, UNCLEAR_MESSAGE, type GeminiPlan, type QuickAddItem, type QuickAddPlan, type QuickAddAnswer, type QuickAddPlans, type QuickAddReply, type QuickAddResult, type QuickAddTestResult } from '../../shared/quick-add.js';
+import { answerText, MAX_CHANGES, MAX_REQUESTS, TEST_SUMMARY, UNCLEAR_MESSAGE, type GeminiPlan, type QuickAddItem, type QuickAddPlan, type QuickAddAnswer, type QuickAddPlans, type QuickAddReply, type QuickAddResult, type QuickAddTestResult } from '../../shared/quick-add.js';
 import { isQuestion } from '../../shared/question.js';
 import { geminiEnabled } from '../gemini.js';
 import { HttpError } from '../http.js';
 import { getPushSender } from '../push/sender.js';
 import type { Db } from '../supabase.js';
-import { answerPlan, answerQuery, cantAnswer, type Answered } from './answer.js';
+import { answerPlan, answerQuery, cantAnswer } from './answer.js';
 import { countQuestions, hangsOnAnswer, setQuestionAside } from './asks.js';
 import { saveBatch } from './batches.js';
 import { loadSnapshot, type Snapshot } from './context.js';
@@ -21,7 +21,7 @@ const MAX_NOTES = 2;
 
 type Ask = { said: string | null | undefined; plan: () => QuickAddPlan[] };
 type Planned = { plans: QuickAddPlan[]; summary: string; headline: string; details: string[]; assumptions: string[]; skipped: string[] };
-type Reading = { kind: 'changes'; planned: Planned } | { kind: 'answer'; answered: Answered };
+type Reading = { kind: 'changes'; planned: Planned } | { kind: 'answer'; answered: QuickAddAnswer };
 
 const oneAtATime = () => new HttpError(422, 'Ask one thing at a time. Nothing was added.');
 const refuseQuestion = (): never => {
@@ -170,16 +170,17 @@ async function record(db: Db, userId: string, id: string, result: QuickAddResult
   if (saved.error) console.error('[quick-add] couldn’t keep the answer for a resend', saved.error);
 }
 
-function answerAtOnce(text: string, snap: Snapshot): Answered | HttpError | null {
+function answerAtOnce(text: string, snap: Snapshot): QuickAddAnswer | HttpError | null {
   if (hangsOnAnswer(text)) throw oneAtATime();
+  if (!isQuestion(text) && !text.trim().endsWith('?')) return null;
   const query = readQuestion(text, snap);
   return query && !(query instanceof HttpError) ? answerQuery(query, snap) : query;
 }
 
-async function deliver(userId: string, { answer, body }: Answered, push: boolean): Promise<QuickAddAnswer> {
+async function deliver(userId: string, answer: QuickAddAnswer, push: boolean): Promise<QuickAddAnswer> {
   if (!push) return answer;
-  const { reachedApple } = await getPushSender().send(userId, { title: answer.summary, body, url: answer.url });
-  return reachedApple ? answer : { ...answer, alert: [answer.summary, body].filter(Boolean).join('\n') };
+  const { reachedApple } = await getPushSender().send(userId, { title: answer.summary, body: answer.body, url: answer.url });
+  return reachedApple ? answer : { ...answer, alert: answerText(answer) };
 }
 
 export async function quickAdd(

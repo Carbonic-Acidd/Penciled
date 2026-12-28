@@ -7,7 +7,7 @@ import { DAYS_KNOWN_AHEAD, DAYS_KNOWN_BACK, type Snapshot } from './context.js';
 import { findSubjects, isCalled, isSubject, workKind } from './find-entries.js';
 import { shortName } from './plan-done.js';
 import { clip } from './summary.js';
-import type { Query } from './read-question.js';
+import type { Asks, Query } from './read-question.js';
 
 const SOON_DAYS = 7;
 const OVERDUE_DAYS = 14;
@@ -44,7 +44,7 @@ function picksOn({ days }: AskedDays, hours: AskedHours | null, snap: Snapshot):
 function fitsHours(entry: Entry, date: string, hours: AskedHours | null, tz: string): boolean {
   if (!hours) return true;
   const [from, to] = [instant(date, hours.from, tz), instant(date, hours.to, tz)];
-  return entry.isDue || entry.startsAt.getTime() === entry.endsAt.getTime() ? entry.startsAt >= from && entry.startsAt < to : entry.startsAt < to && entry.endsAt > from;
+  return entry.isDue || entry.startsAt.getTime() === entry.endsAt.getTime() ? entry.startsAt >= from && (entry.startsAt < to || (!!hours.takesEnd && entry.startsAt.getTime() === to.getTime())) : entry.startsAt < to && entry.endsAt > from;
 }
 
 const isOpen = ({ entry }: Found) => !entry.isDone;
@@ -153,6 +153,8 @@ function when({ about, asks, time, subjects, past }: Of<'when'>, snap: Snapshot)
     const label = timeLabel(asked, hours, snap.today);
     const there = picksOn(asked, hours, snap).filter(isIt);
     const open = there.filter((p) => isOpen(p) || past || p.date < snap.today);
+    const off = there.filter((p) => !isOpen(p) && p.date >= snap.today);
+    if (asks === 'canceled' && off.length) return canceled(off, off.length > 1 ? label : dayName(off[0].date, snap.today));
     if (open.length) return placed(open, asks, capital(label), snap);
     if (there.length) return canceled(there, label);
     const test = subjects[0].type === 'class' ? picksOn(asked, hours, snap).filter((p) => p.entry.classId === subjects[0].id && isTimed(p.entry)) : [];
@@ -161,7 +163,7 @@ function when({ about, asks, time, subjects, past }: Of<'when'>, snap: Snapshot)
     return { heading: capital(label), lead: found ? `${none} Next one:` : none, picks: found ? [found] : [], summary: found ? `${none} Next: ${withDay(found, snap)}` : none };
   }
   const off = upcoming[0] && !isOpen(upcoming[0]) ? upcoming[0] : null;
-  if (off && (asks === 'whether' || !found)) return canceled([off], dayName(off.date, snap.today));
+  if (off && (asks === 'whether' || asks === 'canceled' || !found)) return canceled([off], dayName(off.date, snap.today));
   if (found && !past) return placed([found], asks, capital(dayName(found.date, snap.today)), snap);
   const last = picksOn({ days: dateRange(addDays(snap.today, -DAYS_KNOWN_BACK), snap.today), label: '' }, null, snap).filter((p) => isIt(p) && p.entry.startsAt <= snap.now).at(-1);
   if (!last) return { heading: 'Nothing', lead: `No ${name} coming up.`, picks: [] };
@@ -174,7 +176,7 @@ function nameOf(id: string, snap: Snapshot): string | undefined {
   return cls ? shortName(cls.name) : [...snap.events, ...snap.coursework].find((x) => x.id === id)?.title;
 }
 
-function placed(picks: Found[], asks: 'when' | 'where' | 'whether', heading: string, snap: Snapshot): Answer {
+function placed(picks: Found[], asks: Asks, heading: string, snap: Snapshot): Answer {
   const [first] = picks;
   const { location } = first.entry;
   const isWhere = asks === 'where';
@@ -227,13 +229,11 @@ function worded({ heading, lead, picks, summary }: Answer, wording: Wording, sna
   return { title: clip(title, TITLE_ROOM), body: lines(names.slice(shown)).join('\n') };
 }
 
-export type Answered = { answer: QuickAddAnswer; body: string };
-
 function mustBeKnown({ asked: { days } }: AskedTime, today: string): void {
   if (days[0] < addDays(today, -DAYS_KNOWN_BACK) || days[days.length - 1] > addDays(today, DAYS_KNOWN_AHEAD)) throw new HttpError(422, 'That’s too far away to look up. Nothing was added.');
 }
 
-export function answerQuery(query: Query, snap: Snapshot): Answered | null {
+export function answerQuery(query: Query, snap: Snapshot): QuickAddAnswer | null {
   const time = 'time' in query ? query.time : null;
   if (time) mustBeKnown(time, snap.today);
   const answer = answerOf(query, snap);
@@ -247,7 +247,7 @@ export function answerQuery(query: Query, snap: Snapshot): Answered | null {
   }));
   const items = days.flatMap((d) => d.items);
   const url = items.length === 1 ? items[0].url : `/?view=day&date=${dates[0] ?? time?.asked.days[0] ?? snap.today}`;
-  return { answer: { action: 'answer', summary: title, heading: answer.heading, lead: answer.lead ?? null, days, url }, body };
+  return { action: 'answer', summary: title, body, heading: answer.heading, lead: answer.lead ?? null, days, url };
 }
 
 function answerOf(query: Query, snap: Snapshot): Answer | null {
@@ -277,7 +277,7 @@ function plannedTime({ date, toDate, time, toTime }: PlanAction, snap: Snapshot)
   return { asked: { days, label }, hours };
 }
 
-export function answerPlan({ ask, kind, target, ...action }: PlanAction, snap: Snapshot): Answered {
+export function answerPlan({ ask, kind, target, ...action }: PlanAction, snap: Snapshot): QuickAddAnswer {
   const time = plannedTime(action, snap);
   const past = !!time && isPast(time.asked, snap);
   const about = target?.words ?? '';

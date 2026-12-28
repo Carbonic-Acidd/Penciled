@@ -168,12 +168,14 @@ export type AnswerDay = { date: string; label: string | null; items: AnswerItem[
 export type QuickAddAnswer = {
   action: 'answer';
   summary: string;
+  body: string;
   heading: string;
   lead: string | null;
   days: AnswerDay[];
   url: string;
   alert?: string;
 };
+export const answerText = ({ summary, body }: QuickAddAnswer) => [summary, body].filter(Boolean).join('\n');
 export type QuickAddReply = QuickAddResult | QuickAddAnswer;
 
 export type QuickAddItem = {

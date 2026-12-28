@@ -8,7 +8,7 @@ export const DAY_MINUTES = 1440;
 const HALF_DAY = DAY_MINUTES / 2;
 
 export type AskedDays = { days: string[]; label: string };
-export type AskedHours = { from: number; to: number; isMoment: boolean; label: string };
+export type AskedHours = { from: number; to: number; isMoment: boolean; label: string; takesEnd?: true };
 export type AskedTime = { asked: AskedDays; hours: AskedHours | null };
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -68,12 +68,20 @@ function takeMonth(text: string, { today, past }: Context): Taken | null {
 const DAYS_AFTER = 7;
 
 function takeBound(text: string, context: Context): Taken | null {
-  const end = `(?:the )?end of (?:the |this )?(week|month|semester)|(?:the |this )?(week|weekend|semester)|(next week|next weekend|${DAY})`;
+  const end = `(?:the )?end of (?:the |this )?(week|month|semester|${MONTH})|(?:the |this )?(week|weekend|semester)|(next week|next weekend|${DAY})|(${MONTH})(?! \\d)`;
   const m = text.match(new RegExp(`(?<!(?:day|\\b(?:sun|mon|tue|wed|thu|fri|sat)|tomorrow|\\d|th|st|nd|rd|semester) )\\b(by|before|until|till|through|after) (?:${end})(?= |$)`));
   if (!m) return null;
   const { today, semester } = context;
   const saturday = addDays(sundayOf(today), 6);
-  const [, side, endOf, during, day] = m;
+  const [, side, endOf, during, day, monthName] = m;
+  const isMonth = !!monthName || (!!endOf && !/^(?:week|month|semester)$/.test(endOf));
+  if (isMonth) {
+    if (side !== 'before' && !endOf) return null;
+    const { days } = takeMonth(`in ${endOf ?? monthName}`, context)!;
+    const last = endOf ? days[days.length - 1] : addDays(days[0], -1);
+    const month = MONTHS[Number(days[0].slice(5, 7)) - 1];
+    return side === 'after' || last < today ? null : { days: dateRange(today, last), label: `${side} ${endOf ? 'the end of ' : ''}${month}`, rest: without(text, m) };
+  }
   const period = endOf ?? during;
   const named = day?.startsWith('next week') ? addDays(sundayOf(today), day === 'next week' ? 7 : 13) : day && oneDay(day, { ...context, past: false });
   const at = period === 'week' || period === 'weekend' ? (period === 'week' || side === 'before' ? saturday : addDays(saturday, 1))
@@ -106,6 +114,8 @@ function takeDays(text: string, context: Context): Taken | null {
   const { today, semester } = context;
   const term = text.match(new RegExp(`${PREPOSITION}(?:(?:the )?rest of )?(?:this|the) semester\\b(?! (?:end|start|begin|over))`));
   if (term && semester) return { days: dateRange(today, semester.end_date), label: 'this semester', rest: without(text, term) };
+  const week = text.match(/\b(?:in|over|within) the next (?:week|7 days)\b/);
+  if (week) return { days: dateRange(today, addDays(today, DAYS_AFTER)), label: 'in the next 7 days', rest: without(text, week) };
   const away = text.match(new RegExp(`\\bin (?:a )?${COUNT} (day|week)s?\\b|\\b(?:a|one) week (?:from|after) (${DAY})(?= |$)`));
   if (away) {
     const from = away[3] ? oneDay(away[3], context) : today;
@@ -152,7 +162,7 @@ const PARTS: Record<string, [number, number]> = { morning: [0, HALF_DAY], aftern
 
 export function between(from: number, end: number): AskedHours {
   const to = end > from ? end : end + HALF_DAY > from && end <= HALF_DAY ? end + HALF_DAY : DAY_MINUTES;
-  return { from, to, isMoment: false, label: clockRange(from, to) };
+  return { from, to, isMoment: false, label: clockRange(from, to), takesEnd: true };
 }
 export const atMoment = (minutes: number): AskedHours => ({ from: minutes, to: minutes + 1, isMoment: true, label: `at ${clockLabel(minutes)}` });
 
@@ -178,8 +188,10 @@ function takeHours(text: string, minutesNow: number): TakenHours | null {
   if (one && clock) {
     const at = clock.minutes;
     const label = clockLabel(at);
+    const start = part ? PARTS[part[2]][0] : 0;
     const hours = /^(?:after|past|from)$/.test(one[1] ?? '') ? { from: at, to: DAY_MINUTES, isMoment: false, label: `after ${label}` }
-      : /^(?:before|by|until|till)$/.test(one[1] ?? '') ? { from: 0, to: at || DAY_MINUTES, isMoment: false, label: `before ${label}` } : atMoment(at);
+      : one[1] === 'before' ? { from: start, to: at || DAY_MINUTES, isMoment: false, label: `before ${label}` }
+      : /^(?:by|until|till)$/.test(one[1] ?? '') ? { from: start, to: at || DAY_MINUTES, isMoment: false, label: `${one[1] === 'by' ? 'by' : 'until'} ${label}`, takesEnd: true as const } : atMoment(at);
     return { hours, isSure: clock.isSure, rest: without(partless, one) };
   }
   if (!part) return null;

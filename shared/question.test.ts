@@ -21,7 +21,8 @@ describe('isQuestion', () => {
     'when am i free friday', 'is friday at 3 free?', 'tell me if im free friday', 'what should i wear friday', 'who is coming to dinner friday?',
     'how many credits do i have', 'why is physics so hard?', 'did i finish my essay', 'did i finish my essay?', 'should i go to the gym at 5?',
     'when should i study for the midterm', 'what do i have tomorrow and add gym at 5', 'is it going to rain friday?', 'what day is it', 'whats the weather',
-    'do i have to turn in the essay friday', 'my schedule friday', 'is yoga canceled', 'is physics canceled', 'is hw 4 done', 'is my dentist friday', 'is physics tomorrow',
+    'do i have to turn in the essay friday', 'my schedule friday', 'will i be free friday at 2', 'would i be free thursday at 9pm', 'which class is at 8 thursday', 'do i need to be anywhere tomorrow at 3',
+    'any exams before february', 'any exams by the end of january', 'any events next weekend', 'class tomorrow?', 'exam next week?', 'hw due friday?', 'schedule for friday', 'what about friday', 'friday?', 'got class tomorrow?', 'anything i need to do tomorrow', 'anything for physics tomorrow', 'what time physics tomorrow', 'show my classes friday', 'is yoga canceled', 'is physics canceled', 'is hw 4 done', 'is my dentist friday', 'is physics tomorrow',
     'does physics meet tomorrow', 'am i free all day friday', 'how busy am i friday', 'hows friday', 'was i free friday', 'anything due by thursday',
     'what do i have in march', 'do i have dentist friday at 3', 'is my dentist friday at 3', 'is physics moved to thursday 3pm', 'where do i have to be at 3',
     'can i skip physics tomorrow',
@@ -45,7 +46,7 @@ describe('isQuestion', () => {
     'did i mention dentist friday 3pm', 'where is my mind concert friday 8pm', 'should i stay or should i go trivia fri 8pm', 'what is the future of ai panel thursday',
     'when class is over tomorrow go to office hours', 'remind me when my essay is due friday', 'remind me what time my flight leaves friday',
     'whats next career panel thursday 5pm', 'why do we sleep book club thursday', 'Is This Thing On? sat 9pm', 'who are you concert friday 8pm?',
-    'schedule for friday lunch with sam', 'im busy friday 3-5', 'what do i have to lose rally sat 1pm',
+    'schedule for friday lunch with sam', 'im busy friday 3-5', 'my class friday at 6pm', 'my lecture thursday 5pm', 'my school friday 6pm', 'dinner with sam friday 7pm?', 'class dinner friday?', 'any plans friday? dinner with mom 6pm', 'exam friday', 'what do i have to lose rally sat 1pm',
   ])('leaves “%s” to be added or changed', (text) => {
     expect(isQuestion(text)).toBe(false);
   });

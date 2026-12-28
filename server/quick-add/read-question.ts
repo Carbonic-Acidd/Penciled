@@ -6,13 +6,14 @@ import { findSubjects, type Subject } from './find-entries.js';
 import { normalizeWords } from './parse-rule.js';
 import { clip } from './summary.js';
 
+export type Asks = 'when' | 'where' | 'whether' | 'canceled';
 type About = { about: string; subjects: Subject[] | null };
 export type Query =
   | About & { kind: 'agenda'; time: AskedTime | null; classesOnly: boolean; edge: 'first' | 'last' | null; past: boolean }
   | About & { kind: 'due'; time: AskedTime | null; work: string; past: boolean }
   | About & { kind: 'next'; thing: string; isWhere: boolean }
   | { kind: 'free'; time: AskedTime | null; past: boolean }
-  | About & { kind: 'when'; time: AskedTime | null; asks: 'when' | 'where' | 'whether'; past: boolean };
+  | About & { kind: 'when'; time: AskedTime | null; asks: Asks; past: boolean };
 
 const WORK = '(?<work>home ?works?|hws?|hmwk|hwk|assignments?|(?:school ?|course ?)work|(?:final |midterm )?exams?|midterms?|finals?|tests?|quiz(?:zes)?|projects?|essays?|papers?|psets?|problem sets?|lab reports?|deadlines?)';
 const CLASSES = '(?:class|classes|clases|school|lectures?)';
@@ -34,6 +35,8 @@ const RULES: Rule[] = [
   { kind: 'classes', pattern: `(?:${HAVE}(?: any| a)?|which|how many|what|any)(?: of my)? ${CLASSES}(?: ${HAVE}| i have)?` },
   { kind: 'classes', pattern: `(?:(?:what|when|what time|where) (?:is|are|does|do) )?my(?: (?<edge>first|last))? ${CLASSES}(?: start| starts| end| ends| over| canceled)?` },
   { kind: 'classes', pattern: `(?:when|what time|where) (?:is|are|do i have|does)(?: (?<edge>first|last))? ${CLASSES}(?: start| end| over)?` },
+  { kind: 'classes', needs: ['day', 'mark'], pattern: `(?:got )?${CLASSES}` },
+  { kind: 'classes', needs: ['day'], pattern: `(?:which|what) ${CLASSES} (?:is|are)` },
   { kind: 'classes', pattern: `(?:is|are|was|were|has)(?: my)? ${CLASSES}(?: been)? canceled` },
   { kind: 'agenda', pattern: `what(?: all| else)? (?:${HAVE}|i have|i am doing|(?:am|are|was|were) (?:i|we) (?:doing|up to)|did i do)${TO_DO}${ABOUT}` },
   { kind: 'agenda', pattern: `what (?:is|are|was)(?: all)?(?: (?:happening|going on|planned|scheduled|coming up|(?:on|in) (?:my|the) (?:calendar|schedule|agenda|plate|planner)|on|left|(?:the|my) (?:plans?|schedule|agenda)))+${ABOUT}` },
@@ -41,11 +44,13 @@ const RULES: Rule[] = [
   { kind: 'agenda', needs: ['day'], pattern: '(?:what|how) (?:is|was|does|do)(?: my)?(?: up)?(?: (?:look|looks|looking)(?: like)?)?' },
   { kind: 'agenda', pattern: `(?:${HAVE}|(?:am|are) (?:i|we) doing|is) (?:anything|something|stuff|things|much|plans|(?:any|an?)(?: other)? (?:plans?|events?|meetings?|appointments?|things?|stuff))${TO_DO}${ABOUT}` },
   { kind: 'agenda', pattern: `what (?:events?|meetings?|appointments?|plans) (?:${HAVE}|i have)` },
-  { kind: 'agenda', needs: ['day'], pattern: `(?:anything|any plans)${TO_DO}(?: i (?:have|need) to do)?${ABOUT}` },
+  { kind: 'agenda', needs: ['day'], pattern: `(?:anything|any (?:other )?(?:plans|events?|meetings?|appointments?))${TO_DO}(?: i (?:have|need) to do)?${ABOUT}` },
   { kind: 'agenda', needs: ['day'], pattern: '(?:my (?:schedule|agenda|calendar)|schedule(?: for)?|(?:what|how) about)' },
-  { kind: 'agenda', needs: ['day', 'mark'], pattern: '' },
+  { kind: 'due', needs: ['day', 'mark'], pattern: `(?:got )?${WORK}(?: due)?` },
+  { kind: 'agenda', needs: ['day', 'mark'], pattern: '(?:(?:got )?(?:events?|meetings?|appointments?|plans))?' },
+  { kind: 'agenda', pattern: 'do (?:i|we) (?:need|have) to be (?:anywhere|somewhere)' },
   { kind: 'free', pattern: `(?:when |what time |how )?(?:am|are|was|were) (?:i|we) (?:still |all |totally |completely )?(?:free|busy|available|open|booked)(?: at all)?(?: (?:for|to|with)(?: (?!(?:if|and|or|then|before|after|until|till|unless|at|hours?|minutes?|mins?)\\b)[a-z]+){1,4})?` },
-  { kind: 'free', pattern: '(?:how (?:free|busy) (?:am i|are we|is)|(?:when|what time) (?:will|can) i be free|do i have (?:any )?(?:free )?time|(?:is|are) (?:free|open|clear))' },
+  { kind: 'free', pattern: '(?:how (?:free|busy) (?:am i|are we|is)|(?:when|what time) can i be free|do i have (?:any )?(?:free )?time|(?:is|are) (?:free|open|clear))' },
   { kind: 'free', needs: ['day', 'mark'], pattern: '(?:free|busy|available)' },
 ];
 const COMPILED = RULES.map((rule) => ({ ...rule, re: new RegExp(`^(?:${rule.pattern})$`) }));
@@ -100,9 +105,13 @@ function read(text: string, snap: Snapshot): Query | null {
   }
   const asked = rest.match(ASKED);
   if (asked) return { kind: 'when', time, asks: WHERE.test(asked[1]) ? 'where' : 'when', past, ...about(asked[2], snap) };
+  if (isAsked && time) {
+    const subjects = findSubjects(rest, snap);
+    if (subjects[0]?.type === 'class') return { kind: 'when', time, asks: 'whether', past, about: rest, subjects };
+  }
   const whether = rest.match(WHETHER);
   if (!whether || (!time && !STATE.test(rest) && !rest.startsWith('do '))) return null;
-  return { kind: 'when', time, asks: 'whether', past, ...about(whether[1], snap) };
+  return { kind: 'when', time, asks: rest.endsWith(' canceled') ? 'canceled' : 'whether', past, ...about(whether[1], snap) };
 }
 
 export function readQuestion(text: string, snap: Snapshot): Query | HttpError | null {

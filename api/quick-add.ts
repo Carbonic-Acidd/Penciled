@@ -4,7 +4,7 @@ import { readPhoto } from '../server/photo/read-photo.js';
 import { answerFailure } from '../server/quick-add/failure.js';
 import { planQuickAdd, quickAdd, quickAddTest, typedNow } from '../server/quick-add/quick-add.js';
 import { photoRequestSchema } from '../shared/photo.js';
-import { isTestSentence, quickAddRequestSchema } from '../shared/quick-add.js';
+import { answerText, isTestSentence, quickAddRequestSchema } from '../shared/quick-add.js';
 
 async function draftFromPhoto(request: Request): Promise<Response> {
   const { userId, db } = await authenticate(request);
@@ -28,7 +28,7 @@ export const POST = handle(async (request) => {
     if (viaToken && isTestSentence(text)) return json(await quickAddTest(userId));
     if (preview) return json(await planQuickAdd(db, userId, text, { rulesOnly: true }));
     const reply = await quickAdd(db, userId, text, { push: viaToken, now: typedNow(typedAt), requestId });
-    if (reply.action === 'answer' && !viaToken && !answers) throw new HttpError(422, reply.summary);
+    if (reply.action === 'answer' && !viaToken && !answers) throw new HttpError(422, answerText(reply));
     return json(reply);
   } catch (err) {
     if (auth && !auth.viaToken) throw err;

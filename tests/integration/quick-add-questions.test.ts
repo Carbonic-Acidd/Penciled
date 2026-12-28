@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '../../api/quick-add';
 import { geminiEnabled, geminiJson } from '../../server/gemini';
+import { loadSnapshot } from '../../server/quick-add/context';
 import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
-import { accessToken, DEV_USER_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
+import { accessToken, DEV_USER_ID, MATH_2331_ID, OTHER_USER_ID, signIn, supabaseUp } from './helpers';
 
 const send = vi.hoisted(() => vi.fn(async (_userId: string, _message: { title: string; body: string; url: string }) => ({ reachedApple: true })));
 vi.mock('../../server/push/sender', () => ({ getPushSender: () => ({ send }) }));
@@ -77,6 +78,10 @@ describe.skipIf(!supabaseUp)('quick add answers questions and writes nothing', (
     const old = await post(session, 'when is my zither lesson', randomUUID(), false);
     expect(old.status).toBe(422);
     expect(await old.json()).toEqual({ error: 'Zither lesson: tomorrow 6–6:30am at Room 9' });
+    const long = await (await post(session, 'what do i have this month', randomUUID(), false)).json();
+    const full = await (await post(session, 'what do i have this month')).json();
+    expect(full.body).not.toBe('');
+    expect(long).toEqual({ error: `${full.summary}\n${full.body}` });
     expect(await written()).toEqual(before);
     const shortcut = await post(await resetToken(service, DEV_USER_ID, 'quick_add'), 'when is my zither lesson', undefined, false);
     expect(await shortcut.json()).toMatchObject({ action: 'answer' });
@@ -90,10 +95,29 @@ describe.skipIf(!supabaseUp)('quick add answers questions and writes nothing', (
     expect((await (await post(session, text, randomUUID())).json()).summary).toContain('Zither lesson 6am');
   });
 
-  it.each(['is yoga canceled', 'is zither lesson canceled', 'is zither lesson tomorrow', 'does zither lesson meet tomorrow', 'am i free all day friday', 'how busy am i friday', 'hows friday', 'was i free friday', 'do i have anything friday? if not add gym at 5'])('writes nothing for “%s”', async (text) => {
+  it.each(['is yoga canceled', 'is zither lesson canceled', 'is zither lesson tomorrow', 'does zither lesson meet tomorrow', 'am i free all day friday', 'how busy am i friday', 'hows friday', 'was i free friday', 'do i have anything friday? if not add gym at 5', 'will i be free friday at 2', 'which class is at 8 thursday', 'do i need to be anywhere tomorrow at 3', 'any exams before february', 'any events next weekend', 'class tomorrow?', 'exam next week?', 'hw due friday?', 'linear algebra tomorrow?'])('writes nothing for “%s”', async (text) => {
+    vi.mocked(geminiEnabled).mockReturnValue(true);
+    vi.mocked(geminiJson).mockResolvedValue({ reading: 'ok', assumptions: [], actions: [{ op: 'add_event', said: text, title: 'Wrong', date: tomorrow }] });
     const before = await written();
     await post(session, text, randomUUID());
     expect(await written()).toEqual(before);
+  });
+
+  it.each(['my class friday at 6pm', 'my lecture thursday 5pm', 'dinner with zither friday 7pm?'])('still adds “%s”', async (text) => {
+    const result = await (await post(session, text)).json();
+    expect(result.action).toBe('add');
+    await service.from('events').delete().eq('user_id', DEV_USER_ID).eq('id', result.id).throwOnError();
+  });
+
+  it('knows every canceled class, past the most rows one read returns', async () => {
+    const marks = Array.from({ length: 1200 }, (_, i) => ({ user_id: DEV_USER_ID, class_id: MATH_2331_ID, occurrence_date: addDays(tomorrow, -30), occurrence_time: `${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}` }));
+    await service.from('occurrence_completions').insert(marks).throwOnError();
+    try {
+      const { completions } = await loadSnapshot(service, DEV_USER_ID, new Date());
+      expect(completions.filter((c) => c.class_id === MATH_2331_ID && c.occurrence_date === addDays(tomorrow, -30))).toHaveLength(1200);
+    } finally {
+      await service.from('occurrence_completions').delete().eq('user_id', DEV_USER_ID).eq('class_id', MATH_2331_ID).throwOnError();
+    }
   });
 
   it('refuses a question it can’t work out, even when Gemini would add it', async () => {

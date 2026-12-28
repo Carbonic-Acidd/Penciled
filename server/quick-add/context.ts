@@ -1,6 +1,6 @@
 import { eventOccurrences, shownDate, weeklyIn } from '../../shared/recurrence.js';
 import { addDays, dateRange, todayIn, utcToZoned, weekdayOf } from '../../shared/time.js';
-import type { Db } from '../supabase.js';
+import { selectAll, type Db } from '../supabase.js';
 import { hueName } from './color-names.js';
 import type { learnDefaults } from './learned-defaults.js';
 import { spanLabel, type CurrentClass, type DoneCompletion, type DoneCoursework, type DoneEvent } from './plan-done.js';
@@ -34,7 +34,9 @@ export const DAYS_KNOWN_AHEAD = 365;
 export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<Snapshot> {
   const around = (days: number) => new Date(now.getTime() + days * 86_400_000).toISOString();
   const aroundDay = (days: number) => around(days).slice(0, 10);
-  const results = await Promise.all([
+  const [completions, ...results] = await Promise.all([
+    selectAll((from, to) => db.from('occurrence_completions').select('id, class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId)
+      .gte('occurrence_date', aroundDay(-DAYS_KNOWN_BACK)).lte('occurrence_date', aroundDay(DAYS_KNOWN_AHEAD)).order('id').range(from, to)),
     db.from('profiles').select('timezone').eq('user_id', userId).single(),
     db.from('semesters').select('start_date, end_date').eq('user_id', userId).eq('is_archived', false).order('start_date'),
     db.from('classes').select('id, name, color, location, start_date, end_date, class_patterns(kind, weekdays, start_time, end_time, location)').eq('user_id', userId).order('name'),
@@ -42,13 +44,11 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
       .gte('due_at', around(-181)).lt('due_at', around(366)).order('due_at'),
     db.from('events').select('id, title, starts_at, duration_minutes, repeat, weekdays, repeat_until, timezone, is_completed, location, color, notes, source, is_edited').eq('user_id', userId)
       .or(`repeat.eq.weekly,and(starts_at.gte."${around(-181)}",starts_at.lt."${around(366)}")`).order('starts_at'),
-    db.from('occurrence_completions').select('id, class_id, event_id, occurrence_date, occurrence_time').eq('user_id', userId)
-      .gte('occurrence_date', aroundDay(-DAYS_KNOWN_BACK)).lte('occurrence_date', aroundDay(DAYS_KNOWN_AHEAD)),
     db.from('saved_colors').select('name, hex').eq('user_id', userId).order('created_at'),
     db.from('events').select('title, starts_at, duration_minutes, location, color').eq('user_id', userId).order('starts_at', { ascending: false }).limit(300),
   ]);
   for (const { error } of results) if (error) throw error;
-  const [profile, semesters, classRows, coursework, events, completions, saved, past] = results;
+  const [profile, semesters, classRows, coursework, events, saved, past] = results;
   const tz = profile.data?.timezone ?? 'America/New_York';
   const today = todayIn(tz, now);
   const current = (c: { end_date: string }) => c.end_date >= today;
@@ -66,7 +66,7 @@ export async function loadSnapshot(db: Db, userId: string, now: Date): Promise<S
     allClasses,
     coursework: (coursework.data ?? []).map((c, i) => ({ ...c, ref: `w${i + 1}` })),
     events: (events.data ?? []).map((e, i) => ({ ...e, ref: `e${i + 1}` })),
-    completions: (completions.data ?? []).map((x) => {
+    completions: completions.map((x) => {
       const event = eventOf.get(x.event_id ?? '');
       return event ? { ...x, occurrence_date: shownDate(event, x.occurrence_date, tz) } : x;
     }),

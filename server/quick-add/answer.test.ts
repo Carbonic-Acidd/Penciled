@@ -53,7 +53,7 @@ const ask = (text: string, snap: Snapshot = base) => {
   const answered = answerQuery(query, snap);
   if (!answered) throw new Error(`no answer: ${text}`);
   const plain = (t: string) => t.replaceAll('\u00a0', ' ');
-  return { ...answered.answer, summary: plain(answered.answer.summary), body: plain(answered.body), titles: answered.answer.days.flatMap((d) => d.items.map((i) => i.title)) };
+  return { ...answered, summary: plain(answered.summary), body: plain(answered.body), titles: answered.days.flatMap((d) => d.items.map((i) => i.title)) };
 };
 
 describe('answerQuestion', () => {
@@ -137,6 +137,28 @@ describe('answerQuestion', () => {
     ['when is my first class tomorrow', 'Tomorrow: MATH 2341 11:45am'],
     ['do i have anything the week after next', 'Jan 24–30: PHYS 1151 Mon, Jan 25 8am, MATH 2341 Mon, Jan 25 11:45am'],
     ['what do i have later', 'The rest of the day: CS 3500 1:35pm, Club soccer 9pm'],
+    ['whats due by 5 tomorrow', 'Due tomorrow by 5pm: Design essay 5pm'],
+    ['whats due tomorrow by 5pm', 'Due tomorrow by 5pm: Design essay 5pm'],
+    ['whats due before 5 tomorrow', 'Nothing due tomorrow before 5pm.'],
+    ['whats due tomorrow from 3 to 5', 'Due tomorrow 3–5pm: Design essay 5pm'],
+    ['is my essay due by 5 tomorrow', 'Design essay: due tomorrow 5pm, not done yet'],
+    ['will i be free friday at 2', 'Not free Friday at 2pm: CS 3500 1:35pm'],
+    ['would i be free thursday at 9pm', 'Not free Thursday at 9pm: Club soccer 9pm'],
+    ['which class is at 8 thursday', 'Thursday at 8am: PHYS 1151 8am'],
+    ['do i need to be anywhere tomorrow at 3', 'Not free tomorrow at 3pm: Dentist 3pm'],
+    ['any exams before february', 'Exams before February: Midterm 1 Thu, Jan 21 8am'],
+    ['any exams by the end of january', 'Exams by the end of January: Midterm 1 Thu, Jan 21 8am'],
+    ['any events next weekend', 'Nothing next weekend.'],
+    ['got class tomorrow?', 'Tomorrow: MATH 2341 11:45am'],
+    ['class tomorrow?', 'Tomorrow: MATH 2341 11:45am'],
+    ['exam next week?', 'Exams next week: Midterm 1 Thu, Jan 21 8am'],
+    ['hw due friday?', 'Due Friday: HW 4'],
+    ['physics thursday?', 'PHYS 1151: Thu 8–9:05am at Hayden 201'],
+    ['whats due in the next week', 'Due in the next 7 days: Design essay tomorrow 5pm, HW 4 Fri'],
+    ['whats due over the next week', 'Due in the next 7 days: Design essay tomorrow 5pm, HW 4 Fri'],
+    ['what do i have in the next week', 'In the next 7 days: CS 3500 today 1:35pm, Club soccer today 9pm'],
+    ['is physics canceled this week', 'PHYS 1151 is canceled tomorrow.'],
+    ['am i free tonight before 9', 'Free today before 9pm'],
     ['is yoga canceled', 'Yoga is canceled on Friday.'],
     ['is physics canceled', 'PHYS 1151 is canceled tomorrow.'],
     ['is hw 4 done', 'HW 4: due Fri 11:59pm, not done yet'],
@@ -253,7 +275,7 @@ describe('answerQuestion', () => {
 
 describe('answerPlan', () => {
   const plan = (action: object) => {
-    const { answer } = answerPlan({ op: 'answer', ...action }, base);
+    const answer = answerPlan({ op: 'answer', ...action }, base);
     return { ...answer, summary: answer.summary.replaceAll('\u00a0', ' ') };
   };
   it('writes the answer from the calendar, whatever Gemini was asked', () => {
@@ -268,6 +290,9 @@ describe('answerPlan', () => {
     expect(() => plan({ ask: 'agenda', date: '2026-02-01' })).toThrow('too far away');
     expect(plan({ ask: 'due', date: '2027-01-12', toDate: '2027-08-30' }).days.flatMap((d) => d.items.map((i) => i.title))).toContain('Midterm');
     expect(plan({ ask: 'agenda', date: '2027-01-14', target: { type: 'class', ids: ['diff'], words: 'math' } }).summary).toBe('Thursday: MATH 2341 11:45am');
+  });
+  it('counts work due right as a range ends', () => {
+    expect(plan({ ask: 'due', date: '2027-01-13', time: '12:00', toTime: '17:00' }).summary).toBe('Due tomorrow noon–5pm: Design essay 5pm');
   });
   it('refuses when Gemini gives nothing to look up', () => {
     expect(() => plan({})).toThrow('can’t answer');
