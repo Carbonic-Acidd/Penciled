@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { DEV_USER_ID, service, signIn } from './helpers';
+import { DEV_USER_ID, proofShot, service, signIn } from './helpers';
 
 // Settings → Quick add from your iPhone → Manage: make the key and copy what the shortcut needs.
 
@@ -28,6 +28,10 @@ test('set up quick add from the iPhone: make a key, see the header value, replac
   // No iCloud link configured: the build-it-yourself steps show, with the address to paste.
   await expect(page.getByRole('link', { name: 'Get the Penciled shortcut' })).toHaveCount(0);
   await expect(page.getByLabel('Address', { exact: true })).toHaveText(/\/api\/quick-add$/);
+  const showAlert = page.getByRole('listitem').filter({ hasText: /^Add If/ });
+  await showAlert.scrollIntoViewIfNeeded();
+  await expect(showAlert).toContainText('Show Notification');
+  await proofShot(page, 'shortcut-steps');
 
   let key = '';
   await test.step('make the key (first time: no warning); the header value is ready to copy', async () => {
@@ -53,5 +57,6 @@ test('set up quick add from the iPhone: make a key, see the header value, replac
     expect(fresh).not.toBe(key);
     const old = await page.request.post('/api/quick-add', { headers: { Authorization: `Bearer ${key}` }, data: { text: 'test' } });
     expect(old.status()).toBe(401);
+    expect(await old.json()).toMatchObject({ alert: expect.stringMatching(/^Failed: This key doesn’t work/) });
   });
 });

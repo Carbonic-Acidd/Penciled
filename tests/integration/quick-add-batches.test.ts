@@ -34,7 +34,7 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
     const again = await call(token, `${TITLE} tomorrow 3pm`, requestId);
     expect(again.status).toBe(200);
     const [a, b] = [await first.json(), await again.json()];
-    expect(b).toEqual(a);
+    expect(b).toEqual({ ...a, alert: undefined });
     expect(await recitals()).toEqual([{ id: a.id }]);
   });
 
@@ -74,7 +74,7 @@ describe.skipIf(!supabaseUp)('quick add batches: one Undo per sentence', () => {
     const session = await signIn('dev@penciled.local');
     const { data } = await session.from('quick_add_batches').select('result').eq('id', body.undoId).single();
     const stored = quickAddResultSchema.parse(data!.result);
-    expect(stored).toEqual(body);
+    expect(stored).toEqual({ ...body, alert: undefined });
     expect(await undoChanges(session, stored.undo)).toBeNull();
     expect(await recitals()).toEqual([]);
   });
