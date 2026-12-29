@@ -1,15 +1,19 @@
+import { flushSync } from 'react-dom';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { selectAll } from '../../../shared/select-all';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { useCached } from '../../lib/cache';
 import { useHiddenItems } from '../../lib/data-events';
+import { openNote } from '../../lib/open-note';
 import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
-import { buildEntries, matchEntries, type Entry, type FindData } from './find-matches';
-import { explain, type Piece } from './mark-matches';
+import { buildEntries, matchEntries, type FindData } from './find-matches';
+import { matchNotes, mixNotes, type Note, type Row } from './find-notes';
+import { explain, markMatches, type Piece } from './mark-matches';
+import { NoteResult } from './note-result';
 
 const SHOWN = 50;
 const optionId = (i: number) => `find-option-${i}`;
@@ -25,17 +29,20 @@ async function loadEverything(): Promise<FindData> {
   return { classes, coursework, events, completions };
 }
 
-export function Find() {
+export function Find({ notes }: { notes: Note[] }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const show = () => {
+    trigger.current?.focus({ preventScroll: true });
+    setOpen(true);
+  };
 
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const inField = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]');
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || inField || document.querySelector('[role=dialog]')) return;
       e.preventDefault();
-      trigger.current?.focus({ preventScroll: true });
-      setOpen(true);
+      show();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -43,13 +50,13 @@ export function Find() {
 
   return (
     <>
-      <button ref={trigger} type="button" className="icon-button" aria-label="Find" aria-keyshortcuts="/" title="Find" onClick={() => setOpen(true)}><Icon name="search" /></button>
-      {open && <FindSheet onClose={() => setOpen(false)} />}
+      <button ref={trigger} type="button" className="icon-button" aria-label="Find" aria-keyshortcuts="/" title="Find" onClick={show}><Icon name="search" /></button>
+      {open && <FindSheet notes={notes} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function FindSheet({ onClose }: { onClose: () => void }) {
+function FindSheet({ notes, onClose }: { notes: Note[]; onClose: () => void }) {
   const tz = useProfile()?.timezone;
   const view = useSearchParams().get('view') ?? 'month';
   const { data, error } = useCached('find', loadEverything, { keep: 1 });
@@ -62,12 +69,22 @@ function FindSheet({ onClose }: { onClose: () => void }) {
 
   const entries = useMemo(() => (data && tz ? buildEntries(data, { tz, now, view }) : null), [data, tz, now, view]);
   const found = useMemo(() => matchEntries(entries ?? [], query).filter((e) => !gone.has(e.id)), [entries, query, gone]);
-  const shown = useMemo(() => found.slice(0, SHOWN).map((entry) => ({ ...entry, why: explain(entry, query) })), [found, query]);
-  const current = Math.min(active, shown.length - 1);
+  const mixed = useMemo(() => mixNotes(found, matchNotes(notes, query)), [found, notes, query]);
+  const shown = useMemo(() => mixed.slice(0, SHOWN).map((row) => (
+    row.kind === 'note' ? { ...row, title: markMatches([row.hit.title], query)[0] } : { ...row, why: explain(row.hit, query) }
+  )), [mixed, query]);
+  const rows = shown.length;
+  const total = mixed.length;
+  const current = Math.min(active, rows - 1);
 
-  const visit = (entry: Entry) => {
-    onClose();
-    navigate(entry.href);
+  const visit = (row: Row) => {
+    if (row.kind === 'note') {
+      flushSync(onClose);
+      openNote(row.hit);
+    } else {
+      onClose();
+      navigate(row.hit.href);
+    }
   };
   const search = (text: string) => {
     setQuery(text);
@@ -79,19 +96,19 @@ function FindSheet({ onClose }: { onClose: () => void }) {
     document.getElementById(optionId(i))?.scrollIntoView({ block: 'nearest' });
   };
   const onKeyDown = (e: ReactKeyboardEvent) => {
-    if (e.nativeEvent.isComposing || !shown.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+    if (e.nativeEvent.isComposing || !rows || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
     e.preventDefault();
-    if (e.key === 'Enter') visit(shown[current]);
-    else highlight(Math.min(Math.max(current + (e.key === 'ArrowDown' ? 1 : -1), 0), shown.length - 1));
+    if (e.key !== 'Enter') highlight(Math.min(Math.max(current + (e.key === 'ArrowDown' ? 1 : -1), 0), rows - 1));
+    else visit(shown[current]);
   };
 
   const asked = query.trim();
   const problem = !entries && error;
-  const count = `${found.length} result${found.length === 1 ? '' : 's'}`;
+  const count = `${total} result${total === 1 ? '' : 's'}`;
   const note = problem || (asked && (
     !entries ? 'Loading…'
-      : !found.length ? `Nothing matches “${asked}”.`
-        : found.length > SHOWN ? `First ${SHOWN} of ${found.length}. Type more to narrow it down.` : ''
+      : !total ? `Nothing matches “${asked}”.`
+        : total > rows ? `First ${rows} of ${total}. Type more to narrow it down.` : ''
   ));
 
   return (
@@ -100,11 +117,11 @@ function FindSheet({ onClose }: { onClose: () => void }) {
         type="text"
         role="combobox"
         aria-label="Find"
-        aria-expanded={shown.length > 0}
+        aria-expanded={rows > 0}
         aria-controls="find-list"
         aria-autocomplete="list"
-        aria-activedescendant={shown.length ? optionId(current) : undefined}
-        placeholder="Class, coursework or event…"
+        aria-activedescendant={rows ? optionId(current) : undefined}
+        placeholder="Class, coursework, event or note…"
         autoFocus
         autoComplete="off"
         autoCapitalize="none"
@@ -116,20 +133,25 @@ function FindSheet({ onClose }: { onClose: () => void }) {
         onChange={(e) => search(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      {shown.length > 0 && (
+      {rows > 0 && (
         <ul id="find-list" ref={list} className="find-list" role="listbox" aria-label="Results">
-          {shown.map((entry, i) => (
-            <li key={entry.key} id={optionId(i)} role="option" aria-selected={i === current} className={`agenda-item${entry.done ? ' done' : ''}`} style={{ '--c': entry.color } as CSSProperties} onClick={() => visit(entry)}>
-              <span className="edge" />
-              <span className="agenda-open">
-                <span className="what">
-                  <span className="title"><span className="ink">{inked(entry.why.title)}</span>{entry.done && <span className="sr-only">, done</span>}</span>
-                  <span className="meta">{inked(entry.why.detail)}</span>
-                  {entry.why.hidden && <span className="meta why">{inked(entry.why.hidden)}</span>}
+          {shown.map((row, i) => {
+            const option = { id: optionId(i), role: 'option', 'aria-selected': i === current, onClick: () => visit(row) };
+            if (row.kind === 'note') return <NoteResult key={row.hit.key} note={row.hit} title={inked(row.title)} {...option} />;
+            const { hit: entry, why } = row;
+            return (
+              <li key={entry.key} {...option} className={`agenda-item${entry.done ? ' done' : ''}`} style={{ '--c': entry.color } as CSSProperties}>
+                <span className="edge" />
+                <span className="agenda-open">
+                  <span className="what">
+                    <span className="title"><span className="ink">{inked(why.title)}</span>{entry.done && <span className="sr-only">, done</span>}</span>
+                    <span className="meta">{inked(why.detail)}</span>
+                    {why.hidden && <span className="meta why">{inked(why.hidden)}</span>}
+                  </span>
                 </span>
-              </span>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
       <p className={note ? 'find-note' : 'sr-only'} role="status">{note || (asked && count)}</p>

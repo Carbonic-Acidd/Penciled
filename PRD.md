@@ -15,6 +15,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 - **A class moves as a whole.** When a class moves to a new time, the quizzes and exams that take its meetings' place and its done marks move with it. A weekday split out into its own row at a new time counts as the same meeting moved. An exam or quiz held outside class stays where it is.
 - **Done matters.** Everything can be marked done, and done items fade so what's left is what still needs attention.
 - **You can see where you are in the day.** A yellow highlighter marks what's on now, or the gap between things, with no clock time beside it. It shows in week and day on phone and laptop, and in the list under the phone's month, never in a month calendar. It never counts down to the next thing. The same highlighter marks the letters that matched in Find. Above the month and week, a small calendar leaf by the title shows today's weekday and date. In any other month or week the leaf shows today's month and date instead, and a tap on it goes back to today.
+- **Find is one list.** Lines from the scratch pad mix in with classes, coursework and events, marked by an icon in their tab's color, with no heading of their own. They come after what's coming up and before what's past.
 - **The calendar is the app.** It opens to the month, and everything else is one tap away.
 
 ## Principles

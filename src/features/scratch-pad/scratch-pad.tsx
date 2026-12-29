@@ -14,6 +14,7 @@ import { useSwipe } from '../../lib/use-swipe';
 import { useHighlighted } from './highlighted';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
+import { useNoteJump } from './use-note-jump';
 import { useUndo } from './use-undo';
 
 const LAST_TAB = 'penciled.scratch-tab';
@@ -51,6 +52,12 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
     el.scrollTop = 0;
   }, [selected?.id]);
 
+  const trigger = useRef<HTMLButtonElement>(null);
+  const jump = useNoteJump({ trigger, field: text, shown: selected, onOpen: (tabId) => {
+    localStorage.setItem(LAST_TAB, tabId);
+    openPad();
+  } });
+
   function select(tab: ScratchTab, from?: 'next' | 'prev') {
     setSelectedId(tab.id);
     if (tab.id !== selected?.id) setTurn(from);
@@ -69,6 +76,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   function close() {
     if (userId) void flushTabs(userId);
     setOpen(false);
+    jump.forget();
   }
 
   function addHighlighted(e: MouseEvent<HTMLButtonElement>) {
@@ -127,9 +135,9 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   return (
     <>
       {variant === 'icon' ? (
-        <button type="button" className="icon-button scratch-trigger" aria-label="Scratch pad" disabled={!selected} onClick={openPad}><Icon name="note" /></button>
+        <button ref={trigger} type="button" className="icon-button scratch-trigger" aria-label="Scratch pad" disabled={!selected} onClick={openPad}><Icon name="note" /></button>
       ) : (
-        <button type="button" className="side-link" disabled={!selected} onClick={openPad}><Icon name="note" />Scratch pad</button>
+        <button ref={trigger} type="button" className="side-link" disabled={!selected} onClick={openPad}><Icon name="note" />Scratch pad</button>
       )}
       {open && selected && (
         <Modal title="Scratch pad" onClose={close} head={<>
@@ -158,7 +166,7 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
               {...swipe}
               aria-label="Scratch pad"
               placeholder="Anything to remember…"
-              autoFocus
+              autoFocus={!(jump.target && ownKeys)}
               inputMode={ownKeys ? 'none' : undefined}
               onFocus={(e) => caretToEnd(e.currentTarget)}
               value={selected.body}
