@@ -44,4 +44,5 @@
 @import '../features/classes/syllabus-reading.css';
 @import '../features/classes/classes-page.css';
 @import '../features/classes/class-page.css';
+@import '../features/classes/class-card.css';
 @import './overrides.css';

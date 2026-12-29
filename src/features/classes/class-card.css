@@ -1,0 +1,40 @@
+.class-card { --wash: color-mix(in srgb, var(--c) var(--tint), var(--sheet)); position: relative; margin-top: 4px; border: 1px solid var(--rule); border-radius: var(--r-card); background: var(--sheet); }
+.class-card::before {
+  content: ''; position: absolute; top: -10px; right: 26px; width: 74px; height: 20px; transform: rotate(3deg);
+  background: color-mix(in srgb, var(--c) 45%, var(--paper));
+  clip-path: polygon(0 0, 3% 20%, 0 40%, 3% 60%, 0 80%, 3% 100%, 97% 100%, 100% 80%, 97% 60%, 100% 40%, 97% 20%, 100% 0);
+}
+.class-card-head { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 12px 14px 14px; border-radius: inherit; }
+.class-card-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.class-card-line { display: flex; align-items: center; gap: 10px; font-size: var(--text-md); color: var(--ink-soft); overflow-wrap: anywhere; }
+.class-card-line > :last-child { min-width: 0; }
+.class-card-line.teacher { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; color: var(--ink); }
+.fact-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--wash); color: var(--ink); }
+.class-card-toggle { flex: none; display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 4px; border: none; border-radius: var(--r-chip); background: none; color: var(--ink); font-size: var(--text-sm); font-weight: 700; cursor: pointer; }
+.class-card-toggle:only-child { flex: 1; justify-content: space-between; }
+.class-card-toggle::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.class-card-toggle svg { transform: rotate(90deg); transition: transform var(--dur) var(--ease); }
+.class-card-toggle[aria-expanded='true'] svg { transform: rotate(-90deg); }
+@media (hover: hover) { .class-card-toggle:hover { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px; } }
+
+.class-card-more { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--dur-slow) var(--ease), visibility var(--dur-slow); }
+.class-card-head:has([aria-expanded='true']) + .class-card-more { grid-template-rows: 1fr; visibility: visible; }
+.class-card-facts { min-height: 0; overflow: hidden; padding: 0 14px; }
+.fact { display: flex; gap: 10px; padding: 12px 0; border-top: 2px dashed var(--rule); }
+.fact-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: var(--text-md); overflow-wrap: anywhere; }
+.fact-label { font-size: var(--text-xs); font-weight: 700; color: var(--ink-faint); }
+.fact-body > a { max-width: 100%; padding: 6px 0; margin: -4px 0; font-weight: 600; }
+.fact-body > a + a { margin-top: 4px; }
+.fact-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.fact-time + .fact-time { margin-top: 10px; }
+.fact-place { color: var(--ink-soft); font-size: var(--text-sm); }
+.week-dots { display: flex; gap: 4px; margin: 3px 0 2px -7px; }
+.week-dots > span { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid transparent; border-radius: 50%; color: var(--ink-faint); font-size: var(--text-xs); font-weight: 600; }
+.week-dots > .on { border-color: var(--c); background: var(--wash); color: var(--ink); font-weight: 800; }
+.class-card .syllabus-upload { margin-top: 6px; }
+
+@media (min-width: 900px) {
+  .class-card-toggle, .class-card-head:not(:has(.class-card-who)) { display: none; }
+  .class-card-head + .class-card-more { grid-template-rows: 1fr; visibility: visible; transition: none; }
+  .class-card-head:not(:has(.class-card-who)) + .class-card-more .fact:first-child { border-top: none; }
+}
