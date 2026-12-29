@@ -8,6 +8,7 @@ import { updateProfile, type Profile } from '../../lib/use-profile';
 import { keepZone, keptZone } from '../../lib/kept-zone';
 
 const SETTLING_MS = 60_000;
+const backToPage = () => document.getElementById('main')?.focus({ preventScroll: true });
 
 export function ZoneCheck({ profile }: { profile: Profile }) {
   const now = useNow();
@@ -25,6 +26,8 @@ export function ZoneCheck({ profile }: { profile: Profile }) {
   const keep = () => {
     keepZone(question);
     setKept(question);
+    setError('');
+    backToPage();
   };
   const dayDiffers = todayIn(here, now) !== todayIn(saved, now);
   const clock = (zone: string) => `${dayDiffers ? `${formatInstant(now, { timeZone: zone, weekday: 'short' })} ` : ''}${formatTime(now, zone)}`;
@@ -37,6 +40,7 @@ export function ZoneCheck({ profile }: { profile: Profile }) {
     setError('');
     try {
       await updateProfile({ timezone: here! }, profile.user_id);
+      backToPage();
     } catch {
       setError(isOnline() ? 'Couldn’t change that. Try again.' : OFFLINE_EDIT);
     } finally {

@@ -75,6 +75,7 @@ test('time zone: keeping yours is remembered on this device', async ({ page }) =
   await easternStudent(page, async (userId) => {
     await check(page).getByRole('button', { name: 'Keep Eastern time' }).click();
     await expect(check(page)).toHaveCount(0);
+    await expect(page.locator('#main')).toBeFocused();
     await page.reload();
     await expect(page.locator('.month')).toBeVisible();
     await expect(check(page)).toHaveCount(0);
