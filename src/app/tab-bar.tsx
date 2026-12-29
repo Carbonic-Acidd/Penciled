@@ -1,8 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/icon';
 import { Link, navigate } from '../lib/router';
 import { spring } from '../lib/spring';
-import { reducedMotion } from '../lib/use-media-query';
 
 type TabItem = { to: string; label: string; icon: IconName; name: string | undefined; badge: ReactNode };
 type Press = { pointer: number; x: number; y: number; lastX: number; wandered: boolean; held: boolean; timer: number };
@@ -11,27 +10,7 @@ type Finger = { over: number; at: number };
 const SLOP_PX = 8;
 const HOLD_MS = 220;
 const LET_GO_ABOVE_PX = 56;
-const GLIDE_S = 0.36;
-const STRETCH_MS = 460;
-
-const middleOf = (el: Element) => {
-  const { left, width } = el.getBoundingClientRect();
-  return left + width / 2;
-};
-
-function stretchToward(tab: Element, marker: HTMLElement) {
-  const tabsAway = Math.abs(middleOf(tab) - middleOf(marker)) / marker.offsetWidth;
-  if (!(tabsAway >= 0.5) || reducedMotion()) return;
-  const pull = Math.min(1, tabsAway / 2);
-  marker.animate(
-    [
-      { scale: getComputedStyle(marker).scale, easing: 'ease-out' },
-      { scale: `${1 + 0.1 * pull} ${1 - 0.09 * pull}`, offset: 0.24, easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
-      { scale: '1' },
-    ],
-    STRETCH_MS,
-  );
-}
+const GLIDE_S = 0.34;
 
 function fingerOn(bar: HTMLElement, x: number): Finger {
   const boxes = [...bar.querySelectorAll('.tab')].map((tab) => tab.getBoundingClientRect());
@@ -39,19 +18,21 @@ function fingerOn(bar: HTMLElement, x: number): Finger {
   return { over: Math.round(at), at };
 }
 
+const Face = ({ icon, badge, label }: TabItem) => (
+  <>
+    <span className="icon-wrap"><Icon name={icon} size={22} />{badge}</span>
+    <span>{label}</span>
+  </>
+);
+
 export function TabBar({ items, active }: { items: TabItem[]; active: number }) {
   const press = useRef<Press | null>(null);
   const justDropped = useRef(false);
   const [finger, setFinger] = useState<Finger | null>(null);
-  const marker = useRef<HTMLSpanElement>(null);
   const glide = spring(GLIDE_S);
   const lit = finger ? finger.over : active;
 
   useEffect(() => () => clearTimeout(press.current?.timer), []);
-  useLayoutEffect(() => {
-    const tab = marker.current?.parentElement?.querySelector('[aria-current]');
-    if (marker.current && tab) stretchToward(tab, marker.current);
-  }, [active]);
 
   function letGo() {
     clearTimeout(press.current?.timer);
@@ -136,15 +117,16 @@ export function TabBar({ items, active }: { items: TabItem[]; active: number }) 
       onClickCapture={skipClickAfterDrop}
       onContextMenu={(e) => press.current && e.preventDefault()}
     >
-      {active >= 0 && (
-        <span ref={marker} className="tab-marker" aria-hidden style={{ '--at': finger ? finger.at : active, '--glide': `${glide.ms}ms ${glide.easing}` } as CSSProperties} />
-      )}
       {items.map((t, i) => (
         <Link key={t.to} to={t.to} className={`tab${i === lit ? ' lit' : ''}`} draggable={false} aria-current={i === active ? 'page' : undefined} aria-label={t.name}>
-          <span className="icon-wrap"><Icon name={t.icon} size={22} />{t.badge}</span>
-          <span>{t.label}</span>
+          <Face {...t} />
         </Link>
       ))}
+      {active >= 0 && (
+        <span className="tab-marker" aria-hidden style={{ '--at': finger ? finger.at : active, '--glide': `${glide.ms}ms ${glide.easing}` } as CSSProperties}>
+          {items.map((t) => <span key={t.to} className="tab-face"><Face {...t} /></span>)}
+        </span>
+      )}
     </nav>
   );
 }

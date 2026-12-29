@@ -9,10 +9,12 @@ const middle = async (page: Page, name: Tab) => {
   const box = (await tab(page, name).boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
-const markerX = (page: Page) => page.locator('.tab-marker').evaluate((el) => {
+const pillOn = (page: Page) => page.locator('.tab-marker').evaluate((el) => {
   const box = el.getBoundingClientRect();
-  return box.x + box.width / 2;
+  const [, right, , left = right] = getComputedStyle(el).clipPath.match(/-?[\d.]+(?=%|px)/g)!.map((edge) => Number(edge) / 100);
+  return { x: box.x + (box.width * (left + 1 - right)) / 2, tabsWide: (1 - left - right) * 4 };
 });
+const markerX = async (page: Page) => (await pillOn(page)).x;
 
 async function expectMarkerOn(page: Page, name: Tab) {
   await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
@@ -20,20 +22,24 @@ async function expectMarkerOn(page: Page, name: Tab) {
   expect(Math.abs((await markerX(page)) - (await middle(page, name)).x)).toBeLessThan(1.5);
 }
 
-const tapAndPauseAt = (page: Page, name: Tab, ms: number) => tab(page, name).evaluate(async (el: HTMLElement, at) => {
-  const marker = document.querySelector('.tab-marker')!;
-  const x = () => { const box = marker.getBoundingClientRect(); return box.x + box.width / 2; };
-  const before = x();
-  el.click();
-  await new Promise(requestAnimationFrame);
-  const slide = marker.getAnimations().find((a) => a instanceof CSSTransition && a.transitionProperty === 'translate');
+const slideTo = (page: Page, ms: number) => page.locator('.tab-marker').evaluate((el, at) => {
+  const slide = el.getAnimations().find((a) => a instanceof CSSTransition && a.transitionProperty === 'clip-path');
   slide?.pause();
-  if (slide) slide.currentTime = 0;
-  const start = x();
   if (slide) slide.currentTime = at;
-  const midway = x();
-  return { before, start, midway, current: el.getAttribute('aria-current') };
 }, ms);
+
+async function tapAndPauseAt(page: Page, name: Tab, ms: number) {
+  const before = await markerX(page);
+  await tab(page, name).evaluate(async (el: HTMLElement) => {
+    el.click();
+    await new Promise(requestAnimationFrame);
+    document.querySelector('.tab-marker')!.getAnimations().forEach((a) => a.pause());
+  });
+  await slideTo(page, 0);
+  const start = await markerX(page);
+  await slideTo(page, ms);
+  return { before, start, midway: await markerX(page), current: await tab(page, name).getAttribute('aria-current') };
+}
 
 async function finger(page: Page) {
   const cdp = await page.context().newCDPSession(page);
@@ -85,35 +91,45 @@ test.describe('phone', () => {
     await proofShot(page, 'tab-bar-classes');
   });
 
-  test('the pill stretches on its way and settles back, more for a longer trip', async ({ page }) => {
-    const stretchOnTheWayTo = (name: Tab) => tab(page, name).evaluate(async (el: HTMLElement) => {
-      const pill = document.querySelector<HTMLElement>('.tab-marker')!;
-      const shape = () => { const { width, height } = pill.getBoundingClientRect(); return { width: width / pill.offsetWidth, height: height / pill.offsetHeight }; };
-      el.click();
-      await new Promise(requestAnimationFrame);
-      const stretch = pill.getAnimations().find((a) => !(a instanceof CSSTransition));
-      stretch?.pause();
-      if (stretch) stretch.currentTime = 110;
-      const midway = shape();
-      stretch?.finish();
-      return { midway, settled: shape() };
-    });
-    await expect(page.locator('.tabbar .pencil-line')).toHaveCount(0);
-    const far = await stretchOnTheWayTo('Settings');
+  test('the pill keeps its size on the way, and its dark icons and labels sit exactly over the ones it covers', async ({ page }) => {
+    await tapAndPauseAt(page, 'Settings', 80);
+    expect((await pillOn(page)).tabsWide).toBeCloseTo(1, 2);
+    await page.locator('.tab-marker').evaluate((el) => el.getAnimations().forEach((a) => a.play()));
     await expectMarkerOn(page, 'Settings');
-    const near = await stretchOnTheWayTo('Inbox');
-    await expectMarkerOn(page, 'Inbox');
-    expect(far.midway.width).toBeGreaterThan(1.08);
-    expect(far.midway.height).toBeLessThan(0.93);
-    expect(near.midway.width).toBeGreaterThan(1.03);
-    expect(near.midway.width).toBeLessThan(far.midway.width);
-    for (const { settled } of [far, near]) {
-      expect(settled.width).toBeCloseTo(1, 2);
-      expect(settled.height).toBeCloseTo(1, 2);
-    }
+    expect((await pillOn(page)).tabsWide).toBeCloseTo(1, 2);
 
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    expect((await stretchOnTheWayTo('Calendar')).midway.width).toBeCloseTo(1, 2);
+    const apart = await page.locator('.tabbar').evaluate((bar) => {
+      const middles = (selector: string) => [...bar.querySelectorAll(selector)].map((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x + width / 2, y + height / 2];
+      });
+      const under = middles('.tab .icon, .tab > span:last-child');
+      const over = middles('.tab-marker .icon, .tab-face > span:last-child');
+      return { count: [under.length, over.length], most: Math.max(...under.flatMap(([x, y], i) => [Math.abs(x - over[i][0]), Math.abs(y - over[i][1])])) };
+    });
+    expect(apart.count).toEqual([8, 8]);
+    expect(apart.most).toBeLessThan(0.5);
+    await expect(page.locator('.tab-marker')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  test('the focus ring of a tab beside the pill is drawn over the pill, and the open tab stays under it', async ({ page }) => {
+    await tab(page, 'Inbox').focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(tab(page, 'Classes')).toBeFocused();
+    await expect(tab(page, 'Classes')).toHaveCSS('z-index', '1');
+    await page.keyboard.press('Shift+Tab');
+    await expect(tab(page, 'Calendar')).toBeFocused();
+    await expect(tab(page, 'Calendar')).toHaveCSS('z-index', 'auto');
+  });
+
+  test('the icon dips under the finger on the open tab too, where the pill covers it', async ({ page }) => {
+    const calendar = await middle(page, 'Calendar');
+    const dip = (nth: number) => page.locator('.tab-face .icon-wrap').nth(nth).evaluate((el) => Number(getComputedStyle(el).scale));
+    await page.mouse.move(calendar.x, calendar.y);
+    await page.mouse.down();
+    await expect.poll(() => dip(0), { intervals: [10] }).toBeLessThan(0.95);
+    expect(await page.locator('.tab-face .icon-wrap').nth(1).evaluate((el) => getComputedStyle(el).scale)).toBe('none');
+    await page.mouse.up();
   });
 
   test('the marker follows a finger along the bar and opens the tab it is let go on, once', async ({ page }) => {
@@ -215,9 +231,18 @@ test.describe('phone', () => {
     await expect(page).toHaveURL(/\/classes$/);
   });
 
-  test('high contrast mode outlines the open tab', async ({ page }) => {
+  test('high contrast mode fills the open tab with the highlight color', async ({ page }) => {
     await page.emulateMedia({ forcedColors: 'active' });
-    await expect(page.locator('.tab-marker')).toHaveCSS('border-top-width', '2px');
+    const [pill, bar] = await Promise.all(['.tab-marker', '.tabbar'].map((s) => page.locator(s).evaluate((el) => getComputedStyle(el).backgroundColor)));
+    expect(pill).not.toBe(bar);
+    const highlight = await page.evaluate(() => {
+      const swatch = document.body.appendChild(document.createElement('i'));
+      swatch.style.cssText = 'forced-color-adjust: none; background: Highlight';
+      const color = getComputedStyle(swatch).backgroundColor;
+      swatch.remove();
+      return color;
+    });
+    expect(pill).toBe(highlight);
   });
 
   test('a mouse press that leaves the bar before it is picked up lets go', async ({ page }) => {

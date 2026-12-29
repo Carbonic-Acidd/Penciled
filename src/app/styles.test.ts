@@ -114,16 +114,14 @@ describe('the pill behind the open tab', () => {
   const root = css.match(/:root \{([\s\S]*?)\n\}/)![1];
   const dark = css.match(/:root\[data-theme='dark'\] \{([\s\S]*?)\n\}/)![1];
   const token = (block: string, name: string) => rgb(block.match(new RegExp(`--${name}: (#[0-9a-f]{6})`))![1]);
+  const pill = token(root, 'pencil');
   const themes = [
-    { theme: 'light', block: root, lit: token(root, 'charcoal') },
-    { theme: 'dark', block: dark, lit: token(root, 'pencil') },
+    { theme: 'light', block: root, onPill: token(root, 'charcoal') },
+    { theme: 'dark', block: dark, onPill: token(dark, 'on-accent') },
   ];
-  it.each(themes)('stands out from the bar and keeps every label it passes readable in $theme', ({ block, lit }) => {
-    const pill = token(block, 'accent-soft');
-    expect(css).toMatch(/:root\[data-theme='dark'\] \.tab\.lit \{ color: var\(--pencil\); \}/);
-    expect(css).toMatch(/\n\.tab-marker \{[^}]*background: var\(--accent-soft\)/);
-    expect(contrast(pill, token(block, 'sheet'))).toBeGreaterThanOrEqual(1.15);
-    expect(contrast(lit, pill)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(token(block, 'ink-soft'), pill)).toBeGreaterThanOrEqual(4.5);
+  it.each(themes)('is solid pencil yellow with readable icons and labels in $theme', ({ block, onPill }) => {
+    expect(css).toMatch(/\n\.tab-marker \{[^}]*background: var\(--accent\); color: var\(--on-accent\)/);
+    expect(contrast(onPill, pill)).toBeGreaterThanOrEqual(7);
+    expect(contrast(pill, token(block, 'sheet'))).toBeGreaterThanOrEqual(1.4);
   });
 });
