@@ -29,8 +29,28 @@
   .pref-item .pref-row { flex-wrap: wrap; }
   .pref-item .pref-label:has(.pref-sub) { flex-basis: 100%; }
 }
-.saved-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 4px; padding: 0; list-style: none; }
-.saved-color { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: var(--text-sm); font-weight: 600; }
+.saved-colors { position: relative; isolation: isolate; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; margin: -4px 0 4px; padding: 0; list-style: none; overflow: visible !important; }
+.setting-card .no-colors { margin: 4px 0 10px; }
+.saved-color { position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 0 0 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: var(--text-sm); font-weight: 600; transition: border-color var(--dur) var(--ease); }
 .saved-color .color-dot { width: 26px; height: 26px; }
-.saved-color-remove { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; }
-.saved-color-remove:hover { background: var(--sheet-2); color: var(--danger); }
+.saved-color-name { min-width: 0; overflow-wrap: anywhere; }
+.saved-color.drawn { animation: draw-in var(--dur-slow) var(--ease); }
+.saved-color[aria-hidden] { z-index: -1; animation: shrink-away 200ms var(--ease) forwards; }
+@keyframes shrink-away { to { transform: scale(0.9); } }
+@keyframes draw-in { from { clip-path: inset(0 100% 0 0); opacity: 0.4; } }
+.saved-color::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--eraser-soft); clip-path: inset(0 0 0 100%); transition: clip-path var(--dur) var(--ease); }
+.saved-color-remove { flex: none; display: grid; place-items: center; width: 42px; height: 42px; margin-left: -6px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.saved-color-remove svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur) var(--ease); }
+.saved-color-remove .disc { fill: var(--sheet-2); stroke: none; transition: fill var(--dur) var(--ease); }
+.saved-color-remove .x { stroke-width: 2; }
+.saved-color-remove .loop { stroke-width: 2.2; stroke-dasharray: 101 104; stroke-dashoffset: 102; opacity: 0; transition: stroke-dashoffset var(--dur) var(--ease), opacity var(--dur) var(--ease); }
+@media (hover: hover) { .saved-color-remove:hover { color: var(--danger); } .saved-color-remove:hover .disc { fill: var(--eraser-soft); } }
+.saved-color[data-press='holding'] {
+  border-color: var(--eraser);
+  &::before { clip-path: inset(0); transition: clip-path var(--hold) linear; }
+  .saved-color-remove { color: var(--danger); }
+  .disc { fill: var(--sheet); }
+  .loop { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset var(--hold) linear, opacity var(--dur-fast); }
+  svg { transform: scale(0.92); }
+}
+@media (prefers-reduced-motion: reduce) { .saved-color[data-press='holding'] { &::before { clip-path: inset(0 0 0 100%); } .loop { opacity: 0; } } }
