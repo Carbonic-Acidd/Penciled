@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { chunks } from './chunks.js';
 import type { Database } from './database.types.js';
 import type { CompletionRow, DeletedRows, QuickAddResult, QuickAddUndo } from './quick-add.js';
 
@@ -8,12 +9,7 @@ export type RowValues = Extract<QuickAddUndo, { undo: 'set' }>['values'];
 export type RowSet = { table: ItemTable; id: string; values: RowValues };
 type Failure = { message: string } | null;
 
-const CHUNK = 100;
 const PARALLEL = 10;
-
-export function chunks<T>(list: T[], size = CHUNK): T[][] {
-  return Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
-}
 
 export async function inParallel(tasks: (() => PromiseLike<{ error: Failure }>)[]): Promise<Failure> {
   let first: Failure = null;

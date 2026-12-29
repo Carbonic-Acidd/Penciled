@@ -1,3 +1,4 @@
+import { chunks } from '../../shared/chunks.js';
 import type { Json } from '../../shared/database.types.js';
 import { getPushSender } from '../push/sender.js';
 import { selectAll, type Db } from '../supabase.js';
@@ -56,10 +57,7 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
   ]);
   const plan = diffCanvas(assignments, classByCourse, coursework, reviews);
 
-  if (plan.supersededReviewIds.length) {
-    const { error } = await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', plan.supersededReviewIds);
-    if (error) throw error;
-  }
+  await deleteWaiting(service, userId, plan.supersededReviewIds);
   await moveWaiting(service, userId, plan.moves);
   let inserted: { id: string; kind: string }[] = [];
   if (plan.reviews.length) {
@@ -87,10 +85,9 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
 async function moveWaiting(service: Db, userId: string, moves: ClassMove[]): Promise<void> {
   if (!moves.length) return;
   const waiting = () => service.from('review_items');
-  const { data, error } = await waiting().select('id, payload').eq('user_id', userId).eq('status', 'pending').in('id', moves.map((m) => m.id));
-  if (error) throw error;
+  const read = await Promise.all(chunks(moves.map((m) => m.id)).map((some) => waiting().select('id, payload').eq('user_id', userId).eq('status', 'pending').in('id', some).throwOnError()));
   const classFor = new Map(moves.map((m) => [m.id, m.class_id]));
-  const moved = await Promise.all(data.map(({ id, payload }) => {
+  const moved = await Promise.all(read.flatMap((r) => r.data).map(({ id, payload }) => {
     const class_id = classFor.get(id)!;
     return waiting().update({ class_id, payload: { ...(payload as Record<string, Json>), class_id } }).eq('user_id', userId).eq('status', 'pending').eq('id', id);
   }));
@@ -108,10 +105,15 @@ async function dropDuplicatePending(service: Db, userId: string): Promise<string
     if (kept.has(key)) duplicates.push(r.id);
     else kept.add(key);
   }
-  if (!duplicates.length) return [];
-  const { error } = await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', duplicates);
-  if (error) throw error;
+  await deleteWaiting(service, userId, duplicates);
   return duplicates;
+}
+
+async function deleteWaiting(service: Db, userId: string, ids: string[]): Promise<void> {
+  for (const some of chunks(ids)) {
+    const { error } = await service.from('review_items').delete().eq('user_id', userId).eq('status', 'pending').in('id', some);
+    if (error) throw error;
+  }
 }
 
 /** Sync every user who can sync (a saved feed link, or everyone when fixtures are on). Used by the daily cron. */
