@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { todayIn } from '../../../shared/time';
+import { formatInstant, todayIn } from '../../../shared/time';
 import { deviceZone, sameClock, zoneName } from '../../lib/device-zone';
 import { formatTime } from '../../lib/format';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
@@ -26,6 +26,12 @@ export function ZoneCheck({ profile }: { profile: Profile }) {
     keepZone(question);
     setKept(question);
   };
+  const dayDiffers = todayIn(here, now) !== todayIn(saved, now);
+  const clock = (zone: string) => `${dayDiffers ? `${formatInstant(now, { timeZone: zone, weekday: 'short' })} ` : ''}${formatTime(now, zone)}`;
+  const sameNow = clock(saved) === clock(here);
+  const written = sameNow ? zoneName(saved, now) : clock(saved);
+  const corrected = sameNow ? zoneName(here, now) : clock(here);
+
   async function change() {
     setBusy(true);
     setError('');
@@ -41,14 +47,21 @@ export function ZoneCheck({ profile }: { profile: Profile }) {
   return (
     <section className="zone-check" aria-labelledby="zone-check-title">
       <h2 id="zone-check-title">Are you on {zoneName(here, now)} now?</h2>
-      <dl className="zone-clocks">
-        <div><dt>This device</dt><dd>{formatTime(now, here)}</dd></div>
-        <div><dt>Your calendar</dt><dd>{formatTime(now, saved)}</dd></div>
-      </dl>
-      <p className="zone-note">Classes stay at the times you typed. Everything else moves to match.</p>
+      <p className="zone-fix">
+        {sameNow ? 'Your calendar is on' : 'It’s'}{' '}
+        <span className="sr-only">not </span>
+        <s>
+          {written}
+          <svg viewBox="0 0 40 12" preserveAspectRatio="none" aria-hidden><path pathLength="100" d="M1.5 9C9 7.8 16 7.4 23 5.8s11-1.6 15.5-3" /></svg>
+        </s>{' '}
+        <span className="sr-only">but </span>
+        <mark>{corrected}</mark>
+        {!sameNow && ' here'}
+      </p>
+      <p className="zone-note">Classes keep their times. Everything else shifts.</p>
       <div className="zone-actions">
-        <button type="button" className="btn primary small" disabled={busy} onClick={change}>Use {zoneName(here, now)}</button>
-        <button type="button" className="btn small" onClick={keep}>Keep {zoneName(saved, now)}</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={change}>Use {zoneName(here, now)}</button>
+        <button type="button" className="btn" onClick={keep}>Keep {zoneName(saved, now)}</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
     </section>
