@@ -75,6 +75,13 @@ export function zonedToUtc(date: string, time: string, tz: string): Date {
   return !fits(first) && fits(second) ? second : first;
 }
 
+export const LAST_DATE = '2099-12-31';
+
+export function isRealDate(date: string): boolean {
+  const at = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === date;
+}
+
 export function weekdayOf(date: string): number {
   return new Date(`${date}T00:00:00Z`).getUTCDay();
 }

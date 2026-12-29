@@ -1,7 +1,10 @@
-import { addDays, weekdayOf } from '../../../shared/time';
+import { addDays, isRealDate, weekdayOf } from '../../../shared/time';
 import { formatDate } from '../../lib/format';
+import { isPickableDate } from './clashes';
 
 export type View = 'month' | 'week' | 'day';
+
+export const dayAsked = (date: string | null, today: string) => (date && isPickableDate(date) && isRealDate(date) ? date : today);
 
 /** Visible local-date range for a view around `anchor` (weeks start Sunday). */
 export function visibleRange(view: View, anchor: string): { from: string; to: string } {

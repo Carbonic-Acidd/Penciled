@@ -16,6 +16,10 @@ describe('nextTerm', () => {
     expect(offered('2026-11-25')).toBe('Spring 2027');
   });
 
+  it('still offers a term when an old semester ends in a mistyped year', () => {
+    expect(nextTerm('2028-04-20', [sem('Fall 2027', '2027-09-08', '20277-12-17')])).toEqual({ name: 'Fall 2028', start: '2028-09-06', end: '2028-12-15' });
+  });
+
   it('offers Summer only to someone who has had one', () => {
     expect(offered('2027-04-20')).toBe('Fall 2027');
     expect(nextTerm('2027-04-20', [oldSummer])).toEqual({ name: 'Summer 2027', start: '2027-05-03', end: '2027-08-13' });

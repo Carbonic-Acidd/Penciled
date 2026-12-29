@@ -3,7 +3,7 @@ import { eventOccurrences, type RecurringClass, type RecurringEvent } from './re
 import { QUICK_ADD_KINDS } from './quick-add.js';
 import type { CourseworkKind } from './coursework.js';
 import { snapToMeeting } from './replace-class.js';
-import { addDays, utcToZoned, zonedToUtc } from './time.js';
+import { addDays, isRealDate, LAST_DATE, utcToZoned, zonedToUtc } from './time.js';
 
 export const MAX_PHOTO_BYTES = 3_000_000;
 export const MAX_PHOTO_ITEMS = 20;
@@ -18,11 +18,6 @@ export function photoBytes(base64: string): number {
   const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
   return (base64.length / 4) * 3 - padding;
 }
-
-const isRealDate = (date: string) => {
-  const at = new Date(`${date}T00:00:00Z`);
-  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === date;
-};
 
 const day = z.string().refine((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && isRealDate(d));
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -103,7 +98,7 @@ export type PhotoRow = {
 );
 
 const END_OF_DAY = '23:59';
-const isThisCentury = (date: string) => date >= '2000-01-01' && date <= '2099-12-31';
+const isThisCentury = (date: string) => date >= '2000-01-01' && date <= LAST_DATE;
 const HOUR = 60;
 
 const minutesBetween = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 60_000;

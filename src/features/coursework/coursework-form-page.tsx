@@ -4,7 +4,7 @@ import { COURSEWORK_KINDS, COURSEWORK_LABELS, isTest, type CourseworkKind as Kin
 import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
-import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { isRealDate, LAST_DATE, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
@@ -72,7 +72,7 @@ function CourseworkForm({ id }: { id?: string }) {
           if (!live) return;
           if (own) setClasses((cls = [...cls, own]));
         }
-        const date = presetDate && /^\d{4}-\d{2}-\d{2}$/.test(presetDate) ? presetDate : todayIn(tz);
+        const date = presetDate && isRealDate(presetDate) ? presetDate : todayIn(tz);
         const time = presetTime && /^\d{2}:\d{2}$/.test(presetTime) ? presetTime : null;
         const kind = COURSEWORK_KINDS.find((k) => k === presetKind) ?? 'assignment';
         setTimeTouched(!!time);
@@ -180,7 +180,7 @@ function CourseworkForm({ id }: { id?: string }) {
       </div>
       <label>Title<input required autoFocus={!id && !!presetClass} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
       <div className="two">
-        <label>{exam ? 'Exam date' : 'Due date'}<input type="date" required value={state.date} onChange={(e) => set({ date: e.target.value })} /></label>
+        <label>{exam ? 'Exam date' : 'Due date'}<input type="date" max={LAST_DATE} required value={state.date} onChange={(e) => set({ date: e.target.value })} /></label>
         <label>{exam ? 'Start time' : 'Due time'}<input type="time" required value={state.time} onChange={(e) => (setTimeTouched(true), set({ time: e.target.value }))} /></label>
       </div>
       {choices.length > 0 && (

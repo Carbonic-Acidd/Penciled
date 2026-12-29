@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { step, visibleRange } from './range';
+import { dayAsked, step, visibleRange } from './range';
 
 describe('calendar ranges', () => {
+  it.each([null, '', '2026-13-45', '2026-02-31', '0000-01-01', '9999-12-31', '20266-12-29', 'tomorrow'])('opens on today when the link asks for %s', (date) => {
+    expect(dayAsked(date, '2026-12-26')).toBe('2026-12-26');
+  });
+  it('opens on the day the link asks for', () => {
+    expect(dayAsked('2027-02-28', '2026-12-26')).toBe('2027-02-28');
+  });
   it('month view covers whole Sunday-start weeks', () => {
     expect(visibleRange('month', '2026-12-15')).toEqual({ from: '2026-11-29', to: '2027-01-02' });
   });

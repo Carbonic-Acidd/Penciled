@@ -2,7 +2,7 @@ import { useCallback, useRef, type CSSProperties } from 'react';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import { MAX_WORDS, type PhotoContext, type PhotoItem, type PhotoRow } from '../../../shared/photo';
 import { QUICK_ADD_KINDS } from '../../../shared/quick-add';
-import { daysBetween } from '../../../shared/time';
+import { daysBetween, LAST_DATE } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { formatDate, formatWallTime, keepLength } from '../../lib/format';
 
@@ -63,7 +63,7 @@ function Editor({ item, classes, onChange }: { item: PhotoItem; classes: PhotoCo
             </select>
           </label>
         )}
-        <label>Date<input type="date" max="2099-12-31" value={item.date ?? ''} onChange={(e) => set({ date: e.target.value || null })} /></label>
+        <label>Date<input type="date" max={LAST_DATE} value={item.date ?? ''} onChange={(e) => set({ date: e.target.value || null })} /></label>
         <label>{isDue ? 'Due time' : 'Start'}<input type="time" value={item.startTime ?? ''} onChange={(e) => setStart(e.target.value)} /></label>
         {!isDue && <label>End<input type="time" disabled={!item.startTime} value={item.endTime ?? ''} onChange={(e) => setEnd(e.target.value)} /></label>}
       </div>

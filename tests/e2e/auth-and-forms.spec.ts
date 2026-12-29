@@ -635,6 +635,25 @@ test('classes: a semester added from the menu gets its tab', async ({ page }) =>
   }
 });
 
+test('classes: an extra digit typed in a semester’s year never makes a five-digit year', async ({ page }) => {
+  await cleanTagged();
+  try {
+    await signIn(page);
+    await openSemesterForm(page);
+    await page.getByRole('textbox', { name: 'Name' }).fill(`${TAG} far`);
+    await page.getByLabel('Starts').fill('2028-01-03');
+    const ends = page.getByLabel('Ends');
+    await ends.click({ position: { x: 15, y: 15 } });
+    await page.keyboard.type('04282028');
+    await expect(ends).toHaveValue('2028-04-28');
+    await page.keyboard.type('8');
+    await expect(ends).toHaveValue(/^\d{4}-04-28$/);
+    await proofShot(page, 'semester-year-typed');
+  } finally {
+    await cleanTagged();
+  }
+});
+
 test('classes: a double click on "Add semester" adds one', async ({ page }) => {
   await cleanTagged();
   await controlTime(page);

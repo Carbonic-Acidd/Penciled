@@ -147,6 +147,17 @@ test('a tab seen before draws at once from the cache, with no loading squiggle',
   expect(await page.evaluate(() => (window as unknown as { loadingSeen: string[] }).loadingSeen)).toEqual([]);
 });
 
+test('a link to a day that doesn’t exist opens the calendar on today', async ({ page }) => {
+  await signIn(page);
+  for (const view of ['month', 'week', 'day']) {
+    await page.goto(`/?view=${view}&date=2026-13-45`);
+    await expect(page.getByRole('button', { name: view, exact: false, pressed: true }).first()).toBeVisible();
+    await expect(page.locator('.month, .hg, .week, .day-view').first()).toBeVisible();
+    if (view === 'month') await expect(page.locator('.month-cell.today').first()).toBeVisible();
+  }
+  await proofShot(page, 'bad-date-link');
+});
+
 test('today moves to the new day at midnight while the calendar stays open', async ({ page }) => {
   const today = todayIn(NY);
   await page.clock.install({ time: new Date(zonedToUtc(today, '00:00', NY).getTime() - 60_000) });
