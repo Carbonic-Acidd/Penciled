@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dayAsked, step, visibleRange } from './range';
 
 describe('calendar ranges', () => {
-  it.each([null, '', '2026-13-45', '2026-02-31', '0000-01-01', '9999-12-31', '20266-12-29', 'tomorrow'])('opens on today when the link asks for %s', (date) => {
+  it.each([null, '', '2026-13-45', '2026-02-31', '0000-01-01', '9999-12-31', '20266-12-29', '+010000-01', 'tomorrow'])('opens on today when the link asks for %s', (date) => {
     expect(dayAsked(date, '2026-12-26')).toBe('2026-12-26');
   });
   it('opens on the day the link asks for', () => {

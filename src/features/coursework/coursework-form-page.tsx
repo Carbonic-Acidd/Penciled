@@ -4,7 +4,7 @@ import { COURSEWORK_KINDS, COURSEWORK_LABELS, isTest, type CourseworkKind as Kin
 import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
-import { isRealDate, LAST_DATE, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
+import { isRealDate, FIRST_DATE, LAST_DATE, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
@@ -180,7 +180,7 @@ function CourseworkForm({ id }: { id?: string }) {
       </div>
       <label>Title<input required autoFocus={!id && !!presetClass} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
       <div className="two">
-        <label>{exam ? 'Exam date' : 'Due date'}<input type="date" max={LAST_DATE} required value={state.date} onChange={(e) => set({ date: e.target.value })} /></label>
+        <label>{exam ? 'Exam date' : 'Due date'}<input type="date" min={FIRST_DATE} max={LAST_DATE} required value={state.date} onChange={(e) => set({ date: e.target.value })} /></label>
         <label>{exam ? 'Start time' : 'Due time'}<input type="time" required value={state.time} onChange={(e) => (setTimeTouched(true), set({ time: e.target.value }))} /></label>
       </div>
       {choices.length > 0 && (

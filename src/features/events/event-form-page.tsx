@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { weeklyIn } from '../../../shared/recurrence';
-import { LAST_DATE, todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
+import { FIRST_DATE, LAST_DATE, todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
@@ -146,7 +146,7 @@ function EventForm({ id, day }: Props) {
     <form className="form page" onSubmit={submit}>
       <FormBar title={id ? 'Edit event' : 'New event'} busy={busy} />
       <label>Title<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
-      <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" max={LAST_DATE} required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
+      <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" min={FIRST_DATE} max={LAST_DATE} required value={state.startDate} onChange={(e) => set({ startDate: e.target.value, endDate: e.target.value > state.endDate ? e.target.value : state.endDate })} /></label>
       {state.multiDay && <label>End date<input type="date" max={LAST_DATE} required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}
       <div className="two">
         <label>Start<input type="time" required value={state.startTime} onChange={(e) => set({ startTime: e.target.value, ...(!state.multiDay && { endTime: keepLength(state.startTime, state.endTime, e.target.value) }) })} /></label>
@@ -170,7 +170,7 @@ function EventForm({ id, day }: Props) {
             On
             <WeekdayPicker value={weekdays} onChange={(weekdays) => set({ weekdays })} />
           </div>
-          <label>Until (optional)<input type="date" max={LAST_DATE} aria-invalid={badUntil || undefined} aria-describedby={badUntil ? 'event-form-error' : undefined} value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
+          <label>Until (optional)<input type="date" min={FIRST_DATE} max={LAST_DATE} aria-invalid={badUntil || undefined} aria-describedby={badUntil ? 'event-form-error' : undefined} value={state.repeatUntil} onChange={(e) => set({ repeatUntil: e.target.value })} /></label>
         </>
       )}
       {visible('location') && <label>Location<input autoFocus={shown.includes('location')} value={state.location} onChange={(e) => setOptional({ location: e.target.value })} /></label>}

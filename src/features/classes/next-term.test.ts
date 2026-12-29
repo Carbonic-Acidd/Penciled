@@ -17,7 +17,9 @@ describe('nextTerm', () => {
   });
 
   it('still offers a term when an old semester ends in a mistyped year', () => {
-    expect(nextTerm('2028-04-20', [sem('Fall 2027', '2027-09-08', '20277-12-17')])).toEqual({ name: 'Fall 2028', start: '2028-09-06', end: '2028-12-15' });
+    const wanted = { name: 'Fall 2028', start: '2028-09-06', end: '2028-12-15' };
+    expect(nextTerm('2028-04-20', [sem('Fall 2027', '2027-09-08', '20277-12-17')])).toEqual(wanted);
+    expect(nextTerm('2028-04-20', [sem('Fall 2027', '0277-09-08', '2027-12-17')])).toEqual(wanted);
   });
 
   it('offers Summer only to someone who has had one', () => {

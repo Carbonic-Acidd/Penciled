@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
-import { LAST_DATE } from '../../../shared/time';
+import { FIRST_DATE, LAST_DATE } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { goneError, useCached } from '../../lib/cache';
@@ -103,7 +103,7 @@ export function SemesterPage({ id }: { id: string }) {
         <form className="form group" onSubmit={save}>
           <label>Name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <div className="two">
-            <label>Starts<input type="date" max={LAST_DATE} required value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></label>
+            <label>Starts<input type="date" min={FIRST_DATE} max={LAST_DATE} required value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></label>
             <label>Ends<input type="date" max={LAST_DATE} required min={form.start} value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></label>
           </div>
           {error && <p className="error" role="alert">{error}</p>}

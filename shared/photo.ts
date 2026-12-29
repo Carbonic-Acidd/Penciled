@@ -19,7 +19,7 @@ export function photoBytes(base64: string): number {
   return (base64.length / 4) * 3 - padding;
 }
 
-const day = z.string().refine((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && isRealDate(d));
+const day = z.string().refine(isRealDate);
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const words = z.string().min(1).max(MAX_WORDS);
 

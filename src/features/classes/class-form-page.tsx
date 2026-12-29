@@ -4,7 +4,7 @@ import { PRESETS } from '../../../shared/colors';
 import { followMeetings, markKey, movedTests, patternWrites, rekeyCompletions, testKey, type Pattern as StoredPattern, type Placement } from '../../../shared/class-times';
 import type { Tables } from '../../../shared/database.types';
 import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
-import { fitDates, LAST_DATE } from '../../../shared/time';
+import { fitDates, FIRST_DATE, LAST_DATE } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
@@ -488,7 +488,7 @@ function ClassForm({ id }: { id?: string }) {
         </label>
       )}
       <div className="two">
-        <label>First meeting<input type="date" max={LAST_DATE} required value={state.startDate} onChange={(e) => setDate({ startDate: e.target.value }, 'start')} /></label>
+        <label>First meeting<input type="date" min={FIRST_DATE} max={LAST_DATE} required value={state.startDate} onChange={(e) => setDate({ startDate: e.target.value }, 'start')} /></label>
         <label>Last meeting<input type="date" max={LAST_DATE} required min={state.startDate} value={state.endDate} onChange={(e) => setDate({ endDate: e.target.value }, 'end')} /></label>
       </div>
       <label>Location<input placeholder="Building and room" value={state.location} onChange={(e) => set({ location: e.target.value })} /></label>

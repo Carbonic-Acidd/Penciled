@@ -635,7 +635,7 @@ test('classes: a semester added from the menu gets its tab', async ({ page }) =>
   }
 });
 
-test('classes: an extra digit typed in a semester’s year never makes a five-digit year', async ({ page }) => {
+test('classes: an extra digit typed in a semester’s year is never saved', async ({ page }) => {
   await cleanTagged();
   try {
     await signIn(page);
@@ -647,8 +647,15 @@ test('classes: an extra digit typed in a semester’s year never makes a five-di
     await page.keyboard.type('04282028');
     await expect(ends).toHaveValue('2028-04-28');
     await page.keyboard.type('8');
-    await expect(ends).toHaveValue(/^\d{4}-04-28$/);
+    await expect(ends).toHaveValue('0288-04-28');
+    await page.getByRole('button', { name: 'Add semester', exact: true }).click();
+    await expect(ends).toBeFocused();
+    expect(await ends.evaluate((el: HTMLInputElement) => el.validity.rangeUnderflow)).toBe(true);
+    expect(await tagged('semesters', 'far')).toBe(0);
     await proofShot(page, 'semester-year-typed');
+    const starts = page.getByLabel('Starts');
+    await starts.fill('0288-01-03');
+    expect(await starts.evaluate((el: HTMLInputElement) => el.validity.rangeUnderflow)).toBe(true);
   } finally {
     await cleanTagged();
   }
