@@ -24,6 +24,21 @@ body:has(.app.has-fab) .toasts { right: calc(max(16px, env(safe-area-inset-right
 /* A sheet is a focused task: no toast over the field being typed in (they wait underneath, full). */
 body:has(.modal-backdrop) .toasts { visibility: hidden; }
 @media (min-width: 760px) { .toasts, body:has(.app.has-fab) .toasts { bottom: 24px; left: var(--sidebar-w); right: 0; padding: 0 12px; align-items: center; } }
+@property --toast-room { syntax: '<length>'; inherits: true; initial-value: 0px; }
+:root { transition: --toast-room var(--dur) var(--ease); }
+body:has(.modal .scratch) .toast[data-over-pad] { visibility: visible; }
+body:has(.modal .scratch) .toast:not([data-over-pad]) { position: absolute; }
+@media (max-width: 759px) {
+  body:has(.modal .scratch) .toasts { right: 12px; align-items: center; bottom: calc(max(var(--keys-h, 0px), env(safe-area-inset-bottom)) + 8px); }
+  :root[data-keyboard] body:has(.modal .scratch) .toasts { bottom: calc(100dvh - var(--vv-top, 0px) - var(--vv-h, 100dvh) + 8px); }
+  html:root .modal-backdrop:has(.scratch) { padding-bottom: calc(max(var(--keys-h, 0px), min(env(safe-area-inset-bottom), var(--toast-room))) + var(--toast-room)); }
+  :root[data-keyboard] .modal-backdrop:has(.scratch) { padding-bottom: var(--toast-room); }
+  body:has(.toast[data-over-pad]) .modal:has(.scratch) { border-radius: var(--r-sheet); }
+}
+@media (min-width: 760px) {
+  body:has(.modal .scratch) .toasts { left: 0; }
+  .modal:has(.scratch) { max-height: min(88dvh, calc(100dvh - 2 * (var(--toast-room) + 24px))); }
+}
 .toast .link { border: none; background: none; padding: 0; color: inherit; text-align: left; font-weight: 600; text-decoration: none; }
 /* Phone: the toast sits beside the + button, so its message stops at two lines (screen readers still hear all of it). */
 @media (max-width: 759px) { .toast .link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .toast .link.several { display: block; overflow: visible; } }

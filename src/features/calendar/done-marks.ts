@@ -3,12 +3,12 @@ import { flushSync } from 'react-dom';
 import { caughtUp } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { settle } from '../../lib/settle';
+import { saveInOrder } from '../../lib/waiting-marks';
 
 type Mark = { done: boolean };
 
 let marks: ReadonlyMap<string, Mark> = new Map();
 const listeners = new Set<() => void>();
-const lastSave = new Map<string, Promise<void>>();
 
 export const doneMarks = () => marks;
 
@@ -22,14 +22,6 @@ function setMark(key: string, mark: Mark | null): void {
   else next.delete(key);
   marks = next;
   settle(() => flushSync(() => listeners.forEach((l) => l())), document.querySelector<HTMLElement>('.agenda'));
-}
-
-export function saveInOrder(key: string, save: () => Promise<void>): Promise<void> {
-  const saving = (lastSave.get(key) ?? Promise.resolve()).catch(() => {}).then(save);
-  lastSave.set(key, saving);
-  const forget = () => void (lastSave.get(key) === saving && lastSave.delete(key));
-  saving.then(forget, forget);
-  return saving;
 }
 
 export function remark(key: string, old: Mark | undefined, done: boolean): void {

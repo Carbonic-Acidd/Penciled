@@ -16,8 +16,17 @@ const addEvent = async (row: { starts_at: string; duration_minutes: number; repe
 const at = (date: string, time: string) => zonedToUtc(date, time, NY).toISOString();
 const showTypes = (hidden_types: string[]) => service.from('profiles').update({ hidden_types }).eq('user_id', DEV_USER_ID).throwOnError();
 
-test.beforeEach(startClean);
+const seededTrip = () => service.from('events').select('id, starts_at').eq('user_id', DEV_USER_ID).eq('title', 'Weekend trip').single().throwOnError();
+const moveTrip = (id: string, starts_at: string) => service.from('events').update({ starts_at }).eq('id', id).throwOnError();
+let trip: { id: string; starts_at: string };
+
+test.beforeEach(async () => {
+  await startClean();
+  trip = (await seededTrip()).data;
+  await moveTrip(trip.id, at(addDays(FREE_DAY, 30), '09:00'));
+});
 test.afterEach(async () => {
+  await moveTrip(trip.id, trip.starts_at);
   await startClean();
   await showTypes([]);
 });

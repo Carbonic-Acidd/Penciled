@@ -15,6 +15,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 - **A class moves as a whole.** When a class moves to a new time, the quizzes and exams that take its meetings' place and its done marks move with it. A weekday split out into its own row at a new time counts as the same meeting moved. An exam or quiz held outside class stays where it is.
 - **Done matters.** Everything can be marked done, and done items fade so what's left is what still needs attention.
 - **You can see where you are in the day.** A yellow highlighter marks what's on now, or the gap between things, with no clock time beside it. It shows in week and day on phone and laptop, and in the list under the phone's month, never in a month calendar. It never counts down to the next thing. The same highlighter marks the letters that matched in Find. Above the month and week, a small calendar leaf by the title shows today's weekday and date. In any other month or week the leaf shows today's month and date instead, and a tap on it goes back to today.
+- **Find is one list.** Lines from the scratch pad mix in with classes, coursework and events, marked by an icon in their tab's color, with no heading of their own. They come after what's coming up and before what's past.
 - **The calendar is the app.** It opens to the month, and everything else is one tap away.
 
 ## Principles
@@ -22,7 +23,7 @@ A student who opens it many times a day, mostly from the iPhone Home Screen, and
 1. **Minimal by default.** Show only what was filled in, and add nothing a student wouldn't use every week. A short screen on a phone beats a complete one.
 2. **Capture first.** When a sentence is unclear, make the best guess and make it easy to undo, rather than asking questions.
 3. **Nothing imported lands unreviewed.** Canvas and syllabus items wait in the Inbox until the student approves them, because the calendar has to be one they trust. Each one is swiped: right approves, left rejects, with no buttons on the card until it's being edited. Quick adds land right away, with Undo. A quick add deletes something only when it says "delete" or "remove"; any other word ("cancel", "finished", "get rid of") marks it done.
-4. **Done is visible.** Done items stay on the calendar, faded, and drop out of the subscription feed.
+4. **Done is visible.** Done items stay on the calendar, faded, and drop out of the subscription feed. Marking works with no connection and looks the same as with one: nothing on the item says it hasn't saved yet.
 5. **Predictable over clever.** Guesses come from the student's own history and show in the confirmation, so a wrong one is easy to spot. A weekday means the next one coming, unless the sentence looks back ("last Monday", "I had lunch Monday").
 6. **Pencil on paper.** The look comes from the hand-drawn logo: cream paper, charcoal ink, one pencil yellow.
 

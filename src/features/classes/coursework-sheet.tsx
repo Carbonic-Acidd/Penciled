@@ -9,13 +9,14 @@ import { notifyDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
 import { navigate } from '../../lib/router';
+import { MarkRefused, saveDone } from '../../lib/save-done';
 import { supabase } from '../../lib/supabase';
+import { saveInOrder } from '../../lib/waiting-marks';
 
 /** A coursework item as a sheet, the same as the calendar's: what and when, the filled fields, Mark done and Edit. */
 export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'coursework'>; color: string; tz: string; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // Offline it still opens (from the saved class page), but nothing on it can change.
   const offline = !useOnline();
   const start = new Date(work.due_at);
   const when = work.duration_minutes
@@ -26,9 +27,14 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
     setBusy(true);
     setError('');
     const done = !work.is_completed;
-    const { error } = await supabase.from('coursework').update({ is_completed: done, completed_at: done ? new Date().toISOString() : null }).eq('id', work.id);
-    setBusy(false);
-    if (error) return (console.error(error), setError('Couldn’t save that. Check your connection and try again.'));
+    try {
+      const key = `coursework:${work.id}`;
+      await saveInOrder(key, saveDone({ key, title: work.title, target: { kind: 'coursework', courseworkId: work.id }, done }));
+    } catch (e) {
+      return setError(`Couldn’t save that.${e instanceof MarkRefused ? '' : ' Check your connection and try again.'}`);
+    } finally {
+      setBusy(false);
+    }
     notifyDataChanged();
     onClose();
   }
@@ -61,7 +67,7 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
       {error && <p className="error" role="alert">{error}</p>}
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
-        <button type="button" className={`btn block done-btn${work.is_completed ? '' : ' primary'}`} disabled={busy || offline} onClick={toggleDone}>
+        <button type="button" className={`btn block done-btn${work.is_completed ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
           <Icon name="check" />{work.is_completed ? 'Mark not done' : 'Mark done'}
         </button>
         <div className="secondary">

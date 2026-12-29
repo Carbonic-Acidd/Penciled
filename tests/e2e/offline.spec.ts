@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { addDays, todayIn, weekdayOf } from '../../shared/time';
-import { CS_ID, DEV_USER_ID, OTHER_EMAIL, OTHER_USER_ID, proofShot, pullSheet, service, signIn } from './helpers';
+import { cleanWork, CS_ID, DEV_USER_ID, OTHER_EMAIL, OTHER_USER_ID, item, proofShot, pullSheet, service, signIn, swipeAcross, WORK } from './helpers';
 
 // The built app on the preview server (playwright.config.ts "offline" project): its service worker keeps the app,
 // IndexedDB keeps the last data, so with no connection the calendar still opens and quick adds wait.
@@ -89,6 +89,189 @@ test('offline: the calendar opens from the saved copy, and a quick add waits, th
   await expect(page.locator('.toast')).toContainText(`Added ${TITLE}`, { timeout: 15_000 });
   await expect(page.locator('.offline-tag')).toHaveCount(0);
   expect((await events()).map((e) => e.title)).toEqual([TITLE]);
+});
+
+test.describe('marking done offline', () => {
+  test.beforeEach(cleanWork);
+  test.afterEach(cleanWork);
+
+  const isDone = async (title: string) => (await service.from('coursework').select('is_completed').eq('user_id', DEV_USER_ID).eq('title', title).single().throwOnError()).data!.is_completed;
+  const looks = (page: Page) => Promise.all(['essay', 'reading'].map((name) => item(page, `${WORK} ${name}`).evaluate((el) => el.outerHTML)));
+  const openDay = async (page: Page) => {
+    const dueAt = new Date(Date.now() + 864e5);
+    dueAt.setUTCHours(17, 0, 0, 0);
+    await service.from('coursework').insert([`${WORK} essay`, `${WORK} reading`].map((title) => ({
+      user_id: DEV_USER_ID, class_id: CS_ID, title, kind: 'assignment', due_at: dueAt.toISOString(), is_completed: title.endsWith('reading'),
+    }))).throwOnError();
+    const day = `/?view=day&date=${dueAt.toISOString().slice(0, 10)}`;
+    await signIn(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.goto(`/classes/${CS_ID}`);
+    await expect(page.getByRole('button', { name: new RegExp(`${WORK} essay`) })).toBeVisible();
+    await page.goto('/classes');
+    await expect(page.locator('.notebook', { hasText: `${WORK} essay` })).toBeVisible();
+    await page.goto(day);
+    await expect(item(page, `${WORK} essay`)).toBeVisible();
+    await page.getByRole('button', { name: 'Find' }).click();
+    await page.getByRole('combobox', { name: 'Find' }).fill(WORK);
+    await expect(page.getByRole('option')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    return day;
+  };
+
+  test('done and not done wait on the device, stay after the app is reopened, and save once back online', async ({ page, context }) => {
+    const day = await openDay(page);
+    await context.setOffline(true);
+    await item(page, `${WORK} essay`).getByRole('button').click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Edit' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Mark done' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
+    await swipeAcross(page, item(page, `${WORK} reading`), 0.6);
+    await expect(item(page, `${WORK} reading`)).not.toHaveClass(/done|swiping/);
+    await expect(page.locator('.toast')).toHaveCount(0);
+
+    await page.goto(day);
+    await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
+    await expect(item(page, `${WORK} reading`)).not.toHaveClass(/done/);
+    const offline = await looks(page);
+    await proofShot(page, 'done-offline-day');
+    await item(page, `${WORK} essay`).getByRole('button').click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Mark not done' })).toBeEnabled();
+    await proofShot(page, 'done-offline-sheet');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    const onCalendar = (name: string) => page.locator('.hg-block, .chip', { hasText: `${WORK} ${name}` });
+    const dueSoon = page.getByRole('region', { name: 'Due soon' });
+    for (const view of ['week', 'month']) {
+      await page.goto(day.replace('view=day', `view=${view}`));
+      await expect(onCalendar('essay')).toHaveClass(/done/);
+      await expect(onCalendar('reading')).not.toHaveClass(/done/);
+      await expect(dueSoon.getByRole('button', { name: `${WORK} reading` })).toBeVisible();
+      await expect(dueSoon.getByRole('button', { name: `${WORK} essay` })).toHaveCount(0);
+      await proofShot(page, `done-offline-${view}`);
+    }
+    for (const [action, struck] of [['Mark not done', false], ['Mark done', true]] as const) {
+      await onCalendar('essay').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: action }).click();
+      await expect(onCalendar('essay')).toHaveClass(struck ? /done/ : /^(?!.*done)/);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/classes/${CS_ID}`);
+    await expect(page.getByRole('button', { name: new RegExp(`${WORK} reading`) })).toBeVisible();
+    await expect(page.getByRole('button', { name: new RegExp(`${WORK} essay`) })).toHaveCount(0);
+    await page.goto('/classes');
+    await expect(page.locator('.notebook', { hasText: `${WORK} reading` })).toBeVisible();
+    await expect(page.locator('.notebook', { hasText: `${WORK} essay` })).toHaveCount(0);
+    await page.goto(day);
+    await page.getByRole('button', { name: 'Find' }).click();
+    await page.getByRole('combobox', { name: 'Find' }).fill(WORK);
+    await expect(page.getByRole('option', { name: new RegExp(`${WORK} essay.*, done`) })).toBeVisible();
+    await expect(page.getByRole('option', { name: new RegExp(`${WORK} reading`) })).not.toHaveClass(/done/);
+    await page.keyboard.press('Escape');
+    expect([await isDone(`${WORK} essay`), await isDone(`${WORK} reading`)]).toEqual([false, true]);
+
+    await page.goto(day);
+    await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
+    await context.setOffline(false);
+    await expect.poll(async () => [await isDone(`${WORK} essay`), await isDone(`${WORK} reading`)], { timeout: 15_000 }).toEqual([true, false]);
+    await page.goto(day);
+    await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
+    expect(await looks(page)).toEqual(offline);
+    await proofShot(page, 'done-online-day');
+  });
+
+  test('one the server refuses when back online goes back and says so', async ({ page, context }) => {
+    await openDay(page);
+    await context.setOffline(true);
+    await swipeAcross(page, item(page, `${WORK} essay`), 0.6);
+    await expect(item(page, `${WORK} essay`)).toHaveClass(/done/);
+    await context.route('**/rest/v1/coursework?id=*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 403, json: { code: '42501', message: 'no' }, headers: { 'access-control-allow-origin': '*' } }) : r.fallback()));
+    await context.setOffline(false);
+    await expect(page.locator('.toast')).toContainText(`Couldn’t mark ${WORK} essay done`, { timeout: 15_000 });
+    await expect(item(page, `${WORK} essay`)).not.toHaveClass(/done/);
+  });
+});
+
+test('offline: months never opened show what was saved ahead, and past that the calendar says so', async ({ page, context }) => {
+  const now = new Date();
+  const inMonths = (months: number, day: number) => new Date(Date.UTC(now.getFullYear(), now.getMonth() + months, day, 17));
+  const dateOf = (d: Date) => d.toISOString().slice(0, 10);
+  const [soon, far] = [inMonths(2, 15), inMonths(9, 15)];
+  await service.from('events').insert([
+    { user_id: DEV_USER_ID, title: `${TITLE} saved ahead`, starts_at: soon.toISOString() },
+    { user_id: DEV_USER_ID, title: `${TITLE} far off`, starts_at: far.toISOString() },
+  ]).throwOnError();
+
+  await signIn(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect.poll(async () => (await saved(page)).filter((k) => k.startsWith('calendar-ahead:')).length, { timeout: 20_000 }).toBe(1);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('.month .bar').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const day = page.locator(`.month-cell[data-date="${dateOf(soon)}"]`);
+  await expect(day.locator('.bar').first()).toBeVisible();
+  await day.click();
+  await expect(page.locator('.agenda-item', { hasText: `${TITLE} saved ahead` })).toBeVisible();
+  await proofShot(page, 'saved-ahead-month');
+  for (const view of ['Week', 'Day']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(page.locator('.agenda-item', { hasText: `${TITLE} saved ahead` })).toBeVisible();
+  }
+
+  for (const view of ['month', 'week', 'day']) {
+    await page.goto(`/?view=${view}&date=${dateOf(far)}`);
+    await expect(page.locator('.not-saved')).toContainText('You’re offline');
+    await expect(page.locator('.not-saved')).toContainText(dateOf(inMonths(6, 0)).slice(0, 4));
+    await expect(page.locator('.not-saved').locator('a, button')).toHaveCount(0);
+    await expect(page.locator('.month, .agenda-day, .page.sketching')).toHaveCount(0);
+    await proofShot(page, `not-saved-${view}`);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await proofShot(page, `not-saved-${view}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+
+  await page.goto(`/?view=month&date=${dateOf(inMonths(6, 1))}`);
+  await expect(page.locator('.not-saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`date=${dateOf(inMonths(5, 1))}`));
+  await expect(page.locator('.month')).toBeVisible();
+  await expect(page.locator('.not-saved')).toHaveCount(0);
+  await page.goto(`/?view=day&date=${dateOf(far)}`);
+
+  await context.setOffline(false);
+  await expect(page.locator('.agenda-item', { hasText: `${TITLE} far off` })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.not-saved')).toHaveCount(0);
+});
+
+test('offline: a change made on another page reaches the months saved ahead', async ({ page }) => {
+  const now = new Date();
+  const soon = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 3, 15, 17));
+  const ahead = () => page.evaluate(() => new Promise<string>((resolve) => {
+    const req = indexedDB.open('penciled');
+    req.onsuccess = () => {
+      const all = req.result.transaction('entries').objectStore('entries').getAll();
+      all.onsuccess = () => resolve(JSON.stringify(all.result.filter((e) => e.key.startsWith('calendar-ahead:'))));
+    };
+  }));
+  await page.clock.install();
+  await signIn(page);
+  await page.getByRole('link', { name: 'Classes' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Classes' })).toBeVisible();
+  await page.clock.runFor(6000);
+  await expect.poll(async () => (await ahead()).length).toBeGreaterThan(10);
+
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} made elsewhere`, starts_at: soon.toISOString() }).throwOnError();
+  await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  await page.clock.runFor(6000);
+  await page.clock.runFor(60_000);
+  await expect.poll(ahead).toContain(`${TITLE} made elsewhere`);
 });
 
 test('offline: the logo shows in both themes', async ({ page, context }) => {

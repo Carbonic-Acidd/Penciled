@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, PointerEvent } from 'react';
 import { formatDate, formatTime } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import type { CalendarItem } from './build-items';
@@ -9,12 +9,14 @@ const COURSE_CODE = /^[A-Z]{2,5} ?\d{3,4}[A-Z]?\b/;
 export const shortTitle = (item: CalendarItem) => (item.type === 'class' ? (item.title.match(COURSE_CODE)?.[0] ?? item.title) : item.title);
 
 /** One item in the laptop month grid: just its name, tinted with its color, cut off with "…" inside the cell. */
-export function ItemChip({ item, date, tz, onOpen }: {
+export function ItemChip({ item, date, tz, onOpen, onGrab, lifted }: {
   item: CalendarItem;
   /** The grid day it sits on, named in the label because the day number is out of the Tab order. */
   date: string;
   tz: string;
   onOpen: (i: CalendarItem) => void;
+  onGrab?: (e: PointerEvent) => void;
+  lifted?: boolean;
 }) {
   const day = formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' });
   const time = formatTime(item.startsAt, tz);
@@ -23,7 +25,7 @@ export function ItemChip({ item, date, tz, onOpen }: {
     ? `${item.title}, due ${day} ${time}${item.isCompleted ? ', done' : item.startsAt < new Date() ? ', overdue' : ''}`
     : `${item.title}, ${day} ${item.date < date ? 'all day' : time}${item.isCompleted ? ', done' : ''}`; // later days of a span don't repeat its start time
   return (
-    <button type="button" className={`chip${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}`} data-item-id={item.itemId} data-item-key={item.key} style={{ '--c': item.color } as CSSProperties} onClick={() => onOpen(item)} title={item.title} aria-label={label}>
+    <button type="button" className={`chip${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${onGrab ? ' draggable' : ''}${lifted ? ' moving' : ''}`} data-item-id={item.itemId} data-item-key={item.key} style={{ '--c': item.color } as CSSProperties} onPointerDown={onGrab} onClick={() => onOpen(item)} title={item.title} aria-label={label}>
       <span className="chip-text"><span className="ink">{shortTitle(item)}</span></span>
     </button>
   );

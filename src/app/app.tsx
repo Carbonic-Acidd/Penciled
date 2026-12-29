@@ -8,6 +8,7 @@ import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
 import { DayRuler } from '../features/calendar/day-ruler';
 import { DueSoon } from '../features/calendar/due-soon';
+import { useSaveAhead } from '../features/calendar/saved-ahead';
 import { ArchivePage } from '../features/classes/archive-page';
 import { ClassFormPage } from '../features/classes/class-form-page';
 import { ClassPage } from '../features/classes/class-page';
@@ -19,7 +20,6 @@ import type { ShowDay } from '../features/events/new-event';
 import { QuickAdd } from '../features/quick-add/quick-add';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
-import { Find } from '../features/search/find';
 import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
 import { preloadCanvas } from '../lib/canvas';
@@ -30,8 +30,10 @@ import { Link, matchPath, usePath } from '../lib/router';
 import '../lib/sign-out';
 import { useProfileTheme } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
+import { startMarks } from '../lib/waiting-marks';
+import { FindWithNotes } from './find-with-notes';
 import { PhoneKeyboard } from './phone-keyboard';
-import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
+import { useLiveRefresh, useSaveWaitingMarks, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
 import { InboxNotice } from './inbox-notice';
 
@@ -41,7 +43,7 @@ const dayRuler: ShowDay = (date, plan) => <DayRuler date={date} plan={plan} />;
 
 // First match wins, so fixed paths come before :params.
 const routes: Route[] = [
-  ['/', () => <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />],
+  ['/', () => <CalendarPage tools={<><FindWithNotes /><ScratchPad variant="icon" /></>} />],
   ['/classes', () => <ClassesPage />],
   ['/classes/new', () => <ClassFormPage />],
   ['/classes/:id', (p) => <ClassPage key={p.id} id={p.id} />],
@@ -73,6 +75,11 @@ function ProfileTheme() {
   return null;
 }
 
+function CalendarSavedAhead() {
+  useSaveAhead();
+  return null;
+}
+
 /**
  * Loads what this user has saved on the device (the screens' last data, quick adds waiting to be sent) before the
  * pages draw, so they open from it at once, offline too. Also asks the browser to keep it: Safari can clear a site's
@@ -85,7 +92,7 @@ function useSavedData(userId: string | undefined): boolean {
   useEffect(() => {
     if (!userId) return;
     let live = true;
-    void Promise.all([startCache(userId), startOutbox(userId)]).then(() => live && setReady(userId));
+    void Promise.all([startCache(userId), startOutbox(userId), startMarks(userId)]).then(() => live && setReady(userId));
     void navigator.storage?.persist?.().catch(() => {});
     return () => void (live = false);
   }, [userId]);
@@ -112,6 +119,7 @@ export function App() {
   const path = usePath();
   useSyncOnOpen(!!session);
   useLiveRefresh(userId);
+  useSaveWaitingMarks(saved);
   usePageFocus();
   const { count: pending, news, clearNews } = usePendingReviewCount(userId);
   const onInbox = path.startsWith('/review');
@@ -148,6 +156,7 @@ export function App() {
   return (
     <div className={`app${focus ? ' focus' : ''}${showFab ? ' has-fab' : ''}`}>
       <ProfileTheme />
+      <CalendarSavedAhead />
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={36} /><span className="wordmark display">penciled</span></div>

@@ -15,7 +15,7 @@ export function visibleRange(view: View, anchor: string): { from: string; to: st
   return { from: addDays(first, -weekdayOf(first)), to: addDays(last, 6 - weekdayOf(last)) };
 }
 
-function shiftMonth(date: string, months: number): string {
+export function shiftMonth(date: string, months: number): string {
   const d = new Date(`${date.slice(0, 7)}-01T00:00:00Z`);
   d.setUTCMonth(d.getUTCMonth() + months);
   return d.toISOString().slice(0, 10);

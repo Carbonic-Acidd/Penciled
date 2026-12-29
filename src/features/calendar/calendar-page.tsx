@@ -14,20 +14,24 @@ import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
+import { MarkRefused, saveDone } from '../../lib/save-done';
 import { useSwipe } from '../../lib/use-swipe';
-import { moveItem, resizeItem, setCompleted } from './actions';
+import { dismissRefused, saveInOrder, useRefusedMarks, useWaitingMarks } from '../../lib/waiting-marks';
+import { doneChange, moveItem, resizeItem } from './actions';
 import { buildItems, editPath, groupByDate, ITEM_TYPES, type CalendarItem, type Length } from './build-items';
-import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
+import { doneMarks, markDone, remark, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { EmptyDay } from './empty-day';
 import { HourGrid } from './hour-grid';
 import { ItemMenu, menuSpot, type MenuSpot } from './item-menu';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
-import { dayAndTime, movedTo, type Place } from './move-day';
+import { dayAndTime, movedTo, type Place, type Placement } from './move-day';
 import { MonthView } from './month-view';
+import { NOT_SAVED_YET, NotSaved } from './not-saved';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
+import { savedAhead } from './saved-ahead';
 import { TodayLeaf } from './today-leaf';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
@@ -35,6 +39,10 @@ import { useCalendarData } from './use-calendar-data';
 const TYPE_LABELS: Record<string, string> = { class: 'Classes', assignment: 'Assignments', quiz: 'Quizzes', exam: 'Exams', project: 'Projects', event: 'Events' };
 /** Days of agenda under the phone month grid, starting at the selected day. */
 const AGENDA_DAYS = 7;
+
+const refusedText = (marks: readonly { title: string; done: boolean }[]) => (marks.length === 1
+  ? `Couldn’t mark ${marks[0].title} ${marks[0].done ? 'done' : 'not done'}, so it’s back as it was.`
+  : `Couldn’t save ${marks.length} items you checked off, so they’re back as they were.`);
 
 /** Classes in any semester: none at all means first run, and the calendar points to the Classes page. */
 async function countClasses(): Promise<number> {
@@ -64,7 +72,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, isThisRange, error, showLength } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error, notSaved, place, showLength } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuSpot | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
@@ -97,11 +105,12 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   // An erased quick add leaves at once, before its delete is back from the server.
   const gone = useHiddenItems();
   const marks = useDoneMarks();
+  const waiting = useWaitingMarks();
   const everything = useMemo(
     () => (data ? buildItems(data, from, to, tz) : [])
       .filter((i) => !gone.has(i.itemId))
-      .map((i) => ({ ...i, isCompleted: marks.get(i.key)?.done ?? i.isCompleted })),
-    [data, from, to, tz, gone, marks],
+      .map((i) => ({ ...i, isCompleted: waiting.get(i.key)?.done ?? marks.get(i.key)?.done ?? i.isCompleted })),
+    [data, from, to, tz, gone, marks, waiting],
   );
   const items = useMemo(() => everything.filter((i) => !hidden.includes(i.type)), [everything, hidden]);
   const byDate = useMemo(() => groupByDate(items, from, to, tz), [items, from, to, tz]);
@@ -160,15 +169,21 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     if (isOnline()) await settled();
   });
 
-  const markFailed = (item: CalendarItem, done: boolean) => setToast({ text: `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
+  const markFailed = (item: CalendarItem, done: boolean, error: unknown) => setToast({ text: error instanceof MarkRefused ? refusedText([{ title: item.title, done }]) : `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
+  const refused = useRefusedMarks();
+  useEffect(() => {
+    if (!refused.length) return;
+    setToast({ text: refusedText(refused) });
+    dismissRefused();
+  }, [refused]);
   const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
   async function complete(item: CalendarItem, done: boolean) {
-    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     const mark = doneMarks().get(item.key);
+    if (done) markRecent('struck', item.key);
     try {
-      await saveInOrder(item.key, () => setCompleted(item, done));
-    } catch {
-      return markFailed(item, done);
+      await saveInOrder(item.key, saveDone(doneChange(item, done)));
+    } catch (e) {
+      return markFailed(item, done, e);
     }
     // The pencil strikes it through when it redraws as done.
     if (done) markRecent('struck', item.key);
@@ -178,33 +193,44 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     sayMarked(item, done);
   }
   async function swipeDone(item: CalendarItem, done: boolean) {
-    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     try {
-      await markDone(item.key, done, () => setCompleted(item, done));
+      await markDone(item.key, done, saveDone(doneChange(item, done)));
       sayMarked(item, done);
-    } catch {
-      markFailed(item, done);
+    } catch (e) {
+      markFailed(item, done, e);
     }
   }
   function checkOff(item: CalendarItem) {
     if (!item.isCompleted) markRecent('struck', item.key);
     void swipeDone(item, !item.isCompleted);
   }
-  async function move(item: CalendarItem, place: Place) {
-    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+  const save = (item: CalendarItem, to: Placement) => saveInOrder(item.itemId, () => moveItem(item, to, to.edited));
+  async function put(item: CalendarItem, to: Placement, from: Placement) {
+    place(item, to);
     try {
-      await moveItem(item, place);
+      await save(item, to);
+    } catch (e) {
+      place(item, from);
+      throw e;
+    }
+  }
+  async function move(item: CalendarItem, target: Place, dropped = false) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+    const row = item.event ?? item.coursework;
+    const to = { ...target, edited: true };
+    const from = {
+      start: item.coursework ? new Date(item.coursework.due_at) : item.startsAt,
+      minutes: target.minutes === undefined ? undefined : row?.duration_minutes,
+      edited: !!row?.is_edited,
+    };
+    try {
+      await (dropped ? put(item, to, from) : save(item, to));
     } catch {
       notifyDataChanged();
       return setToast({ text: `Couldn’t move ${item.title}. Check your connection and try again.` });
     }
     notifyDataChanged();
-    const row = item.event ?? item.coursework;
-    const from: Place = {
-      start: item.coursework ? new Date(item.coursework.due_at) : item.startsAt,
-      minutes: place.minutes === undefined ? undefined : row?.duration_minutes,
-    };
-    setToast({ text: `Moved to ${dayAndTime(place.start, today, tz)}`, undo: () => moveItem(item, from, !!row?.is_edited) });
+    setToast({ text: `Moved to ${dayAndTime(to.start, today, tz)}`, undo: () => put(item, from, to) });
     void settled().then(() => itemElements(item.itemId).slice(0, 1).forEach(wash));
   }
   async function saveLength(item: CalendarItem, to: Length, from: Length) {
@@ -307,11 +333,17 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           <button type="button" className="text-button" onClick={() => showTypes([])}>Show all</button>
         </p>
       )}
-      {error && <p className="error">{error}</p>}
-      {view === 'month' ? (
+      {error && !notSaved && <p className="error">{error}</p>}
+      <p className="sr-only" role="status">{notSaved && NOT_SAVED_YET}</p>
+      {notSaved ? (
+        <>
+          <NotSaved view={view} from={from} to={to} month={anchor.slice(0, 7)} today={today} saved={savedAhead(tz)} />
+          {view === 'month' && !wide && <DueSoon variant="home" />}
+        </>
+      ) : view === 'month' ? (
         wide ? (
           <>
-            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onDay={(d) => go('day', d)} />
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={(item, date) => move(item, movedTo(item, date, tz), true)} onDay={(d) => go('day', d)} />
             {start}
           </>
         ) : (
@@ -329,7 +361,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
-          onMove={(item, start) => move(item, { start })}
+          onMove={(item, start) => move(item, { start }, true)}
           onResize={resize}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}

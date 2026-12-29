@@ -1,4 +1,12 @@
 .pad-undo { display: flex; margin: 1px -8px 0 0; }
+.pad-add span {
+  display: grid; place-items: center; width: 30px; height: 30px; color: var(--on-accent); background: var(--accent);
+  border: 1.5px solid var(--outline); border-radius: 48% 52% 50% 46% / 52% 46% 54% 48%; box-shadow: 0 1.5px 0 var(--outline);
+  transition: transform var(--dur) cubic-bezier(0.3, 1.5, 0.5, 1), background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+@media (hover: hover) { .pad-add:hover { background: none; } }
+.pad-add:active:not([aria-disabled='true']) span { transform: translateY(1.5px); box-shadow: 0 0 0 var(--outline); }
+.pad-add[aria-disabled='true'] span { color: var(--ink); background: color-mix(in srgb, var(--ink) 14%, transparent); border-color: var(--ink); box-shadow: none; transform: scale(0.92); }
 .modal:has(.pad:not(.plain)) { background: var(--paper); }
 .pad {
   --edge: var(--ink);
