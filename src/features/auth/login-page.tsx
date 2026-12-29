@@ -10,6 +10,7 @@ export function LoginPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState(false);
+  const [tries, setTries] = useState(0);
   // The mode just left, while its words roll out of the button and the line under the card (cleared when that ends).
   const [leaving, setLeaving] = useState<Mode | null>(null);
   const emailField = useRef<HTMLInputElement>(null);
@@ -28,6 +29,7 @@ export function LoginPage() {
     setNotice('');
     const early = problemBefore(mode, email, !!emailField.current?.validity.valid, password);
     setProblem(early);
+    setTries((n) => n + 1);
     if (early) return;
     setBusy(true);
     const outcome = await enter(mode, email, password);
@@ -47,7 +49,17 @@ export function LoginPage() {
 
   const fix = (at: 'email' | 'password') => () => setProblem((p) => (p?.at === at ? null : p));
   const wrong = (at: 'email' | 'password') => problem?.at === at ? { 'aria-invalid': true, 'aria-describedby': 'login-problem' } : {};
-  const note = problem && <p id="login-problem" role="alert" className={`login-problem at-${problem.at}`}>{problem.text}</p>;
+  const note = problem && (
+    <p id="login-problem" role="alert" className={`login-problem at-${problem.at}`}>
+      {problem.at !== 'form' && <svg key={tries} className="login-caret" width="14" height="12" viewBox="0 0 14 12" aria-hidden><path pathLength="100" d="M2 10.5C3.8 7.6 5.3 4.6 6.8 1.8c1.6 2.8 3.2 5.5 5.4 7.9" /></svg>}
+      {problem.text}
+    </p>
+  );
+  const squiggle = (at: 'email' | 'password') => problem?.at === at && (
+    <svg key={tries} className="login-squiggle" width="90" height="9" viewBox="0 0 90 9" aria-hidden>
+      <path pathLength="100" d="M2 5.8c3-2.6 7-4.2 11-1.6s8 3.2 13-.2 9-2.6 13 .4 7 2 11-.8 10-3 14 .2 8 2.8 12 .2 7-3.8 12-1.4" />
+    </svg>
+  );
 
   return (
     <main className="login-wrap">
@@ -62,14 +74,18 @@ export function LoginPage() {
         <form className="login-sheet" noValidate onSubmit={submit}>
           <div className="login-field">
             <label htmlFor="login-email">Email</label>
-            <input ref={emailField} id="login-email" type="email" name="email" autoComplete="email" spellCheck={false} required value={email} onChange={(e) => (setEmail(e.target.value), fix('email')())} {...wrong('email')} />
+            <div className="login-line">
+              <input ref={emailField} id="login-email" type="email" name="email" autoComplete="email" spellCheck={false} required value={email} onChange={(e) => (setEmail(e.target.value), fix('email')())} {...wrong('email')} />
+              {squiggle('email')}
+            </div>
             {problem?.at === 'email' && note}
           </div>
           <div className="login-field">
             <label htmlFor="login-password">Password</label>
-            <div className="login-password">
+            <div className="login-line login-password">
               <input ref={passwordField} id="login-password" type={shown ? 'text' : 'password'} name="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={password} onChange={(e) => (setPassword(e.target.value), fix('password')())} {...wrong('password')} />
-              <button type="button" className="login-show" aria-controls="login-password" aria-label={shown ? 'Hide what you typed' : 'Show what you typed'} onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Show'}</button>
+              <button type="button" className="login-show" aria-controls="login-password" aria-label={shown ? 'Hide what you typed' : 'Show what you typed'} onClick={() => setShown(!shown)}><Eye open={shown} /></button>
+              {squiggle('password')}
             </div>
             {problem?.at === 'password' && note}
           </div>
@@ -90,6 +106,17 @@ export function LoginPage() {
         </p>
       </div>
     </main>
+  );
+}
+
+function Eye({ open }: { open: boolean }) {
+  return (
+    <svg className={open ? 'login-eye open' : 'login-eye'} width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden>
+      <path d="M3 12C6.5 18 16.5 18.5 21 12" />
+      <path className="login-lid" d="M3 12C6.5 6 16.5 5.5 21 12" />
+      <path className="login-lashes" d="M6.5 15.5L5.2 17.8M12.2 16.8L12.3 19.6M17.8 15.5L19.3 17.7" />
+      <circle className="login-pupil" cx="12.2" cy="12" r="2.7" fill="currentColor" stroke="none" />
+    </svg>
   );
 }
 

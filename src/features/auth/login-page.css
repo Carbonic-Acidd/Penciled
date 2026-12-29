@@ -22,10 +22,24 @@
 .login-field { margin-bottom: 16px; }
 .login-field label { display: block; margin-bottom: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--ink-soft); }
 .login-field input { min-height: 48px; background: var(--paper); }
-.login-password { position: relative; }
-.login-password input { padding-right: 68px; }
-.login-show { position: absolute; inset: 0 0 0 auto; min-width: 60px; border: none; border-radius: var(--r-control); background: none; color: var(--action); font-size: var(--text-sm); font-weight: 600; }
-.login-problem { margin: 6px 0 0; color: var(--danger); font-size: var(--text-md); }
+.login-line { position: relative; }
+.login-password input { padding-right: 52px; }
+.login-show { position: absolute; inset: 0 0 0 auto; display: grid; place-items: center; width: 48px; padding: 0; border: none; border-radius: var(--r-control); background: none; color: var(--ink-soft); }
+@media (hover: hover) { .login-show:hover { color: var(--ink); } }
+.login-eye path, .login-pupil { transition: transform var(--dur) var(--ease-draw), opacity var(--dur-fast) var(--ease); }
+.login-lid { transform-origin: 12px 12px; transform: scaleY(-1); }
+.login-pupil { transform-origin: 12.2px 12px; transform: scale(0); opacity: 0; }
+.login-eye.open .login-lid { transform: none; }
+.login-eye.open .login-pupil { transform: none; opacity: 1; }
+.login-eye.open .login-lashes { opacity: 0; }
+.login-problem { display: flex; align-items: flex-start; gap: 6px; margin: 3px 0 0; padding-left: 7px; color: var(--danger); font-size: var(--text-md); line-height: 1.35; }
+.login-problem.at-form { margin: -4px 0 12px; padding: 0; }
+.login-squiggle, .login-caret { flex: none; overflow: visible; fill: none; stroke: var(--danger); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.login-squiggle { position: absolute; left: 13px; bottom: 4px; }
+.login-squiggle path, .login-caret path { stroke-dasharray: 100 102; }
+.login-squiggle path { animation: login-mark var(--dur) var(--ease-draw) both; }
+.login-caret path { animation: login-mark var(--dur-fast) var(--ease-draw) 160ms both; }
+@keyframes login-mark { from { stroke-dashoffset: 101; opacity: 0; } 1% { opacity: 1; } }
 .login-message { margin: -4px 0 14px; font-size: var(--text-md); }
 .login-sheet .btn { width: 100%; margin-top: 6px; min-height: 52px; font-size: var(--text-base); }
 .login .switch { margin: 14px 0 0; text-align: center; font-size: var(--text-md); }
