@@ -21,7 +21,7 @@ export function fetchCanvas(fresh = false): Promise<LoadedCanvas> {
         supabase.from('canvas_courses').select('*').order('name'),
         supabase.from('classes').select('id, name').order('name'),
       ]);
-      const loaded = { status: s, courses: c.data ?? [], classes: k.data ?? [] };
+      const loaded = { status: s ?? cached?.status ?? null, courses: c.data ?? cached?.courses ?? [], classes: k.data ?? cached?.classes ?? [] };
       if (mine === latest) cached = loaded;
       return loaded;
     } finally {

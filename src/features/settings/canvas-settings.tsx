@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import { cachedCanvas, fetchCanvas, type LoadedCanvas } from '../../lib/canvas';
 import { timeAgo } from '../../lib/format';
 import { notifyDataChanged } from '../../lib/data-events';
+import { onBackOnline } from '../../lib/online';
 import { Link } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
@@ -30,6 +31,7 @@ export function CanvasSettings() {
 
   const load = useCallback(async (fresh = false) => setData(await fetchCanvas(fresh)), []);
   useEffect(() => void load(), [load]);
+  useEffect(() => onBackOnline(() => void load(true)), [load]);
 
   async function run(fn: () => Promise<string>) {
     setBusy(true);
@@ -92,7 +94,7 @@ export function CanvasSettings() {
   const head = (
     <div className="card-head canvas-head">
       <h2 className="card-title">Canvas</h2>
-      {status !== undefined && (
+      {status && (
         <span className={`status-pill${connected ? ' on' : ''}`}><span className="status-dot" aria-hidden />{connected ? 'Connected' : 'Not connected'}</span>
       )}
       <span className="spacer" />
@@ -105,6 +107,15 @@ export function CanvasSettings() {
     </div>
   );
   if (status === undefined) return head;
+  if (status === null) {
+    return (
+      <>
+        {head}
+        <p className="setting-text" role="status">Couldn’t check your Canvas connection.</p>
+        <button type="button" className="btn small" onClick={() => void load(true)}>Try again</button>
+      </>
+    );
+  }
 
   // The link field: always open when not connected; when connected, tapping the saved link opens it to change it.
   const linkForm = (
@@ -138,7 +149,7 @@ export function CanvasSettings() {
             <>
               <span className="feed-label" aria-hidden>Calendar Feed link</span>
               <button ref={savedBox} type="button" className="secret feed-saved" aria-label="Change Calendar Feed link" aria-describedby="canvas-feed-hint" disabled={busy} onClick={() => setReplacing(true)}>
-                <span className="feed-hint" id="canvas-feed-hint" translate="no">{status?.hint ?? 'Saved'}</span>
+                <span className="feed-hint" id="canvas-feed-hint" translate="no">{status.hint ?? 'Saved'}</span>
                 <Icon name="edit" size={16} />
               </button>
             </>
