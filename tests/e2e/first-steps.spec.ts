@@ -43,6 +43,7 @@ test('first steps: a new calendar shows three ways to start, and crosses off wha
     await field.fill('Lunch with Sam tomorrow at noon');
     await field.press('Enter');
     await expect(card(page).getByRole('button', { name: /^Done: .*sentence/ })).toBeVisible();
+    await expect(card(page).locator('.first-step.is-fresh')).toHaveCount(1);
     expect((await service.from('events').select('id').eq('user_id', userId)).data).toHaveLength(1);
     await card(page).scrollIntoViewIfNeeded();
     await shots(page, 'first-steps-one-done');
