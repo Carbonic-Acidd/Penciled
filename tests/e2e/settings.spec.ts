@@ -170,8 +170,9 @@ test('a saved color that fails to go or come back says so and is not lost', asyn
     await holdRemove(page, 'E2E Plum');
     await expect(page.getByRole('alert')).toHaveText('Couldn’t remove this color. Check your connection and try again.');
     await expect(removeColor(page, 'E2E Plum')).toBeVisible();
-    await expect(page.locator('.saved-color[data-press=idle]')).toHaveCount(await page.locator('.saved-color').count());
-    expect(await page.locator('.saved-color', { hasText: 'E2E Plum' }).evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+    await expect(page.locator('.saved-color[data-press=holding]')).toHaveCount(0);
+    await expect(page.locator('.saved-color', { hasText: 'E2E Plum' })).toHaveCSS('opacity', '1');
+    await expect(removeColor(page, 'E2E Plum')).toBeFocused();
     await expect(page.locator('.toast')).toHaveCount(0);
     await proofShot(page, 'final-remove-failed');
 
@@ -238,7 +239,6 @@ test('a saved color goes only when its x is held, and lifts back off a tap or a 
     await openColors(page);
     const chip = page.locator('.saved-color', { hasText: 'E2E Teal' });
     const x = removeColor(page, 'E2E Teal');
-    const hint = chip.getByText('Hold to remove');
     const kept = async () => {
       await page.waitForTimeout(900);
       await expect(x).toBeVisible();
@@ -248,7 +248,7 @@ test('a saved color goes only when its x is held, and lifts back off a tap or a 
 
     await proofShot(page, 'hold-rest');
     await x.click();
-    await expect(hint).toBeVisible();
+    await expect(chip).toHaveText('E2E Teal');
     await proofShot(page, 'hold-tapped');
     await kept();
 
@@ -275,12 +275,10 @@ test('a saved color goes only when its x is held, and lifts back off a tap or a 
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40);
     const finger = await page.context().newCDPSession(page);
     await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
-    await expect(page.locator('.eraser-sprite')).toBeVisible();
-    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(x).toHaveCount(0);
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(page.locator('.toast')).toContainText('Removed E2E Teal');
     await expect.poll(() => colorRows('E2E Teal')).toEqual([]);
-    await expect(page.locator('.eraser-sprite, .eraser-crumb')).toHaveCount(0);
 
     await removeColor(page, 'E2E Coral').focus();
     await page.keyboard.down('Enter');
@@ -290,6 +288,94 @@ test('a saved color goes only when its x is held, and lifts back off a tap or a 
 
     await removeColor(page, 'E2E Plum').evaluate((el: HTMLElement) => el.click());
     await expect(removeColor(page, 'E2E Plum')).toHaveCount(0);
+  } finally {
+    await cleanColors();
+  }
+});
+
+test('a held color fades away while the others close the gap, before the server answers, the last one too', async ({ page }) => {
+  const listTop = () => page.locator('.saved-colors').evaluate((el) => el.getBoundingClientRect().top);
+  const held = async (name: string) => {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await removeColor(page, name).hover();
+    const top = await listTop();
+    await page.mouse.down();
+    const fading = await page.waitForFunction((gone) => {
+      const ghost = [...document.querySelectorAll<HTMLElement>('.saved-color[aria-hidden]')].find((el) => el.textContent === gone);
+      if (!ghost) return null;
+      const motions = document.querySelector('.saved-colors')!.getAnimations({ subtree: true });
+      motions.forEach((m) => m.pause());
+      const at = (ms: number) => {
+        motions.forEach((m) => (m.currentTime = ms));
+        return Number(getComputedStyle(ghost).opacity);
+      };
+      const opacity = [at(0), at(100), at(199)];
+      at(0);
+      const top = document.querySelector('.saved-colors')!.getBoundingClientRect().top;
+      const sliding = motions.filter((m) => (m.effect as KeyframeEffect).target instanceof HTMLLIElement && !ghost.contains((m.effect as KeyframeEffect).target)).length;
+      motions.forEach((m) => m.play());
+      return { opacity, top, sliding, erasers: document.querySelectorAll('.eraser-sprite, .eraser-crumb').length };
+    }, name, { timeout: 5000 }).then((caught) => caught.jsonValue());
+    await page.mouse.up();
+    expect(Math.abs(fading!.top - top)).toBeLessThan(1);
+    expect(fading!.opacity[0]).toBe(1);
+    expect(fading!.opacity[1]).toBeLessThan(0.8);
+    expect(fading!.opacity[1]).toBeGreaterThan(0);
+    expect(fading!.opacity[2]).toBeLessThan(0.05);
+    expect(fading!.sliding).toBeGreaterThan(0);
+    expect(fading!.erasers).toBe(0);
+    await expect(page.locator('.saved-color', { hasText: name })).toHaveCount(0);
+  };
+  try {
+    await openColors(page);
+    let answer = () => {};
+    const waiting = new Promise<void>((done) => (answer = done));
+    await page.route('**/rest/v1/saved_colors*', async (r) => {
+      if (r.request().method() === 'DELETE') await waiting;
+      return r.fallback();
+    });
+    await held('E2E Coral');
+    await expect(page.locator('.toast')).toHaveCount(0);
+    answer();
+    await expect(page.locator('.toast')).toContainText('Removed E2E Coral');
+
+    await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    await atRest(page);
+    await held('E2E Coral');
+
+    await page.route('**/rest/v1/saved_colors*', async (r) => {
+      if (r.request().method() !== 'GET') return r.fulfill({ status: 204 });
+      return r.fulfill({ json: [{ id: 'c0100000-0000-4000-8000-000000000001', user_id: DEV_USER_ID, name: 'E2E Last', hex: '#e11d48', created_at: '2030-01-01T12:00:00Z' }] });
+    });
+    await page.reload();
+    await held('E2E Last');
+    await expect(page.getByText('Colors you save show up here')).toBeVisible();
+  } finally {
+    await cleanColors();
+  }
+});
+
+test('a color saved again while its removal is still on the way is kept', async ({ page }) => {
+  try {
+    await openColors(page);
+    const [old] = (await colorRows('E2E Teal'))!;
+    let answer = () => {};
+    const waiting = new Promise<void>((done) => (answer = done));
+    await page.route('**/rest/v1/saved_colors*', async (r) => {
+      if (r.request().method() === 'DELETE') await waiting;
+      return r.fallback();
+    });
+    await holdRemove(page, 'E2E Teal');
+    await expect(removeColor(page, 'E2E Teal')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add a color' }).click();
+    await page.getByLabel('Name to save this color as').fill('E2E Teal');
+    await page.getByRole('button', { name: 'Save color' }).click();
+    await page.waitForTimeout(500);
+    answer();
+    await expect(removeColor(page, 'E2E Teal')).toBeVisible();
+    const now = (await colorRows('E2E Teal'))!;
+    expect(now).toHaveLength(1);
+    expect(now[0].id).not.toBe(old.id);
   } finally {
     await cleanColors();
   }
@@ -332,7 +418,6 @@ test('holding an x acts on that color alone, by key, by touch in Safari, and whi
     await page.mouse.move(2, 2);
     await expect(removeColor(page, 'E2E Teal')).toBeFocused();
     expect(await removeColor(page, 'E2E Teal').evaluate((el) => el.matches(':focus-visible'))).toBe(false);
-    await expect(page.locator('.hold-hint:visible')).toHaveCount(0);
 
     await atRest(page);
     await removeColor(page, 'E2E Teal').hover();
@@ -368,7 +453,7 @@ test('holding an x acts on that color alone, by key, by touch in Safari, and whi
   }
 });
 
-test('with reduced motion a saved color still needs the hold, and goes without the eraser', async ({ page }) => {
+test('with reduced motion a saved color still needs the hold, and goes at once', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   try {
     await openColors(page);
@@ -380,7 +465,7 @@ test('with reduced motion a saved color still needs the hold, and goes without t
     await page.waitForTimeout(100);
     expect(await page.locator('[data-press=holding] .loop').evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
     await expect(page.locator('.toast')).toContainText('Removed E2E Teal');
-    await expect(page.locator('.eraser-sprite')).toHaveCount(0);
+    await expect(page.locator('.saved-color', { hasText: 'E2E Teal' })).toHaveCount(0);
     await page.mouse.up();
   } finally {
     await cleanColors();

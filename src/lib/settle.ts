@@ -4,7 +4,7 @@ import { reducedMotion } from './use-media-query';
 // Lists whose height animates (data-settle: the agenda, Due soon, the Inbox), plus the hour grid and month grid.
 const ROOTS = '[data-settle], .hg-cols, .month';
 // What moves inside them. A tracked element inside another moves relative to it, so motions never add up twice.
-const TRACK = '.agenda-heading, .agenda-item, .now-gap, .agenda-empty, .review-item, .due-title, .due-list, .due-list > li, .due-empty, .hg-block, .chip, .bar, .dot, .diamond, .mark-row, .more-marks, .saved-color';
+const TRACK = '.agenda-heading, .agenda-item, .now-gap, .agenda-empty, .review-item, .due-title, .due-list, .due-list > li, .due-empty, .hg-block, .chip, .bar, .dot, .diamond, .mark-row, .more-marks, .saved-color, .no-colors';
 // Tracked boxes with a visible frame (border, background) whose own height follows the spring too.
 const SIZED = '.due-list';
 // Absolutely placed: they slide by left/top and resize by width/height, since a neighbour's lane can change.
@@ -63,6 +63,7 @@ export function settle(change: () => void, still?: HTMLElement | null): void {
 
   // First: where everything is now, mid-animation included.
   const roots = [...document.querySelectorAll<HTMLElement>(ROOTS)].filter((r) => r.getClientRects().length > 0);
+  const scrolled = window.scrollY;
   const heights = new Map(roots.map((r) => [r, r.getBoundingClientRect().height]));
   const before = new Map<HTMLElement, Snap>();
   for (const root of roots) for (const el of root.querySelectorAll<HTMLElement>(TRACK)) if (!before.has(el)) before.set(el, snap(el, root));
@@ -100,6 +101,8 @@ export function settle(change: () => void, still?: HTMLElement | null): void {
     const to = root.getBoundingClientRect().height;
     if (Math.abs(from - to) > 0.5) track(root, root.animate({ height: [`${from}px`, `${to}px`], overflow: ['hidden', 'hidden'] }, { duration: ms, easing }));
   }
+  const pulledUpByAShorterPage = !still && window.scrollY < scrolled;
+  if (pulledUpByAShorterPage) window.scrollTo({ top: scrolled, behavior: 'instant' });
   for (const [el, was] of before) {
     if (!el.isConnected) {
       // Gone: its copy fades out where it was.

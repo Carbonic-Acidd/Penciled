@@ -30,7 +30,7 @@ export function useSavedColors() {
   useEffect(() => void load(), [load]);
 
   /** Names are unique per user (case and spaces ignored), so a second tap can't add the same color twice. */
-  const save = async (name: string, hex: string) => {
+  const save = (name: string, hex: string) => inOrder(async () => {
     const { error } = await supabase.from('saved_colors').insert({ name, hex });
     if (error?.code === '23505') {
       // Already saved: fine if it's this very color (a tap that raced the first), otherwise say so.
@@ -40,14 +40,21 @@ export function useSavedColors() {
       if (same.hex.toLowerCase() !== hex.toLowerCase()) throw new Error(`You already have a color named ${same.name}.`);
     } else if (error) throw failure('save this color');
     await load();
-  };
-  const remove = (id: string) => inOrder(async () => {
-    const { error } = await supabase.from('saved_colors').delete().eq('id', id);
-    if (error) throw failure('remove this color');
-    slide(without(id));
   });
+  const putBack = (color: SavedColor) => slide((all) => [...without(color.id)(all), color].sort(byAge));
+  const remove = (color: SavedColor) => {
+    slide(without(color.id));
+    return inOrder(async () => {
+      const { error } = await supabase.from('saved_colors').delete().eq('id', color.id);
+      if (error) {
+        putBack(color);
+        throw failure('remove this color');
+      }
+      setColors(without(color.id));
+    });
+  };
   const restore = (color: SavedColor) => {
-    slide((all) => [...without(color.id)(all), color].sort(byAge));
+    putBack(color);
     return inOrder(async () => {
       const { error } = await supabase.from('saved_colors').insert(color);
       if (!error) return;
