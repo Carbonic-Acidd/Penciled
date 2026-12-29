@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { COURSEWORK_KINDS } from './coursework.js';
+import { isRealDate } from './time.js';
 
 const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'Choose a start and end time.');
 const title = z.string().trim().min(1, 'Give it a title.');
-const dueAt = z.iso.datetime({ offset: true, error: 'Choose a date and time.' });
+const CHOOSE_DUE = 'Choose a date and time.';
+const dueAt = z.iso.datetime({ offset: true, error: CHOOSE_DUE }).refine((due) => isRealDate(due.slice(0, 10)), CHOOSE_DUE);
 
 /** Editable fields per review kind ("edit before approving"). Unknown keys are dropped. */
 export const reviewEditSchemas = {
