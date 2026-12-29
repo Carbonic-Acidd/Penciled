@@ -19,8 +19,13 @@
   background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-sheet);
   padding: 22px 20px 20px; box-shadow: var(--shadow);
 }
-.login-sheet label { display: block; margin-bottom: 16px; font-size: var(--text-sm); font-weight: 600; color: var(--ink-soft); }
-.login-sheet label input { margin-top: 6px; min-height: 48px; background: var(--paper); }
+.login-field { margin-bottom: 16px; }
+.login-field label { display: block; margin-bottom: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--ink-soft); }
+.login-field input { min-height: 48px; background: var(--paper); }
+.login-password { position: relative; }
+.login-password input { padding-right: 68px; }
+.login-show { position: absolute; inset: 0 0 0 auto; min-width: 60px; border: none; border-radius: var(--r-control); background: none; color: var(--action); font-size: var(--text-sm); font-weight: 600; }
+.login-problem { margin: 6px 0 0; color: var(--danger); font-size: var(--text-md); }
 .login-message { margin: -4px 0 14px; font-size: var(--text-md); }
 .login-sheet .btn { width: 100%; margin-top: 6px; min-height: 52px; font-size: var(--text-base); }
 .login .switch { margin: 14px 0 0; text-align: center; font-size: var(--text-md); }
