@@ -2,22 +2,28 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, weekdayOf } from '../../../shared/time';
+import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { goneError, useCached } from '../../lib/cache';
-import { formatDate, formatTime } from '../../lib/format';
+import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
-import { ClassCard, type ClassRow } from './class-card';
-import { splitName } from './class-info';
+import { ownRoom, splitName, telHref } from './class-info';
+import { semesterDates } from './classes-page';
 import { CourseworkSheet } from './coursework-sheet';
+import { SyllabusUpload } from './syllabus-upload';
 
+type ClassRow = Tables<'classes'> & { class_patterns: Tables<'class_patterns'>[] };
 type Work = Tables<'coursework'>;
 type ClassData = { cls: ClassRow; coursework: Work[] };
 /** Class pages saved on the device for offline: plenty for a semester or two. */
 const SAVED_CLASSES = 20;
+
+const days = (p: Tables<'class_patterns'>) => p.weekdays.map((d) => WEEKDAY_NAMES[d]).join(', ');
+const hours = (p: Tables<'class_patterns'>) => `${formatWallTime(p.start_time)} – ${formatWallTime(p.end_time)}`;
 
 /** To do in time order under Overdue / This week / Next week / Later (weeks start Sunday); done work most recent first. */
 function groupWork(work: Work[], showDone: boolean, tz: string, now: number): { title: string; items: Work[] }[] {
@@ -55,6 +61,7 @@ export function ClassPage({ id }: { id: string }) {
   const showDone = useSearchParams().get('show') === 'done';
   const setShowDone = (done: boolean) => navigate(`/classes/${id}${done ? '?show=done' : ''}`, true);
   const [openId, setOpenId] = useState<string | null>(null); // the coursework shown in a sheet
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const fetchClass = useCallback(async (): Promise<ClassData> => {
     const [c, w] = await Promise.all([
@@ -86,6 +93,8 @@ export function ClassPage({ id }: { id: string }) {
   const { code, title } = splitName(cls.name);
   const titleHead = title.slice(0, title.lastIndexOf(' ') + 1);
   const titleEnd = title.slice(titleHead.length);
+  const meetings = cls.class_patterns.filter((p) => p.kind === 'meeting');
+  const officeHours = cls.class_patterns.filter((p) => p.kind === 'office_hours');
   const todoCount = coursework.filter((w) => !w.is_completed).length;
   const groups = groupWork(coursework, showDone, tz, now);
   const opened = coursework.find((w) => w.id === openId);
@@ -108,7 +117,48 @@ export function ClassPage({ id }: { id: string }) {
               <Link to={`/classes/${cls.id}/edit`} className="icon-button" aria-label="Edit class"><Icon name="edit" /></Link>
             </span>
           </h1>
-          <ClassCard cls={cls} syllabusUrl={syllabusUrl} onUploaded={reload} />
+          <div className="about-brief">
+            {(cls.teacher || cls.location) && (
+              <div className="about-who">
+                {cls.teacher && <p className="about-teacher"><span className="sr-only">Professor: </span>{cls.teacher}</p>}
+                {cls.location && <p><span className="sr-only">Location: </span>{cls.location}</p>}
+              </div>
+            )}
+            <button type="button" className="about-toggle" aria-expanded={aboutOpen} aria-controls="class-details" onClick={() => setAboutOpen(!aboutOpen)}>
+              Details<Icon name="right" size={18} />
+            </button>
+          </div>
+          <div id="class-details" className={aboutOpen ? 'class-details open' : 'class-details'}>
+            <Field label="Meets">
+              {meetings.length > 0 && meetings.map((p) => {
+                const room = ownRoom(p.location, cls.location);
+                return <span key={p.id} className="line">{days(p)} {hours(p)}{room && <span className="muted">, {room}</span>}</span>;
+              })}
+            </Field>
+            <Field label="Office hours">
+              {officeHours.length > 0 && officeHours.map((p) => (
+                <span key={p.id} className="line">{days(p)} {hours(p)}{p.location && <span className="muted">, {p.location}</span>}</span>
+              ))}
+            </Field>
+            <Field label="Contact">
+              {(cls.teacher_email || cls.teacher_phone) && (
+                <>
+                  {cls.teacher_email && <a className="line" href={`mailto:${cls.teacher_email}`}>{cls.teacher_email}</a>}
+                  {cls.teacher_phone && <a className="line" href={telHref(cls.teacher_phone)}>{cls.teacher_phone}</a>}
+                </>
+              )}
+            </Field>
+            <Field label="Runs">{semesterDates(cls)}</Field>
+            <div className="field syllabus-field">
+              <span className="field-label">Syllabus</span>
+              <span className="field-value">
+                {syllabusUrl && (
+                  <a href={syllabusUrl} target="_blank" rel="noreferrer" className="syllabus-link">{cls.syllabus_path!.split('/').pop()}</a>
+                )}
+                <SyllabusUpload classId={cls.id} current={cls.syllabus_path} onUploaded={reload} />
+              </span>
+            </div>
+          </div>
         </aside>
 
         <section className="class-work" aria-label="Coursework">

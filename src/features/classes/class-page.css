@@ -7,8 +7,27 @@
 @media (hover: hover) { .class-title .icon-button:hover { color: var(--ink); } }
 .class-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 44px; align-items: start; }
 @media (min-width: 900px) { .class-layout { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
-.class-about { display: flex; flex-direction: column; gap: 20px; }
-@media (max-width: 899px) { .class-layout { row-gap: 14px; } }
+.class-about, .class-details { display: flex; flex-direction: column; gap: 16px; }
+.about-brief { display: flex; align-items: flex-start; gap: 16px; }
+.about-who { flex: 1; min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+.about-who p { margin: 0; }
+.about-who .about-teacher { color: var(--ink); font-weight: 700; }
+.about-toggle { flex: none; display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin: -10px 0; padding: 0; border: none; background: none; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700; cursor: pointer; }
+.about-toggle svg { transform: rotate(90deg); transition: transform var(--dur) var(--ease); }
+.about-toggle[aria-expanded='true'] svg { transform: rotate(-90deg); }
+@media (hover: hover) { .about-toggle:hover { color: var(--ink); } }
+.class-details { gap: 12px; }
+.class-details:not(.open) { display: none; }
+.class-details.open { animation: fade var(--dur) var(--ease); }
+@media (max-width: 899px) { .class-layout { row-gap: 14px; } .class-details.open { padding-bottom: 12px; } }
+@media (min-width: 900px) {
+  .about-toggle, .about-brief:not(:has(.about-who)) { display: none; }
+  .class-details, .class-details:not(.open) { display: flex; animation: none; }
+}
+.class-about .field { grid-template-columns: 84px minmax(0, 1fr); padding: 0; border: none; }
+.class-about .line { display: block; }
+.class-about .line + .line { margin-top: 4px; }
+.class-about .syllabus-link { margin: 0 0 8px; }
 /* The name gets a hand-drawn stroke in the class's own color; the course code sits above it with a color dot. */
 .class-title { position: relative; margin: 0; padding: 0 0 12px; font-size: 1.875rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.15; overflow-wrap: anywhere; }
 .class-code { display: block; margin-bottom: 4px; font-family: var(--font); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0; color: var(--ink-soft); }
@@ -52,6 +71,7 @@
 .class-page .overdue { color: var(--danger); font-weight: 700; }
 
 /* Syllabus: the upload button shares the dashed "add" look. */
+.syllabus-link { display: block; margin: 9px 0 8px; font-weight: 600; }
 .syllabus-upload p { margin: 8px 0 0; }
 .btn.file-button { position: relative; cursor: pointer; min-height: 44px; border: 1.5px dashed var(--graphite); background: none; }
 @media (hover: hover) { .file-button:hover:not(:has(input:disabled)) { border-style: solid; border-color: var(--ink); background: var(--sheet-2); } }

@@ -41,8 +41,8 @@ test('classes page and class page: notebooks, then to-do and done work apart', a
   }
 });
 
-test('class page: the card shows the professor and room in full, and Details opens everything else', async ({ page }) => {
-  const NAME = 'ZZZZ 9995 E2E Card';
+test('class page: the professor and room show in full, and Details opens everything else', async ({ page }) => {
+  const NAME = 'ZZZZ 9995 E2E Details';
   const TEACHER = 'Prof. Bartholomew Featherstonehaugh-Lerner';
   const ROOM = 'Behrakis Health Sciences Center 320, lower lecture hall';
   const cleanup = () => service.from('classes').delete().eq('user_id', DEV_USER_ID).like('name', `${NAME}%`);
@@ -66,7 +66,6 @@ test('class page: the card shows the professor and room in full, and Details ope
     const shown = async (visible: boolean) => {
       for (const text of rest) await expect(about.getByText(text)).toBeVisible({ visible });
     };
-    for (const icon of ['Professor', 'Location']) await expect(about.getByRole('img', { name: icon })).toBeVisible();
     for (const text of [TEACHER, ROOM]) {
       const line = about.getByText(text);
       await expect(line).toBeVisible();
@@ -75,35 +74,31 @@ test('class page: the card shows the professor and room in full, and Details ope
     if (phone(page)) {
       await shown(false);
       await expect(page.getByRole('region', { name: 'Coursework' }).getByRole('button', { name: /^To do/ })).toBeInViewport();
-      await proofShot(page, 'class-card-folded');
-      const room = (await about.getByText(ROOM).boundingBox())!;
-      await page.mouse.click(room.x + room.width / 2, room.y + room.height / 2);
+      await proofShot(page, 'class-folded');
+      await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     } else {
       await expect(toggle).toBeHidden();
     }
     await shown(true);
-    await about.getByText('Upload syllabus').scrollIntoViewIfNeeded();
-    await expect(about.getByText('Upload syllabus')).toBeInViewport();
-    await page.evaluate(() => scrollTo(0, 0));
+    await expect(page.getByRole('region', { name: 'Coursework' }).getByRole('button', { name: /^To do/ })).toBeInViewport();
     await expect(about.getByRole('link', { name: 'b.lerner@example.edu' })).toHaveAttribute('href', 'mailto:b.lerner@example.edu');
     await expect(about.getByRole('link', { name: '617-555-0123' })).toHaveAttribute('href', 'tel:6175550123');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await proofShot(page, 'class-card-open');
+    await proofShot(page, 'class-open');
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
-    await proofShot(page, 'class-card-open-dark');
+    await proofShot(page, 'class-open-dark');
     if (phone(page)) {
       await toggle.press('Enter');
       await shown(false);
-      await proofShot(page, 'class-card-folded-dark');
+      await proofShot(page, 'class-folded-dark');
     }
 
     await page.goto(`/classes/${empty}`);
     if (phone(page)) await toggle.click();
     await expect(about.getByText('Upload syllabus')).toBeVisible();
-    await expect(about.getByRole('img')).toHaveCount(0);
     for (const label of ['Meets', 'Contact', 'Office hours']) await expect(about.getByText(label, { exact: true })).toHaveCount(0);
-    await proofShot(page, 'class-card-empty');
+    await proofShot(page, 'class-empty');
   } finally {
     await cleanup();
   }
