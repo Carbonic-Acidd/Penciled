@@ -31,7 +31,6 @@ export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, on
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // Offline the item still opens (from the saved copy), but nothing on it can change.
   const offline = !useOnline();
   const locked = busy || offline;
   const [moving, setMoving] = useState(false);
@@ -140,7 +139,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, on
         {moving ? (
           <MoveDays item={item} tz={tz} disabled={locked} onPick={(date) => run(() => onMove(date), () => isOpen.current && onClose())} />
         ) : (
-          <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={locked} onClick={toggleDone}>
+          <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
             <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}
           </button>
         )}

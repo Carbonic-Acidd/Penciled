@@ -10,6 +10,8 @@ let deleteResult: () => Promise<{ error: Error | null }>;
 
 vi.mock('./cache', () => ({ clearCache: async () => void calls.push('clearCache') }));
 vi.mock('./outbox', () => ({ clearOutbox: async () => void calls.push('clearOutbox'), stopOutbox: () => void calls.push('stopOutbox'), notIn: () => outbox.notIn }));
+const marks = vi.hoisted(() => ({ notIn: 0 }));
+vi.mock('./waiting-marks', () => ({ clearMarks: async () => void calls.push('clearMarks'), stopMarks: () => void calls.push('stopMarks'), marksNotIn: () => marks.notIn }));
 vi.mock('./supabase', () => ({
   supabase: {
     from: (table: string) => ({
@@ -67,6 +69,16 @@ describe('signOut', () => {
     expect(calls).toEqual([]);
   });
 
+  it('asks before dropping done marks that have not saved, and stays signed in on No', async () => {
+    marks.notIn = 1;
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    await expect(signOut()).resolves.toBe(false);
+    marks.notIn = 0;
+    expect(confirm).toHaveBeenCalledWith('An item you checked off is still waiting to save. Sign out and drop that change?');
+    expect(calls).toEqual([]);
+  });
+
   it('leaves the other devices signed in', async () => {
     device(undefined);
     scopes.length = 0;
@@ -97,7 +109,7 @@ describe('signOut', () => {
     async (_name, registration) => {
       device(registration);
       await expect(signOut()).resolves.toBe(true);
-      expect(calls).toEqual(expect.arrayContaining(['clearCache', 'clearOutbox', 'auth.signOut']));
+      expect(calls).toEqual(expect.arrayContaining(['clearCache', 'clearOutbox', 'clearMarks', 'auth.signOut']));
     },
   );
 
@@ -110,11 +122,12 @@ describe('signOut', () => {
     expect(calls).toContain('unsubscribe');
   });
 
-  it('keeps quick adds waiting on the device when the session ends by itself, and forgets the saved copy', async () => {
+  it('keeps quick adds and done marks waiting on the device when the session ends by itself, and forgets the saved copy', async () => {
     device(undefined);
     auth.listener('SIGNED_OUT');
     await tick();
-    expect(calls).toEqual(expect.arrayContaining(['clearCache', 'stopOutbox']));
+    expect(calls).toEqual(expect.arrayContaining(['clearCache', 'stopOutbox', 'stopMarks']));
     expect(calls).not.toContain('clearOutbox');
+    expect(calls).not.toContain('clearMarks');
   });
 });

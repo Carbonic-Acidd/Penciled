@@ -11,6 +11,7 @@ import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
+import { useWaitingMarks } from '../../lib/waiting-marks';
 import { splitName } from './class-info';
 import { semesterDates } from './classes-page';
 import { CourseworkSheet } from './coursework-sheet';
@@ -78,7 +79,8 @@ export function ClassPage({ id }: { id: string }) {
   const now = useNow().getTime();
   const { data, error, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
   const cls = data?.cls;
-  const coursework = data?.coursework ?? [];
+  const waiting = useWaitingMarks();
+  const coursework = (data?.coursework ?? []).map((w) => ({ ...w, is_completed: waiting.get(`coursework:${w.id}`)?.done ?? w.is_completed }));
   // The syllabus link is signed for an hour, so it's asked for each visit rather than cached.
   const syllabusPath = cls?.syllabus_path;
   const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);

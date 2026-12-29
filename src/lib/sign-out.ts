@@ -2,10 +2,11 @@ import { clearCache } from './cache';
 import { clearOutbox, notIn, stopOutbox } from './outbox';
 import { turnOffPush } from './push';
 import { supabase } from './supabase';
+import { clearMarks, marksNotIn, stopMarks } from './waiting-marks';
 
 function forget(): Promise<unknown> {
   localStorage.removeItem('penciled.kept-words');
-  return Promise.all([clearCache(), stopOutbox(), Promise.race([turnOffPush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))])]);
+  return Promise.all([clearCache(), stopOutbox(), stopMarks(), Promise.race([turnOffPush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))])]);
 }
 
 /**
@@ -16,7 +17,10 @@ function forget(): Promise<unknown> {
 export async function signOut(): Promise<boolean> {
   const n = notIn().length;
   if (n && !confirm(`${n === 1 ? 'A quick add is' : `${n} quick adds are`} still waiting to go in. Sign out and drop ${n === 1 ? 'it' : 'them'}?`)) return false;
+  const marks = marksNotIn();
+  if (marks && !confirm(`${marks === 1 ? 'An item you checked off is' : `${marks} items you checked off are`} still waiting to save. Sign out and drop ${marks === 1 ? 'that change' : 'those changes'}?`)) return false;
   await clearOutbox();
+  await clearMarks();
   await forget();
   await supabase.auth.signOut({ scope: 'local' });
   return true;

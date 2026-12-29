@@ -10,6 +10,7 @@ import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
+import { useWaitingMarks } from '../../lib/waiting-marks';
 import { buildEntries, matchEntries, type FindData } from './find-matches';
 import { matchNotes, mixNotes, type Note, type Row } from './find-notes';
 import { explain, markMatches, type Piece } from './mark-matches';
@@ -69,10 +70,11 @@ function FindSheet({ notes, onClose }: { notes: Note[]; onClose: () => void }) {
 
   const entries = useMemo(() => (data && tz ? buildEntries(data, { tz, now, view }) : null), [data, tz, now, view]);
   const found = useMemo(() => matchEntries(entries ?? [], query).filter((e) => !gone.has(e.id)), [entries, query, gone]);
+  const waiting = useWaitingMarks();
   const mixed = useMemo(() => mixNotes(found, matchNotes(notes, query)), [found, notes, query]);
   const shown = useMemo(() => mixed.slice(0, SHOWN).map((row) => (
-    row.kind === 'note' ? { ...row, title: markMatches([row.hit.title], query)[0] } : { ...row, why: explain(row.hit, query) }
-  )), [mixed, query]);
+    row.kind === 'note' ? { ...row, title: markMatches([row.hit.title], query)[0] } : { ...row, hit: { ...row.hit, done: waiting.get(row.hit.key)?.done ?? row.hit.done }, why: explain(row.hit, query) }
+  )), [mixed, query, waiting]);
   const rows = shown.length;
   const total = mixed.length;
   const current = Math.min(active, rows - 1);

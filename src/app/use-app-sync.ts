@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { onDataChanges } from '../lib/data-changes';
 import { notifyDataChanged, useDataChanged } from '../lib/data-events';
-import { onBackOnline } from '../lib/online';
+import { isOnline, onBackOnline } from '../lib/online';
+import { saveWaitingMarks } from '../lib/save-done';
 import { supabase } from '../lib/supabase';
 
 /** On app open: background Canvas sync if the last one is over 6 hours old (the server decides). */
@@ -47,6 +48,20 @@ export function useLiveRefresh(userId: string | undefined) {
       window.removeEventListener('focus', refresh);
     };
   }, [userId]);
+}
+
+export function useSaveWaitingMarks(isLoaded: boolean) {
+  useEffect(() => {
+    if (!isLoaded) return;
+    const save = () => void (isOnline() && document.visibilityState === 'visible' && saveWaitingMarks());
+    save();
+    document.addEventListener('visibilitychange', save);
+    const offBack = onBackOnline(() => void saveWaitingMarks());
+    return () => {
+      offBack();
+      document.removeEventListener('visibilitychange', save);
+    };
+  }, [isLoaded]);
 }
 
 /** A tab or Home Screen app hidden at least this long counts as re-opened (shorter is plain tab switching). */
