@@ -1,4 +1,4 @@
-import { setItemHidden } from '../../lib/data-events';
+import { setItemsHidden } from '../../lib/data-events';
 import { settle } from '../../lib/settle';
 import { reducedMotion } from '../../lib/use-media-query';
 
@@ -74,6 +74,6 @@ export async function slideOut(card: HTMLElement | null, dir: 1 | -1): Promise<v
  */
 export async function leave(ids: string[], motion: Promise<unknown>): Promise<(only?: string[]) => void> {
   await motion;
-  settle(() => ids.forEach((id) => setItemHidden(id, true)));
-  return (only = ids) => settle(() => only.forEach((id) => setItemHidden(id, false)));
+  settle(() => setItemsHidden(ids, true));
+  return (only = ids) => settle(() => setItemsHidden(only, false));
 }

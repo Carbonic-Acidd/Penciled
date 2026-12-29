@@ -125,6 +125,7 @@ export async function decideReviews(
       const { data: rejected, error } = await db.from('review_items').update({ status: 'rejected', decided_at })
         .eq('user_id', userId).in('id', pending).eq('status', 'pending').select('id');
       if (error) {
+        console.error(error);
         result.failed.push(...pending.map((id) => ({ id, error: error.message })));
         continue;
       }

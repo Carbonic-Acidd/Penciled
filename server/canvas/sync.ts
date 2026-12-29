@@ -1,5 +1,6 @@
 import { chunks } from '../../shared/chunks.js';
 import type { Json } from '../../shared/database.types.js';
+import { inParallel } from '../../shared/quick-add-undo.js';
 import { getPushSender } from '../push/sender.js';
 import { selectAll, type Db } from '../supabase.js';
 import { getCanvasFeed } from './client.js';
@@ -87,12 +88,11 @@ async function moveWaiting(service: Db, userId: string, moves: ClassMove[]): Pro
   const waiting = () => service.from('review_items');
   const read = await Promise.all(chunks(moves.map((m) => m.id)).map((some) => waiting().select('id, payload').eq('user_id', userId).eq('status', 'pending').in('id', some).throwOnError()));
   const classFor = new Map(moves.map((m) => [m.id, m.class_id]));
-  const moved = await Promise.all(read.flatMap((r) => r.data).map(({ id, payload }) => {
+  const failed = await inParallel(read.flatMap((r) => r.data).map(({ id, payload }) => () => {
     const class_id = classFor.get(id)!;
     return waiting().update({ class_id, payload: { ...(payload as Record<string, Json>), class_id } }).eq('user_id', userId).eq('status', 'pending').eq('id', id);
   }));
-  const failed = moved.find((r) => r.error);
-  if (failed) throw failed.error;
+  if (failed) throw failed;
 }
 
 async function dropDuplicatePending(service: Db, userId: string): Promise<string[]> {
