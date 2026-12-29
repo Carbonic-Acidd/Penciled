@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { supabase } from '../../lib/supabase';
 import { LogoMark } from '../../components/logo-mark';
+import { startInDeviceZone } from './start-in-device-zone';
 
 export function LoginPage() {
   const [email, setEmail] = useState('');
@@ -22,6 +23,7 @@ export function LoginPage() {
       mode === 'in'
         ? await supabase.auth.signInWithPassword({ email, password })
         : await supabase.auth.signUp({ email, password });
+    if (mode === 'up' && data.session) await startInDeviceZone(data.session.user.id);
     setBusy(false);
     if (error) setError(error.message);
     // With "Confirm email" on, sign-up returns no session until the link is clicked.

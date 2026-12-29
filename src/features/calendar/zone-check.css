@@ -1,0 +1,32 @@
+.zone-check {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+  margin: 0 0 14px; padding: 14px 16px 16px;
+  border: 1px solid var(--rule); border-radius: var(--r-card); background: var(--sheet);
+}
+.zone-check h2 { font-size: var(--text-lg); font-weight: 800; }
+.zone-fix { margin: 0; color: var(--ink-soft); }
+.zone-fix s, .zone-fix mark { position: relative; white-space: nowrap; font-size: var(--text-xl); }
+.zone-fix s { display: inline-block; margin: 0 4px; text-decoration: none; }
+.zone-fix s svg { position: absolute; top: calc(50% - 6px); left: -4px; width: calc(100% + 8px); height: 12px; overflow: visible; pointer-events: none; }
+.zone-fix s path {
+  fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round;
+}
+.zone-fix mark { isolation: isolate; display: inline-block; padding: 0 6px; background: none; color: var(--ink); font-weight: 800; }
+.zone-fix mark::before {
+  content: ''; position: absolute; inset: 14% 0 8%; z-index: -1;
+  background: var(--marker); border-radius: 4px 9px 5px 8px; rotate: -1.5deg;
+  transform-origin: left; animation: zone-mark var(--dur-fast) var(--ease-draw) var(--dur-fast) both;
+}
+.zone-fix s svg { clip-path: inset(-4px 0 -4px 0); animation: zone-strike var(--dur-fast) var(--ease-draw) both; }
+@keyframes zone-strike { from { clip-path: inset(-4px 100% -4px 0); opacity: 0; } 1% { opacity: 1; } }
+@keyframes zone-mark { from { transform: scaleX(0); } }
+.zone-note { margin: 0; color: var(--ink-soft); font-size: var(--text-sm); }
+.zone-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.zone-actions .btn { flex: 1 1 auto; padding: 0 10px; }
+.zone-check .error { margin: 0; }
+@media (min-width: 760px) {
+  .zone-check { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; row-gap: 4px; padding: 14px 18px; }
+  .zone-check h2, .zone-fix, .zone-note { grid-column: 1; }
+  .zone-actions { grid-column: 2; grid-row: 1 / span 3; align-self: center; margin: 0; }
+  .zone-check .error { grid-column: 1 / -1; }
+}

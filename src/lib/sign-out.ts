@@ -1,10 +1,12 @@
 import { clearCache } from './cache';
+import { forgetKeptZone } from './kept-zone';
 import { clearOutbox, notIn, stopOutbox } from './outbox';
 import { turnOffPush } from './push';
 import { supabase } from './supabase';
 
 function forget(): Promise<unknown> {
   localStorage.removeItem('penciled.kept-words');
+  forgetKeptZone();
   return Promise.all([clearCache(), stopOutbox(), Promise.race([turnOffPush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))])]);
 }
 

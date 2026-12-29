@@ -24,6 +24,7 @@
 @import '../features/calendar/item-popup.css';
 @import '../features/calendar/move-days.css';
 @import '../features/calendar/due-soon.css';
+@import '../features/calendar/zone-check.css';
 @import '../features/calendar/hour-grid.css';
 @import '../features/calendar/day-ruler.css';
 @import '../features/quick-add/quick-add.css';

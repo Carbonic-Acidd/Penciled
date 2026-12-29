@@ -26,6 +26,7 @@ export default defineConfig({
   reporter: CI ? [['list'], ['html', { open: 'never' }], ['github']] : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: `http://localhost:${PREVIEW_PORT}`,
+    timezoneId: 'America/New_York',
     // A screenshot of every failure lands in test-results/ and the HTML report. Proof shots: `npm run screenshots`.
     screenshot: 'only-on-failure',
     trace: 'off',

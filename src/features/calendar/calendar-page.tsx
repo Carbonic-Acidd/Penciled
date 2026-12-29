@@ -31,6 +31,7 @@ import { rangeTitle, step, visibleRange, type View } from './range';
 import { TodayLeaf } from './today-leaf';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
+import { ZoneCheck } from './zone-check';
 
 const TYPE_LABELS: Record<string, string> = { class: 'Classes', assignment: 'Assignments', quiz: 'Quizzes', exam: 'Exams', project: 'Projects', event: 'Events' };
 /** Days of agenda under the phone month grid, starting at the selected day. */
@@ -301,6 +302,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           {tools}
         </div>
       </header>
+      <ZoneCheck profile={profile} />
       {hidden.length > 0 && (
         <p className="hidden-note">
           Hiding {hidden.map((t) => TYPE_LABELS[t].toLowerCase()).join(', ')}
