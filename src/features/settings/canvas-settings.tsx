@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../../components/icon';
 import { api } from '../../lib/api';
-import { cachedCanvas, fetchCanvas, type LoadedCanvas } from '../../lib/canvas';
+import { cachedCanvas, fetchCanvas, setCanvasConnected, type LoadedCanvas } from '../../lib/canvas';
 import { timeAgo } from '../../lib/format';
 import { notifyDataChanged } from '../../lib/data-events';
 import { onBackOnline } from '../../lib/online';
@@ -59,6 +59,7 @@ export function CanvasSettings() {
     e.preventDefault();
     void run(async () => {
       await api('/api/canvas-feed', { url: feedUrl });
+      setCanvasConnected(true);
       setFeedUrl('');
       refocus.current = replacing;
       setReplacing(false);
@@ -89,7 +90,7 @@ export function CanvasSettings() {
   const checkedAt = syncedAt ?? profile?.last_canvas_sync_at ?? null;
   const cancelEdit = () => (refocus.current = true, setReplacing(false), setFeedUrl(''));
   const disconnect = () => confirm('Disconnect Canvas? Work already imported stays on your calendar.')
-    && run(async () => (await api('/api/canvas-feed', { url: null }), setReplacing(false), setFeedUrl(''), 'Disconnected.'));
+    && run(async () => (await api('/api/canvas-feed', { url: null }), setCanvasConnected(false), setReplacing(false), setFeedUrl(''), 'Disconnected.'));
   // Sync sits in the card's top-right corner, with when Canvas was last checked under it.
   const head = (
     <div className="card-head canvas-head">

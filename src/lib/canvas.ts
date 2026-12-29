@@ -31,6 +31,12 @@ export function fetchCanvas(fresh = false): Promise<LoadedCanvas> {
   return inflight;
 }
 
+export function setCanvasConnected(connected: boolean) {
+  latest++;
+  inflight = null;
+  cached = { courses: [], classes: [], ...cached, status: { connected, usingFixtures: false, hint: null } };
+}
+
 export function preloadCanvas() {
   void fetchCanvas().catch(() => {});
 }

@@ -74,7 +74,10 @@ test('Canvas card: a connection it couldn’t check is never called not connecte
 
   down = true;
   await page.getByRole('link', { name: 'Calendar' }).first().click();
+  const failed = page.waitForResponse((r) => r.url().includes('/api/canvas-feed') && r.status() === 500);
   await page.getByRole('link', { name: 'Settings' }).first().click();
+  await failed;
+  await page.waitForLoadState('networkidle');
   await expect(card.getByText('Connected', { exact: true })).toBeVisible();
   await proofShot(page, 'canvas-still-connected');
 });
