@@ -46,7 +46,7 @@ describe('registered properties', () => {
     const tokens = new Set([...read('./tokens.css').matchAll(/(--[\w-]+):/g)].map(([, name]) => name));
     const registered = [...css.matchAll(/@property (--[\w-]+)/g)].map(([, name]) => name);
     expect(registered.filter((name) => tokens.has(name))).toEqual([]);
-    expect(registered).toContain('--approving');
+    expect(registered).toContain('--pull');
   });
 });
 

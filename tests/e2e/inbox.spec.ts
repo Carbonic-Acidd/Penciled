@@ -41,13 +41,13 @@ const pullOf = (page: Page, title: string) => card(page, title).locator('.review
 
 test('Inbox: swiping right approves, left rejects, and a short pull does nothing', async ({ page }) => {
   await openInbox(page, TITLES);
-  await expect(page.locator('.swipe-legend')).toHaveText(phone(page) ? /Reject.*swipe.*Approve/ : /Reject.*drag.*Approve/);
+  await expect(page.locator('.swipe-legend')).toHaveText('RejectApprove');
   for (const hidden of await page.locator('.review-card .actions').all()) await expect(hidden).toHaveCSS('clip-path', 'inset(50%)');
   await atRest(page);
   await proofShot(page, 'inbox-swipe-rest');
 
   await pullCard(page, card(page, TITLES[0]), 0.15, async () => {
-    await expect(card(page, TITLES[0])).toHaveClass(/swipe-ok/);
+    await expect(card(page, TITLES[0])).toHaveClass(/swiping/);
     await expect(card(page, TITLES[0])).not.toHaveClass(/armed/);
   });
   await atRest(page);
@@ -55,19 +55,58 @@ test('Inbox: swiping right approves, left rejects, and a short pull does nothing
   expect(await statuses()).toEqual(Object.fromEntries(TITLES.map((title) => [keyOf(title), 'pending'])));
 
   await pullCard(page, card(page, TITLES[0]), 0.4, async () => {
-    await expect(card(page, TITLES[0]).locator('.ok')).toContainText('Let go to Approve');
+    await expect(card(page, TITLES[0]).locator('.ok')).toHaveText('Approve');
     await proofShot(page, 'inbox-swipe-approve');
   });
   await expect(card(page, TITLES[0])).toHaveCount(0);
   await expect(page.locator('.toast')).toContainText(`Approved: ${TITLES[0]}`);
   await pullCard(page, card(page, TITLES[1]), -0.4, async () => {
-    await expect(card(page, TITLES[1]).locator('.no')).toContainText('Let go to Reject');
+    await expect(card(page, TITLES[1]).locator('.no')).toHaveText('Reject');
     await expect(card(page, TITLES[1]).locator('.review-title .words')).toBeInViewport({ ratio: 1 });
     await proofShot(page, 'inbox-swipe-reject');
   });
   await expect(page.locator('.toast')).toContainText(`Rejected: ${TITLES[1]}`);
   expect(await statuses()).toEqual({ [keyOf(TITLES[0])]: 'approved', [keyOf(TITLES[1])]: 'rejected', [keyOf(TITLES[2])]: 'pending' });
   expect((await added()).map((c) => c.title)).toEqual([TITLES[0]]);
+});
+
+test('Inbox: a held card follows the finger left, back past the middle and right without a jump', async ({ page }) => {
+  await openInbox(page, TITLES);
+  await atRest(page);
+  const held = card(page, TITLES[0]);
+  const slack = 12;
+  const pulls = [[-8, -88], [-80, 88], [80, 0]].flatMap(([from, to]) => Array.from({ length: Math.abs(to - from) / 8 + 1 }, (_, i) => from + 8 * i * Math.sign(to - from)));
+  await pullCard(page, held, 0, async (moveBy) => {
+    await moveBy(-slack);
+    await expect(held).toHaveClass(/swiping/);
+    expect(await pullOf(page, TITLES[0]), 'the swipe starts from where the card was').toBeCloseTo(0);
+    for (const pull of pulls) {
+      await moveBy(pull - slack);
+      await expect.poll(() => pullOf(page, TITLES[0]), `the card is under the finger at ${pull}px`).toBeCloseTo(pull);
+      expect(await held.evaluate((el) => el.getAnimations({ subtree: true }).length), `nothing eases behind the finger at ${pull}px`).toBe(0);
+      await expect(held).toHaveClass(/swiping/);
+    }
+  });
+  await atRest(page);
+  expect(await pullOf(page, TITLES[0])).toBe(0);
+  await expect(page.locator('.review-item')).toHaveCount(3);
+});
+
+test('Inbox: a card caught on its way back carries on from where it is', async ({ page }) => {
+  await openInbox(page, TITLES);
+  await atRest(page);
+  await page.addStyleTag({ content: '.review-item { transition-duration: 20s !important; }' });
+  await card(page, TITLES[0]).locator('.review-card').evaluate(async (el: HTMLElement) => {
+    el.setPointerCapture = () => {};
+    const box = el.getBoundingClientRect();
+    const steps: [string, number][] = [['down', 200], ['move', 180], ['move', 110], ['up', 110], ['down', 200], ['move', 188]];
+    for (const [type, x] of steps) {
+      el.dispatchEvent(new PointerEvent(`pointer${type}`, { bubbles: true, isPrimary: true, pointerId: 1, buttons: type === 'up' ? 0 : 1, clientX: box.left + x, clientY: box.top + 10 }));
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  expect(await pullOf(page, TITLES[0])).toBeLessThan(-40);
 });
 
 test('Inbox: the next card can be swiped while the last one is still saving', async ({ page }) => {
