@@ -7,6 +7,7 @@ export type Outcome = { problem: Problem } | { notice: string } | { signedIn: tr
 type AuthFailure = { code?: string; status?: number; message: string };
 
 export const SHORTEST_PASSWORD = 6;
+export const LONGEST_PASSWORD_BYTES = 72;
 const TAKEN = new Set(['user_already_exists', 'email_exists']);
 
 export function problemBefore(mode: Mode, email: string, emailIsValid: boolean, password: string): Problem | null {
@@ -14,6 +15,7 @@ export function problemBefore(mode: Mode, email: string, emailIsValid: boolean, 
   if (!emailIsValid) return { at: 'email', text: 'That doesn’t look like a whole email address.' };
   if (!password) return { at: 'password', text: mode === 'in' ? 'Type your password.' : 'Pick a password.' };
   if (mode === 'up' && password.length < SHORTEST_PASSWORD) return { at: 'password', text: `Use at least ${SHORTEST_PASSWORD} characters.` };
+  if (mode === 'up' && new TextEncoder().encode(password).length > LONGEST_PASSWORD_BYTES) return { at: 'password', text: 'That password is too long. Try a shorter one.' };
   return null;
 }
 

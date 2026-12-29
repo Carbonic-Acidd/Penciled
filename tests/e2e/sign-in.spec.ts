@@ -96,3 +96,22 @@ test('sign in: no connection is never blamed on the password', async ({ page }) 
   await expect(f.password).toHaveValue(PASSWORD);
   await shots(page, 'sign-in-offline');
 });
+
+test('sign in: the form stays put while its answer is on the way', async ({ page }) => {
+  await page.goto('/');
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/auth/v1/token*', async (r) => {
+    await held;
+    await r.fallback();
+  });
+  const f = form(page);
+  await f.email.fill('sam@school.edu');
+  await f.password.fill(PASSWORD);
+  await f.signIn.click();
+  await expect(page.getByRole('button', { name: 'Signing in…' })).toBeVisible();
+  await f.toCreate.click({ force: true });
+  answer();
+  await expect(f.problem).toHaveText('That email and password don’t match.');
+  await expect(f.signIn).toBeVisible();
+});

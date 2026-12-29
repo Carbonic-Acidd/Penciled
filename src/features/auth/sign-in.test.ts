@@ -20,6 +20,11 @@ describe('problems found before asking the server', () => {
     expect(problemBefore('in', 'sam@school.edu', true, '')?.at).toBe('password');
     expect(problemBefore('in', 'sam@school.edu', true, 'secret')).toBeNull();
   });
+  it('stops a password longer than the server takes before it gets there', () => {
+    expect(problemBefore('up', 'sam@school.edu', true, 'a'.repeat(72))).toBeNull();
+    expect(problemBefore('up', 'sam@school.edu', true, 'a'.repeat(73))?.at).toBe('password');
+    expect(problemBefore('in', 'sam@school.edu', true, 'a'.repeat(73))).toBeNull();
+  });
   it('asks for a longer password only when making an account', () => {
     expect(problemBefore('up', 'sam@school.edu', true, 'short')?.text).toBe('Use at least 6 characters.');
     expect(problemBefore('in', 'sam@school.edu', true, 'short')).toBeNull();

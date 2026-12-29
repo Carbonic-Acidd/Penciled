@@ -32,6 +32,7 @@ export function LoginPage() {
     setTries((n) => n + 1);
     if (early) return;
     setBusy(true);
+    setShown(false);
     const outcome = await enter(mode, email, password);
     setBusy(false);
     if ('notice' in outcome) setNotice(outcome.notice);
@@ -41,6 +42,7 @@ export function LoginPage() {
   }
 
   function switchMode() {
+    if (busy) return;
     setLeaving(mode);
     setMode(mode === 'in' ? 'up' : 'in');
     setProblem(null);
@@ -50,8 +52,8 @@ export function LoginPage() {
   const fix = (at: 'email' | 'password') => () => setProblem((p) => (p?.at === at ? null : p));
   const wrong = (at: 'email' | 'password') => problem?.at === at ? { 'aria-invalid': true, 'aria-describedby': 'login-problem' } : {};
   const note = problem && (
-    <p id="login-problem" role="alert" className={`login-problem at-${problem.at}`}>
-      {problem.at !== 'form' && <svg key={tries} className="login-caret" width="14" height="12" viewBox="0 0 14 12" aria-hidden><path pathLength="100" d="M2 10.5C3.8 7.6 5.3 4.6 6.8 1.8c1.6 2.8 3.2 5.5 5.4 7.9" /></svg>}
+    <p key={tries} id="login-problem" role="alert" className={`login-problem at-${problem.at}`}>
+      {problem.at !== 'form' && <svg className="login-caret" width="14" height="12" viewBox="0 0 14 12" aria-hidden><path pathLength="100" d="M2 10.5C3.8 7.6 5.3 4.6 6.8 1.8c1.6 2.8 3.2 5.5 5.4 7.9" /></svg>}
       {problem.text}
     </p>
   );
@@ -84,7 +86,7 @@ export function LoginPage() {
             <label htmlFor="login-password">Password</label>
             <div className="login-line login-password">
               <input ref={passwordField} id="login-password" type={shown ? 'text' : 'password'} name="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={password} onChange={(e) => (setPassword(e.target.value), fix('password')())} {...wrong('password')} />
-              <button type="button" className="login-show" aria-controls="login-password" aria-label={shown ? 'Hide what you typed' : 'Show what you typed'} onClick={() => setShown(!shown)}><Eye open={shown} /></button>
+              <button type="button" className="login-show" aria-controls="login-password" aria-label={shown ? 'Hide what you typed' : 'Show what you typed'} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => setShown(!shown)}><Eye open={shown} /></button>
               {squiggle('password')}
             </div>
             {problem?.at === 'password' && note}
@@ -100,7 +102,7 @@ export function LoginPage() {
         <p className="switch muted">
           <Rolling leaving={leaving && ASK[leaving]} k={mode}>{ASK[mode]}</Rolling>{' '}
           {/* The button itself stays put, so it keeps focus; only its words roll. */}
-          <button type="button" className="text-button" onClick={switchMode}>
+          <button type="button" className="text-button" aria-disabled={busy} onClick={switchMode}>
             <Rolling leaving={leaving && OTHER[leaving]} k={mode}>{OTHER[mode]}</Rolling>
           </button>
         </p>
