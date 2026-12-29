@@ -3,6 +3,7 @@ import { QUICK_ADD_UNDO_MS, quickAddResultSchema, type QuickAddResult } from '..
 import { EVERY_WEEK, undoBatch, undoByDay, undoChanges, type Erase, type Undone } from '../../../shared/quick-add-undo';
 import { weekdayOf } from '../../../shared/time';
 import { Icon } from '../../components/icon';
+import { Mic } from '../../components/mic';
 import { Modal } from '../../components/modal';
 import { openSystemKeyboard, SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
 import { Squig } from '../../components/squig';
@@ -10,6 +11,7 @@ import { TOAST_MS, Toast, announce } from '../../components/toast';
 import { onAddFrom, type AddFrom } from '../../lib/add-from';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
+import { NOTHING_HEARD } from '../../lib/heard-level';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
 import { compose, dequeue, enqueue, flushOutbox, isMine, sendNow, takeBack, useHandedBack, useOutbox, type Queued } from '../../lib/outbox';
 import { eraseItem } from '../../lib/erase';
@@ -125,7 +127,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   }, [error]);
   // Voice: stop() ends listening and adds what was heard, cancel() drops it; heardAt drives the voice line.
   const voice = useRef<{ stop: () => void; cancel: () => void } | null>(null);
-  const heardAt = useRef(0);
+  const heardAt = useRef(NOTHING_HEARD);
   const path = usePath();
   const params = useSearchParams();
   // Manual forms start on the calendar's selected day.
@@ -452,6 +454,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     (document.activeElement as HTMLElement | null)?.blur();
     setError('');
     dismiss();
+    heardAt.current = NOTHING_HEARD;
     setListening(true);
     rec.start();
   }
@@ -514,9 +517,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
               </button>
             )}
             <div className="in-field">
-              {Speech && (
+              {Speech && !ownKeys && (
                 <button type="button" className={`icon-button${listening ? ' listening' : ''}`} aria-label={listening ? 'Done speaking' : 'Speak'} onClick={() => (listening ? voice.current?.stop() : listen())}>
-                  <Icon name="mic" />
+                  <Mic listening={listening} heardAt={heardAt} />
                 </button>
               )}
               <button type="submit" className="icon-button go" aria-label="Add" disabled={!text.trim()}><Icon name="up" /></button>
@@ -548,7 +551,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
             )}
           </div>
           {ownKeys && (
-            <SketchKeyboard input={input} onText={typed} action="add" onAction={addTyped} onMic={Speech && toggleMic} onSystemKeyboard={toSystemKeyboard} listening={listening} />
+            <SketchKeyboard input={input} onText={typed} action="add" onAction={addTyped} onMic={Speech && toggleMic} onSystemKeyboard={toSystemKeyboard} listening={listening} heardAt={heardAt} />
           )}
           <div className="add-manual">
             <Link to={`/events/new${dateQuery}`} className="btn"><Icon name="calendar" size={18} />Event</Link>

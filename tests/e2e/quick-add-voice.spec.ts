@@ -12,6 +12,7 @@ declare global {
   }
 }
 
+const mainToast = (page: Page) => page.locator('.toast').filter({ hasNotText: 'Inbox' });
 const field = (page: Page) => page.getByLabel('Quick add');
 const tapMic = (page: Page, name: 'Speak' | 'Done speaking') => page.getByRole('button', { name }).filter({ visible: true }).click();
 const hear = (page: Page, transcript: string, isFinal: boolean) =>
@@ -71,7 +72,7 @@ test('voice: spoken words go after the typed ones and both are added', async ({ 
   await expect(field(page)).toHaveValue(`${TITLE} dinner tomorrow`);
   await proofShot(page, 'mic-adds-to-text');
   await hear(page, 'tomorrow 7pm', true);
-  await expect(page.locator('.toast')).toContainText(`Added ${TITLE} dinner`);
+  await expect(mainToast(page)).toContainText(`Added ${TITLE} dinner`);
   expect(sent).toEqual([`${TITLE} dinner tomorrow 7pm`]);
 });
 
@@ -81,7 +82,7 @@ test('voice: Enter while listening adds what shows, once', async ({ page }) => {
   await tapMic(page, 'Speak');
   await field(page).press('Enter');
   await hear(page, 'never mind', true);
-  await expect(page.locator('.toast')).toContainText(`Added ${TITLE} lunch`);
+  await expect(mainToast(page)).toContainText(`Added ${TITLE} lunch`);
   expect(sent).toEqual([`${TITLE} lunch tomorrow noon`]);
   await openAddSheet(page);
   await expect(field(page)).toHaveValue('');
@@ -119,4 +120,77 @@ test('voice: a sentence set aside and brought back keeps its words when the mic 
   await tapMic(page, 'Speak');
   await hear(page, '7pm', false);
   await expect(field(page)).toHaveValue(`${TITLE} dinner Fri at 7pm`);
+});
+
+const listeningMic = (page: Page) => page.getByRole('button', { name: 'Done speaking' }).filter({ visible: true });
+const soundArcs = (page: Page) => listeningMic(page).locator('.mic-arcs');
+const fill = (page: Page) => listeningMic(page).locator('.mic-fill');
+const fillTop = (page: Page) => fill(page).evaluate((el) => (el instanceof SVGGraphicsElement ? el.getBBox().y : NaN));
+const quietFillTop = (page: Page) => expect.poll(() => fillTop(page)).toBeLessThan(14);
+
+const hearFarAhead = (page: Page, transcript: string) => page.evaluate((transcript) => {
+  const now = performance.now.bind(performance);
+  performance.now = () => now() + 60_000;
+  window.mic!.onresult({ results: [{ isFinal: false, 0: { transcript } }] });
+  performance.now = now;
+}, transcript);
+
+for (const theme of ['light', 'dark']) {
+  test(`voice (${theme}): the mic fills and draws sound while words arrive, and settles in a pause`, async ({ page }) => {
+    await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+    await proofShot(page, `mic-${theme}-1-idle`);
+    await tapMic(page, 'Speak');
+    await expect(fill(page)).toHaveAttribute('d', /^M/);
+    await quietFillTop(page);
+    const quiet = await fillTop(page);
+    await expect(soundArcs(page)).toHaveAttribute('d', '');
+    await proofShot(page, `mic-${theme}-2-quiet`);
+
+    await hearFarAhead(page, 'Study session with Maya');
+    await expect(soundArcs(page)).toHaveAttribute('d', /^M/);
+    await expect.poll(() => fillTop(page)).toBeLessThan(quiet - 6);
+    await proofShot(page, `mic-${theme}-3-words`);
+
+    await hear(page, 'Study session with Maya Thursday', false);
+    await expect(soundArcs(page)).toHaveAttribute('d', '');
+  });
+}
+
+test('voice: the mic is the plain icon again when it stops', async ({ page }) => {
+  await tapMic(page, 'Speak');
+  await expect(fill(page)).toHaveCount(1);
+  await tapMic(page, 'Done speaking');
+  const mic = page.getByRole('button', { name: 'Speak' }).filter({ visible: true });
+  await expect(mic.locator('.mic')).toBeVisible();
+  await expect(mic.locator('.mic-fill, .mic-arcs')).toHaveCount(0);
+});
+
+test('voice: listening again starts quiet, whatever was heard before', async ({ page }) => {
+  await tapMic(page, 'Speak');
+  await hearFarAhead(page, 'Study session');
+  await expect(soundArcs(page)).toHaveAttribute('d', /^M/);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(field(page)).toHaveCount(0);
+  await openAddSheet(page);
+  await tapMic(page, 'Speak');
+  const drawn = await soundArcs(page).evaluate(async (arcs) => {
+    const seen: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      await new Promise(requestAnimationFrame);
+      seen.push(arcs.getAttribute('d') ?? '');
+    }
+    return seen.filter(Boolean);
+  });
+  expect(drawn).toEqual([]);
+});
+
+test('voice: with reduced motion the mic holds still while it listens', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await tapMic(page, 'Speak');
+  await expect(fill(page)).toHaveAttribute('d', /^M/);
+  const before = await fill(page).getAttribute('d');
+  await hearFarAhead(page, 'Study session');
+  await expect(field(page)).toHaveValue('Study session');
+  await expect(fill(page)).toHaveAttribute('d', before!);
+  await proofShot(page, 'mic-reduced-motion');
 });

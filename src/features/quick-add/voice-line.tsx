@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { heardLevel } from '../../lib/heard-level';
 import { reducedMotion } from '../../lib/use-media-query';
 
 /**
@@ -28,7 +29,7 @@ export function VoiceLine({ heardAt }: { heardAt: RefObject<number> }) {
       const w = svg.current?.clientWidth ?? 0;
       const t = (now - born) / 1000;
       // A small idle ripple says "listening"; words push it up, then it decays over about half a second.
-      const speaking = Math.exp(-(now - heardAt.current) / 450);
+      const speaking = heardLevel(heardAt, now);
       const target = still ? 0.35 : 0.18 + 0.82 * speaking * (0.75 + 0.25 * Math.sin(t * 11));
       amp += (target - amp) * 0.15;
       if (w) {
