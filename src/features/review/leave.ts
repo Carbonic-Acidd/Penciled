@@ -66,6 +66,7 @@ export async function slideOut(card: HTMLElement | null, dir: 1 | -1): Promise<v
   await card.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${dir * (card.offsetWidth + 40)}px)` }], {
     duration: 180, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards',
   }).finished.catch(() => {});
+  card.style.opacity = '0';
 }
 
 /**

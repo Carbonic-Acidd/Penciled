@@ -3,6 +3,7 @@ import { ERASER_SVG } from '../../lib/erase';
 
 const SWIPE_SHARE = 0.33;
 const MAX_SWIPE_PX = 140;
+const SLOP_PX = 10;
 const NUDGED_KEY = 'penciled-inbox-nudged';
 const CHECK = 'M5 22C9 24 13 28 16 33C21 22 29 12 39 6';
 const HIGHLIGHTER = 'M4 9C30 5 65 12 98 6M97 21C70 25 35 18 9 25M3 41C35 35 68 43 98 36M96 51C66 56 34 49 7 54';
@@ -68,7 +69,7 @@ export function SwipeCard({ className, disabled, nudge, onNudged, onSwipe, child
     const shownAt = new DOMMatrix(getComputedStyle(el).transform).m41;
     reach.current = Math.min(el.offsetWidth * SWIPE_SHARE, MAX_SWIPE_PX);
     from.swiping = true;
-    from.x = x - shownAt;
+    from.x += Math.sign(x - from.x) * SLOP_PX - shownAt;
     el.setPointerCapture(from.pointer);
     el.parentElement!.style.setProperty('--reach', String(reach.current));
     el.parentElement!.classList.add('swiping');
@@ -80,8 +81,9 @@ export function SwipeCard({ className, disabled, nudge, onNudged, onSwipe, child
     setPull(0);
   };
   const onPointerDown = (e: PointerEvent) => {
+    if (!e.isPrimary) return;
     start.current = null;
-    if (disabled || !e.isPrimary || e.button || e.ctrlKey || (e.target as Element).closest('button, input, select, .review-editor')) return;
+    if (disabled || e.button || e.ctrlKey || (e.target as Element).closest('button, input, select, .review-editor')) return;
     start.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, swiping: false };
   };
   const onPointerCancel = (e: PointerEvent) => {
@@ -94,7 +96,7 @@ export function SwipeCard({ className, disabled, nudge, onNudged, onSwipe, child
     if (!from.swiping) {
       const x = Math.abs(e.clientX - from.x);
       const y = Math.abs(e.clientY - from.y);
-      if (Math.max(x, y) <= 10) return;
+      if (Math.max(x, y) <= SLOP_PX) return;
       if (x <= y) return void (start.current = null);
       beginSwipe(from, e.clientX);
     }

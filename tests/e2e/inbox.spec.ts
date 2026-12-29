@@ -74,12 +74,12 @@ test('Inbox: a held card follows the finger left, back past the middle and right
   await openInbox(page, TITLES);
   await atRest(page);
   const held = card(page, TITLES[0]);
-  const slack = 12;
+  const slack = 10;
   const pulls = [[-8, -88], [-80, 88], [80, 0]].flatMap(([from, to]) => Array.from({ length: Math.abs(to - from) / 8 + 1 }, (_, i) => from + 8 * i * Math.sign(to - from)));
   await pullCard(page, held, 0, async (moveBy) => {
-    await moveBy(-slack);
+    await moveBy(-slack - 2);
     await expect(held).toHaveClass(/swiping/);
-    expect(await pullOf(page, TITLES[0]), 'the swipe starts from where the card was').toBeCloseTo(0);
+    expect(await pullOf(page, TITLES[0]), 'the swipe starts from where the card was').toBeCloseTo(-2);
     for (const pull of pulls) {
       await moveBy(pull - slack);
       await expect.poll(() => pullOf(page, TITLES[0]), `the card is under the finger at ${pull}px`).toBeCloseTo(pull);
@@ -107,6 +107,37 @@ test('Inbox: a card caught on its way back carries on from where it is', async (
     }
   });
   expect(await pullOf(page, TITLES[0])).toBeLessThan(-40);
+});
+
+test('Inbox: a quick flick counts the whole distance it covers', async ({ page }) => {
+  await openInbox(page, TITLES);
+  const flick = phone(page) ? 128 : 155;
+  await pullCard(page, card(page, TITLES[0]), 0, async (moveBy) => {
+    for (const share of [1 / 3, 2 / 3, 1]) await moveBy(flick * share);
+  });
+  await expect(page.locator('.toast')).toContainText(`Approved: ${TITLES[0]}`);
+});
+
+test('Inbox: a second finger on a held card does not leave it stuck open', async ({ page }) => {
+  await openInbox(page, TITLES);
+  await pullCard(page, card(page, TITLES[0]), 0.15, async () => {
+    await expect(card(page, TITLES[0])).toHaveClass(/swiping/);
+    await card(page, TITLES[0]).locator('.review-card').dispatchEvent('pointerdown', { isPrimary: false, pointerId: 77, buttons: 1 });
+  });
+  await expect(card(page, TITLES[0])).not.toHaveClass(/swiping/);
+  await expect.poll(() => pullOf(page, TITLES[0])).toBe(0);
+});
+
+test('Inbox: a swiped card does not flash back while the list closes up', async ({ page }) => {
+  await openInbox(page, TITLES);
+  await page.locator('.review-list').evaluate((list) => {
+    new MutationObserver(() => {
+      const left = list.querySelector('[inert] .review-card');
+      if (left) list.setAttribute('data-left-opacity', getComputedStyle(left).opacity);
+    }).observe(list, { childList: true });
+  });
+  await swipeCard(page, card(page, TITLES[0]), 'approve');
+  await expect(page.locator('.review-list')).toHaveAttribute('data-left-opacity', '0');
 });
 
 test('Inbox: the next card can be swiped while the last one is still saving', async ({ page }) => {
