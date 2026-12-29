@@ -65,7 +65,7 @@ export function FirstStepsCard() {
   const [canvas, setCanvas] = useState(() => canvasState(cachedCanvas()));
   const check = useCallback(() => void fetchCanvas().then((c) => setCanvas((was) => canvasState(c) ?? was), () => {}), []);
   useEffect(check, [check]);
-  if (!data && !error) return null;
+  if (!data && error === null) return null;
   const counts = data ?? NOTHING_YET;
   const steps = firstSteps({ ...counts, canvas: canvas === true });
   const next = steps.find((step) => !step.isDone);

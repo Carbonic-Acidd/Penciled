@@ -46,7 +46,7 @@ test('first steps: a new calendar shows three ways to start, and crosses off wha
     }));
     await field.press('Enter');
     await expect(card(page).getByRole('button', { name: /^Done: .*sentence/ })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.dataset.drawn)).toBe('first-step-draw');
+    await expect(page.locator('html')).toHaveAttribute('data-drawn', 'first-step-draw');
     expect((await service.from('events').select('id').eq('user_id', userId)).data).toHaveLength(1);
     await card(page).scrollIntoViewIfNeeded();
     await shots(page, 'first-steps-one-done');
