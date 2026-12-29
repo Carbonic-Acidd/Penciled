@@ -32,7 +32,7 @@
 @media (hover: hover) { .add-form .go:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, white); } }
 .add-form .go:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 0 0 var(--outline); }
 .add-form .go:disabled { background: none; border-color: var(--rule); box-shadow: none; color: var(--ink-faint); opacity: 1; }
-.add-form .listening { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0 0 var(--line) var(--outline); }
+.add-form .listening { background: var(--sheet); color: var(--ink); box-shadow: inset 0 0 0 var(--line) var(--ink); }
 /* Couldn't understand: the line turns red with a small shake, and a red pencil scribble underlines the sentence. */
 .add-form.add-error { border-bottom-color: var(--danger); animation: shake 360ms var(--ease); }
 .add-form.add-error::after { display: none; }

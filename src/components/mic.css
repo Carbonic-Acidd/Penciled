@@ -1,0 +1,10 @@
+.mic {
+  overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  transition: transform var(--dur-slow) cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.mic.hearing { transform: scale(1.35); stroke-width: 1.7; }
+.mic-fill { fill: var(--accent); stroke: none; }
+.mic-hatch { stroke: var(--paper); stroke-width: 1.1; opacity: 0.6; }
+.mic-edge { stroke-width: 1.4; }
+.sketch-keys .key.on[data-k='mic']:not(.pressed) { color: var(--ink); }
+.sketch-keys .key.on[data-k='mic']:not(.pressed)::before { border: var(--line) solid var(--ink); background: var(--sheet); }

@@ -1,6 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { ownWords } from '../../lib/own-words';
+import { NOTHING_HEARD } from '../../lib/heard-level';
 import { Icon } from '../icon';
+import { Mic } from '../mic';
 import { PAGES, type Page } from './keyboard-pages';
 import { backspace, currentWord, deleteWord, doubleSpacePeriod, insert, moveCaret, punctuate, replaceWord, wantsCaps, type Field } from './keyboard-text';
 import type { Lexicon } from './keyboard-words';
@@ -73,17 +75,20 @@ type Props = {
   onMic?: () => void;
   onSystemKeyboard: () => void;
   listening?: boolean;
+  heardAt?: RefObject<number>;
   /** Links, phone numbers and fields that turn off capitals or autocorrect: no automatic capitals or suggestions. */
   plain?: boolean;
   /** Opens on the 123 page and stays there (phone numbers). */
   numbers?: boolean;
 };
 
+const SILENT: RefObject<number> = { current: NOTHING_HEARD };
+
 /**
  * Typing never re-renders the keys: touches are native listeners, and case, Shift and the press highlight are written
  * straight to the DOM. Only the suggestion bar and the sheet's own text state update per key.
  */
-export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, action = 'add', onAction, onMic, onSystemKeyboard, listening = false, plain = false, numbers = false }: Props) {
+export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, action = 'add', onAction, onMic, onSystemKeyboard, listening = false, heardAt = SILENT, plain = false, numbers = false }: Props) {
   const [page, setPage] = useState<Page>(numbers ? 'numbers' : 'letters');
   const [store] = useState(slotStore);
   const box = useRef<HTMLDivElement>(null);
@@ -111,7 +116,7 @@ export const SketchKeyboard = memo(function SketchKeyboard({ input, onText, acti
   return (
     <div className="sketch-keys" ref={box} role="group" aria-label="Keyboard">
       <SuggestionBar store={store} />
-      <Keys page={page} hasMic={!!onMic} listening={listening} action={action} />
+      <Keys page={page} hasMic={!!onMic} listening={listening} heardAt={heardAt} action={action} />
       <div className="key-preview" ref={bubble} aria-hidden />
     </div>
   );
@@ -134,7 +139,7 @@ const SuggestionBar = memo(function SuggestionBar({ store }: { store: SlotStore 
 });
 
 /** The keys themselves: rendered when the page (letters, symbols) or the mic changes, never while typing. */
-const Keys = memo(function Keys({ page, hasMic, listening, action }: { page: Page; hasMic: boolean; listening: boolean; action: KeyAction }) {
+const Keys = memo(function Keys({ page, hasMic, listening, heardAt, action }: { page: Page; hasMic: boolean; listening: boolean; heardAt: RefObject<number>; action: KeyAction }) {
   const rows = PAGES[page];
   const symbols = page !== 'letters';
   const keys = (row: string, inset = false) => [...row].map((c, i) => (
@@ -161,7 +166,7 @@ const Keys = memo(function Keys({ page, hasMic, listening, action }: { page: Pag
       <div className="key-row">
         <button type="button" className="key special wide" data-k="mode" aria-label={symbols ? 'Letters' : 'Numbers and symbols'}>{symbols ? 'abc' : '123'}</button>
         <button type="button" className="key special" data-k="system" aria-label="Phone keyboard"><Icon name="globe" size={20} /></button>
-        {hasMic && <button type="button" className={`key special${listening ? ' on' : ''}`} data-k="mic" aria-label={listening ? 'Done speaking' : 'Speak'}><Icon name="mic" size={20} /></button>}
+        {hasMic && <button type="button" className={`key special${listening ? ' on' : ''}`} data-k="mic" aria-label={listening ? 'Done speaking' : 'Speak'}><Mic listening={listening} heardAt={heardAt} /></button>}
         <button type="button" className="key space" data-k="space" aria-label="Space">space</button>
         {/* aria-disabled rather than disabled, so a tap on it still lands on the keyboard (and keeps the field's focus). */}
         {action === 'add'
