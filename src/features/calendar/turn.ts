@@ -88,7 +88,7 @@ export function useTurn(view: View, anchor: string, ready: boolean) {
     const dir = turnDirection(shown.current, key);
     shown.current = key;
     if (!dir) return;
-    const body = [...page.querySelectorAll(':scope > .month, :scope > .hg, :scope > .agenda, :scope > .week, :scope > .day-view')];
+    const body = [...page.querySelectorAll(':scope > .month, :scope > .hg, :scope > .agenda, :scope > .week, :scope > .day-view, :scope > .unsaved > .unsaved-page')];
     clipWhileTurning(page, playTurn(body, titleRef.current, dir));
   }, [key, ready]);
   return { pageRef, titleRef };

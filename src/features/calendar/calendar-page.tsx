@@ -26,8 +26,10 @@ import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
 import { dayAndTime, movedTo, type Place } from './move-day';
 import { MonthView } from './month-view';
+import { NOT_SAVED_YET, NotSaved } from './not-saved';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
+import { savedAhead } from './saved-ahead';
 import { TodayLeaf } from './today-leaf';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
@@ -64,7 +66,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, isThisRange, error, showLength } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error, notSaved, showLength } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuSpot | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
@@ -307,8 +309,14 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           <button type="button" className="text-button" onClick={() => showTypes([])}>Show all</button>
         </p>
       )}
-      {error && <p className="error">{error}</p>}
-      {view === 'month' ? (
+      {error && !notSaved && <p className="error">{error}</p>}
+      <p className="sr-only" role="status">{notSaved && NOT_SAVED_YET}</p>
+      {notSaved ? (
+        <>
+          <NotSaved view={view} from={from} to={to} month={anchor.slice(0, 7)} today={today} saved={savedAhead(tz)} />
+          {view === 'month' && !wide && <DueSoon variant="home" />}
+        </>
+      ) : view === 'month' ? (
         wide ? (
           <>
             <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onDay={(d) => go('day', d)} />
