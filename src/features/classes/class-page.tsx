@@ -95,6 +95,7 @@ export function ClassPage({ id }: { id: string }) {
   const titleEnd = title.slice(titleHead.length);
   const meetings = cls.class_patterns.filter((p) => p.kind === 'meeting');
   const officeHours = cls.class_patterns.filter((p) => p.kind === 'office_hours');
+  const phoneLink = cls.teacher_phone && telHref(cls.teacher_phone);
   const todoCount = coursework.filter((w) => !w.is_completed).length;
   const groups = groupWork(coursework, showDone, tz, now);
   const opened = coursework.find((w) => w.id === openId);
@@ -144,7 +145,7 @@ export function ClassPage({ id }: { id: string }) {
               {(cls.teacher_email || cls.teacher_phone) && (
                 <>
                   {cls.teacher_email && <a className="line" href={`mailto:${cls.teacher_email}`}>{cls.teacher_email}</a>}
-                  {cls.teacher_phone && <a className="line" href={telHref(cls.teacher_phone)}>{cls.teacher_phone}</a>}
+                  {cls.teacher_phone && (phoneLink ? <a className="line" href={phoneLink}>{cls.teacher_phone}</a> : <span className="line">{cls.teacher_phone}</span>)}
                 </>
               )}
             </Field>

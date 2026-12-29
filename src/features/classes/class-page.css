@@ -27,6 +27,7 @@
 .class-about .field { grid-template-columns: 84px minmax(0, 1fr); padding: 0; border: none; }
 .class-about .line { display: block; }
 .class-about .line + .line { margin-top: 4px; }
+.class-about a.line { width: fit-content; max-width: 100%; padding: 4px 0; margin-block: -4px; }
 .class-about .syllabus-link { margin: 0 0 8px; }
 /* The name gets a hand-drawn stroke in the class's own color; the course code sits above it with a color dot. */
 .class-title { position: relative; margin: 0; padding: 0 0 12px; font-size: 1.875rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.15; overflow-wrap: anywhere; }

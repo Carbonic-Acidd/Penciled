@@ -58,6 +58,12 @@ describe('telHref', () => {
     expect(telHref('(617) 555-0123 x412')).toBe('tel:6175550123');
     expect(telHref('+1 617.555.0123, ext. 9')).toBe('tel:+16175550123');
   });
+  it('dials the first number in a longer note, and nothing when there is none', () => {
+    expect(telHref('Text: 617-555-0123')).toBe('tel:6175550123');
+    expect(telHref('617-555-0123 / 617-555-9999')).toBe('tel:6175550123');
+    expect(telHref('617-555-0123 #412')).toBe('tel:6175550123');
+    expect(telHref('TBD')).toBeUndefined();
+  });
 });
 
 describe('dayLabel', () => {

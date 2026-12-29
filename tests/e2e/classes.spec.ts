@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { cleanWork, DEV_USER_ID, firstClassId, keepSignedIn, NY, phone, proofShot, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
+import { atRest, cleanWork, DEV_USER_ID, firstClassId, keepSignedIn, NY, phone, proofShot, SEMESTER_ID, service, signIn, startClean, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -81,6 +81,7 @@ test('class page: the professor and room show in full, and Details opens everyth
       await expect(toggle).toBeHidden();
     }
     await shown(true);
+    await atRest(page);
     await expect(page.getByRole('region', { name: 'Coursework' }).getByRole('button', { name: /^To do/ })).toBeInViewport();
     await expect(about.getByRole('link', { name: 'b.lerner@example.edu' })).toHaveAttribute('href', 'mailto:b.lerner@example.edu');
     await expect(about.getByRole('link', { name: '617-555-0123' })).toHaveAttribute('href', 'tel:6175550123');

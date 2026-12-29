@@ -46,7 +46,10 @@ export const meetingLabel = (m: { date: string; time: string }, today: string) =
 const roomKey = (room: string) => room.replace(/\s+/g, '').toLowerCase();
 export const ownRoom = (room: string | null, classRoom: string | null) => (room && roomKey(room) !== roomKey(classRoom ?? '') ? room : null);
 
-export const telHref = (phone: string) => `tel:${phone.replace(/\s*(x|ext).*$/i, '').replace(/[^\d+]/g, '')}`;
+export function telHref(phone: string): string | undefined {
+  const number = phone.match(/\+?\d[\d\s().-]{5,}\d/)?.[0];
+  return number && `tel:${number.replace(/[^\d+]/g, '')}`;
+}
 
 /** A due time's local date and wall time. */
 export const localDue = (dueAt: string, tz: string) => utcToZoned(new Date(dueAt), tz);
