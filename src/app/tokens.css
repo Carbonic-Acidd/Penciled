@@ -76,7 +76,9 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-draw: cubic-bezier(0.45, 0, 0.2, 1);
 
-  --tabbar-h: 60px;
+  --tab-bar: 60px;
+  --tab-lift: max(10px, env(safe-area-inset-bottom) - 12px);
+  --tabbar-h: calc(var(--tab-bar) + var(--tab-lift) - env(safe-area-inset-bottom));
   --sidebar-w: 240px;
   color-scheme: light;
 }

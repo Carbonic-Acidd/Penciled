@@ -35,6 +35,7 @@ import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
 import { InboxNotice } from './inbox-notice';
+import { TabBar } from './tab-bar';
 
 type Route = [pattern: string, render: (params: Record<string, string>) => ReactNode];
 
@@ -175,19 +176,7 @@ export function App() {
       </aside>
       <OfflineTag className="float" />
       <main className="main" id="main" tabIndex={-1}>{page}</main>
-      {!focus && (
-        <nav className="tabbar" aria-label="Main">
-          {tabs.map((t, i) => {
-            const on = i === active;
-            return (
-              <Link key={t.to} to={t.to} className="tab" aria-current={on ? 'page' : undefined} aria-label={label(t)}>
-                <span className="icon-wrap"><Icon name={t.icon} size={22} />{t.to === '/review' && badge(pending)}</span>
-                <span className={underline(i)}>{t.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-      )}
+      {!focus && <TabBar active={active} items={tabs.map((t) => ({ ...t, name: label(t), badge: t.to === '/review' && badge(pending) }))} />}
       <QuickAdd variant="fab" hidden={!showFab} />
       <PhoneKeyboard />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}

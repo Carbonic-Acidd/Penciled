@@ -109,3 +109,19 @@ describe('the highlighter on what Find matched', () => {
     expect(css).toMatch(/\.find-list mark \{[^}]*mix-blend-mode: var\(--marker-blend\)/);
   });
 });
+
+describe('the pill behind the open tab', () => {
+  const root = css.match(/:root \{([\s\S]*?)\n\}/)![1];
+  const dark = css.match(/:root\[data-theme='dark'\] \{([\s\S]*?)\n\}/)![1];
+  const token = (block: string, name: string) => rgb(block.match(new RegExp(`--${name}: (#[0-9a-f]{6})`))![1]);
+  const pill = token(root, 'pencil');
+  const themes = [
+    { theme: 'light', block: root, onPill: token(root, 'charcoal') },
+    { theme: 'dark', block: dark, onPill: token(dark, 'on-accent') },
+  ];
+  it.each(themes)('is solid pencil yellow with readable icons and labels in $theme', ({ block, onPill }) => {
+    expect(css).toMatch(/\n\.tab-marker \{[^}]*background: var\(--accent\); color: var\(--on-accent\)/);
+    expect(contrast(onPill, pill)).toBeGreaterThanOrEqual(7);
+    expect(contrast(pill, token(block, 'sheet'))).toBeGreaterThanOrEqual(1.4);
+  });
+});
