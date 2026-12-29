@@ -20,7 +20,6 @@ import type { ShowDay } from '../features/events/new-event';
 import { QuickAdd } from '../features/quick-add/quick-add';
 import { ReviewPage } from '../features/review/review-page';
 import { ScratchPad } from '../features/scratch-pad/scratch-pad';
-import { Find } from '../features/search/find';
 import { SettingsPage } from '../features/settings/settings-page';
 import { ShortcutSetupPage } from '../features/settings/shortcut-setup-page';
 import { preloadCanvas } from '../lib/canvas';
@@ -32,6 +31,7 @@ import '../lib/sign-out';
 import { useProfileTheme } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
 import { startMarks } from '../lib/waiting-marks';
+import { FindWithNotes } from './find-with-notes';
 import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, useSaveWaitingMarks, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
@@ -43,7 +43,7 @@ const dayRuler: ShowDay = (date, plan) => <DayRuler date={date} plan={plan} />;
 
 // First match wins, so fixed paths come before :params.
 const routes: Route[] = [
-  ['/', () => <CalendarPage tools={<><Find /><ScratchPad variant="icon" /></>} />],
+  ['/', () => <CalendarPage tools={<><FindWithNotes /><ScratchPad variant="icon" /></>} />],
   ['/classes', () => <ClassesPage />],
   ['/classes/new', () => <ClassFormPage />],
   ['/classes/:id', (p) => <ClassPage key={p.id} id={p.id} />],

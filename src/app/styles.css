@@ -13,6 +13,7 @@
 @import '../components/color-picker.css';
 @import '../components/modal.css';
 @import '../features/search/find.css';
+@import '../features/search/note-result.css';
 @import '../components/menu.css';
 @import '../components/toast.css';
 @import '../features/calendar/calendar-page.css';
@@ -32,6 +33,7 @@
 @import '../components/sketch-keyboard/sketch-keyboard.css';
 @import '../features/quick-add/voice-line.css';
 @import '../features/scratch-pad/scratch-pad.css';
+@import '../features/scratch-pad/found-line.css';
 @import './phone-keyboard.css';
 @import '../features/review/review-page.css';
 @import '../features/review/review-card.css';
