@@ -195,6 +195,85 @@ test.describe('marking done offline', () => {
   });
 });
 
+test('offline: months never opened show what was saved ahead, and past that the calendar says so', async ({ page, context }) => {
+  const now = new Date();
+  const inMonths = (months: number, day: number) => new Date(Date.UTC(now.getFullYear(), now.getMonth() + months, day, 17));
+  const dateOf = (d: Date) => d.toISOString().slice(0, 10);
+  const [soon, far] = [inMonths(2, 15), inMonths(9, 15)];
+  await service.from('events').insert([
+    { user_id: DEV_USER_ID, title: `${TITLE} saved ahead`, starts_at: soon.toISOString() },
+    { user_id: DEV_USER_ID, title: `${TITLE} far off`, starts_at: far.toISOString() },
+  ]).throwOnError();
+
+  await signIn(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect.poll(async () => (await saved(page)).filter((k) => k.startsWith('calendar-ahead:')).length, { timeout: 20_000 }).toBe(1);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('.month .bar').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const day = page.locator(`.month-cell[data-date="${dateOf(soon)}"]`);
+  await expect(day.locator('.bar').first()).toBeVisible();
+  await day.click();
+  await expect(page.locator('.agenda-item', { hasText: `${TITLE} saved ahead` })).toBeVisible();
+  await proofShot(page, 'saved-ahead-month');
+  for (const view of ['Week', 'Day']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(page.locator('.agenda-item', { hasText: `${TITLE} saved ahead` })).toBeVisible();
+  }
+
+  for (const view of ['month', 'week', 'day']) {
+    await page.goto(`/?view=${view}&date=${dateOf(far)}`);
+    await expect(page.locator('.not-saved')).toContainText('You’re offline');
+    await expect(page.locator('.not-saved')).toContainText(dateOf(inMonths(6, 0)).slice(0, 4));
+    await expect(page.locator('.not-saved').locator('a, button')).toHaveCount(0);
+    await expect(page.locator('.month, .agenda-day, .page.sketching')).toHaveCount(0);
+    await proofShot(page, `not-saved-${view}`);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await proofShot(page, `not-saved-${view}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+
+  await page.goto(`/?view=month&date=${dateOf(inMonths(6, 1))}`);
+  await expect(page.locator('.not-saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`date=${dateOf(inMonths(5, 1))}`));
+  await expect(page.locator('.month')).toBeVisible();
+  await expect(page.locator('.not-saved')).toHaveCount(0);
+  await page.goto(`/?view=day&date=${dateOf(far)}`);
+
+  await context.setOffline(false);
+  await expect(page.locator('.agenda-item', { hasText: `${TITLE} far off` })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.not-saved')).toHaveCount(0);
+});
+
+test('offline: a change made on another page reaches the months saved ahead', async ({ page }) => {
+  const now = new Date();
+  const soon = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 3, 15, 17));
+  const ahead = () => page.evaluate(() => new Promise<string>((resolve) => {
+    const req = indexedDB.open('penciled');
+    req.onsuccess = () => {
+      const all = req.result.transaction('entries').objectStore('entries').getAll();
+      all.onsuccess = () => resolve(JSON.stringify(all.result.filter((e) => e.key.startsWith('calendar-ahead:'))));
+    };
+  }));
+  await page.clock.install();
+  await signIn(page);
+  await page.getByRole('link', { name: 'Classes' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Classes' })).toBeVisible();
+  await page.clock.runFor(6000);
+  await expect.poll(async () => (await ahead()).length).toBeGreaterThan(10);
+
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} made elsewhere`, starts_at: soon.toISOString() }).throwOnError();
+  await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  await page.clock.runFor(6000);
+  await page.clock.runFor(60_000);
+  await expect.poll(ahead).toContain(`${TITLE} made elsewhere`);
+});
+
 test('offline: the logo shows in both themes', async ({ page, context }) => {
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);

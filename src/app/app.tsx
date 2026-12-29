@@ -8,6 +8,7 @@ import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
 import { DayRuler } from '../features/calendar/day-ruler';
 import { DueSoon } from '../features/calendar/due-soon';
+import { useSaveAhead } from '../features/calendar/saved-ahead';
 import { ArchivePage } from '../features/classes/archive-page';
 import { ClassFormPage } from '../features/classes/class-form-page';
 import { ClassPage } from '../features/classes/class-page';
@@ -71,6 +72,11 @@ const FOCUS = /^\/(events|coursework)\/|^\/classes\/(new|[^/]+\/edit)$/;
 /** Loads the profile on every signed-in page, so the saved light/dark choice applies (use-profile.ts sets it). */
 function ProfileTheme() {
   useProfileTheme();
+  return null;
+}
+
+function CalendarSavedAhead() {
+  useSaveAhead();
   return null;
 }
 
@@ -150,6 +156,7 @@ export function App() {
   return (
     <div className={`app${focus ? ' focus' : ''}${showFab ? ' has-fab' : ''}`}>
       <ProfileTheme />
+      <CalendarSavedAhead />
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={36} /><span className="wordmark display">penciled</span></div>

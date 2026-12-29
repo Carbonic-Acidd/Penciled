@@ -1,13 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { showCaret } from '../../components/sketch-keyboard/show-caret';
+import { Squig } from '../../components/squig';
 import { Toast } from '../../components/toast';
+import { addFrom } from '../../lib/add-from';
 import { OFFLINE_EDIT, useOnline } from '../../lib/online';
+import { useSearchParams } from '../../lib/router';
 import { OWN_KEYS, useMediaQuery } from '../../lib/use-media-query';
 import { useProfile } from '../../lib/use-profile';
 import { useSwipe } from '../../lib/use-swipe';
+import { useHighlighted } from './highlighted';
 import { PadTabs } from './pad-tabs';
 import { addTab, editTab, flushTabs, moveTab, refreshTabs, removeTab, useScratchTabs, type ScratchTab } from './scratch-tabs';
 import { useUndo } from './use-undo';
@@ -29,8 +33,16 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   const offline = !useOnline();
   const selected = tabs.find((t) => t.id === selectedId) ?? tabs[0];
   const typing = useUndo(selected, text);
+  const highlighted = useHighlighted(text, open && selected ? `${selected.id} ${selected.body}` : '');
+  const [adding, setAdding] = useState(false);
+  const openedItem = useSearchParams().get('open');
 
   useEffect(() => (userId ? () => void flushTabs(userId) : undefined), [userId]);
+
+  const closeForItem = useEffectEvent(close);
+  useEffect(() => {
+    if (openedItem) closeForItem();
+  }, [openedItem]);
 
   useLayoutEffect(() => {
     const el = text.current;
@@ -57,6 +69,22 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
   function close() {
     if (userId) void flushTabs(userId);
     setOpen(false);
+  }
+
+  function addHighlighted(e: MouseEvent<HTMLButtonElement>) {
+    const button = e.currentTarget;
+    const field = text.current;
+    if (!field || !highlighted || adding) return;
+    const { value, selectionStart, selectionEnd } = field;
+    setAdding(true);
+    addFrom({
+      text: highlighted,
+      from: () => (button.isConnected ? button : null),
+      settled: (added) => {
+        setAdding(false);
+        if (added && field.value === value && field.selectionStart === selectionStart && field.selectionEnd === selectionEnd) field.setSelectionRange(selectionEnd, selectionEnd);
+      },
+    });
   }
 
   function selectAndType(tab: ScratchTab, from?: 'next' | 'prev') {
@@ -107,6 +135,17 @@ export function ScratchPad({ variant }: { variant: 'icon' | 'side' }) {
         <Modal title="Scratch pad" onClose={close} head={<>
           <h2>Scratch pad</h2>
           <div className="pad-undo" data-keeps-keys onMouseDown={(e) => e.preventDefault()}>
+            <button
+              type="button"
+              className="icon-button pad-add"
+              aria-label="Add the highlighted text to the calendar"
+              title={highlighted ? 'Add to the calendar' : 'Highlight some text to add it to the calendar'}
+              aria-disabled={!highlighted && !adding}
+              aria-busy={adding}
+              onClick={addHighlighted}
+            >
+              <span>{adding ? <Squig size={20} /> : <Icon name="plus" size={18} />}</span>
+            </button>
             <StepButton icon="undo" label="Undo typing" onStep={offline ? undefined : typing.undo} />
             <StepButton icon="redo" label="Redo typing" onStep={offline ? undefined : typing.redo} />
           </div>

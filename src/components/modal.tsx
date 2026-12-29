@@ -28,7 +28,7 @@ function holdAboveKeyboard(dialog: HTMLElement, backdrop: HTMLElement) {
   const field = dialog.querySelector<HTMLTextAreaElement>('textarea:focus');
   const fieldHeight = field?.offsetHeight;
   const { height, paddingBottom } = getComputedStyle(dialog);
-  const keyboard = window.innerHeight - backdrop.offsetTop - backdrop.offsetHeight;
+  const keyboard = window.innerHeight - backdrop.offsetTop - backdrop.offsetHeight + parseFloat(getComputedStyle(backdrop).paddingBottom);
   Object.assign(dialog.style, { height, paddingBottom });
   Object.assign(backdrop.style, { top: '0', bottom: '0', height: 'auto', paddingBottom: `${keyboard}px` });
   if (field) field.style.minHeight = `${fieldHeight}px`;
@@ -75,16 +75,16 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
     window.addEventListener('scroll', onScroll);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
-      const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const beside = dialog.querySelector('.scratch') ? [...document.querySelectorAll<HTMLElement>('.toast[data-over-pad] button')] : [];
+      const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE), ...beside];
       if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+      const at = items.findIndex((el) => el === document.activeElement);
+      const wraps = e.shiftKey ? at <= 0 : at === items.length - 1;
+      const next = e.shiftKey ? items.at(Math.max(at, 0) - 1)! : items[(at + 1) % items.length];
+      if (!wraps && !beside.includes(items[at]) && !beside.includes(next)) return;
+      if (e.shiftKey || document.activeElement !== dialog) {
         e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
+        next.focus();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -164,6 +164,7 @@ export function Modal({ title, onClose, children, head, className, swipeToClose 
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
+        aria-owns="toasts"
         aria-label={title}
         onPointerDown={grab}
         onPointerMove={pull}
