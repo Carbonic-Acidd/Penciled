@@ -7,6 +7,8 @@
   background: color-mix(in srgb, var(--c) var(--tint), var(--sheet));
   box-shadow: inset 3px 0 0 var(--c);
 }
+.chip.draggable { cursor: grab; }
+.chip.moving { opacity: 0.35; }
 .chip .chip-text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (hover: hover) { .chip:hover { background: color-mix(in srgb, var(--c) calc(var(--tint) + 8%), var(--sheet)); } }
 /* Done: gray (the class color goes), struck through in graphite. The strike is a line behind the text (.ink), so a

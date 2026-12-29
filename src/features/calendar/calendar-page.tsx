@@ -24,7 +24,7 @@ import { HourGrid } from './hour-grid';
 import { ItemMenu, menuSpot, type MenuSpot } from './item-menu';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
-import { dayAndTime, movedTo, type Place } from './move-day';
+import { dayAndTime, movedTo, type Place, type Placement } from './move-day';
 import { MonthView } from './month-view';
 import { NOT_SAVED_YET, NotSaved } from './not-saved';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
@@ -66,7 +66,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, isThisRange, error, notSaved, showLength } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error, notSaved, place, showLength } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuSpot | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
@@ -192,21 +192,33 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     if (!item.isCompleted) markRecent('struck', item.key);
     void swipeDone(item, !item.isCompleted);
   }
-  async function move(item: CalendarItem, place: Place) {
-    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+  const save = (item: CalendarItem, to: Placement) => saveInOrder(item.itemId, () => moveItem(item, to, to.edited));
+  async function put(item: CalendarItem, to: Placement, from: Placement) {
+    place(item, to);
     try {
-      await moveItem(item, place);
+      await save(item, to);
+    } catch (e) {
+      place(item, from);
+      throw e;
+    }
+  }
+  async function move(item: CalendarItem, target: Place, dropped = false) {
+    if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
+    const row = item.event ?? item.coursework;
+    const to = { ...target, edited: true };
+    const from = {
+      start: item.coursework ? new Date(item.coursework.due_at) : item.startsAt,
+      minutes: target.minutes === undefined ? undefined : row?.duration_minutes,
+      edited: !!row?.is_edited,
+    };
+    try {
+      await (dropped ? put(item, to, from) : save(item, to));
     } catch {
       notifyDataChanged();
       return setToast({ text: `Couldn’t move ${item.title}. Check your connection and try again.` });
     }
     notifyDataChanged();
-    const row = item.event ?? item.coursework;
-    const from: Place = {
-      start: item.coursework ? new Date(item.coursework.due_at) : item.startsAt,
-      minutes: place.minutes === undefined ? undefined : row?.duration_minutes,
-    };
-    setToast({ text: `Moved to ${dayAndTime(place.start, today, tz)}`, undo: () => moveItem(item, from, !!row?.is_edited) });
+    setToast({ text: `Moved to ${dayAndTime(to.start, today, tz)}`, undo: () => put(item, from, to) });
     void settled().then(() => itemElements(item.itemId).slice(0, 1).forEach(wash));
   }
   async function saveLength(item: CalendarItem, to: Length, from: Length) {
@@ -319,7 +331,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       ) : view === 'month' ? (
         wide ? (
           <>
-            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onDay={(d) => go('day', d)} />
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={(item, date) => move(item, movedTo(item, date, tz), true)} onDay={(d) => go('day', d)} />
             {start}
           </>
         ) : (
@@ -337,7 +349,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
-          onMove={(item, start) => move(item, { start })}
+          onMove={(item, start) => move(item, { start }, true)}
           onResize={resize}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
