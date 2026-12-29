@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useDismiss } from '../lib/use-dismiss';
 
 /** A button that opens a small popover panel; closes on outside tap or Escape. `children` get a close function. */
 export function Menu({ button, label, children, className = '' }: {
@@ -17,28 +18,11 @@ export function Menu({ button, label, children, className = '' }: {
     trigger.current?.focus();
     setRefocus(false);
   }, [refocus]);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      if (ref.current?.contains(e.target as Node)) return;
-      setOpen(false);
-      // The tap that closes the menu shouldn't also open whatever is underneath it.
-      const swallow = (c: MouseEvent) => (c.stopPropagation(), c.preventDefault());
-      window.addEventListener('click', swallow, { capture: true, once: true });
-      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const dismiss = useCallback((escaped: boolean) => {
+    setOpen(false);
+    if (escaped) trigger.current?.focus();
+  }, []);
+  useDismiss(open, ref, dismiss);
   return (
     <div className={`menu ${className}`} ref={ref}>
       <button type="button" ref={trigger} className="icon-button" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>

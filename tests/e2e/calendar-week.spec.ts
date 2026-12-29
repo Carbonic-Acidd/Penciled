@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
-import { cleanWork, CS_ID, DEV_USER_ID, firstClassId, NY, phone, proofShot, service, signIn, startClean, TITLE, WORK } from './helpers';
+import { cleanWork, CS_ID, DEV_USER_ID, firstClassId, MATH_ID, NY, phone, proofShot, service, signIn, startClean, TITLE, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -306,6 +306,13 @@ test.describe('dragging the end of a block', () => {
     await page.mouse.up();
     await expect(page.locator('.modal')).toHaveCount(0);
 
+    await page.keyboard.down('Control');
+    await pullEnd(page, `${TITLE} pottery`, 60);
+    await expect(time).toHaveText('2pm–3:20pm');
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    await expect(page.locator('.modal')).toHaveCount(0);
+
     await page.route('**/rest/v1/events?id=*', (route) => route.abort());
     await pullEnd(page, `${TITLE} pottery`, 60);
     await page.mouse.up();
@@ -375,5 +382,145 @@ test('an event longer than a month stays on the calendar until it ends', async (
     await expect(page.getByRole('button', { name: new RegExp(`${TITLE} co-op`) })).toHaveCount(0);
   } finally {
     await startClean();
+  }
+});
+
+const clearMeetings = () => service.from('occurrence_completions').delete().eq('class_id', MATH_ID);
+const shown = (page: Page, title: string) => page.locator('.chip, .hg-block, .hg-span, .agenda-item', { hasText: title }).first();
+const choose = async (page: Page, title: string, action: string) => {
+  await shown(page, title).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  return shown(page, title);
+};
+
+test('right-click menu: marks an item done without opening it, and takes it back', async ({ page }) => {
+  test.skip(phone(page), 'phones swipe');
+  await cleanWork();
+  await clearMeetings();
+  const today = todayIn(NY);
+  const monday = addDays(today, 1 - weekdayOf(today));
+  const { data: work } = await service.from('coursework')
+    .insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: zonedToUtc(monday, '23:59', NY).toISOString(), source: 'manual' })
+    .select('id').single();
+  const isDone = async () => (await service.from('coursework').select('is_completed').eq('id', work!.id).single()).data!.is_completed;
+  const meetings = async () => (await service.from('occurrence_completions').select('occurrence_date, occurrence_time').eq('class_id', MATH_ID)).data;
+  const weekly = { user_id: DEV_USER_ID, title: `${TITLE} weekly`, starts_at: zonedToUtc(addDays(monday, -7), '09:00', NY).toISOString(), duration_minutes: 30, repeat: 'weekly' as const, weekdays: [1], source: 'manual' as const };
+  const { data: event } = await service.from('events').insert(weekly).select('id').single();
+  await service.from('events').insert({ ...weekly, title: `${TITLE} trip`, starts_at: zonedToUtc(monday, '09:00', NY).toISOString(), duration_minutes: 2 * 1440, repeat: 'once', weekdays: [] });
+  try {
+    await signIn(page);
+    for (const [view, width] of [['month', 1280], ['week', 1280], ['day', 900]] as const) {
+      await page.setViewportSize({ width, height: 820 });
+      await page.goto(`/?view=${view}&date=${monday}`);
+      await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+      await shown(page, WORK).click({ button: 'right' });
+      await expect(page.getByRole('menuitem')).toHaveText(['Mark done', 'Edit']);
+      await proofShot(page, `right-click-${view}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(await choose(page, WORK, 'Mark done')).toHaveClass(/done/);
+      await expect(page.getByRole('status').filter({ hasText: `Marked done: ${WORK}` })).toHaveCount(1);
+      await expect.poll(isDone).toBe(true);
+      await proofShot(page, `right-click-${view}-done`);
+      await expect(await choose(page, WORK, 'Mark not done')).not.toHaveClass(/done/);
+      await expect.poll(isDone).toBe(false);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.goto(`/?view=week&date=${monday}`);
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+    await choose(page, 'MATH 2331', 'Mark done');
+    await expect.poll(meetings).toEqual([{ occurrence_date: monday, occurrence_time: '10:30:00' }]);
+    await expect(page.locator('.hg-block.done', { hasText: 'MATH 2331' })).toHaveCount(1);
+    await choose(page, `${TITLE} weekly`, 'Mark done');
+    await expect.poll(async () => (await service.from('occurrence_completions').select('occurrence_date').eq('event_id', event!.id)).data).toEqual([{ occurrence_date: monday }]);
+    await expect(await choose(page, `${TITLE} trip`, 'Mark done')).toHaveClass(/done/);
+    await choose(page, WORK, 'Edit');
+    await expect(page).toHaveURL(new RegExp(`/coursework/${work!.id}`));
+  } finally {
+    await cleanWork();
+    await clearMeetings();
+    await service.from('events').delete().eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+  }
+});
+
+test('right-click menu: keyboard, clicking away, screen edges, touch and a failed save', async ({ page }) => {
+  test.skip(phone(page), 'phones swipe');
+  await cleanWork();
+  const today = todayIn(NY);
+  const due_at = zonedToUtc(today, '14:00', NY).toISOString();
+  const { data: work } = await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at, source: 'manual' }).select('id').single();
+  const menu = page.getByRole('menu');
+  try {
+    await signIn(page);
+    await page.goto(`/?view=day&date=${today}`);
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+    const item = shown(page, WORK);
+
+    await item.focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(page.getByRole('menuitem', { name: 'Mark done' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Mark done' })).toBeFocused();
+    await page.keyboard.press('w');
+    await expect(page).toHaveURL(/view=day/);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(item).toBeFocused();
+
+    await item.click({ button: 'right', position: { x: 10, y: 10 } });
+    await item.click({ position: { x: 400, y: 10 } });
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await item.click({ button: 'right' });
+    await expect(menu).toBeVisible();
+    await page.mouse.wheel(0, 2);
+    await page.waitForTimeout(100);
+    await expect(menu).toBeVisible();
+    await page.mouse.wheel(0, 40);
+    await expect(menu).toHaveCount(0);
+
+    await item.evaluate((el) => el.dispatchEvent(new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'touch' })));
+    await expect(menu).toHaveCount(0);
+
+    await item.evaluate((el) => el.dispatchEvent(new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'mouse', clientX: innerWidth - 2, clientY: innerHeight - 2 })));
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+
+    await page.goto(`/?view=day&date=${addDays(today, 1)}`);
+    await page.getByRole('button', { name: 'Previous' }).click();
+    await item.click({ button: 'right' });
+    await menu.click({ position: { x: 3, y: 3 } });
+    await page.keyboard.press('w');
+    await expect(page).toHaveURL(/view=day/);
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Mark done' })).toBeFocused();
+    await page.goBack();
+    await expect(item).toHaveCount(0);
+    await page.goForward();
+    await expect(item).toBeVisible();
+    await expect(menu).toHaveCount(0);
+
+    const box = (await item.boundingBox())!;
+    await page.mouse.move(box.x + 30, box.y + 10);
+    await page.keyboard.down('Control');
+    await page.mouse.down();
+    await page.mouse.move(box.x + 30, box.y + 140, { steps: 6 });
+    await expect(page.locator('.hg-ghost')).toHaveCount(0);
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+
+    await page.route('**/rest/v1/coursework?id=*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, json: { message: 'no' } }) : r.continue()));
+    await choose(page, WORK, 'Mark done');
+    await expect(page.locator('.toast', { hasText: `Couldn’t mark ${WORK} done` })).toBeVisible();
+    await expect(item).not.toHaveClass(/done/);
+    const { data } = await service.from('coursework').select('due_at, is_completed').eq('id', work!.id).single();
+    expect([new Date(data!.due_at).toISOString(), data!.is_completed]).toEqual([due_at, false]);
+  } finally {
+    await cleanWork();
   }
 });
