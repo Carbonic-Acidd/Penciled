@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 /** How long every notification stays: its action button's fill (or the bar under a plain message) runs out over it. */
@@ -7,6 +7,7 @@ export const TOAST_MS = 6000;
 // Notifications stack in one column at the bottom of the screen, newest on top (CSS), oldest nearest the edge.
 const host = document.createElement('div');
 host.className = 'toasts';
+host.id = 'toasts';
 document.body.append(host);
 
 // One toast per lane: a new one closes the one before, so an older Undo is never left under a newer one. The Inbox
@@ -32,6 +33,8 @@ const SECOND_TAP_MS = 500;
 function catchSecondTap({ left, top, width, height }: DOMRect) {
   const shield = document.createElement('div');
   shield.className = 'tap-shield';
+  shield.dataset.keepsKeys = '';
+  shield.addEventListener('mousedown', (e) => e.preventDefault());
   Object.assign(shield.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
   document.body.append(shield);
   setTimeout(() => shield.remove(), SECOND_TAP_MS);
@@ -52,7 +55,18 @@ type Props = {
   color?: string;
   lane?: 'inbox' | 'handed-back';
   ms?: number;
+  overPad?: boolean;
 };
+
+const note = () => document.querySelector<HTMLTextAreaElement>('.modal .scratch');
+
+function backToNote() {
+  const el = note();
+  if (!el) return;
+  const { selectionStart, selectionEnd } = el;
+  el.focus({ preventScroll: true });
+  el.setSelectionRange(selectionStart, selectionEnd);
+}
 
 /**
  * A notification at the bottom of the screen. Its action button (Undo, View) fills up and runs out over `ms`, then
@@ -60,7 +74,7 @@ type Props = {
  * it away. While it has the pointer or focus, or a sheet covers it, it waits full, then runs out from the start again.
  * Ctrl/⌘+Z presses the newest Undo, so it never has to be reached in time.
  */
-export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, action, color, lane, ms = TOAST_MS }: Props) {
+export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, action, color, lane, ms = TOAST_MS, overPad = false }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   const keyUndo = useRef(undoKey);
@@ -96,12 +110,25 @@ export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, ac
     };
   }, [lane]);
 
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!overPad || !el) return;
+    const root = document.documentElement;
+    const sized = new ResizeObserver(() => root.style.setProperty('--toast-room', `${el.offsetHeight + 16}px`));
+    sized.observe(el);
+    return () => {
+      sized.disconnect();
+      root.style.removeProperty('--toast-room');
+      if (el.contains(document.activeElement)) backToNote();
+    };
+  }, [overPad]);
+
   // The countdown: the CSS fill and this timer start together, and while held the fill shows full (data-held).
   useEffect(() => {
     const el = ref.current!;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pointer = false;
-    const held = () => pointer || el.contains(document.activeElement) || !!document.querySelector('.modal-backdrop');
+    const held = () => pointer || el.contains(document.activeElement) || (!!document.querySelector('.modal-backdrop') && !(overPad && note()));
     let wasHeld = held();
     const start = () => {
       clearTimeout(timer);
@@ -138,14 +165,14 @@ export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, ac
       el.removeEventListener('focusin', update);
       el.removeEventListener('focusout', blur);
     };
-  }, [ms]);
+  }, [ms, overPad]);
 
   // Announce the message without its buttons, plus how to undo from anywhere. New words start the countdown over.
   useEffect(() => {
     const copy = ref.current!.cloneNode(true) as HTMLElement;
     copy.querySelectorAll('button:not(.link)').forEach((b) => b.remove());
     copy.querySelectorAll('li, .toast-note').forEach((line) => line.prepend('. '));
-    const text = `${copy.textContent?.trim() ?? ''}${undo ? `. Press ${UNDO_KEY} to undo.` : ''}`;
+    const text = `${copy.textContent?.trim() ?? ''}${undo && !(overPad && note()) ? `. Press ${UNDO_KEY} to undo.` : ''}`;
     if (said.current === text) return;
     if (said.current) restart.current();
     said.current = text;
@@ -161,7 +188,17 @@ export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, ac
     setTimeout(() => !toast.isConnected && catchSecondTap(box));
   };
   return createPortal(
-    <div className="toast" ref={ref} data-undo={undo ? '' : undefined} style={{ '--toast-ms': `${ms}ms` } as CSSProperties} onClick={guardWhatIsUnder}>
+    <div
+      className="toast"
+      ref={ref}
+      data-undo={undo ? '' : undefined}
+      data-over-pad={overPad || undefined}
+      data-keeps-keys={overPad || undefined}
+      style={{ '--toast-ms': `${ms}ms` } as CSSProperties}
+      onMouseDown={overPad ? (e) => e.preventDefault() : undefined}
+      onKeyDown={overPad ? (e) => e.key === 'Escape' && backToNote() : undefined}
+      onClick={guardWhatIsUnder}
+    >
       {children}
       {press && (
         <button
