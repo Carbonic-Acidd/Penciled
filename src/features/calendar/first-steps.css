@@ -1,0 +1,10 @@
+.cal-start { margin-top: 16px; padding: 18px 18px 8px; max-width: 560px; }
+.cal-start h2 { font-size: var(--text-lg); font-weight: 800; }
+.first-steps { margin: 8px 0 0; padding: 0; list-style: none; }
+.first-step + .first-step { border-top: 1px solid var(--rule); }
+.first-step button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 0; border: none; background: none; text-align: left; }
+.first-step-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--graphite); border-radius: 50%; }
+.first-step-text { flex: 1; min-width: 0; }
+.first-step-title { display: block; font-weight: 700; }
+.first-step-hint { display: block; color: var(--ink-soft); font-size: var(--text-sm); }
+.first-step.is-done .first-step-title { color: var(--ink-soft); font-weight: 500; text-decoration: line-through; }

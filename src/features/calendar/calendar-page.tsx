@@ -10,7 +10,7 @@ import { formatDate, formatTime } from '../../lib/format';
 import { itemElements, wash } from '../../lib/land';
 import { isOnline, OFFLINE_EDIT } from '../../lib/online';
 import { markRecent } from '../../lib/recent';
-import { Link, navigate, useSearchParams } from '../../lib/router';
+import { navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
@@ -20,6 +20,7 @@ import { buildItems, editPath, groupByDate, ITEM_TYPES, type CalendarItem, type 
 import { doneMarks, markDone, remark, saveInOrder, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { EmptyDay } from './empty-day';
+import { FirstStepsCard } from './first-steps-card';
 import { HourGrid } from './hour-grid';
 import { ItemMenu, menuSpot, type MenuSpot } from './item-menu';
 import { ItemPopup } from './item-popup';
@@ -36,7 +37,6 @@ const TYPE_LABELS: Record<string, string> = { class: 'Classes', assignment: 'Ass
 /** Days of agenda under the phone month grid, starting at the selected day. */
 const AGENDA_DAYS = 7;
 
-/** Classes in any semester: none at all means first run, and the calendar points to the Classes page. */
 async function countClasses(): Promise<number> {
   const { count, error } = await supabase.from('classes').select('id', { count: 'exact', head: true });
   if (error) throw error;
@@ -74,7 +74,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   // Notification and toast links open an item with ?open=<item key>.
   useEffect(() => setSelectedKey(openParam), [openParam]);
   const hidden = useMemo(() => profile?.hidden_types ?? [], [profile?.hidden_types]);
-  // First run: no classes at all (any semester), so the calendar points to the Classes page.
   const classCount = useCached('class-count', countClasses, { keep: 1 }).data ?? null;
 
   // First load: the empty grid is sketched in (.sketching), then the items ink in once (.inking). Data already in the
@@ -257,13 +256,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     ? <>{monthName} <span className="year">{anchor.slice(0, 4)}</span></>
     : rangeTitle(view, anchor);
   const agendaDays = Array.from({ length: AGENDA_DAYS }, (_, i) => addDays(anchor, i)).filter((d) => d <= to);
-  const start = classCount === 0 && (
-    <section className="card cal-start" aria-labelledby="cal-start-title">
-      <h2 id="cal-start-title">Start with your classes</h2>
-      <p>Add your semester and its classes once, and every meeting fills in here.</p>
-      <Link to="/classes" className="btn primary">Add your semester</Link>
-    </section>
-  );
+  const start = classCount === 0 && <FirstStepsCard />;
 
   return (
     <div ref={pageRef} className={`page wide${!data && !error ? ' sketching' : inking ? ' inking' : ''}`} onContextMenu={openMenu} {...swipe}>
