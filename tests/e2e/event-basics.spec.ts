@@ -62,6 +62,28 @@ test('add, edit, complete and delete an item', async ({ page }) => {
   });
 });
 
+test('moving the start date of an overnight event moves its end too, earlier or later', async ({ page }) => {
+  const friday = '2027-02-12';
+  const { data } = await service.from('events').insert({
+    user_id: DEV_USER_ID, title: `${TITLE} overnight`, starts_at: zonedToUtc(friday, '21:00', NY).toISOString(), duration_minutes: 240,
+  }).select('id').single().throwOnError();
+  const times = async () => (await service.from('events').select('starts_at, duration_minutes').eq('id', data.id).single().throwOnError()).data;
+  await signIn(page);
+
+  for (const [name, start, end] of [['earlier', '2027-02-05', '2027-02-06'], ['later', '2027-02-19', '2027-02-20']]) {
+    await test.step(`moved ${name}`, async () => {
+      await page.goto(`/events/${data.id}`);
+      await page.getByLabel('Start date').fill('');
+      await page.getByLabel('Start date').fill(start);
+      await expect(page.getByLabel('End date')).toHaveValue(end);
+      await proofShot(page, `overnight-moved-${name}`);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page).not.toHaveURL(/\/events\//);
+      expect(await times()).toEqual({ starts_at: zonedToUtc(start, '21:00', NY).toISOString().replace('.000Z', '+00:00'), duration_minutes: 240 });
+    });
+  }
+});
+
 test('a delete on another device goes from the screen; another user’s delete reloads nothing', async ({ page }) => {
   const tomorrow = zonedToUtc(addDays(todayIn(NY), 1), '15:00', NY).toISOString();
   const add = async (user_id: string, title: string) => (await service.from('events').insert({ user_id, title, starts_at: tomorrow }).select('id').single().throwOnError()).data.id;
@@ -168,7 +190,7 @@ test('today, an empty day starts at the next hour, and a day still loading takes
   let held = Promise.resolve();
   await page.route(/\/rest\/v1\/(classes|events|coursework)\?/, async (route) => {
     await held;
-    await route.fulfill({ json: [] });
+    await route.fulfill({ json: [], headers: { 'content-range': '*/0', 'access-control-expose-headers': 'Content-Range' } });
   });
   await page.goto(`/?view=day&date=${addDays(today, 200)}`);
   await expect(add).toBeVisible();

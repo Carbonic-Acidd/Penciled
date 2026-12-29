@@ -5,7 +5,9 @@ import { weekdayOf } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { openSystemKeyboard, SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
+import { Squig } from '../../components/squig';
 import { TOAST_MS, Toast, announce } from '../../components/toast';
+import { onAddFrom, type AddFrom } from '../../lib/add-from';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { isNetworkError, isOnline, onBackOnline } from '../../lib/online';
@@ -38,6 +40,7 @@ const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpe
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
 
 const SEND_GAVE_UP_MS = 120_000;
+const SHORT = 60;
 
 async function undoSent(q: Queued): Promise<undefined> {
   const requests = () => supabase.from('quick_add_requests');
@@ -52,11 +55,6 @@ async function undoSent(q: Queued): Promise<undefined> {
   const failed = await undoChanges(supabase, (data.result as unknown as QuickAddResult).undo);
   if (failed) throw failed;
   notifyDataChanged();
-}
-
-/** The + while a sentence is being added: the logo's squiggle, penciled over and over. */
-function Squig({ size }: { size: number }) {
-  return <svg className="squig" width={size} height={size} viewBox="0 0 30 30" aria-hidden><path d="M4 18c3-1 4-8 8-8s3 9 7 9 4-7 7-8" /></svg>;
 }
 
 type Batch = { kind: 'found'; result: QuickAddResult } | { kind: 'gone' } | { kind: 'unreachable' };
@@ -114,6 +112,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const outbox = useOutbox();
   const queued = queuedAdd && outbox.some((q) => q.id === queuedAdd.id) ? queuedAdd : null;
   const failed = useRef<Failed | null>(null);
+  const failedOutside = useRef<Failed | null>(null);
+  const [overPad, setOverPad] = useState(false);
   const [aside, setAside] = useState<Failed[]>([]);
   const handedBack = useHandedBack();
   const [noticeId, setNoticeId] = useState('');
@@ -226,6 +226,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     (q) => (q.undone ? undoSent(q) : api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt: q.typedAt, requestId: q.id }, q.owner)),
     (_q, r) => {
       notifyDataChanged();
+      setOverPad(!!document.querySelector('.modal .scratch'));
       setColor(r?.color ?? '');
       setResult(r ?? null);
     },
@@ -266,7 +267,6 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   }, [variant, undoLink]);
 
   async function wait(q: Queued) {
-    setPending('');
     setResult(null);
     setQueued(await enqueue(q));
   }
@@ -276,24 +276,39 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
     setQueued(null);
   }
 
-  async function add(sentence: string) {
+  async function add(sentence: string, outside?: AddFrom) {
     const said = sentence.trim();
     if (!said) return;
     voice.current?.cancel();
-    const again = failed.current?.text === said ? failed.current : null;
+    const lastFailed = (outside ? failedOutside : failed).current;
+    const again = lastFailed?.text === said ? lastFailed : null;
     const typedAt = again?.typedAt;
     const q = compose(said, typedAt ? new Date(typedAt) : new Date(), again?.id);
-    const next = latest.current.aside[0];
-    setAside((list) => list.slice(1));
+    let settled = false;
+    const settle = (added: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (outside) outside.settled(added);
+      else setPending('');
+    };
+    setOverPad(!!outside);
     const onCalendar = path === '/';
     setResult(null);
     setQueued(null);
     // Close the sheet at once so you can move on; the + pencils a squiggle until the answer lands. A failure brings the sentence back.
-    if (!next) shut();
-    putBack(next ?? null);
+    if (outside) failedOutside.current = null;
+    else {
+      const next = latest.current.aside[0];
+      setAside((list) => list.slice(1));
+      if (!next) shut();
+      putBack(next ?? null);
+    }
     setMessage('');
-    if (!isOnline()) return wait(q);
-    setPending(q.text);
+    if (!isOnline()) {
+      settle(true);
+      return wait(q);
+    }
+    if (!outside) setPending(q.text);
     announce('Penciling it in…');
     try {
       const r = await sendNow(q, () => api<QuickAddResult>('/api/quick-add', { text: q.text, typedAt, requestId: q.id }, q.owner));
@@ -306,17 +321,22 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
         const view = new URLSearchParams(location.search).get('view') ?? 'month';
         const day = (added ?? changed[0]).date;
         if (new URLSearchParams(location.search).get('date') !== day) navigate(`/?view=${view}&date=${day}`);
-        if (added) await landItem(added.id, addButton, () => setPending(''));
+        if (added) await landItem(added.id, () => outside?.from() ?? addButton(), () => settle(true));
       }
-      setPending('');
+      settle(true);
       // From the server, not the page: the item may be hidden in a full month cell. No color → the base yellow.
       setColor(r.color ?? '');
       setResult(r);
     } catch (e) {
       // The connection dropped on the way: it waits like any offline add.
-      if (isNetworkError(e) || !isMine(q)) return wait(q);
-      setPending('');
+      const waits = isNetworkError(e) || !isMine(q);
+      settle(waits);
+      if (waits) return wait(q);
       const failure = { id: q.id, text: q.text, error: (e as Error).message, typedAt };
+      if (outside) {
+        failedOutside.current = failure;
+        return setMessage(`Couldn’t add “${q.text.length > SHORT ? `${q.text.slice(0, SHORT).trimEnd()}…` : q.text}”: ${failure.error}`);
+      }
       if (latest.current.typing) setAside((list) => [...list, failure]);
       else putBack(failure);
       reopen();
@@ -371,6 +391,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   useLayoutEffect(() => {
     latest.current = { add, mic, typing, aside, startOver };
   });
+  useEffect(() => (isOnScreen ? onAddFrom((from) => void latest.current.add(from.text, from)) : undefined), [isOnScreen]);
   const typed = useCallback((t: string) => {
     setText(t);
     if (t.trim() !== failed.current?.text) failed.current = null;
@@ -539,7 +560,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       )}
       {photo.toast}
       {queued && (
-        <Toast onClose={() => setQueued(null)} undo={unqueue}>
+        <Toast overPad={overPad} onClose={() => setQueued(null)} undo={unqueue}>
           <span className="added">
             <span>Waiting to add “{queued.text}”<span className="muted"><br />It goes in once you’re back online.</span></span>
           </span>
@@ -556,6 +577,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       {(result || message) && !queued && (
         // The check and the Undo button take the new item's color; the button runs out as the toast's time does.
         <Toast
+          overPad={overPad}
           onClose={close}
           undo={result?.undo ? undo : undefined}
           undoLabel={picking ? 'Undo all' : undefined}

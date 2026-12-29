@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, refetch, revalidate, setCacheStorage, settled, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
+import { clearCache, findCached, goneError, invalidateAll, NOT_SAVED, read, refetch, revalidate, saveAhead, setCacheStorage, settled, startCache, subscribe, watch, type CacheStorage, type Saved } from './cache';
 import { isOnline, trackedFetch } from './online';
 
 /** The device storage, as a Map. */
@@ -270,8 +270,21 @@ describe('saved on the device', () => {
       const [, , f, t] = k.split(':');
       return f <= from && t >= to;
     };
-    expect(findCached(covers('2026-12-13', '2026-12-19'))).toBe('december');
+    expect(findCached(covers('2026-12-13', '2026-12-19'))?.data).toBe('december');
     expect(findCached(covers('2027-01-10', '2027-01-16'))).toBeUndefined();
+  });
+
+  it('of two copies that cover a range, the one fetched last wins', async () => {
+    const any = () => true;
+    await saveAhead('calendar-ahead:tz:a:b', async () => 'ahead', 0);
+    await new Promise((r) => setTimeout(r, 2));
+    show('calendar:tz:a:b', async () => 'opened later', { keep: 3 });
+    await tick();
+    expect(findCached(any)?.data).toBe('opened later');
+    await new Promise((r) => setTimeout(r, 2));
+    invalidateAll();
+    await saveAhead('calendar-ahead:tz:a:b', async () => 'ahead again', 0);
+    expect(findCached(any)).toEqual({ key: 'calendar-ahead:tz:a:b', data: 'ahead again' });
   });
 
   it('a deleted class drops its copy instead of showing it', async () => {
@@ -300,6 +313,74 @@ describe('saved on the device', () => {
     await clearCache();
     expect(read('class:2').data).toBeUndefined();
     expect(device.rows.size).toBe(0);
+  });
+});
+
+describe('a range saved ahead', () => {
+  const AHEAD = 'calendar-ahead:tz:2026-11-01:2027-06-05';
+  const opened = () => [...device.rows.keys()].filter((k) => k.startsWith('calendar:'));
+
+  it('stays on the device beside the last few ranges opened, and replaces the one before it', async () => {
+    await saveAhead('calendar-ahead:tz:2026-10-01:2027-05-01', async () => 'old', 0);
+    for (const month of ['10', '11', '12', '01']) {
+      show(`calendar:tz:2026-${month}`, async () => month, { keep: 3 });
+      await tick();
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    await saveAhead(AHEAD, async () => 'semester', 0);
+    expect(opened()).toHaveLength(3);
+    expect([...device.rows.keys()].filter((k) => !k.startsWith('calendar:'))).toEqual([AHEAD]);
+  });
+
+  it('is fetched again only after a change, and not more often than asked', async () => {
+    const fetch = vi.fn(async () => 'semester');
+    expect(await saveAhead(AHEAD, fetch, 60_000)).toBe(0);
+    expect(await saveAhead(AHEAD, fetch, 0)).toBe(0);
+    invalidateAll();
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await saveAhead(AHEAD, fetch, 60_000)).toBeGreaterThan(50_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await saveAhead(AHEAD, fetch, 0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('never waits longer than asked when the device clock was set back', async () => {
+    vi.spyOn(Date, 'now').mockReturnValueOnce(Date.now() + 86_400_000);
+    await saveAhead(AHEAD, async () => 'semester', 60_000);
+    vi.restoreAllMocks();
+    invalidateAll();
+    expect(await saveAhead(AHEAD, async () => 'semester', 60_000)).toBeLessThanOrEqual(60_000);
+  });
+
+  it('is asked for again when something changed while it was loading', async () => {
+    const d = deferred<string>();
+    const saving = saveAhead(AHEAD, () => d.promise, 60_000);
+    invalidateAll();
+    d.resolve('before the change');
+    expect(await saving).toBe(60_000);
+  });
+
+  it('is dropped if the user signs out while it loads', async () => {
+    const d = deferred<string>();
+    const saving = saveAhead(AHEAD, () => d.promise, 0);
+    await clearCache();
+    await startCache('user-b');
+    d.resolve('user A’s semester');
+    await saving;
+    expect(read(AHEAD).data).toBeUndefined();
+    expect(device.rows.size).toBe(0);
+  });
+
+  it('keeps the last good copy when a fetch fails, and asks for nothing offline', async () => {
+    await saveAhead(AHEAD, async () => 'semester', 0);
+    invalidateAll();
+    expect(await saveAhead(AHEAD, () => Promise.reject(new Error('boom')), 0)).toBe(0);
+    expect(read(AHEAD).data).toBe('semester');
+    await goOffline();
+    const fetch = vi.fn(async () => 'x');
+    await saveAhead(AHEAD, fetch, 0);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

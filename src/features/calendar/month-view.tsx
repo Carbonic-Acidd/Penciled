@@ -2,7 +2,8 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { addDays, dateRange } from '../../../shared/time';
 import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
 import type { CalendarItem } from './build-items';
-import { ItemChip } from './item-chip';
+import { ItemChip, shortTitle } from './item-chip';
+import { useMonthDrag } from './month-drag';
 import { markShape, packMarks, type MarkShape } from './month-marks';
 
 const MAX_PER_DAY = 4;
@@ -33,9 +34,11 @@ export function MonthView(props: {
   byDate: Map<string, CalendarItem[]>;
   tz: string;
   onOpen: (i: CalendarItem) => void;
+  onMove?: (i: CalendarItem, date: string) => void;
   onDay: (date: string) => void;
 }) {
-  const { from, to, month, today, selected, compact, byDate, tz, onOpen, onDay } = props;
+  const { from, to, month, today, selected, compact, byDate, tz, onOpen, onMove, onDay } = props;
+  const { held, width, landsOn, grab, grid } = useMonthDrag({ byDate, tz, onMove });
   const dates = dateRange(from, to);
   // Phone: one Tab stop for the whole grid (the selected day, else today, else the 1st); arrow keys move the day.
   const stop = [selected, today, `${month}-01`].find((d) => d && dates.includes(d));
@@ -48,7 +51,7 @@ export function MonthView(props: {
     requestAnimationFrame(() => grid?.querySelector<HTMLElement>(`[data-date="${next}"]`)?.focus());
   };
   return (
-    <div className={`month${compact ? ' compact' : ''}`}>
+    <div className={`month${compact ? ' compact' : ''}${held ? ' dragging' : ''}`} {...grid}>
       {WEEKDAY_NAMES.map((d) => (
         <div key={d} className="month-head" aria-hidden>{compact ? d[0] : d}</div>
       ))}
@@ -76,13 +79,13 @@ export function MonthView(props: {
           );
         }
         return (
-          <div key={date} className={cls}>
+          <div key={date} className={`${cls}${landsOn(date) ? ' landing' : ''}`} data-date={date}>
             {/* Out of the Tab order (about 35 stops): D opens day view and the chips stay focusable. */}
             <button type="button" className="day-num" tabIndex={-1} aria-label={`${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ', today' : ''}`} aria-current={date === today ? 'date' : undefined} onClick={() => onDay(date)}>
               {Number(date.slice(8))}
             </button>
             {items.slice(0, MAX_PER_DAY).map((i) => (
-              <ItemChip key={i.key} item={i} date={date} tz={tz} onOpen={onOpen} />
+              <ItemChip key={i.key} item={i} date={date} tz={tz} onOpen={onOpen} onGrab={grab(i, date)} lifted={i.key === held?.key} />
             ))}
             {items.length > MAX_PER_DAY && (
               <button type="button" className="more" aria-label={`${items.length - MAX_PER_DAY} more on ${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}`} onClick={() => onDay(date)}>+{items.length - MAX_PER_DAY} more</button>
@@ -90,6 +93,11 @@ export function MonthView(props: {
           </div>
         );
       })}
+      {held && (
+        <div className={`chip carried${held.isCompleted ? ' done' : ''}`} style={{ ...color(held), width }} aria-hidden="true">
+          <span className="chip-text"><span className="ink">{shortTitle(held)}</span></span>
+        </div>
+      )}
     </div>
   );
 }
