@@ -1,0 +1,8 @@
+.zone-check { margin: 0 0 14px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--r-card); background: var(--sheet); }
+.zone-check h2 { font-size: var(--text-md); font-weight: 800; }
+.zone-clocks { display: flex; gap: 24px; margin: 8px 0; }
+.zone-clocks dt { color: var(--ink-soft); font-size: var(--text-sm); }
+.zone-clocks dd { margin: 0; font-weight: 700; }
+.zone-note { margin: 0 0 12px; color: var(--ink-soft); font-size: var(--text-sm); }
+.zone-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.zone-check .error { margin: 8px 0 0; }
