@@ -41,9 +41,12 @@ test('first steps: a new calendar shows three ways to start, and crosses off wha
     const field = page.getByLabel('Quick add');
     await expect(field).toBeFocused();
     await field.fill('Lunch with Sam tomorrow at noon');
+    await page.evaluate(() => document.addEventListener('animationstart', (e) => {
+      if (e.animationName === 'first-step-draw') document.documentElement.dataset.drawn = e.animationName;
+    }));
     await field.press('Enter');
     await expect(card(page).getByRole('button', { name: /^Done: .*sentence/ })).toBeVisible();
-    await expect(card(page).locator('.first-step.is-fresh')).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.dataset.drawn)).toBe('first-step-draw');
     expect((await service.from('events').select('id').eq('user_id', userId)).data).toHaveLength(1);
     await card(page).scrollIntoViewIfNeeded();
     await shots(page, 'first-steps-one-done');
@@ -70,5 +73,12 @@ test('first steps: Canvas goes to its setup, and the card leaves with the first 
     await page.reload();
     await expect(page.locator('.month')).toBeVisible();
     await expect(card(page)).toHaveCount(0);
+  });
+});
+
+test('first steps: the card still shows when its counts fail to load', async ({ page }) => {
+  await page.route('**/rest/v1/semesters*', (r) => (r.request().method() === 'HEAD' ? r.fulfill({ status: 400 }) : r.fallback()));
+  await newStudent(page, async () => {
+    await expect(card(page).getByRole('button', { name: /Add your semester/ })).toBeVisible();
   });
 });

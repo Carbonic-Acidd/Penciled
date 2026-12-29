@@ -7,14 +7,15 @@ import { navigate } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { firstSteps, type Step } from './first-steps';
 
+const NOTHING_YET = { semesters: 0, added: 0 };
+
 async function countStarted() {
-  const count = async (table: 'semesters' | 'events' | 'coursework') => {
-    const { count, error } = await supabase.from(table).select('id', { count: 'exact', head: true });
-    if (error) throw error;
-    return count ?? 0;
-  };
-  const [semesters, events, coursework] = await Promise.all([count('semesters'), count('events'), count('coursework')]);
-  return { semesters, added: events + coursework };
+  const [semesters, added] = await Promise.all([
+    supabase.from('semesters').select('id', { count: 'exact', head: true }),
+    supabase.from('events').select('id', { count: 'exact', head: true }).eq('source', 'quick_add'),
+  ]);
+  if (semesters.error ?? added.error) throw semesters.error ?? added.error;
+  return { semesters: semesters.count ?? 0, added: added.count ?? 0 };
 }
 
 function canvasState(canvas: ReturnType<typeof cachedCanvas>) {
@@ -22,6 +23,9 @@ function canvasState(canvas: ReturnType<typeof cachedCanvas>) {
 }
 
 const seenOpen = new Set<Step['id']>();
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_OUT') seenOpen.clear();
+});
 
 function StepRow({ step, isNext, isKnown }: { step: Step; isNext: boolean; isKnown: boolean }) {
   const { id, title, hint, isDone, to } = step;
@@ -57,11 +61,12 @@ function StepRow({ step, isNext, isKnown }: { step: Step; isNext: boolean; isKno
 }
 
 export function FirstStepsCard() {
-  const { data: counts } = useCached('first-steps', countStarted, { keep: 1 });
+  const { data, error } = useCached('first-steps', countStarted, { keep: 1 });
   const [canvas, setCanvas] = useState(() => canvasState(cachedCanvas()));
-  const check = useCallback(() => void fetchCanvas().then((c) => setCanvas(canvasState(c)), () => {}), []);
+  const check = useCallback(() => void fetchCanvas().then((c) => setCanvas((was) => canvasState(c) ?? was), () => {}), []);
   useEffect(check, [check]);
-  if (!counts) return null;
+  if (!data && !error) return null;
+  const counts = data ?? NOTHING_YET;
   const steps = firstSteps({ ...counts, canvas: canvas === true });
   const next = steps.find((step) => !step.isDone);
   return (
