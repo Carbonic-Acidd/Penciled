@@ -1,7 +1,8 @@
 /* Cards: the name leads; under it the class (a tag in its color), type and source, then when. One list by due date. */
-.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.review-list { list-style: none; margin: 0 -16px; padding: 0 16px; display: grid; gap: 10px; }
+.main:has(.review-list) { overflow-x: clip; }
 .review-item { position: relative; }
-.review-card { position: relative; padding: 12px 6px 12px 14px; transform: translateX(var(--dx, 0px)); transition: transform 280ms cubic-bezier(0.3, 1.4, 0.5, 1); touch-action: pan-y; }
+.review-card { position: relative; padding: 12px 6px 12px 14px; }
 .review-card > * { position: relative; }
 .review-card.dupe { border: 1.5px dashed var(--graphite); }
 .review-top { display: flex; align-items: flex-start; gap: 4px; }
@@ -38,6 +39,7 @@
 .review-card .btn.strong { border-color: var(--ink); font-weight: 800; }
 @media (hover: hover) { .review-card .btn.strong:hover:not(:disabled) { background: var(--sheet-2); } }
 @media (max-width: 759px) { .review-card .btn.small { min-height: 44px; } }
+.review-card .only-focused:not(:focus-within) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 /* Edit opens in place, the cards below making room (settle). */
 .review-editor { margin: 12px 8px 0 0; padding: 14px 14px 0; background: var(--sheet-2); border-radius: 12px; animation: review-open var(--dur-slow) var(--ease); }
 @keyframes review-open { from { clip-path: inset(0 0 100% 0); opacity: 0; } }
@@ -58,15 +60,3 @@
   border-radius: var(--r-card); background: color-mix(in srgb, var(--c, var(--accent)) var(--tint), var(--sheet)); box-shadow: inset 3px 0 0 var(--c, var(--accent));
   color: var(--ink); font-family: var(--font-display); font-size: 1.125rem; font-weight: 800; white-space: nowrap;
 }
-/* Swipe (phone): right approves over the class color, left rejects over eraser pink; the icon pops once it's far enough. */
-.review-under {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 22px;
-  border-radius: var(--r-card); font-weight: 800; opacity: 0;
-}
-.review-under > span { display: inline-flex; align-items: center; gap: 8px; }
-.review-under .icon { transition: transform var(--dur) cubic-bezier(0.3, 1.6, 0.5, 1); }
-.review-item.swiping .review-card { transition: none; }
-.review-item.swipe-ok .review-under { opacity: 1; background: color-mix(in srgb, var(--c, var(--accent)) 55%, var(--sheet)); }
-.review-item.swipe-no .review-under { opacity: 1; background: var(--eraser); color: var(--charcoal); }
-.review-item.swipe-ok .review-under .no, .review-item.swipe-no .review-under .ok { visibility: hidden; }
-.review-item.armed .review-under .icon { transform: scale(1.35); }

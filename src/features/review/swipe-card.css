@@ -1,0 +1,67 @@
+@property --pull { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+.swipe-legend {
+  position: sticky; z-index: 3; top: env(safe-area-inset-top); display: flex; justify-content: space-between;
+  margin: -10px -16px 0; padding: 8px 18px;
+  background: var(--paper); color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700;
+}
+.swipe-legend > span { display: flex; align-items: center; gap: 7px; }
+.swipe-arrow { width: 22px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.approve .swipe-arrow { transform: scaleX(-1); }
+
+.review-item {
+  --approving: clamp(0, var(--pull) / var(--reach, 140), 1);
+  --rejecting: clamp(0, -1 * var(--pull) / var(--reach, 140), 1);
+  transition: --pull 280ms var(--ease);
+}
+.review-item.swiping { transition: none; }
+.swiping :is(.review-card, .rub, .swipe-eraser, .stamp) { will-change: transform; }
+.review-card {
+  overflow: clip; transform: translateX(calc(var(--pull) * 1px));
+  touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none;
+}
+.review-card :is(button, input, select) { scroll-margin-top: 64px; }
+.review-editor { -webkit-user-select: text; user-select: text; }
+@media (hover: hover) and (pointer: fine) {
+  .review-card { cursor: grab; }
+  .swiping .review-card { cursor: grabbing; }
+  .review-editor { cursor: auto; }
+}
+
+.review-under { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r-card); }
+.review-under > span { position: absolute; inset: 0; transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+.review-under > .ok { opacity: min(1, var(--approving) * 8); }
+.review-under > .no { opacity: min(1, var(--rejecting) * 8); background-color: var(--eraser-soft); }
+.armed .review-under > .ok { background-color: color-mix(in srgb, var(--c, var(--accent)) 42%, var(--sheet)); }
+.armed .review-under > .no { background-color: var(--eraser); color: var(--charcoal); }
+.highlighter { position: absolute; width: 100%; height: 100%; fill: none; stroke: color-mix(in srgb, var(--c, var(--accent)) 42%, var(--sheet)); stroke-width: 13.5; stroke-linecap: round; stroke-linejoin: round; }
+.stamp {
+  position: absolute; top: 0; bottom: 0; width: 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; line-height: 1.15;
+  opacity: clamp(0, (var(--approving) + var(--rejecting)) * 2.5 - 0.75, 1);
+}
+.ok .stamp { left: 0; transform: translateX(calc((var(--pull) - 110) * 0.5px)); }
+.no .stamp { right: 0; transform: translateX(calc((var(--pull) + 110) * 0.5px)); }
+.approve-check { width: 40px; height: 36px; fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; overflow: visible; stroke-dasharray: 1 2; stroke-dashoffset: calc(1 - var(--approving)); }
+
+.rub { position: relative; display: inline-block; max-width: 100%; transform: translateX(calc(max(0, -1 * var(--pull)) * 1px)); }
+.rub .words { position: relative; display: block; }
+.rub .words::after {
+  content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--sheet) 12px); opacity: 0.7;
+  transform: scaleX(var(--rejecting)); transform-origin: right; pointer-events: none;
+}
+.rub .swipe-eraser { position: absolute; inset: 0; opacity: min(1, var(--rejecting) * 8); transform: translateX(calc((1 - var(--rejecting)) * 100%)); pointer-events: none; }
+.rub .swipe-eraser svg { position: absolute; top: calc(50% - 15px); left: -8px; width: 50px; height: 30px; overflow: visible; }
+.review-edit { opacity: calc(1 - var(--rejecting)); }
+
+.review-card.nudge { animation: swipe-nudge 1000ms var(--ease-draw) 500ms; }
+.review-item:has(> .nudge) .ok { animation: peek-ok 1000ms linear 500ms; }
+.review-item:has(> .nudge) .no { animation: peek-no 1000ms linear 500ms; }
+.swiping > .nudge, .swiping:has(> .nudge) :is(.ok, .no) { animation: none; }
+@keyframes swipe-nudge { 25% { transform: translateX(26px); } 50% { transform: none; } 75% { transform: translateX(-26px); } }
+@keyframes peek-ok { 5%, 48% { opacity: 1; } 52%, 100% { opacity: 0; } }
+@keyframes peek-no { 0%, 48% { opacity: 0; } 53%, 95% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .review-card.nudge, .review-item:has(> .nudge) :is(.ok, .no) { animation: none; }
+}

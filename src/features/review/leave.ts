@@ -23,7 +23,7 @@ export async function flyToCalendar(card: HTMLElement | null): Promise<void> {
   const chip = document.createElement('div');
   chip.className = 'review-flier';
   chip.setAttribute('aria-hidden', 'true');
-  chip.textContent = card.querySelector('.review-title')?.firstChild?.textContent ?? '';
+  chip.textContent = card.querySelector('.review-title .words')?.firstChild?.textContent ?? '';
   chip.style.cssText = `--c:${getComputedStyle(card).getPropertyValue('--c')};left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
   document.body.append(chip);
   card.style.opacity = '0';
@@ -66,6 +66,7 @@ export async function slideOut(card: HTMLElement | null, dir: 1 | -1): Promise<v
   await card.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${dir * (card.offsetWidth + 40)}px)` }], {
     duration: 180, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards',
   }).finished.catch(() => {});
+  card.style.opacity = '0';
 }
 
 /**

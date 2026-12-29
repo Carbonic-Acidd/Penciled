@@ -37,6 +37,7 @@
 @import './phone-keyboard.css';
 @import '../features/review/review-page.css';
 @import '../features/review/review-card.css';
+@import '../features/review/swipe-card.css';
 @import '../features/settings/settings-page.css';
 @import '../features/settings/canvas-settings.css';
 @import '../features/settings/shortcut-setup-page.css';

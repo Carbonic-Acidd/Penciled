@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
@@ -21,6 +21,7 @@ import { supabase } from '../../lib/supabase';
 import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { flyToCalendar, leave, slideOut, wait } from './leave';
+import { RubOut, SwipeCard, SwipeLegend, SwipeUnder, useFirstNudge } from './swipe-card';
 
 type Item = Tables<'review_items'> & { classes: { name: string; color: string } | null };
 type P = Record<string, unknown>;
@@ -33,8 +34,6 @@ const KIND_TITLE: Record<string, string> = { office_hours: 'Office hours', teach
 const kindLabel = (k: unknown) => COURSEWORK_LABELS[String(k)] ?? String(k);
 const itemName = (i: Item) => String((i.payload as P).title ?? `${KIND_TITLE[i.kind]}${i.classes ? `, ${i.classes.name}` : ''}`);
 const isCoursework = (i: Item) => i.kind === 'coursework_new' || i.kind === 'coursework_change';
-// A swipe past this share of the card's width decides it.
-const SWIPE_SHARE = 0.33;
 // The spinner shows at least this long, so a quick check still reads as one.
 const MIN_CHECK_MS = 900;
 
@@ -146,53 +145,6 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
   );
 }
 
-/**
- * A card you can swipe on a phone: right approves (the class color shows underneath), left rejects (eraser pink).
- * Vertical scrolling is left alone; touches that start on a button or field never swipe.
- */
-function SwipeCard({ className, disabled, onSwipe, children }: { className: string; disabled: boolean; onSwipe: (dir: 1 | -1, card: HTMLElement) => void; children: ReactNode }) {
-  const card = useRef<HTMLElement>(null);
-  const start = useRef<{ x: number; y: number; mode: 'unknown' | 'swipe' | 'scroll' } | null>(null);
-  const dx = useRef(0);
-  const set = (px: number) => {
-    dx.current = px;
-    const el = card.current!;
-    const item = el.parentElement!;
-    el.style.setProperty('--dx', `${px}px`);
-    item.classList.toggle('swiping', px !== 0);
-    item.classList.toggle('swipe-ok', px > 0);
-    item.classList.toggle('swipe-no', px < 0);
-    item.classList.toggle('armed', Math.abs(px) > el.offsetWidth * SWIPE_SHARE);
-  };
-  const onTouchStart = (e: TouchEvent) => {
-    if (disabled || (e.target as Element).closest('button, input, select, .review-editor')) return;
-    start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'unknown' };
-  };
-  const onTouchMove = (e: TouchEvent) => {
-    const s = start.current;
-    if (!s) return;
-    const x = e.touches[0].clientX - s.x;
-    const y = e.touches[0].clientY - s.y;
-    if (s.mode === 'unknown' && Math.max(Math.abs(x), Math.abs(y)) > 10) s.mode = Math.abs(x) > Math.abs(y) ? 'swipe' : 'scroll';
-    if (s.mode === 'swipe') set(x);
-  };
-  const onTouchEnd = () => {
-    const swiped = start.current?.mode === 'swipe' && Math.abs(dx.current) > card.current!.offsetWidth * SWIPE_SHARE;
-    start.current = null;
-    if (swiped) return onSwipe(dx.current > 0 ? 1 : -1, card.current!);
-    set(0);
-  };
-  const onTouchCancel = () => {
-    start.current = null;
-    set(0);
-  };
-  return (
-    <article ref={card} className={className} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
-      {children}
-    </article>
-  );
-}
-
 const NO_CLASSES: ClassRow[] = [];
 
 async function fetchReview() {
@@ -239,9 +191,21 @@ export function ReviewPage() {
   const visible = byDue((shown ?? []).filter((i) => !hidden.has(i.id)));
 
   const [editing, setEditing] = useState<Record<string, P>>({});
+  const { nudge, onNudged } = useFirstNudge(visible[0]?.id);
   // The past-due chip, where the user flipped it: item id → add as done.
   const [marks, setMarks] = useState<Record<string, boolean>>({});
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(0);
+  const busy = saving > 0;
+  const [decidingAll, setDecidingAll] = useState(false);
+  const unsettled = useRef<Promise<Step> | null>(null);
+  async function track<T>(job: () => Promise<T>): Promise<T> {
+    setSaving((n) => n + 1);
+    try {
+      return await job();
+    } finally {
+      setSaving((n) => n - 1);
+    }
+  }
   const [message, setMessage] = useState('');
   const [syncMessage, setSyncMessage] = useState('');
   // 'checking': the check is a spinner; 'none': it just came back with nothing new (the check pops back).
@@ -285,8 +249,6 @@ export function ReviewPage() {
   // Shows the result in an Undo toast; `prev` merges an earlier step in ("Approve all" makes two calls).
   async function decide(action: 'approve' | 'reject', ids: string[], withEdits = false, prev: Step = NO_STEP): Promise<Step> {
     if (!ids.length) return prev;
-    setBusy(true);
-    if (prev === NO_STEP) setMessage('');
     try {
       const r = await api<ReviewResult>('/api/review', { action, ids, edits: withEdits ? editsFor(ids) : undefined });
       const failed = new Set(r.failed.map((f) => f.id));
@@ -298,7 +260,8 @@ export function ReviewPage() {
       };
       const one = step.ids.length === 1 && items?.find((i) => i.id === step.ids[0]);
       if (one) Object.assign(step, { title: itemName(withEdits ? { ...one, payload: { ...(one.payload as P), ...editing[one.id] } as Item['payload'] } : one), color: one.classes?.color });
-      setMessage([r.failed.length && `${r.failed.length} failed: ${r.failed[0].error}`, step.skipped && `${step.skipped} already handled somewhere else.`].filter(Boolean).join(' '));
+      const trouble = [r.failed.length && `${r.failed.length} failed: ${r.failed[0].error}`, step.skipped && `${step.skipped} already handled somewhere else.`].filter(Boolean).join(' ');
+      if (trouble) setMessage(trouble);
       if (step.approved + step.rejected) setToast(step);
       setEditing((e) => Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id) || failed.has(id))));
       notifyDataChanged();
@@ -306,15 +269,12 @@ export function ReviewPage() {
     } catch (e) {
       setMessage((e as Error).message);
       return { ...prev, refused: [...prev.refused, ...ids] };
-    } finally {
-      setBusy(false);
     }
   }
 
   async function undo() {
     if (!toast) return;
     setToast(null);
-    setBusy(true);
     try {
       const r = await api<ReviewResult>('/api/review', { action: 'undo', ids: toast.ids });
       setMessage(r.failed.length ? `Couldn't undo ${r.failed.length}: ${r.failed[0].error}` : '');
@@ -324,8 +284,6 @@ export function ReviewPage() {
       notifyDataChanged();
     } catch (e) {
       setMessage((e as Error).message);
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -361,17 +319,18 @@ export function ReviewPage() {
 
   // One card: it leaves (its animation), the cards below close up, then the server decides; if that fails it comes back.
   async function decideOne(item: Item, action: 'approve' | 'reject', leaving$: () => Promise<() => void>) {
-    if (busy || leaving.current.has(item.id)) return;
+    if (decidingAll || leaving.current.has(item.id)) return;
     leaving.current.add(item.id);
-    setBusy(true); // through the animation too, so nothing is decided twice and the first Undo isn't lost
-    try {
+    if (!busy) setMessage('');
+    await track(async () => {
       const restore = await leaving$();
-      const step = await decide(action, [item.id], action === 'approve');
-      if (step.refused.length) restore();
-    } finally {
-      setBusy(false);
-      leaving.current.delete(item.id);
-    }
+      const before = unsettled.current ?? Promise.resolve(NO_STEP);
+      const saved = before.then((step) => decide(action, [item.id], action === 'approve', step));
+      unsettled.current = saved;
+      const step = await saved;
+      if (unsettled.current === saved) unsettled.current = null;
+      if (step.refused.includes(item.id)) restore();
+    }).finally(() => leaving.current.delete(item.id));
   }
   const approveOne = (item: Item) => decideOne(item, 'approve', () => leave([item.id], flyToCalendar(cardOf(item.id))));
   const rejectOne = (item: Item) => decideOne(item, 'reject', () => eraseItem(item.id));
@@ -381,7 +340,8 @@ export function ReviewPage() {
   // the list closes up at once and the server decides.
   async function decideAll(approve: boolean) {
     if (busy) return;
-    setBusy(true);
+    setDecidingAll(true);
+    setMessage('');
     const ids = visible.map((i) => i.id);
     const onScreen = (el: HTMLElement | null) => { const r = el?.getBoundingClientRect(); return !!r && r.bottom > 0 && r.top < innerHeight; };
     const motions = ids.map((id, k) => {
@@ -397,7 +357,7 @@ export function ReviewPage() {
       const step = approve && !kept.length ? await decide('reject', dupes, false, first) : first;
       restore([...step.refused, ...kept]);
     } finally {
-      setBusy(false);
+      setDecidingAll(false);
     }
   }
 
@@ -433,10 +393,10 @@ export function ReviewPage() {
       </div>
       {visible.length > 0 && (
         <div className="inbox-bar">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => decideAll(true)}>
+          <button type="button" className="btn primary" disabled={busy || decidingAll} onClick={() => decideAll(true)}>
             <Icon name="check" size={18} />Approve all ({rest.length})
           </button>
-          <button type="button" className="text-button" disabled={busy} onClick={rejectAll}>Reject all</button>
+          <button type="button" className="text-button" disabled={busy || decidingAll} onClick={rejectAll}>Reject all</button>
         </div>
       )}
       <p className="inbox-message" role="status">{message}</p>
@@ -457,7 +417,8 @@ export function ReviewPage() {
           <span className="inbox-message" role="status">{needsCanvas ? '' : syncMessage}</span>
         </div>
       )}
-      <ul className="review-list" data-settle data-unsaved={visible.some((i) => i.id in editing || i.id in marks) || undefined}>
+      {visible.length > 0 && <SwipeLegend />}
+      <ul className="review-list" data-settle data-unsaved={busy || visible.some((i) => i.id in editing || i.id in marks) || undefined}>
         {visible.map((item) => {
           const edit = editing[item.id];
           const p = (edit ?? item.payload) as P;
@@ -470,16 +431,18 @@ export function ReviewPage() {
             e.preventDefault();
             cancelEdit(item.id);
           };
-          const approve = <button type="button" className={`btn small${item.is_likely_duplicate ? '' : ' strong'}`} aria-describedby={desc} disabled={busy} onClick={() => approveOne(item)}><Icon name="check" size={18} />{item.is_likely_duplicate ? 'Approve anyway' : edit ? 'Approve with changes' : 'Approve'}</button>;
-          const reject = <button type="button" className={`btn small${item.is_likely_duplicate ? ' strong' : ''}`} aria-describedby={desc} disabled={busy} onClick={() => rejectOne(item)}><Icon name="eraser" size={18} />Reject</button>;
+          const approve = <button type="button" className={`btn small${item.is_likely_duplicate ? '' : ' strong'}`} aria-describedby={desc} disabled={decidingAll} onClick={() => approveOne(item)}><Icon name="check" size={18} />{item.is_likely_duplicate ? 'Approve anyway' : edit ? 'Approve with changes' : 'Approve'}</button>;
+          const reject = <button type="button" className={`btn small${item.is_likely_duplicate ? ' strong' : ''}`} aria-describedby={desc} disabled={decidingAll} onClick={() => rejectOne(item)}><Icon name="eraser" size={18} />Reject</button>;
           return (
             <li key={item.id} className="review-item" data-item-id={item.id} style={item.classes ? ({ '--c': item.classes.color } as CSSProperties) : undefined} onKeyDown={onKeyDown}>
-              <div className="review-under" aria-hidden><span className="ok"><Icon name="check" size={22} />Approve</span><span className="no">Reject<Icon name="eraser" size={22} /></span></div>
-              <SwipeCard className={`card review-card${item.is_likely_duplicate ? ' dupe' : ''}${done ? ' is-done' : ''}${fresh.has(item.id) ? ' fresh' : ''}`} disabled={busy} onSwipe={(dir, card) => swipeOne(item, dir, card)}>
+              <SwipeUnder />
+              <SwipeCard className={`card review-card${item.is_likely_duplicate ? ' dupe' : ''}${done ? ' is-done' : ''}${fresh.has(item.id) ? ' fresh' : ''}`} disabled={decidingAll} nudge={nudge === item.id} onNudged={onNudged} onSwipe={(dir, card) => swipeOne(item, dir, card)}>
                 <div className="review-top">
                   <h3 className="review-title" id={desc}>
-                    {itemName({ ...item, payload: p as Item['payload'] })}
-                    {item.kind === 'coursework_change' && (item.previous as P | null)?.title !== p.title && <span className="was"> was “{String((item.previous as P).title)}”</span>}
+                    <RubOut>
+                      {itemName({ ...item, payload: p as Item['payload'] })}
+                      {item.kind === 'coursework_change' && (item.previous as P | null)?.title !== p.title && <span className="was"> was “{String((item.previous as P).title)}”</span>}
+                    </RubOut>
                   </h3>
                   {edit ? (
                     <button type="button" className="icon-button review-edit" aria-label="Cancel edit" aria-describedby={desc} onClick={() => cancelEdit(item.id)}><Icon name="close" size={18} /></button>
@@ -490,7 +453,7 @@ export function ReviewPage() {
                 {item.is_likely_duplicate && <p className="review-dupe">Likely duplicate of “{String((item.payload as P).duplicate_title ?? 'a Canvas item')}”</p>}
                 <Summary item={{ ...item, payload: p as Item['payload'] }} original={item.payload as P} tz={tz} classes={classes} done={done} onDone={() => setMarks({ ...marks, [item.id]: !done })} />
                 {edit && <Editor item={item} tz={tz} classes={classes} value={edit} onChange={(v) => setEditing({ ...editing, [item.id]: v })} />}
-                <div className="actions">{item.is_likely_duplicate ? <>{reject}{approve}</> : <>{approve}{reject}</>}</div>
+                <div className={`actions${edit ? '' : ' only-focused'}`}>{item.is_likely_duplicate ? <>{reject}{approve}</> : <>{approve}{reject}</>}</div>
               </SwipeCard>
             </li>
           );
@@ -503,7 +466,7 @@ export function ReviewPage() {
         </div>
       )}
       {toast && (
-        <Toast key={toast.ids.join()} onClose={closeToast} undo={undo} color={toast.approved && !toast.rejected ? toast.color : undefined}>
+        <Toast key={toast.ids.join()} onClose={closeToast} undo={() => void track(undo)} color={toast.approved && !toast.rejected ? toast.color : undefined}>
           <span>
             {toast.title
               ? `${toast.approved ? 'Approved' : 'Rejected'}: ${toast.title}`
