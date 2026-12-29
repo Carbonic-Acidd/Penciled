@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { happensBy, newEventTimes, savedEventPath } from './new-event';
+import { happensBy, moveEndDate, newEventTimes, savedEventPath } from './new-event';
 
 const today = '2026-12-25';
 const noon = { startTime: '12:00', endTime: '13:00', multiDay: false };
@@ -34,6 +34,26 @@ describe('newEventTimes', () => {
 
   it.each(['garbage', '2026-99-99', '2026-02-31', '2026-1-5'])('ignores the date %j', (date) => {
     expect(newEventTimes({ date, start: '22:30', end: '00:00', today })).toMatchObject({ startDate: today, endDate: '2026-12-26' });
+  });
+});
+
+describe('moveEndDate', () => {
+  it.each([
+    ['a week later', '2026-12-18', '2026-12-19', '2026-12-25', '2026-12-26'],
+    ['a week earlier', '2026-12-18', '2026-12-19', '2026-12-11', '2026-12-12'],
+    ['over a daylight-saving change', '2027-03-12', '2027-03-15', '2027-03-13', '2027-03-16'],
+    ['into the next year', '2026-12-29', '2026-12-31', '2026-12-31', '2027-01-02'],
+    ['nowhere when it is one day', '2026-12-18', '2026-12-18', '2026-12-20', '2026-12-20'],
+  ])('keeps the length when the start moves %s', (_name, start, end, newStart, newEnd) => {
+    expect(moveEndDate({ start, end, newStart })).toBe(newEnd);
+  });
+
+  it.each([
+    ['the start is cleared', '2026-12-18', '2026-12-19', '', '2026-12-19'],
+    ['the end is empty', '2026-12-18', '', '2026-12-25', ''],
+    ['the typed year is too long', '2026-12-18', '2026-12-19', '12026-12-18', '2026-12-19'],
+  ])('leaves the end alone while %s', (_name, start, end, newStart, newEnd) => {
+    expect(moveEndDate({ start, end, newStart })).toBe(newEnd);
   });
 });
 
