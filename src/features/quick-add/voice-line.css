@@ -5,6 +5,7 @@
 .voice-line .echo { stroke: var(--accent); stroke-width: 3; opacity: 0.9; }
 /* Landing: a pencil stroke in the item's color flies from the + and thickens into its bar (src/lib/land.ts). */
 .fly-stroke { position: fixed; z-index: 70; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+.modal-backdrop > .fly-stroke { z-index: -1; }
 .fly-stroke path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .fly-stroke .smudge { stroke: var(--graphite); stroke-width: 3; opacity: 0.4; }
 .fly-stroke .core { stroke: var(--outline); stroke-width: 5; }
