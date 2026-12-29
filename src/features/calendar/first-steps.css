@@ -1,0 +1,34 @@
+.cal-start { margin-top: 16px; max-width: 560px; }
+.cal-start-tear { display: block; width: 100%; height: 12px; margin-bottom: -1px; position: relative; overflow: visible; }
+.cal-start-tear path { fill: var(--sheet); stroke: var(--graphite); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.cal-start-page { position: relative; padding: 6px 0 8px; background: var(--sheet); border: solid var(--graphite); border-width: 0 1px 1px; border-radius: 0 0 4px 4px; }
+.cal-start-page::before { content: ''; position: absolute; top: 0; bottom: 0; left: 22px; z-index: 1; width: 1.5px; background: var(--eraser); pointer-events: none; }
+.cal-start h2 { padding: 0 16px 8px 34px; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; }
+.first-steps { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--rule); }
+.first-step { border-top: 1px solid var(--rule); }
+.first-step button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 12px 8px 32px; border: none; background: none; color: var(--ink); text-align: left; }
+.first-step button:focus-visible { outline-offset: -4px; }
+@media (hover: hover) { .first-step button:hover { background: var(--sheet-2); } }
+.first-step.is-next button { min-height: 68px; }
+.first-step-mark { flex: none; width: 28px; height: 28px; }
+.first-step-mark svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.first-step:nth-child(2) .first-step-mark { rotate: 2deg; }
+.first-step:nth-child(3) .first-step-mark { rotate: -2.5deg; }
+.first-step-box { stroke: var(--graphite); stroke-width: 1.6; }
+.first-step.is-next .first-step-box { stroke: var(--ink); stroke-width: 2.2; }
+.first-step-tick { stroke: var(--ink); stroke-width: 2.6; }
+.first-step-text { flex: 1; min-width: 0; }
+.first-step-title { display: table; position: relative; font-weight: 600; }
+.first-step.is-next .first-step-title { font-size: var(--text-lg); font-weight: 800; }
+.first-step.is-next .first-step-words { padding: 0 4px; margin: 0 -4px; background: linear-gradient(176deg, transparent 46%, var(--marker) 48% 90%, transparent 92%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.first-step-hint { display: block; margin-top: 2px; color: var(--ink-soft); font-size: var(--text-sm); text-wrap: pretty; }
+.first-step .icon { flex: none; color: var(--ink-faint); }
+.first-step.is-next .icon { color: var(--ink); }
+.first-step.is-done .first-step-title { color: var(--ink-soft); font-size: var(--text-md); font-weight: 500; }
+@media (max-width: 340px) { .first-step.is-done .first-step-title { font-size: var(--text-sm); } }
+.first-step-strike { position: absolute; left: -3px; top: calc(50% - 4px); width: calc(100% + 8px); height: 10px; overflow: visible; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
+.first-step-strike path { vector-effect: non-scaling-stroke; }
+.first-step.is-fresh .first-step-tick { animation: first-step-draw var(--dur-fast) var(--ease-draw) both; }
+.first-step.is-fresh .first-step-strike { animation: first-step-draw var(--dur-fast) var(--ease-draw) var(--dur-fast) both; }
+@keyframes first-step-draw { from { clip-path: inset(-40% 115% -40% -20%); opacity: 0; } 1% { opacity: 1; } to { clip-path: inset(-40% -20% -40% -20%); } }
+@media (prefers-reduced-motion: reduce) { .first-step.is-fresh .first-step-strike { animation-delay: 0ms; } }

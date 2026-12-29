@@ -13,6 +13,7 @@ import { compose, dequeue, enqueue, flushOutbox, isMine, sendNow, takeBack, useH
 import { eraseItem } from '../../lib/erase';
 import { WEEKDAY_NAMES, formatDate } from '../../lib/format';
 import { landItem } from '../../lib/land';
+import { useOpenAdd } from '../../lib/open-add';
 import { Link, navigate, usePath, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
@@ -200,6 +201,9 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   useEffect(closeSheet, [path, closeSheet]);
   // Phone: the sheet sits on top of the keyboard (see .add-sheet), following it as it opens and closes.
   useEffect(() => (open && variant === 'fab' ? trackVisualViewport() : undefined), [open, variant]);
+
+  const openSheet = useCallback(() => setOpen(true), []);
+  useOpenAdd(isOnScreen, openSheet);
 
   useEffect(() => {
     if (variant !== 'sidebar') return;
