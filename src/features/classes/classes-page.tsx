@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { Tables } from '../../../shared/database.types';
-import { todayIn, utcToZoned } from '../../../shared/time';
+import { FIRST_DATE, LAST_DATE, todayIn, utcToZoned } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
@@ -161,8 +161,8 @@ function NewSemesterForm({ semesters, today, onClose }: { semesters: Semester[];
       <h2 className="group-title">New semester</h2>
       <label>Name<input required placeholder="Spring 2027" value={form.name} onFocus={(e) => e.target.select()} onChange={(e) => setForm({ ...form, ...rename(form, e.target.value, semesters) })} /></label>
       <div className="two">
-        <label>Starts<input type="date" required aria-describedby={describedBy} value={form.start} onChange={(e) => setForm({ ...form, ...setDate(form, 'start', e.target.value) })} /></label>
-        <label>Ends<input type="date" required aria-describedby={describedBy} min={form.start} value={form.end} onChange={(e) => setForm({ ...form, ...setDate(form, 'end', e.target.value) })} /></label>
+        <label>Starts<input type="date" min={FIRST_DATE} max={LAST_DATE} required aria-describedby={describedBy} value={form.start} onChange={(e) => setForm({ ...form, ...setDate(form, 'start', e.target.value) })} /></label>
+        <label>Ends<input type="date" max={LAST_DATE} required aria-describedby={describedBy} min={form.start} value={form.end} onChange={(e) => setForm({ ...form, ...setDate(form, 'end', e.target.value) })} /></label>
       </div>
       {guessed && <p id="semester-guess" className="muted">These dates are a guess. Check your school’s calendar.</p>}
       {error && <p className="error" role="alert">{error}</p>}

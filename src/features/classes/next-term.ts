@@ -1,4 +1,4 @@
-import { addDays, daysBetween, weekdayOf } from '../../../shared/time';
+import { addDays, daysBetween, isRealDate, weekdayOf } from '../../../shared/time';
 
 const SEASONS = ['Spring', 'Summer', 'Fall'] as const;
 type Season = (typeof SEASONS)[number];
@@ -46,7 +46,7 @@ function termDates(term: Term, semesters: Existing[]): Dates {
   const [last] = semesters
     .flatMap((s) => {
       const past = parseTerm(s.name);
-      return past && past.season === term.season && past.year < term.year ? [{ ...s, year: past.year }] : [];
+      return past && past.season === term.season && past.year < term.year && isRealDate(s.start_date) && isRealDate(s.end_date) ? [{ ...s, year: past.year }] : [];
     })
     .sort((a, b) => b.year - a.year);
   if (!last) return usualDates(term);

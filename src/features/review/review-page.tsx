@@ -4,7 +4,7 @@ import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../../shared/replace-class';
 import { doneOnApprove, type ReviewResult } from '../../../shared/review';
-import { utcToZoned, zonedToUtc } from '../../../shared/time';
+import { FIRST_DATE, LAST_DATE, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { announce, Toast } from '../../components/toast';
@@ -119,7 +119,7 @@ function Editor({ item, tz, classes, value, onChange }: { item: Item; tz: string
           )}
         </div>
         <div className="two">
-          <label>Date<input type="date" value={due.date} onChange={(e) => setDue(e.target.value, due.time)} /></label>
+          <label>Date<input type="date" min={FIRST_DATE} max={LAST_DATE} value={due.date} onChange={(e) => setDue(e.target.value, due.time)} /></label>
           <label>Time<input type="time" value={due.time} onChange={(e) => setDue(due.date, e.target.value)} /></label>
         </div>
       </div>

@@ -27,7 +27,7 @@ import { Agenda } from './list-view';
 import { dayAndTime, movedTo, type Place } from './move-day';
 import { MonthView } from './month-view';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
-import { rangeTitle, step, visibleRange, type View } from './range';
+import { dayAsked, rangeTitle, step, visibleRange, type View } from './range';
 import { TodayLeaf } from './today-leaf';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
@@ -62,7 +62,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     };
   }, [today, tz]);
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
-  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
+  const anchor = dayAsked(params.get('date'), today);
   const { from, to } = visibleRange(view, anchor);
   const { data, isThisRange, error, showLength } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);

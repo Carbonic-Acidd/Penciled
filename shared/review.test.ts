@@ -5,6 +5,17 @@ const now = new Date('2027-02-01T12:00:00Z');
 const past = '2027-01-12T04:59:00Z';
 const future = '2027-02-12T18:35:00Z';
 
+describe('reviewEditSchemas: due date', () => {
+  const accepts = (due_at: string) => reviewEditSchemas.coursework_new.safeParse({ due_at }).success;
+
+  it('refuses a year with an extra digit, however the date field kept it', () => {
+    expect(accepts('0288-04-28T03:59:00.000Z')).toBe(false);
+    expect(accepts('+020288-04-28T03:59:00.000Z')).toBe(false);
+    expect(accepts('2028-04-28T03:59:00.000Z')).toBe(true);
+    expect(accepts('2100-01-01T04:59:00.000Z')).toBe(true);
+  });
+});
+
 describe('doneOnApprove', () => {
   it('marks past-due work done when nobody said otherwise', () => {
     expect(doneOnApprove({ due_at: past }, now)).toBe(true);
