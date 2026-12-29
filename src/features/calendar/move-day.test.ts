@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { buildItems, type CalendarData, type CalendarItem } from './build-items';
-import { canMove, dayAndTime, firstDayShown, movedTo } from './move-day';
+import { canMove, dayAndTime, firstDayShown, movedTo, placeItem } from './move-day';
 
 const NY = 'America/New_York';
 const base = { user_id: 'u', created_at: '', updated_at: '' };
@@ -112,4 +112,28 @@ it('the days open on this week, or on the item’s own week when it is further o
   expect(firstDayShown('2026-12-20', '2026-12-29')).toBe('2026-12-27');
   expect(firstDayShown('2027-01-09', '2026-12-29')).toBe('2026-12-27');
   expect(firstDayShown('2027-01-13', '2026-12-29')).toBe('2027-01-10');
+});
+
+describe('placeItem shows a dropped item where it lands before the save is back', () => {
+  const quiz = work('quiz', '2026-09-14', '12:00');
+  const trip = event('2026-06-05', '09:00', 2880);
+  const shown: CalendarData = { classes: [cls], events: [trip.event!], coursework: [quiz.coursework!], completions: [] };
+  const titles = (data: CalendarData, day: string) => buildItems(data, day, day, NY).map((i) => i.title);
+
+  it('fills the class meeting on its new day and gives the old one back', () => {
+    const after = placeItem(shown, quiz, { ...movedTo(quiz, '2026-09-16', NY), edited: true });
+    expect([titles(after, '2026-09-14'), titles(after, '2026-09-16')]).toEqual([['CS 3500'], ['Work']]);
+    expect(after.coursework[0].is_edited).toBe(true);
+  });
+
+  it('places only the item that moved, with its new length', () => {
+    const after = placeItem(shown, trip, { ...movedTo(trip, '2026-03-07', NY), edited: true });
+    expect(after.coursework).toEqual(shown.coursework);
+    expect(after.events[0]).toMatchObject({ starts_at: '2026-03-07T14:00:00.000Z', duration_minutes: 2820, is_edited: true });
+  });
+
+  it('puts back a length that was empty', () => {
+    const moved = placeItem(shown, quiz, { start: quiz.startsAt, minutes: 70, edited: true });
+    expect(placeItem(moved, quiz, { start: new Date(quiz.coursework!.due_at), minutes: null, edited: false }).coursework).toEqual([{ ...quiz.coursework, due_at: new Date(quiz.coursework!.due_at).toISOString() }]);
+  });
 });
