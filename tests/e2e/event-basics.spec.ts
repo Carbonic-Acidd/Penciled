@@ -84,6 +84,35 @@ test('moving the start date of an overnight event moves its end too, earlier or 
   }
 });
 
+test('event form: a start time late in the day on the way to the right one leaves the event its length', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/events/new?date=2027-02-10&start=13:00&end=16:00');
+  const start = page.getByLabel('Start', { exact: true });
+  const end = page.getByLabel('End', { exact: true });
+  await page.getByLabel('Title').fill(`${TITLE} retyped`);
+  await start.fill('23:00');
+  await expect(end).toHaveValue('23:59');
+  await start.fill('');
+  await expect(end).toHaveValue('23:59');
+  await start.fill('11:00');
+  await expect(end).toHaveValue('14:00');
+  await proofShot(page, 'start-retyped');
+
+  await end.fill('10:30');
+  await start.fill('09:00');
+  await expect(end).toHaveValue('10:30');
+  await start.fill('12:00');
+  await expect(end).toHaveValue('13:30');
+  await start.fill('09:00');
+  await expect(end).toHaveValue('10:30');
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/events\//);
+  const { data } = await service.from('events').select('starts_at, duration_minutes').eq('user_id', DEV_USER_ID).eq('title', `${TITLE} retyped`).single().throwOnError();
+  expect(data).toEqual({ starts_at: '2027-02-10T14:00:00+00:00', duration_minutes: 90 });
+  await startClean();
+});
+
 test('a delete on another device goes from the screen; another user’s delete reloads nothing', async ({ page }) => {
   const tomorrow = zonedToUtc(addDays(todayIn(NY), 1), '15:00', NY).toISOString();
   const add = async (user_id: string, title: string) => (await service.from('events').insert({ user_id, title, starts_at: tomorrow }).select('id').single().throwOnError()).data.id;
