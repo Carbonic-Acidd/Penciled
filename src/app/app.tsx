@@ -158,6 +158,7 @@ export function App() {
     <div className={`app${focus ? ' focus' : ''}${showFab ? ' has-fab' : ''}`}>
       <ProfileTheme />
       <CalendarSavedAhead />
+      <UndoOffer />
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={36} /><span className="wordmark display">penciled</span></div>
@@ -193,7 +194,6 @@ export function App() {
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
       <PhoneKeyboard />
-      <UndoOffer />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
   );
