@@ -3,6 +3,7 @@ import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
 import { announce } from '../components/toast';
+import { UndoOffer, withdrawUndo } from '../components/undo-offer';
 import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
@@ -115,7 +116,7 @@ export function App() {
   const session = useSession();
   const userId = session?.user.id;
   const saved = useSavedData(userId);
-  useEffect(() => announce(''), [userId]);
+  useEffect(() => (announce(''), withdrawUndo()), [userId]);
   const path = usePath();
   useSyncOnOpen(!!session);
   useLiveRefresh(userId);
@@ -192,6 +193,7 @@ export function App() {
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
       <PhoneKeyboard />
+      <UndoOffer />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
   );

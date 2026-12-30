@@ -8,11 +8,14 @@ import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { FormBar, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
+import { offerUndo } from '../../components/undo-offer';
 import { trackEdits } from '../../lib/edited-fields';
 import { formatDate, formatTime } from '../../lib/format';
 import { useLeaveGuard, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useProfile } from '../../lib/use-profile';
+import { WeekPicker } from './week-picker';
+import { weeklyTitles, weeksFrom } from './weekly-work';
 
 type State = { classId: string; kind: Kind; title: string; date: string; time: string; duration: string; details: string; progress: string };
 type ClassRow = Pick<Tables<'classes'>, 'id' | 'name' | 'start_date' | 'end_date'> & { class_patterns: Pick<Tables<'class_patterns'>, 'id' | 'kind' | 'weekdays' | 'start_time' | 'end_time' | 'location'>[] };
@@ -48,7 +51,9 @@ function CourseworkForm({ id }: { id?: string }) {
   useLeaveGuard(dirty);
   const finish = useFinish();
   const loaded = useRef<{ state: State; edits: ReturnType<typeof trackEdits<ReturnType<typeof rowOf>>> }>(null);
-  const [newId] = useState(() => crypto.randomUUID());
+  const [newIds] = useState<string[]>(() => []);
+  const [weekly, setWeekly] = useState(false);
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [showDetails, setShowDetails] = useState(false);
   const { error, setError, errorRef, fail } = useFormError();
   const presetClass = params.get('class');
@@ -121,6 +126,9 @@ function CourseworkForm({ id }: { id?: string }) {
   const dueAt = state.date && state.time ? zonedToUtc(state.date, state.time, tz).toISOString() : null;
   const length = lengthOf(state);
   const choices = cls && isTest(state.kind) && state.date ? meetingChoices(asClass(cls), state.date, new Date(), tz) : [];
+  const weeks = !id && cls && !exam && dueAt ? weeksFrom(state.date, cls.end_date) : [];
+  const canRepeat = weeks.length > 1;
+  const dates = weekly && canRepeat ? weeks.filter((date) => !skipped.has(date)) : [state.date];
   function pickMeeting(o: Occurrence) {
     setTimeTouched(true);
     set({ date: o.date, time: utcToZoned(o.startsAt, tz!).time, ...(exam && { duration: String(minutesOf(o)) }) });
@@ -135,22 +143,34 @@ function CourseworkForm({ id }: { id?: string }) {
     // calendar draws it. A time outside class (an evening midterm, a final) stays as typed.
     const owner = classes.find((c) => c.id === state.classId);
     if (!dueAt) return fail('Choose a date and time.');
+    if (!dates.length) return fail('Keep at least one week.');
     // An untouched time is only the day's first meeting (or 11:59pm): it stays with the first meeting.
     const from = loaded.current?.state;
     const placed = !from || PLACE.some((field) => state[field] !== from[field]);
-    const slot = placed && owner && snapToMeeting({ kind: state.kind, due_at: dueAt, duration_minutes: length }, asClass(owner), tz, timeTouched);
-    const row = { ...rowOf(state, dueAt), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
+    const slotOn = (due_at: string) => placed && owner && snapToMeeting({ kind: state.kind, due_at, duration_minutes: length }, asClass(owner), tz, timeTouched);
+    const rowDue = (due_at: string) => {
+      const slot = slotOn(due_at);
+      return { ...rowOf(state, due_at), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
+    };
+    const titles = weekly && canRepeat ? weeklyTitles(state.title, dates.length) : [state.title.trim()];
     setBusy(true);
     const { data: saved, error } = id
-      ? await supabase.from('coursework').update({ ...loaded.current?.edits(row, slot ? ['due_at', 'duration_minutes'] : []), is_edited: true }).eq('id', id).select('id').maybeSingle()
-      : await supabase.from('coursework').upsert({ ...row, id: newId }).select('id').maybeSingle();
+      ? await supabase.from('coursework').update({ ...loaded.current?.edits(rowDue(dueAt), slotOn(dueAt) ? ['due_at', 'duration_minutes'] : []), is_edited: true }).eq('id', id).select('id')
+      : await supabase.from('coursework').upsert(dates.map((date, i) => ({ ...rowDue(zonedToUtc(date, state.time, tz).toISOString()), title: titles[i], id: (newIds[i] ??= crypto.randomUUID()) }))).select('id');
     setBusy(false);
     if (error) {
       console.error(error);
       return fail('Couldn’t save it. Check your connection and try again.');
     }
-    if (!saved) return fail('This item has been deleted, so your changes can’t be saved.');
-    finish(`/?date=${state.date}`);
+    if (!saved.length) return fail('This item has been deleted, so your changes can’t be saved.');
+    if (dates.length > 1) {
+      const added = saved.map((row) => row.id);
+      offerUndo(`Added ${titles[0]} and ${added.length - 1} more, one a week`, async () => {
+        const { error } = await supabase.from('coursework').delete().in('id', added);
+        if (error) throw error;
+      });
+    }
+    finish(`/?date=${dates[0]}`);
   }
 
   async function remove() {
@@ -183,6 +203,14 @@ function CourseworkForm({ id }: { id?: string }) {
         <label>{exam ? 'Exam date' : 'Due date'}<input type="date" required value={state.date} onChange={(e) => set({ date: e.target.value })} /></label>
         <label>{exam ? 'Start time' : 'Due time'}<input type="time" required value={state.time} onChange={(e) => (setTimeTouched(true), set({ time: e.target.value }))} /></label>
       </div>
+      {canRepeat && (
+        <>
+          <div className="add-chips">
+            <button type="button" className="add-chip week-toggle" aria-pressed={weekly} onClick={() => (setWeekly(!weekly), setDirty(true))}><Icon name={weekly ? 'check' : 'plus'} size={16} />Every week</button>
+          </div>
+          {weekly && <WeekPicker title={state.title} weeks={weeks} skipped={skipped} onSkip={(next) => (setSkipped(next), setDirty(true))} />}
+        </>
+      )}
       {choices.length > 0 && (
         <div className="label">
           In place of class
