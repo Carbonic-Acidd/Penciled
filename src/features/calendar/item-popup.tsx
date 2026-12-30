@@ -15,7 +15,7 @@ import { reducedMotion } from '../../lib/use-media-query';
 import { editPath, isAllDay, type CalendarItem } from './build-items';
 import { canUndoQuickAdd, undoQuickAdd } from './actions';
 import { canMove } from './move-day';
-import { MoveDays } from './move-days';
+import { MoveDays } from '../../components/move-days';
 
 const TYPE_LABEL: Record<string, string> = { class: 'Class', event: 'Event', ...COURSEWORK_LABELS };
 
@@ -137,7 +137,7 @@ export function ItemPopup({ item, tz, onClose, onChanged, onMove, onComplete, on
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
         {moving ? (
-          <MoveDays item={item} tz={tz} disabled={locked} onPick={(date) => run(() => onMove(date), () => isOpen.current && onClose())} />
+          <MoveDays on={item.date} color={item.color} tz={tz} disabled={locked} onPick={(date) => run(() => onMove(date), () => isOpen.current && onClose())} />
         ) : (
           <button type="button" className={`btn block done-btn${item.isCompleted ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
             <Icon name="check" />{item.isCompleted ? 'Mark not done' : 'Mark done'}

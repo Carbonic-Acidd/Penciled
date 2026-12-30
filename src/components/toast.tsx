@@ -30,7 +30,7 @@ export function announce(text: string) {
 
 const SECOND_TAP_MS = 500;
 
-function catchSecondTap({ left, top, width, height }: DOMRect) {
+export function catchSecondTap({ left, top, width, height }: DOMRect) {
   const shield = document.createElement('div');
   shield.className = 'tap-shield';
   shield.dataset.keepsKeys = '';

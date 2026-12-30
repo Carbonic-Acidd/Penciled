@@ -56,6 +56,7 @@
 .work-group { margin-top: 18px; }
 .work-group-title { margin: 0 0 4px 4px; font-size: var(--text-sm); font-weight: 700; color: var(--ink-soft); }
 .work-list { list-style: none; margin: 0; padding: 0; }
+.work-list li { position: relative; }
 .work-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 10px 6px; border: none; border-top: 1px solid var(--rule); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 @media (hover: hover) { .work-row:hover { background: var(--sheet); } }
 .work-date { flex: none; display: flex; flex-direction: column; align-items: center; width: 44px; line-height: 1.1; }

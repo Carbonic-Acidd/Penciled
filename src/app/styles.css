@@ -24,7 +24,7 @@
 @import '../features/calendar/calendar-loading.css';
 @import '../features/calendar/not-saved.css';
 @import '../features/calendar/item-popup.css';
-@import '../features/calendar/move-days.css';
+@import '../components/move-days.css';
 @import '../features/calendar/due-soon.css';
 @import '../features/calendar/hour-grid.css';
 @import '../features/calendar/day-ruler.css';
