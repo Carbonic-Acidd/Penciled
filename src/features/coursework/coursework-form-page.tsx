@@ -5,7 +5,7 @@ import type { Tables } from '../../../shared/database.types';
 import { classOccurrences, type Occurrence } from '../../../shared/recurrence';
 import { meetingChoices, replacesMeeting, snapToMeeting } from '../../../shared/replace-class';
 import { todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
-import { FormBar, useFinish, useFormError } from '../../components/form-bar';
+import { cantOpen, FormBar, FormCantOpen, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { trackEdits } from '../../lib/edited-fields';
@@ -86,7 +86,7 @@ function CourseworkForm({ id }: { id?: string }) {
       await progressSaved(); // a progress tap on the sheet just before Edit is written first, so the form shows it
       const { data, error } = await supabase.from('coursework').select('*').eq('id', id).single();
       if (!live) return;
-      if (error || !data) return setError(error?.message ?? 'Not found');
+      if (error || !data) return (console.error(error), setError(cantOpen('coursework', error?.code)));
       if (!cls.some((c) => c.id === data.class_id)) {
         const { data: own } = await supabase.from('classes').select(CLASS_FIELDS).eq('id', data.class_id).single();
         if (!live) return;
@@ -103,7 +103,7 @@ function CourseworkForm({ id }: { id?: string }) {
     return () => void (live = false);
   }, [id, tz, presetClass, presetDate, presetTime, presetKind, setError]);
 
-  if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
+  if (!state || !tz) return error ? <FormCantOpen message={error} /> : <Squiggle />;
   const cls = classes.find((c) => c.id === state.classId);
   /** Change fields; an exam or quiz with an untouched time follows that day's first class meeting (11:59pm on other days). */
   const set = (patch: Partial<State>) => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { weeklyIn } from '../../../shared/recurrence';
 import { todayIn, utcToZoned, weekdayOf, zonedToUtc } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
-import { FormBar, useFinish, useFormError } from '../../components/form-bar';
+import { cantOpen, FormBar, FormCantOpen, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
 import { WeekdayPicker } from '../../components/weekday-picker';
@@ -82,7 +82,7 @@ function EventForm({ id, day }: Props) {
     let live = true;
     supabase.from('events').select('*').eq('id', id).single().then(({ data, error }) => {
       if (!live) return;
-      if (error || !data) return setError(error?.message ?? 'Not found');
+      if (error || !data) return (console.error(error), setError(cantOpen('event', error?.code)));
       const start = utcToZoned(new Date(data.starts_at), tz);
       const end = utcToZoned(new Date(new Date(data.starts_at).getTime() + data.duration_minutes * 60_000), tz);
       const repeats = weeklyIn(data, tz);
@@ -98,7 +98,7 @@ function EventForm({ id, day }: Props) {
     return () => void (live = false);
   }, [id, tz, date, start, end, setError]);
 
-  if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
+  if (!state || !tz) return error ? <FormCantOpen message={error} /> : <Squiggle />;
   const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
   const setStartDate = (startDate: string) => {
     if (isDate(state.startDate)) lastStartDate.current = state.startDate;
