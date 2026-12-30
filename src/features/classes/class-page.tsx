@@ -5,20 +5,27 @@ import { addDays, todayIn, utcToZoned, weekdayOf } from '../../../shared/time';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { goneError, useCached } from '../../lib/cache';
+import { Toast } from '../../components/toast';
+import { goneError, read, setCached, useCached } from '../../lib/cache';
+import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
+import { bringIntoView, wash } from '../../lib/land';
+import { dayAndTime, movedWork } from '../../lib/move-work';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
+import { reducedMotion } from '../../lib/use-media-query';
 import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
-import { useWaitingMarks } from '../../lib/waiting-marks';
+import { saveInOrder, useWaitingMarks } from '../../lib/waiting-marks';
 import { splitName } from './class-info';
 import { semesterDates } from './classes-page';
 import { CourseworkSheet } from './coursework-sheet';
+import { glide } from './glide';
 import { SyllabusUpload } from './syllabus-upload';
 
 type ClassRow = Tables<'classes'> & { class_patterns: Tables<'class_patterns'>[] };
 type Work = Tables<'coursework'>;
+type Due = Pick<Work, 'due_at' | 'duration_minutes' | 'is_edited'>;
 type ClassData = { cls: ClassRow; coursework: Work[] };
 /** Class pages saved on the device for offline: plenty for a semester or two. */
 const SAVED_CLASSES = 20;
@@ -62,6 +69,8 @@ export function ClassPage({ id }: { id: string }) {
   const showDone = useSearchParams().get('show') === 'done';
   const setShowDone = (done: boolean) => navigate(`/classes/${id}${done ? '?show=done' : ''}`, true);
   const [openId, setOpenId] = useState<string | null>(null); // the coursework shown in a sheet
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
   // Phones only: the details start folded so the coursework is on screen; on wide screens they always show (CSS).
   const [aboutOpen, setAboutOpen] = useState(false);
 
@@ -102,6 +111,42 @@ export function ClassPage({ id }: { id: string }) {
   const groups = groupWork(coursework, showDone, tz, now);
   const opened = coursework.find((w) => w.id === openId);
   const today = todayIn(tz, new Date(now));
+
+  function show(work: Work, due: Due) {
+    const key = `class:${id}`;
+    const row = glide(() => {
+      setOpenId(null);
+      const shown = read<ClassData>(key).data;
+      if (shown) setCached(key, () => ({ ...shown, coursework: shown.coursework.map((w) => (w.id === work.id ? { ...w, ...due } : w)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at)) }));
+    }, work.id);
+    if (!row) return;
+    if (document.activeElement === document.body) row.querySelector('button')?.focus({ preventScroll: true });
+    bringIntoView(row, reducedMotion() ? 'instant' : 'smooth');
+    wash(row);
+  }
+  async function save(work: Work, to: Due, from: Due, failed: string): Promise<boolean> {
+    show(work, to);
+    const { error } = await saveInOrder(work.id, async () => supabase.from('coursework').update(to).eq('id', work.id));
+    if (error) {
+      show(work, from);
+      setToast({ text: `${failed} Check your connection and try again.` });
+    }
+    notifyDataChanged();
+    return !error;
+  }
+  async function move(work: Work, date: string) {
+    const { start, minutes } = movedWork(work, cls, date, tz!);
+    const from: Due = { due_at: work.due_at, duration_minutes: work.duration_minutes, is_edited: work.is_edited };
+    const to: Due = { due_at: start.toISOString(), duration_minutes: minutes === undefined ? work.duration_minutes : minutes, is_edited: true };
+    if (!(await save(work, to, from, `Couldn’t move ${work.title}.`))) return;
+    setToast({
+      text: `Moved to ${dayAndTime(start, today, tz!)}`,
+      undo: () => {
+        setToast(null);
+        void save(work, from, to, 'Couldn’t undo.');
+      },
+    });
+  }
 
   return (
     <div className="page wide class-page" style={{ '--c': cls.color } as CSSProperties}>
@@ -174,7 +219,7 @@ export function ClassPage({ id }: { id: string }) {
                   const local = utcToZoned(new Date(w.due_at), tz);
                   const overdue = g.title === 'Overdue';
                   return (
-                    <li key={w.id} className={w.is_completed ? 'done' : undefined}>
+                    <li key={w.id} data-item-id={w.id} className={w.is_completed ? 'done' : undefined}>
                       <button type="button" className="work-row" onClick={() => setOpenId(w.id)}>
                         <span className="work-date" aria-hidden>
                           <span className="work-month">{formatDate(local.date, { month: 'short' })}</span>
@@ -195,7 +240,8 @@ export function ClassPage({ id }: { id: string }) {
               </ul>
             </div>
           ))}
-          {opened && <CourseworkSheet work={opened} color={cls.color} tz={tz} onClose={() => setOpenId(null)} />}
+          {opened && <CourseworkSheet work={opened} color={cls.color} tz={tz} onMove={(date) => void move(opened, date)} onClose={() => setOpenId(null)} />}
+          {toast && <Toast onClose={closeToast} undo={toast.undo}><span>{toast.text}</span></Toast>}
           {!groups.length && <p className="work-empty">{showDone ? 'Nothing done yet.' : 'Nothing to do for this class.'}</p>}
         </section>
       </div>

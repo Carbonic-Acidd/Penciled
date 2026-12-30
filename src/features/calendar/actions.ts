@@ -1,8 +1,8 @@
 import { completionDate } from '../../../shared/recurrence';
+import type { Place } from '../../lib/move-work';
 import { supabase } from '../../lib/supabase';
 import type { DoneChange, DoneTarget } from '../../lib/waiting-marks';
 import type { CalendarItem } from './build-items';
-import type { Place } from './move-day';
 
 export function doneChange(item: CalendarItem, done: boolean): DoneChange {
   return { key: item.key, title: item.title, target: doneTarget(item), done };

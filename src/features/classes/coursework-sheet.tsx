@@ -1,9 +1,11 @@
 import { useState, type CSSProperties } from 'react';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
+import { utcToZoned } from '../../../shared/time';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
+import { MoveDays } from '../../components/move-days';
 import { ProgressControl } from '../../components/progress-control';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDateTime, formatDuration, formatTime } from '../../lib/format';
@@ -14,9 +16,10 @@ import { supabase } from '../../lib/supabase';
 import { saveInOrder } from '../../lib/waiting-marks';
 
 /** A coursework item as a sheet, the same as the calendar's: what and when, the filled fields, Mark done and Edit. */
-export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'coursework'>; color: string; tz: string; onClose: () => void }) {
+export function CourseworkSheet({ work, color, tz, onMove, onClose }: { work: Tables<'coursework'>; color: string; tz: string; onMove: (date: string) => void; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [moving, setMoving] = useState(false);
   const offline = !useOnline();
   const start = new Date(work.due_at);
   const when = work.duration_minutes
@@ -67,10 +70,15 @@ export function CourseworkSheet({ work, color, tz, onClose }: { work: Tables<'co
       {error && <p className="error" role="alert">{error}</p>}
       {offline && <p className="offline-note" role="status">{OFFLINE_EDIT}</p>}
       <div className="sheet-actions">
-        <button type="button" className={`btn block done-btn${work.is_completed ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
-          <Icon name="check" />{work.is_completed ? 'Mark not done' : 'Mark done'}
-        </button>
+        {moving ? (
+          <MoveDays on={utcToZoned(start, tz).date} color={color} tz={tz} disabled={busy || offline} onPick={onMove} />
+        ) : (
+          <button type="button" className={`btn block done-btn${work.is_completed ? '' : ' primary'}`} disabled={busy} onClick={toggleDone}>
+            <Icon name="check" />{work.is_completed ? 'Mark not done' : 'Mark done'}
+          </button>
+        )}
         <div className="secondary">
+          <button type="button" className="btn" aria-expanded={moving} disabled={busy || offline} onClick={() => setMoving(!moving)}><Icon name="calendar" size={18} />Move</button>
           <button type="button" className="btn" disabled={busy || offline} onClick={() => navigate(`/coursework/${work.id}`)}><Icon name="edit" size={18} />Edit</button>
           {work.canvas_url && <a className="btn" href={work.canvas_url} target="_blank" rel="noreferrer"><Icon name="external" size={18} />Canvas</a>}
         </div>
