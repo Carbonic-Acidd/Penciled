@@ -9,8 +9,12 @@ describe('weeksFrom', () => {
   it('is empty when the first date is after the last day', () => {
     expect(weeksFrom('2026-12-20', '2026-12-10')).toEqual([]);
   });
-  it('stops at thirty weeks, so a half-typed year never floods the form', () => {
-    expect(weeksFrom('0202-01-07', '2026-12-10')).toHaveLength(30);
+  it('covers a year-long class, and a half-typed year never floods the form', () => {
+    expect(weeksFrom('2026-09-03', '2027-06-24')).toHaveLength(43);
+    expect(weeksFrom('0202-01-07', '2026-12-10')).toHaveLength(53);
+  });
+  it('is empty for a year with an extra digit', () => {
+    expect(weeksFrom('12026-10-22', '2026-12-10')).toEqual([]);
   });
 });
 

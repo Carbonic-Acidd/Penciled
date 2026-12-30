@@ -5,6 +5,7 @@ import { Toast } from './toast';
 type Offer = { text: string; undo: () => Promise<void> };
 
 let offer: Offer | null = null;
+let offered = 0;
 const listeners = new Set<() => void>();
 const set = (next: Offer | null) => {
   offer = next;
@@ -12,15 +13,22 @@ const set = (next: Offer | null) => {
 };
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 
-export const offerUndo = (text: string, undo: () => Promise<void>) => set({ text, undo });
-export const withdrawUndo = () => set(null);
+export const offerUndo = (text: string, undo: () => Promise<void>) => {
+  offered += 1;
+  set({ text, undo });
+};
+export const withdrawUndo = () => {
+  offered += 1;
+  set(null);
+};
 
 async function run(undo: () => Promise<void>) {
+  const before = offered;
   set(null);
   try {
     await undo();
   } catch {
-    set({ text: 'Couldn’t undo. Check your connection and try again.', undo });
+    if (offered === before) set({ text: 'Couldn’t undo. Check your connection and try again.', undo });
   }
   notifyDataChanged();
 }

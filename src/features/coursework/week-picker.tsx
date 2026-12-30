@@ -22,7 +22,7 @@ export function WeekPicker({ title, weeks, skipped, onSkip }: {
           const at = kept.indexOf(date);
           const name = titles[at];
           return (
-            <button key={date} type="button" aria-pressed={at >= 0} aria-label={`${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${name ? `, ${name}` : ''}`} onClick={() => toggle(date)}>
+            <button key={date} type="button" aria-pressed={at >= 0} aria-label={`${formatDate(date, { month: 'short', day: 'numeric' })}, ${name || formatDate(date, { weekday: 'long' })}`} onClick={() => toggle(date)}>
               <span className="week-date">{formatDate(date, { month: 'short', day: 'numeric' })}</span>
               {counts && <span className="week-number">{name ? numberAt(name) : ''}</span>}
             </button>
@@ -30,7 +30,7 @@ export function WeekPicker({ title, weeks, skipped, onSkip }: {
         })}
       </div>
       <p className="weeks-note" role="status">
-        {kept.length} due{counts && kept.length > 1 && `, ${titles[0]} to ${titles[titles.length - 1]}`}. Tap a week to skip it.
+        {kept.length} due{counts && kept.length > 1 && `, ${titles[0]} to ${titles[titles.length - 1]}`}. Tap a week to {kept.length ? 'skip it' : 'add it back'}.
         {!counts && titles[0] && ' End the title with a number to count up.'}
       </p>
     </div>

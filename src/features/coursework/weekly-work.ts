@@ -1,8 +1,10 @@
 import { addDays } from '../../../shared/time';
 
-const MOST_WEEKS = 30;
+const MOST_WEEKS = 53;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function weeksFrom(first: string, last: string): string[] {
+  if (!DATE.test(first)) return [];
   const weeks: string[] = [];
   for (let date = first; date <= last && weeks.length < MOST_WEEKS; date = addDays(date, 7)) weeks.push(date);
   return weeks;

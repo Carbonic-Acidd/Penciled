@@ -6,7 +6,7 @@ import { cleanWork, CS_ID, DEV_USER_ID, MATH_ID, NY, proofShot, service, signIn,
 const first = addDays(todayIn(NY), 1);
 const week = (n: number) => addDays(first, 7 * n);
 const weeks = (page: Page) => page.getByRole('group', { name: 'Weeks it’s due' });
-const weekButton = (page: Page, date: string) => weeks(page).getByRole('button', { name: new RegExp(formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })) });
+const weekButton = (page: Page, date: string) => weeks(page).getByRole('button', { name: new RegExp(`^${formatDate(date, { month: 'short', day: 'numeric' })},`) });
 const everyWeek = (page: Page) => page.getByRole('button', { name: 'Every week' });
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 const stored = async () => {
@@ -83,6 +83,48 @@ test('coursework every week: skipping every week is refused, and a failed save c
   await save(page);
   await expect(page).not.toHaveURL(/\/coursework\//);
   expect((await stored()).map(([title]) => title)).toEqual([`${WORK} 1`, `${WORK} 2`]);
+});
+
+test('coursework every week: saving again after a lost answer leaves only the weeks kept', async ({ page }) => {
+  await openForm(page);
+  await page.getByLabel('Title').fill(`${WORK} 1`);
+  await everyWeek(page).click();
+  await page.route('**/rest/v1/coursework*', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    await r.fetch();
+    await r.abort();
+  });
+  await save(page);
+  await expect(page.getByRole('alert')).toContainText('Couldn’t save it');
+  expect(await stored()).toHaveLength(6);
+  await page.unroute('**/rest/v1/coursework*');
+  await weekButton(page, week(1)).click();
+  await save(page);
+  await expect(page).not.toHaveURL(/\/coursework\//);
+  expect((await stored()).map(([title, date]) => [title, date])).toEqual([0, 2, 3, 4, 5].map((n, i) => [`${WORK} ${i + 1}`, week(n)]));
+});
+
+test('coursework every week: a year with an extra digit leaves the form standing', async ({ page }) => {
+  await openForm(page);
+  await page.getByLabel('Title').fill(WORK);
+  await page.getByLabel('Due date').evaluate((el: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, '12026-10-22');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(everyWeek(page)).toHaveCount(0);
+  await expect(page.getByLabel('Title')).toHaveValue(WORK);
+});
+
+test('coursework every week: only the first week keeps a project’s progress', async ({ page }) => {
+  await openForm(page);
+  await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Project' }).click();
+  await page.getByLabel('Title').fill(WORK);
+  await page.getByLabel('Progress (%)').fill('40');
+  await everyWeek(page).click();
+  await save(page);
+  await expect(page).not.toHaveURL(/\/coursework\//);
+  const { data } = await service.from('coursework').select('progress').eq('user_id', DEV_USER_ID).eq('title', WORK).order('due_at').throwOnError();
+  expect(data!.map((w) => w.progress)).toEqual([40, null, null, null, null, null]);
 });
 
 test('coursework every week: a weekly quiz takes the class each week, in dark theme', async ({ page }) => {

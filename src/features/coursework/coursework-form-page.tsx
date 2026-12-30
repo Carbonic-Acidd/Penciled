@@ -153,10 +153,18 @@ function CourseworkForm({ id }: { id?: string }) {
       return { ...rowOf(state, due_at), ...(slot && { due_at: slot.due_at, duration_minutes: slot.duration_minutes }) };
     };
     const titles = weekly && canRepeat ? weeklyTitles(state.title, dates.length) : [state.title.trim()];
+    const sentBefore = newIds.slice(dates.length);
     setBusy(true);
+    if (sentBefore.length) {
+      const { error } = await supabase.from('coursework').delete().in('id', sentBefore);
+      if (error) {
+        setBusy(false);
+        return fail('Couldn’t save it. Check your connection and try again.');
+      }
+    }
     const { data: saved, error } = id
       ? await supabase.from('coursework').update({ ...loaded.current?.edits(rowDue(dueAt), slotOn(dueAt) ? ['due_at', 'duration_minutes'] : []), is_edited: true }).eq('id', id).select('id')
-      : await supabase.from('coursework').upsert(dates.map((date, i) => ({ ...rowDue(zonedToUtc(date, state.time, tz).toISOString()), title: titles[i], id: (newIds[i] ??= crypto.randomUUID()) }))).select('id');
+      : await supabase.from('coursework').upsert(dates.map((date, i) => ({ ...rowDue(zonedToUtc(date, state.time, tz).toISOString()), title: titles[i], ...(i > 0 && { progress: null }), id: (newIds[i] ??= crypto.randomUUID()) }))).select('id');
     setBusy(false);
     if (error) {
       console.error(error);
