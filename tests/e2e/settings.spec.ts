@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { DEV_USER_ID, openAddSheet, service, signIn, startClean } from './helpers';
+import { DEV_USER_ID, openAddSheet, proofShot, service, signIn, startClean } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -54,6 +54,32 @@ test('Canvas card: Sync in the corner, the saved link opens to change it, course
   } finally {
     await service.from('canvas_courses').delete().eq('user_id', DEV_USER_ID).eq('canvas_course_id', COURSE.canvas_course_id);
   }
+});
+
+test('Canvas card: a connection it couldn’t check is never called not connected', async ({ page }) => {
+  let down = true;
+  await page.route('**/api/canvas-feed', (r) => (down ? r.fulfill({ status: 500, json: { error: 'Something went wrong' } })
+    : r.fulfill({ json: { connected: true, usingFixtures: false, hint: 'example.instructure.com/feeds/calendars/…c123.ics' } })));
+  await signIn(page);
+  await page.goto('/settings');
+  const card = page.locator('#canvas');
+  await expect(card.getByText('Couldn’t check your Canvas connection.')).toBeVisible();
+  await expect(card.getByText('Not connected', { exact: true })).toHaveCount(0);
+  await expect(card.getByLabel('Calendar Feed link')).toHaveCount(0);
+  await proofShot(page, 'canvas-not-checked');
+
+  down = false;
+  await card.getByRole('button', { name: 'Try again' }).click();
+  await expect(card.getByText('Connected', { exact: true })).toBeVisible();
+
+  down = true;
+  await page.getByRole('link', { name: 'Calendar' }).first().click();
+  const failed = page.waitForResponse((r) => r.url().includes('/api/canvas-feed') && r.status() === 500);
+  await page.getByRole('link', { name: 'Settings' }).first().click();
+  await failed;
+  await page.waitForLoadState('networkidle');
+  await expect(card.getByText('Connected', { exact: true })).toBeVisible();
+  await proofShot(page, 'canvas-still-connected');
 });
 
 test('light and dark: light by default, the choice follows the account', async ({ page }) => {

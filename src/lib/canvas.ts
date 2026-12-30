@@ -21,7 +21,7 @@ export function fetchCanvas(fresh = false): Promise<LoadedCanvas> {
         supabase.from('canvas_courses').select('*').order('name'),
         supabase.from('classes').select('id, name').order('name'),
       ]);
-      const loaded = { status: s, courses: c.data ?? [], classes: k.data ?? [] };
+      const loaded = { status: s ?? cached?.status ?? null, courses: c.data ?? cached?.courses ?? [], classes: k.data ?? cached?.classes ?? [] };
       if (mine === latest) cached = loaded;
       return loaded;
     } finally {
@@ -29,6 +29,12 @@ export function fetchCanvas(fresh = false): Promise<LoadedCanvas> {
     }
   })();
   return inflight;
+}
+
+export function setCanvasConnected(connected: boolean) {
+  latest++;
+  inflight = null;
+  cached = { courses: [], classes: [], ...cached, status: { connected, usingFixtures: false, hint: null } };
 }
 
 export function preloadCanvas() {
