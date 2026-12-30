@@ -9,3 +9,26 @@
 @media (hover: hover) { .meeting-chips button:hover { border-color: var(--graphite); color: var(--ink); } }
 .meeting-chips button:active { transform: scale(0.96); }
 .meeting-chips button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); border: var(--line) solid var(--outline); font-weight: 800; }
+.week-toggle[aria-pressed='true'] { border: var(--line) solid var(--outline); background: var(--accent); color: var(--on-accent); font-weight: 800; }
+.week-toggle[aria-pressed='true'] .icon { color: inherit; }
+.week-picker { margin: -6px 0 18px; animation: fade var(--dur) var(--ease); }
+.weeks { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.weeks button {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; padding: 4px;
+  border: 1.5px solid var(--graphite); border-radius: var(--r-control); background: var(--sheet); color: var(--ink);
+  font: inherit; font-size: var(--text-sm); font-weight: 700; line-height: 1.25;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+@media (hover: hover) { .weeks button:hover { border-color: var(--ink); } }
+.weeks button:active { transform: scale(0.96); }
+.week-number { min-height: 1.25em; padding: 0 8px; border-radius: 999px; background: var(--accent-soft); font-size: var(--text-xs); }
+.weeks button::after {
+  content: ''; position: absolute; inset: 8px 14px; background: var(--ink-soft); clip-path: inset(0 100% 0 0);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 34' preserveAspectRatio='none'%3E%3Cpath d='M3 30C18 24 38 13 57 4' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 34' preserveAspectRatio='none'%3E%3Cpath d='M3 30C18 24 38 13 57 4' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  transition: clip-path var(--dur) var(--ease-draw);
+}
+.weeks button[aria-pressed='false'] { border-color: var(--rule); background: none; color: var(--ink-faint); font-weight: 600; }
+.weeks button[aria-pressed='false']::after { clip-path: inset(0); }
+.weeks button[aria-pressed='false'] .week-number { background: none; }
+.weeks-note { margin: 10px 2px 0; font-size: var(--text-sm); color: var(--ink-soft); }

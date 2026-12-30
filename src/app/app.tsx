@@ -3,6 +3,7 @@ import { Icon, type IconName } from '../components/icon';
 import { LogoMark } from '../components/logo-mark';
 import { Squiggle } from '../components/squiggle';
 import { announce } from '../components/toast';
+import { UndoOffer, withdrawUndo } from '../components/undo-offer';
 import { LoginPage } from '../features/auth/login-page';
 import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
@@ -115,7 +116,7 @@ export function App() {
   const session = useSession();
   const userId = session?.user.id;
   const saved = useSavedData(userId);
-  useEffect(() => announce(''), [userId]);
+  useEffect(() => (announce(''), withdrawUndo()), [userId]);
   const path = usePath();
   useSyncOnOpen(!!session);
   useLiveRefresh(userId);
@@ -157,6 +158,7 @@ export function App() {
     <div className={`app${focus ? ' focus' : ''}${showFab ? ' has-fab' : ''}`}>
       <ProfileTheme />
       <CalendarSavedAhead />
+      <UndoOffer />
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <div className="brand"><LogoMark size={36} /><span className="wordmark display">penciled</span></div>
