@@ -139,3 +139,29 @@ test('Inbox shows a Canvas quiz on a class day at the class’s time', async ({ 
     await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('external_key', key);
   }
 });
+
+test('Inbox: a whole semester of Canvas work is rejected and brought back at once', async ({ page }) => {
+  const COUNT = 230;
+  page.on('dialog', (d) => d.accept());
+  await service.from('review_items').delete().eq('user_id', DEV_USER_ID).throwOnError();
+  await service.from('review_items').insert(Array.from({ length: COUNT }, (_, i) => ({
+    user_id: DEV_USER_ID, source: 'canvas', kind: 'coursework_new', class_id: CS_ID, external_key: `e2e-semester:${i}`, fingerprint: `e2e-semester:${i}`,
+    payload: { title: `Reading ${i + 1}`, kind: 'assignment', class_id: CS_ID, due_at: zonedToUtc(addDays(todayIn('America/New_York'), 7 + (i % 90)), '23:59', 'America/New_York').toISOString() },
+  }))).throwOnError();
+  const stored = async (status: string) => (await service.from('review_items').select('id', { count: 'exact', head: true }).eq('user_id', DEV_USER_ID).eq('status', status).throwOnError()).count;
+  try {
+    await signIn(page);
+    await page.goto('/review');
+    await expect(page.locator('.review-item')).toHaveCount(COUNT);
+    await page.getByRole('button', { name: 'Reject all' }).click();
+    await expect(page.locator('.toast')).toContainText(`${COUNT} rejected`);
+    await expect(page.locator('.review-item')).toHaveCount(0);
+    expect(await stored('rejected')).toBe(COUNT);
+    await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('.review-item')).toHaveCount(COUNT);
+    expect(await stored('pending')).toBe(COUNT);
+    await proofShot(page, 'inbox-semester-back');
+  } finally {
+    await service.from('review_items').delete().eq('user_id', DEV_USER_ID).throwOnError();
+  }
+});

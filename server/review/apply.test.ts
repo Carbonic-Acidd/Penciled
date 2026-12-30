@@ -71,6 +71,18 @@ describe('decideReviews: reject and undo', () => {
     expect(reviewUpdates(calls)[0].ops).toContainEqual(['eq', 'status', 'pending']);
   });
 
+  it('keeps what it rejected when a later group fails', async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `r${i}`);
+    const listed = (call: Call) => call.ops.find(([op]) => op === 'in')![2] as string[];
+    const { db } = fakeDb((call) => {
+      if (!is(call, 'update')) return { data: listed(call).map((id) => item(id)) };
+      return listed(call).includes('r100') ? { error: { message: 'update failed' } } : { data: listed(call).map((id) => ({ id })) };
+    });
+    const result = await decideReviews(db, 'u1', 'reject', ids);
+    expect(result).toMatchObject({ rejected: 100, failed: ids.slice(100).map((id) => ({ id, error: 'update failed' })) });
+    expect(result.skipped).toBeUndefined();
+  });
+
   it('puts an item back to pending only from the status it was read in', async () => {
     const { db, calls } = fakeDb((call) => (is(call, 'rpc') ? { data: true } : { data: [item('r1', 'rejected')] }));
     expect(await decideReviews(db, 'u1', 'undo', ['r1'])).toMatchObject({ undone: 1, failed: [] });

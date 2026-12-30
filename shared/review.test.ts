@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { doneOnApprove, reviewEditSchemas } from './review.js';
+import { doneOnApprove, reviewEditSchemas, reviewRequestSchema } from './review.js';
 
 const now = new Date('2027-02-01T12:00:00Z');
 const past = '2027-01-12T04:59:00Z';
 const future = '2027-02-12T18:35:00Z';
+
+describe('reviewRequestSchema', () => {
+  const accepts = (count: number) => reviewRequestSchema.safeParse({ action: 'approve', ids: Array.from({ length: count }, () => crypto.randomUUID()) }).success;
+
+  it('takes as many items as the Inbox can list at once', () => {
+    expect(accepts(1000)).toBe(true);
+    expect(accepts(1001)).toBe(false);
+  });
+});
 
 describe('doneOnApprove', () => {
   it('marks past-due work done when nobody said otherwise', () => {

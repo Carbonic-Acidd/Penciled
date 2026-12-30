@@ -26,7 +26,7 @@ export type ReviewKind = keyof typeof reviewEditSchemas;
 
 export const reviewRequestSchema = z.object({
   action: z.enum(['approve', 'reject', 'undo']),
-  ids: z.array(z.guid()).min(1).max(500),
+  ids: z.array(z.guid()).min(1).max(1000),
   edits: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 

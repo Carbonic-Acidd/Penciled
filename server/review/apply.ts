@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { chunks } from '../../shared/chunks.js';
 import { isTest } from '../../shared/coursework.js';
 import type { Json, Tables } from '../../shared/database.types.js';
 import { importKeepsTime, snapToMeeting, timeChanged } from '../../shared/replace-class.js';
@@ -98,8 +99,8 @@ export async function decideReviews(
 ): Promise<ReviewResult> {
   const result: ReviewResult = { approved: 0, rejected: 0, undone: 0, failed: [] };
   const statuses = action === 'undo' ? ['approved', 'rejected'] : ['pending'];
-  const { data: found, error } = await db.from('review_items').select('*').eq('user_id', userId).in('id', ids);
-  if (error) throw error;
+  const read = await Promise.all(chunks(ids).map((some) => db.from('review_items').select('*').eq('user_id', userId).in('id', some).throwOnError()));
+  const found = read.flatMap((r) => r.data);
   const skip = (id: string) => (result.skipped ??= []).push(id);
   const items = found.filter((i) => statuses.includes(i.status));
   found.filter((i) => !statuses.includes(i.status)).forEach((i) => skip(i.id));
@@ -120,12 +121,15 @@ export async function decideReviews(
   }
 
   if (action === 'reject') {
-    const pending = items.map((i) => i.id);
-    if (pending.length) {
-      const { data: rejected, error: e } = await db.from('review_items').update({ status: 'rejected', decided_at })
+    for (const pending of chunks(items.map((i) => i.id))) {
+      const { data: rejected, error } = await db.from('review_items').update({ status: 'rejected', decided_at })
         .eq('user_id', userId).in('id', pending).eq('status', 'pending').select('id');
-      if (e) throw e;
-      result.rejected = rejected.length;
+      if (error) {
+        console.error(error);
+        result.failed.push(...pending.map((id) => ({ id, error: error.message })));
+        continue;
+      }
+      result.rejected += rejected.length;
       pending.filter((id) => !rejected.some((r) => r.id === id)).forEach(skip);
     }
     return result;

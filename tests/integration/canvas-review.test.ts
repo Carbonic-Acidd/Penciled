@@ -238,3 +238,50 @@ describe.skipIf(!supabaseUp)('Matching a Canvas course to another class', () => 
     expect(moved).toEqual(wanted);
   });
 });
+
+describe.skipIf(!supabaseUp)('A whole semester of Canvas work waiting in the Inbox', () => {
+  const COUNT = 230;
+  let service: Db;
+  let user: Db;
+  const waiting = async () => (await service.from('review_items').select('id, class_id, payload').eq('user_id', DEV_USER_ID).eq('source', 'canvas').eq('status', 'pending').throwOnError()).data!;
+  const waitingIds = async () => (await waiting()).map((r) => r.id);
+  const semesterFeed = (due: string) => {
+    const assignments = Array.from({ length: COUNT }, (_, i) => [
+      'BEGIN:VEVENT', `DTSTART:${due}`, `SUMMARY:Reading ${i} [CS 3500]`,
+      `URL;VALUE=URI:https://northeastern.instructure.com/calendar?include_contexts=course_9101&month=01&year=2027#assignment_${80000 + i}`, 'END:VEVENT',
+    ].join('\r\n'));
+    return ['BEGIN:VCALENDAR', ...assignments, 'END:VCALENDAR', ''].join('\r\n');
+  };
+
+  beforeAll(async () => {
+    service = createServiceClient();
+    await clean(service);
+    user = createUserClient(await accessToken(await signIn('dev@penciled.local')));
+  });
+  afterAll(async () => service && clean(service));
+
+  it('syncs again after every due date changes', async () => {
+    await syncCanvas(service, DEV_USER_ID, semesterFeed('20270105T045900Z'));
+    expect(await syncCanvas(service, DEV_USER_ID, semesterFeed('20270106T045900Z'))).toMatchObject({ newItems: COUNT });
+    const items = await waiting();
+    expect(items).toHaveLength(COUNT);
+    expect(new Set(items.map((i) => (i.payload as { due_at: string }).due_at))).toEqual(new Set(['2027-01-06T04:59:00.000Z']));
+  });
+
+  it('moves it all when its course is matched to another class', async () => {
+    await service.from('canvas_courses').update({ class_id: MATH_2331_ID }).eq('user_id', DEV_USER_ID).throwOnError();
+    await syncCanvas(service, DEV_USER_ID, semesterFeed('20270106T045900Z'));
+    const items = await waiting();
+    expect(items).toHaveLength(COUNT);
+    expect(new Set(items.map((i) => i.class_id))).toEqual(new Set([MATH_2331_ID]));
+  });
+
+  it('approves, undoes and rejects it all at once', async () => {
+    const ids = await waitingIds();
+    expect(ids).toHaveLength(COUNT);
+    expect(await decideReviews(user, DEV_USER_ID, 'approve', ids)).toMatchObject({ approved: COUNT, failed: [] });
+    expect(await decideReviews(user, DEV_USER_ID, 'undo', ids)).toMatchObject({ undone: COUNT, failed: [] });
+    expect(await decideReviews(user, DEV_USER_ID, 'reject', ids)).toMatchObject({ rejected: COUNT, failed: [] });
+    expect(await waitingIds()).toEqual([]);
+  });
+});

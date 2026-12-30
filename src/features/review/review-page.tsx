@@ -13,7 +13,7 @@ import { api } from '../../lib/api';
 import { cachedCanvas, fetchCanvas } from '../../lib/canvas';
 import { erase, eraseItem } from '../../lib/erase';
 import { useCached } from '../../lib/cache';
-import { notifyDataChanged, setItemHidden, useDataChanged, useHiddenItems } from '../../lib/data-events';
+import { notifyDataChanged, setItemsHidden, useDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
 import { Link } from '../../lib/router';
 import { settle } from '../../lib/settle';
@@ -231,7 +231,7 @@ export function ReviewPage() {
         setShown(items);
         if (arrived.length) setFresh(new Set(arrived));
       }));
-      decidedElsewhere.current.forEach((id) => setItemHidden(id, false));
+      setItemsHidden([...decidedElsewhere.current], false);
       decidedElsewhere.current.clear();
     });
     return () => clearTimeout(t);
@@ -320,7 +320,7 @@ export function ReviewPage() {
       setMessage(r.failed.length ? `Couldn't undo ${r.failed.length}: ${r.failed[0].error}` : '');
       // Each card slides back into its place: at once if the list still has it, else when the list reloads.
       toast.ids.forEach((id) => returning.current.add(id));
-      settle(() => toast.ids.forEach((id) => setItemHidden(id, false)));
+      settle(() => setItemsHidden(toast.ids, false));
       notifyDataChanged();
     } catch (e) {
       setMessage((e as Error).message);

@@ -24,11 +24,15 @@ let hidden: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
 
 /** Hides (or brings back) an item everywhere at once; the DOM has changed by the time this returns. */
-export function setItemHidden(id: string, isHidden: boolean): void {
-  if (hidden.has(id) === isHidden) return;
+export const setItemHidden = (id: string, isHidden: boolean): void => setItemsHidden([id], isHidden);
+
+export function setItemsHidden(ids: string[], isHidden: boolean): void {
+  if (ids.every((id) => hidden.has(id) === isHidden)) return;
   const next = new Set(hidden);
-  if (isHidden) next.add(id);
-  else next.delete(id);
+  for (const id of ids) {
+    if (isHidden) next.add(id);
+    else next.delete(id);
+  }
   hidden = next;
   flushSync(() => listeners.forEach((l) => l()));
 }
