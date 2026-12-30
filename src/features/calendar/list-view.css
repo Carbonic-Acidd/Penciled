@@ -30,12 +30,12 @@ button.agenda-date { min-height: 32px; align-items: center; }
 .page:has(.agenda-item.swiping) { overflow-x: clip; }
 .agenda-item .edge { transition: background-color var(--dur-fast) var(--ease); }
 .agenda-item .agenda-open, .agenda-item .meta { transition: color var(--dur-fast) var(--ease); }
-.agenda-item.swiping > .edge, .agenda-item.swiping > .agenda-open { transform: translateX(calc(var(--slide) * 1px)); }
-.agenda-item.swiping:not(.marked) .ink {
+.swiping > :is(.edge, .agenda-open, .due-open, .due-check, .due-undo) { transform: translateX(calc(var(--slide) * 1px)); }
+.swiping:not(.marked) .ink {
   --drawn-side: var(--graphite); --bare-side: transparent;
   background: linear-gradient(90deg, var(--drawn-side) var(--drawn), var(--bare-side) 0) no-repeat 0 58% / 100% 2px;
 }
-.agenda-item.swiping.undoing:not(.marked) .ink { --drawn-side: transparent; --bare-side: var(--graphite); }
+.swiping.undoing:not(.marked) .ink { --drawn-side: transparent; --bare-side: var(--graphite); }
 .swipe-space { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--slide) * 1px); overflow: hidden; background: var(--sheet-2); pointer-events: none; }
 .swipe-space::before { content: ''; position: absolute; inset: -60px; background: var(--accent); clip-path: circle(0 at 50% 50%); transition: clip-path 140ms ease-in; }
 .swiping.done .swipe-space::before { clip-path: circle(120px at 50% 50%); transition: clip-path 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }

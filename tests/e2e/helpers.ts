@@ -137,7 +137,7 @@ export async function touchPullSheet(page: Page, by: number, { slow = false }: {
 }
 
 export const atRest = (page: Page) => page.evaluate(async () => {
-  await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity && !(a instanceof CSSAnimation && a.animationName === 'undo-run')).map((a) => a.finished.catch(() => {})));
 });
 
 export async function proofShot(page: Page, name: string) {

@@ -18,7 +18,8 @@ export function slideFor(pulled: number): number {
   return Math.min(FARTHEST, LOOSE + (pulled - LOOSE) * 0.2);
 }
 
-export function SwipeRow({ className, style, itemId, itemKey, done, onSwipe, children }: {
+export function SwipeRow({ as: Row = 'div', className, style, itemId, itemKey, done, onSwipe, children }: {
+  as?: 'div' | 'li';
   className: string;
   style: CSSProperties;
   itemId: string;
@@ -27,7 +28,7 @@ export function SwipeRow({ className, style, itemId, itemKey, done, onSwipe, chi
   onSwipe: (done: boolean) => void;
   children: ReactNode;
 }) {
-  const row = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement & HTMLLIElement>(null);
   const touch = useRef<Touch | null>(null);
   const frame = useRef(0);
   const latestDone = useRef(done);
@@ -93,7 +94,7 @@ export function SwipeRow({ className, style, itemId, itemKey, done, onSwipe, chi
 
   const looksDone = swipe?.armed ? !swipe.undoing : done;
   return (
-    <div
+    <Row
       ref={row}
       className={`${className}${looksDone ? ' done' : ''}${swipe ? ` swiping${swipe.undoing ? ' undoing' : ''}${swipe.armed ? ' armed' : ''}${swipe.marked ? ' marked' : ''}` : ''}`}
       style={style}
@@ -113,6 +114,6 @@ export function SwipeRow({ className, style, itemId, itemKey, done, onSwipe, chi
         </span>
       )}
       {children}
-    </div>
+    </Row>
   );
 }

@@ -14,7 +14,7 @@ import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
-import { MarkRefused, saveDone } from '../../lib/save-done';
+import { saveDone } from '../../lib/save-done';
 import { useSwipe } from '../../lib/use-swipe';
 import { dismissRefused, saveInOrder, useRefusedMarks, useWaitingMarks } from '../../lib/waiting-marks';
 import { doneChange, moveItem, resizeItem } from './actions';
@@ -27,6 +27,7 @@ import { ItemMenu, menuSpot, type MenuSpot } from './item-menu';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
 import { dayAndTime, movedTo, type Place, type Placement } from './move-day';
+import { markFailedText, refusedText } from './mark-messages';
 import { MonthView } from './month-view';
 import { NOT_SAVED_YET, NotSaved } from './not-saved';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
@@ -40,9 +41,6 @@ const TYPE_LABELS: Record<string, string> = { class: 'Classes', assignment: 'Ass
 /** Days of agenda under the phone month grid, starting at the selected day. */
 const AGENDA_DAYS = 7;
 
-const refusedText = (marks: readonly { title: string; done: boolean }[]) => (marks.length === 1
-  ? `Couldn’t mark ${marks[0].title} ${marks[0].done ? 'done' : 'not done'}, so it’s back as it was.`
-  : `Couldn’t save ${marks.length} items you checked off, so they’re back as they were.`);
 
 /** Classes in any semester: none at all means first run, and the calendar points to the Classes page. */
 async function countClasses(): Promise<number> {
@@ -169,7 +167,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     if (isOnline()) await settled();
   });
 
-  const markFailed = (item: CalendarItem, done: boolean, error: unknown) => setToast({ text: error instanceof MarkRefused ? refusedText([{ title: item.title, done }]) : `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
+  const markFailed = (item: CalendarItem, done: boolean, error: unknown) => setToast({ text: markFailedText(item.title, done, error) });
   const refused = useRefusedMarks();
   useEffect(() => {
     if (!refused.length) return;
