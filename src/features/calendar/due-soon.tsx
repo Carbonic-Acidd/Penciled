@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
-import { announce, Toast } from '../../components/toast';
+import { announce } from '../../components/toast';
 import { useCached } from '../../lib/cache';
 import { useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
@@ -17,14 +17,15 @@ import { useProfile } from '../../lib/use-profile';
 import { useWaitingMarks } from '../../lib/waiting-marks';
 import { DEFAULT_COLOR } from './build-items';
 import { markDone, useDoneMarks } from './done-marks';
-import { markFailedText } from './mark-messages';
+import { sayMarkFailed } from './mark-messages';
 import { SwipeRow } from './swipe-row';
 
 type Due = Tables<'coursework'> & { classes: { name: string; color: string } | null };
 const OVERDUE_DAYS = 14;
 const AHEAD_DAYS = 7;
 const UNDO_MS = 5000;
-const isHeld = (row: HTMLElement) => row.matches(':has(:focus-visible)') || (matchMedia('(hover: hover)').matches && row.matches(':hover'));
+const isHeld = (list: HTMLElement) => !!document.querySelector('.modal-backdrop') || list.matches(':has(:focus-visible)') || (matchMedia('(hover: hover)').matches && list.matches(':hover'));
+const without = (ids: ReadonlySet<string>, gone: string[]) => new Set([...ids].filter((id) => !gone.includes(id)));
 
 /**
  * What's due: unfinished coursework from the last two weeks (overdue) through the next seven days.
@@ -59,8 +60,10 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   const marks = useDoneMarks();
   const waiting = useWaitingMarks();
   const [undoable, setUndoable] = useState<ReadonlySet<string>>(new Set());
-  const [failed, setFailed] = useState('');
+  const attempts = useRef(new Map<string, number>());
   const isDone = (w: Due) => (waiting.get(`coursework:${w.id}`) ?? marks.get(`coursework:${w.id}`))?.done ?? w.is_completed;
+  const broughtBack = (loaded ?? []).filter((w) => undoable.has(w.id) && !isDone(w)).map((w) => w.id);
+  if (broughtBack.length) setUndoable(without(undoable, broughtBack));
   const from = tz && zonedToUtc(addDays(today!, -OVERDUE_DAYS), '00:00', tz).toISOString();
   const until = tz && zonedToUtc(addDays(today!, AHEAD_DAYS + 1), '00:00', tz).toISOString();
   const items = loaded && loaded.filter((i) => !gone.has(i.id) && (!isDone(i) || undoable.has(i.id)) && new Date(i.due_at).toISOString() >= from! && new Date(i.due_at).toISOString() < until!);
@@ -73,29 +76,22 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
   };
   const overdue = items.filter((i) => new Date(i.due_at) < now && !isDone(i)).length;
 
-  const keep = (id: string, on: boolean) => flushSync(() => setUndoable((ids) => {
-    const next = new Set(ids);
-    if (on) next.add(id);
-    else next.delete(id);
-    return next;
-  }));
   async function check(w: Due, done: boolean) {
     const key = `coursework:${w.id}`;
-    setFailed('');
-    if (done) keep(w.id, true);
-    const saving = markDone(key, done, saveDone({ key, title: w.title, target: { kind: 'coursework', courseworkId: w.id }, done }));
-    if (!done) keep(w.id, false);
+    const attempt = (attempts.current.get(w.id) ?? 0) + 1;
+    attempts.current.set(w.id, attempt);
+    if (done) setUndoable((ids) => new Set([...ids, w.id]));
     announce(`${done ? 'Marked done' : 'Marked not done'}: ${w.title}`);
     try {
-      await saving;
+      await markDone(key, done, saveDone({ key, title: w.title, target: { kind: 'coursework', courseworkId: w.id }, done }));
     } catch (e) {
-      keep(w.id, false);
-      setFailed(markFailedText(w.title, done, e));
+      if (attempts.current.get(w.id) === attempt) sayMarkFailed(w.title, done, e);
     }
   }
-  const letGo = (id: string, row: HTMLElement) => {
-    const agenda = row.getBoundingClientRect().bottom < 0 ? document.querySelector<HTMLElement>('.agenda') : null;
-    settle(() => keep(id, false), agenda);
+  const letGo = (id: string, button: HTMLElement) => {
+    const agenda = button.getBoundingClientRect().bottom < 0 ? document.querySelector<HTMLElement>('.agenda') : null;
+    button.style.visibility = 'hidden';
+    settle(() => flushSync(() => setUndoable((ids) => without(ids, [id]))), agenda);
   };
 
   return (
@@ -122,12 +118,11 @@ export function DueSoon({ variant }: { variant: 'home' | 'side' }) {
               <CheckButton done={done} describedBy={nameId} onPress={() => {
                 if (!done) markRecent('struck', key);
                 void check(i, !done);
-              }} onOver={(row) => letGo(i.id, row)} />
+              }} onOver={(button) => letGo(i.id, button)} />
             </SwipeRow>
           );
         })}
       </ul>}
-      {failed && <Toast onClose={() => setFailed('')}><span>{failed}</span></Toast>}
     </section>
   );
 }
@@ -136,37 +131,45 @@ function CheckButton({ done, describedBy, onPress, onOver }: {
   done: boolean;
   describedBy: string;
   onPress: () => void;
-  onOver: (row: HTMLElement) => void;
+  onOver: (button: HTMLElement) => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const over = useRef(onOver);
   useEffect(() => void (over.current = onOver), [onOver]);
   useEffect(() => {
     const el = button.current;
-    const row = el?.closest('li');
-    if (!done || !el || !row) return;
+    const list = el?.closest('ul');
+    if (!done || !el || !list) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let touching = false;
     let wasHeld: boolean | null = null;
     const count = () => {
-      const held = isHeld(row);
+      const held = touching || isHeld(list);
       if (held === wasHeld) return;
       wasHeld = held;
       clearTimeout(timer);
       el.toggleAttribute('data-held', held);
-      if (!held) timer = setTimeout(() => over.current(row), UNDO_MS);
+      if (!held) timer = setTimeout(() => over.current(el), UNDO_MS);
     };
-    const afterFocusMoves = () => setTimeout(count);
+    const onTouch = (e: TouchEvent) => {
+      touching = e.type === 'touchstart' || (touching && e.targetTouches.length > 0);
+      count();
+    };
+    const onFocusOut = () => setTimeout(count);
+    const sheets = new MutationObserver(onFocusOut);
+    const stop = new AbortController();
+    const { signal } = stop;
     count();
-    row.addEventListener('pointerenter', count);
-    row.addEventListener('pointerleave', count);
-    row.addEventListener('focusin', count);
-    row.addEventListener('focusout', afterFocusMoves);
+    sheets.observe(document.body, { childList: true });
+    list.addEventListener('pointerenter', count, { signal });
+    list.addEventListener('pointerleave', count, { signal });
+    list.addEventListener('focusin', count, { signal });
+    list.addEventListener('focusout', onFocusOut, { signal });
+    for (const type of ['touchstart', 'touchend', 'touchcancel'] as const) list.addEventListener(type, onTouch, { signal, passive: true });
     return () => {
       clearTimeout(timer);
-      row.removeEventListener('pointerenter', count);
-      row.removeEventListener('pointerleave', count);
-      row.removeEventListener('focusin', count);
-      row.removeEventListener('focusout', afterFocusMoves);
+      sheets.disconnect();
+      stop.abort();
     };
   }, [done]);
   return (

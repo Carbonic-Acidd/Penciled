@@ -98,6 +98,47 @@ test('Due soon: a double click on the check marks it done once', async ({ page }
   await expect.poll(() => isDone(FIRST)).toBe(true);
 });
 
+test('Due soon: a finger on the list keeps Undo from running out, and a swipe back still lands', async ({ page }) => {
+  test.skip(!phone(page), 'Touch is for phones.');
+  await checkOff(page, FIRST);
+  await expect(undo(page, FIRST)).toBeVisible();
+  await swipeAcross(page, row(page, FIRST), 0.5, () => page.waitForTimeout(5500));
+  await expect(row(page, FIRST)).not.toHaveClass(/done/);
+  await expect.poll(() => isDone(FIRST)).toBe(false);
+});
+
+test('Due soon: a row marked not done elsewhere stops waiting, so the next mark there clears it at once', async ({ page }) => {
+  await checkOff(page, FIRST);
+  await expect(undo(page, FIRST)).toBeVisible();
+  await expect.poll(() => isDone(FIRST)).toBe(true);
+  const mark = async (name: string) => {
+    await row(page, FIRST).getByRole('button', { name: new RegExp(FIRST) }).click();
+    await page.getByRole('dialog').getByRole('button', { name }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  await mark('Mark not done');
+  await expect(row(page, FIRST)).not.toHaveClass(/done/);
+  await mark('Mark done');
+  await expect(row(page, FIRST)).toHaveCount(0, { timeout: 1500 });
+});
+
+test('Due soon: a failure is still told after leaving the page, but not for a mark already undone', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route('**/rest/v1/coursework?id=*', async (r) => {
+    if (r.request().method() !== 'PATCH') return r.fallback();
+    await held;
+    return r.request().postData()?.includes('true') ? r.fulfill({ status: 500, json: { message: 'no' } }) : r.fallback();
+  });
+  await checkOff(page, FIRST);
+  await undo(page, FIRST).click();
+  await checkOff(page, SECOND);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Classes' }).click();
+  answer();
+  await expect(page.locator('.toast')).toContainText(`Couldn’t mark ${SECOND} done`);
+  await expect(page.locator('.toast', { hasText: FIRST })).toHaveCount(0);
+});
+
 test('Due soon: checking off works in dark theme with reduced motion', async ({ page }) => {
   await service.from('profiles').update({ theme: 'dark' }).eq('user_id', DEV_USER_ID);
   await page.emulateMedia({ reducedMotion: 'reduce' });
