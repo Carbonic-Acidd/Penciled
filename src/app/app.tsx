@@ -8,6 +8,7 @@ import { useSession } from '../features/auth/use-session';
 import { CalendarPage } from '../features/calendar/calendar-page';
 import { DayRuler } from '../features/calendar/day-ruler';
 import { DueSoon } from '../features/calendar/due-soon';
+import { MarkTrouble } from '../features/calendar/mark-messages';
 import { useSaveAhead } from '../features/calendar/saved-ahead';
 import { ArchivePage } from '../features/classes/archive-page';
 import { ClassFormPage } from '../features/classes/class-form-page';
@@ -192,6 +193,7 @@ export function App() {
       )}
       <QuickAdd variant="fab" hidden={!showFab} />
       <PhoneKeyboard />
+      <MarkTrouble />
       {news && !onInbox && <InboxNotice key={news.id} count={news.count} isNew={news.isNew} onClose={clearNews} />}
     </div>
   );

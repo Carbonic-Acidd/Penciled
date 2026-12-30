@@ -13,7 +13,7 @@
 @media (hover: hover) { .chip:hover { background: color-mix(in srgb, var(--c) calc(var(--tint) + 8%), var(--sheet)); } }
 /* Done: gray (the class color goes), struck through in graphite. The strike is a line behind the text (.ink), so a
    just-done item (.striking) draws it in left to right like a pencil, across every line the title wraps to. */
-.chip.done .ink, .agenda-item.done .ink, .hg-block.done .ink, .hg-span.done .ink, .item-head.done .ink {
+.chip.done .ink, .agenda-item.done .ink, .due-row.done .ink, .hg-block.done .ink, .hg-span.done .ink, .item-head.done .ink {
   background: linear-gradient(var(--graphite), var(--graphite)) no-repeat 0 58% / 100% 2px;
 }
 .striking .ink { animation: strike-draw 320ms var(--ease-draw) both; }

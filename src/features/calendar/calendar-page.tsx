@@ -14,15 +14,16 @@ import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
 import { useMediaQuery, WIDE } from '../../lib/use-media-query';
 import { updateProfile, useProfile } from '../../lib/use-profile';
-import { MarkRefused, saveDone } from '../../lib/save-done';
+import { saveDone } from '../../lib/save-done';
 import { useSwipe } from '../../lib/use-swipe';
-import { dismissRefused, saveInOrder, useRefusedMarks, useWaitingMarks } from '../../lib/waiting-marks';
+import { saveInOrder, useWaitingMarks } from '../../lib/waiting-marks';
 import { doneChange, moveItem, resizeItem } from './actions';
 import { buildItems, editPath, groupByDate, ITEM_TYPES, type CalendarItem, type Length } from './build-items';
 import { doneMarks, markDone, remark, useDoneMarks } from './done-marks';
 import { DueSoon } from './due-soon';
 import { EmptyDay } from './empty-day';
 import { HourGrid } from './hour-grid';
+import { sayMarkFailed } from './mark-messages';
 import { ItemMenu, menuSpot, type MenuSpot } from './item-menu';
 import { ItemPopup } from './item-popup';
 import { Agenda } from './list-view';
@@ -39,10 +40,6 @@ import { useCalendarData } from './use-calendar-data';
 const TYPE_LABELS: Record<string, string> = { class: 'Classes', assignment: 'Assignments', quiz: 'Quizzes', exam: 'Exams', project: 'Projects', event: 'Events' };
 /** Days of agenda under the phone month grid, starting at the selected day. */
 const AGENDA_DAYS = 7;
-
-const refusedText = (marks: readonly { title: string; done: boolean }[]) => (marks.length === 1
-  ? `Couldn’t mark ${marks[0].title} ${marks[0].done ? 'done' : 'not done'}, so it’s back as it was.`
-  : `Couldn’t save ${marks.length} items you checked off, so they’re back as they were.`);
 
 /** Classes in any semester: none at all means first run, and the calendar points to the Classes page. */
 async function countClasses(): Promise<number> {
@@ -169,13 +166,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     if (isOnline()) await settled();
   });
 
-  const markFailed = (item: CalendarItem, done: boolean, error: unknown) => setToast({ text: error instanceof MarkRefused ? refusedText([{ title: item.title, done }]) : `Couldn’t mark ${item.title} ${done ? 'done' : 'not done'}. Check your connection and try again.` });
-  const refused = useRefusedMarks();
-  useEffect(() => {
-    if (!refused.length) return;
-    setToast({ text: refusedText(refused) });
-    dismissRefused();
-  }, [refused]);
   const sayMarked = (item: CalendarItem, done: boolean) => setSaid(`${done ? 'Marked done' : 'Marked not done'}: ${item.title}`);
   async function complete(item: CalendarItem, done: boolean) {
     const mark = doneMarks().get(item.key);
@@ -183,7 +173,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     try {
       await saveInOrder(item.key, saveDone(doneChange(item, done)));
     } catch (e) {
-      return markFailed(item, done, e);
+      return sayMarkFailed(item.title, done, e);
     }
     // The pencil strikes it through when it redraws as done.
     if (done) markRecent('struck', item.key);
@@ -197,7 +187,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       await markDone(item.key, done, saveDone(doneChange(item, done)));
       sayMarked(item, done);
     } catch (e) {
-      markFailed(item, done, e);
+      sayMarkFailed(item.title, done, e);
     }
   }
   function checkOff(item: CalendarItem) {
