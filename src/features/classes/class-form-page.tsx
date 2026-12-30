@@ -6,7 +6,7 @@ import type { Tables } from '../../../shared/database.types';
 import { MAX_SYLLABUS_BYTES, SYLLABUS_TOO_BIG, type ClassDraft, type ClassSection } from '../../../shared/syllabus';
 import { fitDates } from '../../../shared/time';
 import { ColorPicker } from '../../components/color-picker';
-import { FormBar, useFinish, useFormError } from '../../components/form-bar';
+import { cantOpen, FormBar, FormCantOpen, useFinish, useFormError } from '../../components/form-bar';
 import { Icon } from '../../components/icon';
 import { ReadingPage } from '../../components/reading-page';
 import { Squiggle } from '../../components/squiggle';
@@ -193,7 +193,7 @@ function ClassForm({ id }: { id?: string }) {
       }
       const { data, error } = await supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single();
       if (!live) return;
-      if (error || !data) return setError(error?.message ?? 'Not found');
+      if (error || !data) return (console.error(error), setError(cantOpen('class', error?.code)));
       setKnownPatternIds(data.class_patterns.map((p) => p.id));
       const loaded: State = {
         semesterId: data.semester_id, name: data.name, teacher: data.teacher ?? '', teacherEmail: data.teacher_email ?? '',
@@ -241,7 +241,7 @@ function ClassForm({ id }: { id?: string }) {
       </form>
     );
   }
-  if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
+  if (!state || !tz) return error ? <FormCantOpen message={error} /> : <Squiggle />;
   if (!semesters.length) {
     return (
       <div className="page">

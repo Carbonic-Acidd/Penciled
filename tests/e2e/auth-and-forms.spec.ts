@@ -478,6 +478,39 @@ test('forms: saving an item that was deleted elsewhere says so and keeps the for
   }
 });
 
+test('forms: going back to a deleted item says so and leads to the calendar', async ({ page }) => {
+  await cleanTagged();
+  page.on('dialog', (d) => void d.accept());
+  const { data: event } = await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TAG} back`, starts_at: new Date().toISOString(), duration_minutes: 60 }).select('id').single().throwOnError();
+  const missing = crypto.randomUUID();
+  const expectWayOut = async (what: string) => {
+    await expect(page.getByRole('main')).toContainText(`This ${what} doesn’t exist anymore.`);
+    await proofShot(page, `deleted-${what}`);
+    await page.getByRole('link', { name: 'Back to the calendar' }).click();
+    await expect(page.locator('.month')).toBeVisible();
+  };
+  try {
+    await signIn(page);
+    await page.goto(`/events/${event.id}`);
+    await page.getByRole('button', { name: 'Delete event' }).click();
+    await expect(page.locator('.month')).toBeVisible();
+    await page.goBack();
+    await expectWayOut('event');
+    await page.goto(`/coursework/${missing}`);
+    await expectWayOut('coursework');
+    await page.goto(`/classes/${missing}/edit`);
+    await expectWayOut('class');
+
+    await page.route('**/rest/v1/events?*', (route) => route.fulfill({ status: 500, json: { message: 'canceling statement due to statement timeout' } }));
+    await page.goto(`/events/${missing}`);
+    await expect(page.getByRole('main')).toContainText('Couldn’t open this event. Check your connection and try again.');
+    await expect(page.getByRole('main')).not.toContainText('statement timeout');
+    await expect(page.getByRole('link', { name: 'Back to the calendar' })).toBeVisible();
+  } finally {
+    await cleanTagged();
+  }
+});
+
 test('class form: two tabs saving one class keep its meetings once, and newly approved office hours stay', async ({ page }) => {
   await cleanTagged();
   const { data: sem } = await service.from('semesters').select('id, start_date, end_date').eq('user_id', DEV_USER_ID).order('start_date', { ascending: false }).limit(1).single();
