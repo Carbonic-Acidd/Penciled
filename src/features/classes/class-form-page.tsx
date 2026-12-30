@@ -114,8 +114,7 @@ function ClassForm({ id }: { id?: string }) {
   const [draftPath, setDraftPath] = useState('');
   const [fill, setFill] = useState({ busy: false, text: '' });
   const [choice, setChoice] = useState<SectionChoice | null>(null);
-  // The draft fitted that date to the semester and meeting weekdays and it hasn't been edited, so a pick or another semester re-fits it.
-  const [fitted, setFitted] = useState<ClassDraft['datesFitted']>({ start: false, end: false });
+  const [fitted, setFitted] = useState<ClassDraft['datesFitted']>({ start: !id, end: !id });
   const formRef = useRef<HTMLFormElement>(null);
   // The dropped PDF's reading screen, known from the first render so the empty form never flashes before it.
   const [reading, setReading] = useState<{ file: string; done: boolean } | null>(() => (!id && droppedSyllabus ? { file: droppedSyllabus.name, done: false } : null));
@@ -325,7 +324,6 @@ function ClassForm({ id }: { id?: string }) {
     return { ...(fitted.start && { startDate: f.startDate }), ...(fitted.end && { endDate: f.endDate }) };
   }
 
-  // Another semester re-fits the dates the draft fitted (and nobody edited) to it.
   const setSemester = (semesterId: string) => set({ semesterId, ...refit(state.patterns, semesterId, choice ? openSections(choice.sections, choice.picks) : []) });
 
   // An edited date is the student's, so a later pick or semester leaves it alone.
