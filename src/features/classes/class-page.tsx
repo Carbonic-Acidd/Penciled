@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { COURSEWORK_LABELS } from '../../../shared/coursework';
 import type { Tables } from '../../../shared/database.types';
 import { addDays, todayIn, utcToZoned, weekdayOf } from '../../../shared/time';
 import { Field } from '../../components/field';
 import { Icon } from '../../components/icon';
 import { Squiggle } from '../../components/squiggle';
-import { Toast } from '../../components/toast';
-import { goneError, read, setCached, useCached } from '../../lib/cache';
+import { catchSecondTap, Toast } from '../../components/toast';
+import { caughtUp, goneError, useCached } from '../../lib/cache';
 import { notifyDataChanged } from '../../lib/data-events';
 import { formatDate, formatTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
-import { bringIntoView, wash } from '../../lib/land';
+import { wash } from '../../lib/land';
 import { dayAndTime, movedWork } from '../../lib/move-work';
 import { Link, navigate, useSearchParams } from '../../lib/router';
 import { supabase } from '../../lib/supabase';
-import { reducedMotion } from '../../lib/use-media-query';
 import { useNow } from '../../lib/use-now';
 import { useProfile } from '../../lib/use-profile';
 import { saveInOrder, useWaitingMarks } from '../../lib/waiting-marks';
@@ -69,6 +69,8 @@ export function ClassPage({ id }: { id: string }) {
   const showDone = useSearchParams().get('show') === 'done';
   const setShowDone = (done: boolean) => navigate(`/classes/${id}${done ? '?show=done' : ''}`, true);
   const [openId, setOpenId] = useState<string | null>(null); // the coursework shown in a sheet
+  const [placed, setPlaced] = useState<ReadonlyMap<string, Due>>(new Map());
+  const latest = useRef(new Map<string, Due>());
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   // Phones only: the details start folded so the coursework is on screen; on wide screens they always show (CSS).
@@ -77,7 +79,7 @@ export function ClassPage({ id }: { id: string }) {
   const fetchClass = useCallback(async (): Promise<ClassData> => {
     const [c, w] = await Promise.all([
       supabase.from('classes').select('*, class_patterns(*)').eq('id', id).single(),
-      supabase.from('coursework').select('*').eq('class_id', id).order('due_at'),
+      supabase.from('coursework').select('*').eq('class_id', id).order('due_at').order('id'),
     ]);
     const message = 'Couldn’t open this class. Go back to Classes and try again.';
     // PGRST116: no such row (deleted since): the cached copy goes too.
@@ -89,7 +91,8 @@ export function ClassPage({ id }: { id: string }) {
   const { data, error, reload } = useCached(`class:${id}`, fetchClass, { keep: SAVED_CLASSES });
   const cls = data?.cls;
   const waiting = useWaitingMarks();
-  const coursework = (data?.coursework ?? []).map((w) => ({ ...w, is_completed: waiting.get(`coursework:${w.id}`)?.done ?? w.is_completed }));
+  const coursework = (data?.coursework ?? []).map((w) => ({ ...w, ...placed.get(w.id), is_completed: waiting.get(`coursework:${w.id}`)?.done ?? w.is_completed }))
+    .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at) || a.id.localeCompare(b.id));
   // The syllabus link is signed for an hour, so it's asked for each visit rather than cached.
   const syllabusPath = cls?.syllabus_path;
   const [syllabusUrl, setSyllabusUrl] = useState<string | null>(null);
@@ -112,40 +115,38 @@ export function ClassPage({ id }: { id: string }) {
   const opened = coursework.find((w) => w.id === openId);
   const today = todayIn(tz, new Date(now));
 
+  const settlePlace = (work: Work) => setPlaced((was) => new Map([...was].filter(([workId]) => workId !== work.id)));
   function show(work: Work, due: Due) {
-    const key = `class:${id}`;
-    const row = glide(() => {
-      setOpenId(null);
-      const shown = read<ClassData>(key).data;
-      if (shown) setCached(key, () => ({ ...shown, coursework: shown.coursework.map((w) => (w.id === work.id ? { ...w, ...due } : w)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at)) }));
-    }, work.id);
+    latest.current.set(work.id, due);
+    const row = glide(() => setPlaced((was) => new Map(was).set(work.id, due)), work.id);
     if (!row) return;
     if (document.activeElement === document.body) row.querySelector('button')?.focus({ preventScroll: true });
-    bringIntoView(row, reducedMotion() ? 'instant' : 'smooth');
     wash(row);
   }
+  const isLatest = (work: Work, due: Due) => latest.current.get(work.id) === due;
   async function save(work: Work, to: Due, from: Due, failed: string): Promise<boolean> {
+    setToast(null);
     show(work, to);
     const { error } = await saveInOrder(work.id, async () => supabase.from('coursework').update(to).eq('id', work.id));
-    if (error) {
+    const stillShown = isLatest(work, to);
+    if (error && stillShown) {
       show(work, from);
       setToast({ text: `${failed} Check your connection and try again.` });
     }
     notifyDataChanged();
-    return !error;
+    const shown = error ? from : to;
+    void caughtUp().then(() => isLatest(work, shown) && settlePlace(work));
+    return !error && stillShown;
   }
   async function move(work: Work, date: string) {
     const { start, minutes } = movedWork(work, cls, date, tz!);
     const from: Due = { due_at: work.due_at, duration_minutes: work.duration_minutes, is_edited: work.is_edited };
     const to: Due = { due_at: start.toISOString(), duration_minutes: minutes === undefined ? work.duration_minutes : minutes, is_edited: true };
+    const sheet = document.querySelector('.modal');
+    if (sheet) catchSecondTap(sheet.getBoundingClientRect());
+    flushSync(() => setOpenId(null));
     if (!(await save(work, to, from, `Couldn’t move ${work.title}.`))) return;
-    setToast({
-      text: `Moved to ${dayAndTime(start, today, tz!)}`,
-      undo: () => {
-        setToast(null);
-        void save(work, from, to, 'Couldn’t undo.');
-      },
-    });
+    setToast({ text: `Moved to ${dayAndTime(start, today, tz!)}`, undo: () => void save(work, from, to, 'Couldn’t undo.') });
   }
 
   return (

@@ -86,6 +86,42 @@ test('class page: a move that can’t be saved goes back and says so, and offlin
   await expect(sheet(page).getByRole('button', { name: 'Move', exact: true })).toBeDisabled();
 });
 
+test('class page: the page follows a row that moves far down a long list', async ({ page }) => {
+  await service.from('coursework').insert(Array.from({ length: 24 }, (_, i) => ({
+    user_id: DEV_USER_ID, class_id: CS_ID, kind: 'assignment' as const, title: `${WORK} filler ${i}`, due_at: at(addDays(sunday, 13), '12:00'),
+  }))).throwOnError();
+  await page.reload();
+  await openMove(page, LAB);
+  await sheet(page).getByRole('button', { name: 'Later weeks' }).click();
+  await day(page, addDays(sunday, 18)).click();
+  await expect(page.locator('.toast')).toContainText('Moved to');
+  await expect(row(page, LAB)).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(1000);
+  await expect(row(page, LAB)).toBeInViewport({ ratio: 1 });
+});
+
+test('class page: a save that fails late leaves another open sheet alone, and a waiting move survives a refetch', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route('**/rest/v1/coursework?*', async (r) => {
+    if (r.request().method() !== 'PATCH') return r.fallback();
+    await held;
+    await r.fulfill({ status: 500, json: { message: 'no' } });
+  });
+  await openMove(page, LAB);
+  await day(page, addDays(sunday, 13)).click();
+  await expect(row(page, LAB)).toContainText('Saturday');
+  const refetched = page.waitForResponse((r) => r.url().includes('/rest/v1/coursework?') && r.request().method() === 'GET');
+  await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  await refetched;
+  await page.waitForTimeout(200);
+  await expect(row(page, LAB)).toContainText('Saturday');
+  await openMove(page, ESSAY);
+  answer();
+  await expect(row(page, LAB)).toContainText('Friday');
+  await expect(sheet(page).getByRole('group', { name: 'Move to' })).toBeVisible();
+});
+
 test('class page: moving works in dark theme with reduced motion', async ({ page }) => {
   await service.from('profiles').update({ theme: 'dark' }).eq('user_id', DEV_USER_ID);
   await page.emulateMedia({ reducedMotion: 'reduce' });
