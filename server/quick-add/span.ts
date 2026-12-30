@@ -5,11 +5,11 @@ import { dateReadings, isPastTense, normalizeWords, parseRule } from './parse-ru
 export type DateSpan = { from: string; to: string };
 
 const WEEKDAY = '(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|wed|thurs|thur|thu|fri|sat)';
-const MONTH = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\.?';
+export const MONTH = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\.?';
 const ORDINAL = '\\d{1,2}(?:st|nd|rd|th)';
 const YEAR = '(?:,?\\s+\\d{4})?';
-const MONTH_DAY = `(?:${MONTH}\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\b${YEAR}|(?:the\\s+)?(?:${ORDINAL}|\\d{1,2})\\s+(?:of\\s+)?${MONTH}(?![\\p{L}])${YEAR}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)`;
-const DAY = `(?:${MONTH_DAY}|(?:the\\s+)?${ORDINAL}\\b|(?:(?:next|last|this|coming)\\s+)?${WEEKDAY}\\b(?:,?\\s+(?:${MONTH_DAY}|(?:the\\s+)?${ORDINAL}\\b))?|today\\b|tonight\\b|tomorrow\\b|yesterday\\b)`;
+export const MONTH_DAY = `(?:${MONTH}\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\b${YEAR}|(?:the\\s+)?(?:${ORDINAL}|\\d{1,2})\\s+(?:of\\s+)?${MONTH}(?![\\p{L}])${YEAR}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)`;
+export const DAY = `(?:${MONTH_DAY}|(?:the\\s+)?${ORDINAL}\\b|(?:(?:next|last|this|coming)\\s+)?${WEEKDAY}\\b(?:,?\\s+(?:${MONTH_DAY}|(?:the\\s+)?${ORDINAL}\\b))?|today\\b|tonight\\b|tomorrow\\b|yesterday\\b)`;
 const WHICH_WEEK = '(?:(?:of\\s+)?(next|this|last)\\s+week\\b)';
 const NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const WHOLE = '(?:(?:whole|entire)\\s+)?';

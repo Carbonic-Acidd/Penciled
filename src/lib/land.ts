@@ -52,6 +52,7 @@ export async function landItem(id: string, from: () => Element | null, onLaunch:
   if (!covered) bringIntoView(target);
   const reduced = reducedMotion();
   if (!reduced) {
+    drawOtherMeetings(els, target);
     await (mark ? strokeInto(target, color, from()) : drawInto(target, color, from()));
     if (mark) target.animate({ transform: ['scale(1.25, 2.4)', 'none'] }, { duration: 360, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
   }
@@ -61,6 +62,14 @@ export async function landItem(id: string, from: () => Element | null, onLaunch:
     wash(text);
   }
   return color;
+}
+
+const MOST_DRAWN = 12;
+
+function drawOtherMeetings(els: HTMLElement[], first: HTMLElement) {
+  els.filter((el) => el !== first && el.matches(MARK) === first.matches(MARK)).slice(0, MOST_DRAWN).forEach((el, i) => {
+    el.animate({ clipPath: ['inset(0 100% 0 0)', 'inset(0)'] }, { duration: 240, delay: DRAW_MS * 0.8 + i * 70, easing: 'ease-out', fill: 'backwards' });
+  });
 }
 
 const NS = 'http://www.w3.org/2000/svg';

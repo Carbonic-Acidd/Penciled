@@ -4,6 +4,7 @@ import { HttpError } from '../../server/http';
 import { loadSnapshot } from '../../server/quick-add/context';
 import { quickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient, type Db } from '../../server/supabase';
+import { quickAddResultSchema } from '../../shared/quick-add';
 import { undoChanges } from '../../shared/quick-add-undo';
 import { addDays, todayIn, weekdayOf } from '../../shared/time';
 import { DEV_USER_ID, SEMESTER_ID, signIn, supabaseUp } from './helpers';
@@ -65,6 +66,23 @@ describe.skipIf(!supabaseUp)('quick add: several things in one sentence', () => 
     const user = await signIn('dev@penciled.local');
     expect(await undoChanges(user, result.undo)).toBeNull();
     expect(await completions()).toEqual([]);
+  });
+
+  it('"… every mon, wed and fri at 7am until …" without Gemini: one weekly event, and Undo removes the whole series', async () => {
+    const until = addDays(today, 60);
+    const result = await quickAdd(service, DEV_USER_ID, `${TITLE} every mon, wed and fri at 7am until ${ordinal(until)}`, { push: false });
+    const { data: rows } = await service.from('events').select('title, repeat, weekdays, repeat_until, duration_minutes').eq('user_id', DEV_USER_ID).like('title', `${TITLE}%`);
+    expect(rows).toEqual([{ title: TITLE, repeat: 'weekly', weekdays: [1, 3, 5], repeat_until: until, duration_minutes: 60 }]);
+    expect(result.items).toMatchObject([{ action: 'add', type: 'event', repeat: { weekdays: [1, 3, 5], until } }]);
+    expect(quickAddResultSchema.parse(result).items[0].repeat).toEqual({ weekdays: [1, 3, 5], until });
+    const user = await signIn('dev@penciled.local');
+    expect(await undoChanges(user, result.undo)).toBeNull();
+    expect(await recitals()).toEqual([]);
+  });
+
+  it('adds nothing for a repeat it cannot keep', async () => {
+    await expect(quickAdd(service, DEV_USER_ID, `${TITLE} every other tuesday 4pm`, { push: false })).rejects.toThrow('Penciled can only repeat things every week, so nothing was added.');
+    expect(await recitals()).toEqual([]);
   });
 
   it('"cancel diff eq <day> and add a recital <day> at 3pm": both, with one summary', async () => {

@@ -21,6 +21,7 @@ import { OWN_KEYS, WIDE, useMediaQuery } from '../../lib/use-media-query';
 import { trackVisualViewport } from '../../lib/visual-viewport';
 import { isClosing, morphClose, morphOpen } from './fab-morph';
 import { usePhotoAdd } from './photo-add';
+import { RepeatAdded } from './repeat-added';
 import { VoiceLine } from './voice-line';
 
 type Failed = { id: string; text: string; error: string; typedAt?: string };
@@ -99,6 +100,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   // The toast names the fields copied from past events, but not the color: it already shows on the check and Undo.
   const shownFilled = result?.filled.filter((f) => f !== 'color') ?? [];
   const items = result ? result.items ?? [result] : [];
+  const repeat = items.length === 1 && items[0].action === 'add' ? items[0].repeat : undefined;
   const [undoneDays, setUndoneDays] = useState<{ of: QuickAddResult; dates: string[] } | null>(null);
   const picking = !!result && undoneDays?.of === result ? undoneDays.dates : null;
   const days = picking && result ? undoByDay(result.undo) : [];
@@ -616,7 +618,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                 <path className="mark" d="M9 15.5l4 4 8-9" />
               </svg>
               <span className="added-text">
-                <button type="button" className={`link${items.length > 1 ? ' several' : ''}`} onClick={() => (navigate(items[0].url), close())}>{items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
+                <button type="button" className={`link${items.length > 1 ? ' several' : repeat ? ' repeat' : ''}`} style={repeat && color ? ({ '--c': color } as CSSProperties) : undefined} onClick={() => (navigate(items[0].url), close())}>{repeat ? <RepeatAdded item={items[0]} repeat={repeat} /> : items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
                 {result.skipped?.map((line, i) => <span key={i} className="toast-note muted">{line}</span>)}
                 {shownFilled.length > 0 && <span className="toast-note muted">Filled in from past events: {shownFilled.join(', ')}</span>}
               </span>

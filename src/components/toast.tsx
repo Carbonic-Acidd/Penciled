@@ -170,7 +170,7 @@ export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, ac
   // Announce the message without its buttons, plus how to undo from anywhere. New words start the countdown over.
   useEffect(() => {
     const copy = ref.current!.cloneNode(true) as HTMLElement;
-    copy.querySelectorAll('button:not(.link)').forEach((b) => b.remove());
+    copy.querySelectorAll('button:not(.link), [aria-hidden]').forEach((b) => b.remove());
     copy.querySelectorAll('li, .toast-note').forEach((line) => line.prepend('. '));
     const text = `${copy.textContent?.trim() ?? ''}${undo && !(overPad && note()) ? `. Press ${UNDO_KEY} to undo.` : ''}`;
     if (said.current === text) return;

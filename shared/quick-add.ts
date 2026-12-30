@@ -59,7 +59,7 @@ export type QuickAddAddPlan = {
   notes?: string | null;
   class: { id: string; name: string } | null;
   filled: string[];
-  repeat?: { weekdays: number[]; until: string | null } | null;
+  repeat?: Repeats | null;
   /** Short line for the toast and push: "Lunch with Sam at Tatte Fri 3–4pm". */
   summary: string;
 };
@@ -155,6 +155,11 @@ export type QuickAddResult = QuickAddItem & {
   skipped?: string[];
 };
 
+export type Repeats = { weekdays: number[]; until: string | null };
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const dayList = (weekdays: number[]) => weekdays.map((day) => DAY_NAMES[day]).join(', ');
+
 export type QuickAddItem = {
   action: 'add' | 'done' | 'undone' | 'move' | 'update' | 'delete';
   /** "class" only for action "done". */
@@ -174,6 +179,7 @@ export type QuickAddItem = {
   color: string | null;
   /** Calendar URL that opens the item (used by notifications and the toast). */
   url: string;
+  repeat?: Repeats;
 };
 
 /** Message for a sentence that isn't a calendar request (HTTP 422; nothing is written). */
@@ -292,6 +298,7 @@ const quickAddItemSchema = z.object({
   times: z.array(z.string()).optional(),
   color: z.string().nullable(),
   url: z.string(),
+  repeat: z.object({ weekdays: z.array(z.number()), until: z.string().nullable() }).optional(),
 });
 export const quickAddResultSchema = quickAddItemSchema.extend({
   items: z.array(quickAddItemSchema),
