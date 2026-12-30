@@ -132,6 +132,42 @@ test('classes page: too many semester tabs scroll beside the menu, with the sele
   }
 });
 
+test('class form: a new class takes the dates of the semester picked, and keeps a date set by hand', async ({ page }) => {
+  const NAME = 'E2E next term';
+  const clean = () => service.from('semesters').delete().eq('user_id', DEV_USER_ID).like('name', `${NAME}%`).throwOnError();
+  await clean();
+  const { data: next } = await service.from('semesters').insert({ user_id: DEV_USER_ID, name: NAME, start_date: '2028-01-03', end_date: '2028-04-28' }).select('id').single().throwOnError();
+  try {
+    await signIn(page);
+    await page.goto(`/classes/new?semester=${SEMESTER_ID}`);
+    const semester = page.getByLabel('Semester');
+    const first = page.getByLabel('First meeting');
+    const last = page.getByLabel('Last meeting');
+    const original = [await first.inputValue(), await last.inputValue()];
+    await semester.selectOption(next.id);
+    await expect(first).toHaveValue('2028-01-03');
+    await expect(last).toHaveValue('2028-04-28');
+    await semester.selectOption(SEMESTER_ID);
+    await expect(first).toHaveValue(original[0]);
+    await expect(last).toHaveValue(original[1]);
+
+    await last.fill('2028-04-21');
+    await page.getByRole('button', { name: 'Tuesday' }).click();
+    await semester.selectOption(next.id);
+    await expect(first).toHaveValue('2028-01-04');
+    await expect(last).toHaveValue('2028-04-21');
+    await proofShot(page, 'class-dates-follow-semester');
+
+    await page.getByLabel('Name', { exact: true }).fill(NAME);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).toHaveURL(/\/classes\/[\w-]{36}$/);
+    const { data: saved } = await service.from('classes').select('semester_id, start_date, end_date').eq('user_id', DEV_USER_ID).eq('name', NAME).single().throwOnError();
+    expect(saved).toEqual({ semester_id: next.id, start_date: '2028-01-04', end_date: '2028-04-21' });
+  } finally {
+    await clean();
+  }
+});
+
 test('class form: a failed save of the meeting times saves once on retry, and a moved meeting stays done', async ({ page }) => {
   const NAME = 'ZZZZ 9997 E2E Retry';
   const cleanup = () => service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
