@@ -72,6 +72,7 @@ function EventForm({ id, day }: Props) {
   const editsOf = useRef<ReturnType<typeof trackEdits<ReturnType<typeof rowOf>>>>(null);
   const elsewhere = useRef(false);
   const lastStartDate = useRef('');
+  const chosenTimes = useRef<Pick<State, 'startTime' | 'endTime'>>(null);
 
   useEffect(() => {
     if (!tz) return;
@@ -103,6 +104,20 @@ function EventForm({ id, day }: Props) {
   const setStartDate = (startDate: string) => {
     if (isDate(state.startDate)) lastStartDate.current = state.startDate;
     set({ startDate, endDate: moveEndDate({ start: lastStartDate.current, end: state.endDate, newStart: startDate }) });
+  };
+  const setStartTime = (startTime: string) => {
+    if (state.multiDay) {
+      chosenTimes.current = null;
+      return set({ startTime });
+    }
+    const chosen = chosenTimes.current ?? { startTime: state.startTime, endTime: state.endTime };
+    const hasLength = !!chosen.startTime && chosen.startTime < chosen.endTime;
+    chosenTimes.current = hasLength ? chosen : null;
+    set({ startTime, endTime: startTime ? keepLength(chosen.startTime, chosen.endTime, startTime) : state.endTime });
+  };
+  const setEndTime = (endTime: string) => {
+    chosenTimes.current = null;
+    set({ endTime });
   };
   const visible = (f: Optional) => !!state[f] || shown.includes(f);
   const setOptional = (patch: Partial<Pick<State, Optional>>) => {
@@ -154,8 +169,8 @@ function EventForm({ id, day }: Props) {
       <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
       {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}
       <div className="two">
-        <label>Start<input type="time" required value={state.startTime} onChange={(e) => set({ startTime: e.target.value, ...(!state.multiDay && { endTime: keepLength(state.startTime, state.endTime, e.target.value) }) })} /></label>
-        <label>End<input type="time" required aria-invalid={badEnd || undefined} aria-describedby={badEnd ? 'event-form-error' : undefined} value={state.endTime} onChange={(e) => set({ endTime: e.target.value })} /></label>
+        <label>Start<input type="time" required value={state.startTime} onChange={(e) => setStartTime(e.target.value)} /></label>
+        <label>End<input type="time" required aria-invalid={badEnd || undefined} aria-describedby={badEnd ? 'event-form-error' : undefined} value={state.endTime} onChange={(e) => setEndTime(e.target.value)} /></label>
       </div>
       <label className="check-line">
         <input type="checkbox" checked={state.multiDay} onChange={(e) => set({ multiDay: e.target.checked, endDate: e.target.checked && state.endDate < state.startDate ? state.startDate : state.endDate })} />
