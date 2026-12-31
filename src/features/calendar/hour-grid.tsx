@@ -7,7 +7,7 @@ import { isAllDay, itemDates, type CalendarItem } from './build-items';
 import { canResize, draggedEnd } from './event-length';
 import { canMove, type Place } from './move-day';
 import { nowAt } from './now';
-import { CARRY_KEYS, useCarry } from './use-carry';
+import { useCarry } from './use-carry';
 
 const HOUR = 64; // px per hour
 const DAY = 24 * 60;
@@ -270,7 +270,6 @@ export function HourGrid(props: {
             style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
             title={item.title}
             aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}`}
-            aria-keyshortcuts={canMove(item) ? CARRY_KEYS : undefined}
             onClick={() => onOpen(item)}
           >
             <span className="ink">{item.title}</span>
@@ -310,7 +309,7 @@ export function HourGrid(props: {
                 const label = [item.title, isNow && 'now', day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
-                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} aria-keyshortcuts={canMove(item) ? CARRY_KEYS : undefined} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
+                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
                     <span className="hg-title"><span className="ink">{item.title}</span></span>
                     <span className="hg-time">{time(item)}</span>
                     {item.location && <span className="hg-meta">{item.location}</span>}

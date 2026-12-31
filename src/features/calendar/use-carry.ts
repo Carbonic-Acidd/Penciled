@@ -4,8 +4,6 @@ import type { CalendarItem } from './build-items';
 import { carriedTo, carryStep, isArrow, isBack, landed, pickUp, type Held } from './carry';
 import type { Place } from './move-day';
 
-export const CARRY_KEYS = 'Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight';
-
 type Carry = Held & { key: string; startsAt: number; page: string };
 
 const isStep = (e: KeyboardEvent | ReactKeyboardEvent) => e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && isArrow(e.key);
