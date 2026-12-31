@@ -69,10 +69,11 @@ test('Inbox editor: leaving with changes asks first, and staying keeps what was 
     expect(d.message()).toContain('Leave without saving?');
     await (answers.shift() ? d.accept() : d.dismiss());
   });
-  const toClasses = async () => {
+  const tapTab = async (name: string | RegExp) => {
     await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-    await page.getByRole('link', { name: 'Classes', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name }).click();
   };
+  const toClasses = () => tapTab('Classes');
   const openEditor = () => card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();
 
   await test.step('an editor opened but not touched never asks', async () => {
@@ -86,6 +87,8 @@ test('Inbox editor: leaving with changes asks first, and staying keeps what was 
   await openEditor();
   await editing(page).getByLabel('Type').selectOption('quiz');
   await editing(page).getByLabel('Date').fill('2035-03-01');
+  await tapTab(/^Inbox/);
+  expect(asked).toBe(0);
   answers.push(false);
   await toClasses();
   await expect(page).toHaveURL(/\/review$/);
