@@ -27,6 +27,7 @@
 @import '../features/calendar/move-days.css';
 @import '../features/calendar/due-soon.css';
 @import '../features/calendar/hour-grid.css';
+@import '../features/calendar/carry.css';
 @import '../features/calendar/day-ruler.css';
 @import '../features/quick-add/quick-add.css';
 @import '../features/quick-add/photo.css';

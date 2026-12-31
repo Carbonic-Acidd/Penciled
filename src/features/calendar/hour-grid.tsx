@@ -1,12 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react';
 import { utcToZoned, zonedToUtc } from '../../../shared/time';
 import { formatDate, formatDateTime, formatTime, formatWallTime, hhmm } from '../../lib/format';
 import { isRecent } from '../../lib/recent';
 import { useNow } from '../../lib/use-now';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
 import { canResize, draggedEnd } from './event-length';
-import { canMove } from './move-day';
+import { canMove, type Place } from './move-day';
 import { nowAt } from './now';
+import { CARRY_KEYS, useCarry } from './use-carry';
 
 const HOUR = 64; // px per hour
 const DAY = 24 * 60;
@@ -92,6 +93,15 @@ function spanBars(items: CalendarItem[], days: string[], tz: string) {
   });
 }
 
+function Ghost({ item, tz, start, top, height, className = '', ref }: { item: CalendarItem; tz: string; start: Date; top: number; height: number; className?: string; ref?: Ref<HTMLDivElement> }) {
+  return (
+    <div ref={ref} className={`hg-block hg-ghost${className}`} style={{ '--c': item.color, top, height } as CSSProperties}>
+      <span className="hg-title">{item.title}</span>
+      <span className="hg-time">{formatTime(start, tz)}</span>
+    </div>
+  );
+}
+
 type Drag = { item: CalendarItem; x: number; y: number; top: number; col: number; moved: boolean; toCol: number; toMin: number };
 type Stretch = { item: CalendarItem; date: string; fromY: number; endsAt: Date; moved: boolean };
 type Pencil = { date: string; fromY: number; toY: number };
@@ -106,12 +116,14 @@ export function HourGrid(props: {
   byDate: Map<string, CalendarItem[]>;
   tz: string;
   onOpen: (i: CalendarItem) => void;
-  onMove: (i: CalendarItem, start: Date) => void;
+  onMove: (i: CalendarItem, to: Place) => void;
+  onStuck: (why: string) => void;
+  onSay: (words: string) => void;
   onResize: (i: CalendarItem, endsAt: Date) => void;
   onPencil: (date: string, start: string, end: string) => void;
   onDay?: (date: string) => void;
 }) {
-  const { days, today, byDate, tz, onOpen, onMove, onResize, onPencil, onDay } = props;
+  const { days, today, byDate, tz, onOpen, onMove, onStuck, onSay, onResize, onPencil, onDay } = props;
   const now = useNow();
   const [drag, setDrag] = useState<Drag | null>(null);
   const [stretch, setStretch] = useState<Stretch | null>(null);
@@ -119,6 +131,7 @@ export function HourGrid(props: {
   const suppressClick = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const cols = useRef<HTMLDivElement>(null);
+  const { onKeyDown, ghost, carried } = useCarry({ root: scroller, view: 'hours', days, byDate, tz, busy: !!(drag || stretch || pencil), onMove, onStuck, onSay });
 
   const timed = days.map((d) => (byDate.get(d) ?? []).filter((i) => !isAllDay(i.startsAt, i.endsAt, tz)));
   const spans = [...new Map(days.flatMap((d) => byDate.get(d) ?? []).filter((i) => isAllDay(i.startsAt, i.endsAt, tz)).map((i) => [i.key, i])).values()];
@@ -207,7 +220,7 @@ export function HourGrid(props: {
     if (!drag.moved) return;
     swallowClick();
     if (drag.toCol === drag.col && drag.toMin === drag.top) return;
-    onMove(drag.item, zonedToUtc(days[drag.toCol], hhmm(drag.toMin), tz));
+    onMove(drag.item, { start: zonedToUtc(days[drag.toCol], hhmm(drag.toMin), tz) });
   }
   function swallowClick() {
     suppressClick.current = true;
@@ -222,9 +235,11 @@ export function HourGrid(props: {
   const time = (i: CalendarItem) => (i.isMarker ? `Due ${formatTime(i.startsAt, tz)}` : i.coursework && utcToZoned(i.endsAt!, tz).time === '00:00' ? formatTime(i.startsAt, tz) : `${formatTime(i.startsAt, tz)}–${formatTime(i.endsAt!, tz)}`);
   const dragging = drag?.moved ? drag : null;
   const stretched = stretch?.moved && { ...stretch.item, endsAt: stretch.endsAt };
+  const lifted = carried?.by === 'time' ? layout([carried.item], carried.item.date, tz)[0] : null;
+  const liftedBar = carried?.by === 'day' ? spanBars([carried.item], days, tz)[0] : null;
   const pencilled = pencil && pencilRange(pencil.fromY, pencil.toY);
   return (
-    <div className="hg" ref={scroller} style={{ '--days': days.length, '--hour': `${HOUR}px` } as CSSProperties}>
+    <div className="hg" ref={scroller} onKeyDown={onKeyDown} style={{ '--days': days.length, '--hour': `${HOUR}px` } as CSSProperties}>
       <div className="hg-head">
         <span className="hg-corner" />
         {days.map((date) => {
@@ -251,15 +266,19 @@ export function HourGrid(props: {
             type="button"
             data-item-id={item.itemId}
             data-item-key={item.key}
-            className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}`}
+            className={`hg-span${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${item.date < days[first] ? ' cont-before' : ''}${utcToZoned(new Date(item.endsAt!.getTime() - 1), tz).date > days[last] ? ' cont-after' : ''}${carried?.key === item.key ? ' moving' : ''}`}
             style={{ '--c': item.color, gridRow: row + 2, gridColumn: `${first + 2} / ${last + 3}` } as CSSProperties}
             title={item.title}
             aria-label={`${item.title}, ${formatDateTime(item.startsAt, tz)} to ${formatDateTime(item.endsAt!, tz)}${item.isCompleted ? ', done' : ''}`}
+            aria-keyshortcuts={canMove(item) ? CARRY_KEYS : undefined}
             onClick={() => onOpen(item)}
           >
             <span className="ink">{item.title}</span>
           </button>
         ))}
+        {liftedBar && (
+          <div ref={ghost} className="hg-span hg-ghost" style={{ '--c': liftedBar.item.color, gridRow: bars.find((b) => b.item.key === carried?.key)!.row + 2, gridColumn: `${liftedBar.first + 2} / ${liftedBar.last + 3}` } as CSSProperties} aria-hidden="true">{liftedBar.item.title}</div>
+        )}
       </div>
       <div className="hg-body" style={{ height: y(DAY) }}>
         <div className="hg-gutter" aria-hidden="true">
@@ -276,7 +295,7 @@ export function HourGrid(props: {
                 const { item } = p;
                 const drags = canMove(item) && !p.before;
                 const isNow = date === today && running.includes(item.key);
-                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${pulling ? ' resizing' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
+                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${(dragging?.item.key ?? carried?.key) === item.key ? ' moving' : ''}${pulling ? ' resizing' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
                 const style = {
                   '--c': item.color,
                   top: y(p.top),
@@ -291,7 +310,7 @@ export function HourGrid(props: {
                 const label = [item.title, isNow && 'now', day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
-                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
+                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} aria-keyshortcuts={canMove(item) ? CARRY_KEYS : undefined} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
                     <span className="hg-title"><span className="ink">{item.title}</span></span>
                     <span className="hg-time">{time(item)}</span>
                     {item.location && <span className="hg-meta">{item.location}</span>}
@@ -300,10 +319,10 @@ export function HourGrid(props: {
                 );
               })}
               {dragging?.toCol === c && (
-                <div className="hg-block hg-ghost" style={{ '--c': dragging.item.color, top: y(dragging.toMin), height: y(dragging.item.isMarker ? MIN_BLOCK : (dragging.item.endsAt!.getTime() - dragging.item.startsAt.getTime()) / 60_000) - 2 } as CSSProperties}>
-                  <span className="hg-title">{dragging.item.title}</span>
-                  <span className="hg-time">{formatTime(zonedToUtc(days[c], hhmm(dragging.toMin), tz), tz)}</span>
-                </div>
+                <Ghost item={dragging.item} tz={tz} start={zonedToUtc(date, hhmm(dragging.toMin), tz)} top={y(dragging.toMin)} height={y(dragging.item.isMarker ? MIN_BLOCK : (dragging.item.endsAt!.getTime() - dragging.item.startsAt.getTime()) / 60_000) - 2} />
+              )}
+              {lifted?.item.date === date && (
+                <Ghost ref={ghost} className={lifted.after ? ' cont-after' : ''} item={lifted.item} tz={tz} start={lifted.item.startsAt} top={y(lifted.top)} height={y(lifted.bottom - lifted.top) - 2} />
               )}
               {pencilled && pencil.date === date && (
                 <div className={`hg-block hg-ghost hg-pencil${pencilled.end - pencilled.start < 60 ? ' short' : ''}${pencilled.end - pencilled.start === SNAP ? ' tiny' : ''}`} style={{ top: y(pencilled.start), height: y(pencilled.end - pencilled.start) - 2 }} aria-hidden="true">

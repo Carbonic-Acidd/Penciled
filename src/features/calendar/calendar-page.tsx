@@ -3,7 +3,7 @@ import { addDays, todayIn, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
-import { Toast } from '../../components/toast';
+import { announce, Toast } from '../../components/toast';
 import { settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
@@ -233,6 +233,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     setToast({ text: `Moved to ${dayAndTime(to.start, today, tz)}`, undo: () => put(item, from, to) });
     void settled().then(() => itemElements(item.itemId).slice(0, 1).forEach(wash));
   }
+  const stuck = (text: string) => setToast({ text });
+  const drop = (item: CalendarItem, to: Place) => move(item, to, true);
   async function saveLength(item: CalendarItem, to: Length, from: Length) {
     showLength(item, to);
     try {
@@ -343,7 +345,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       ) : view === 'month' ? (
         wide ? (
           <>
-            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={(item, date) => move(item, movedTo(item, date, tz), true)} onDay={(d) => go('day', d)} />
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={drop} onStuck={stuck} onSay={announce} onDay={(d) => go('day', d)} />
             {start}
           </>
         ) : (
@@ -361,7 +363,9 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
-          onMove={(item, start) => move(item, { start }, true)}
+          onMove={drop}
+          onStuck={stuck}
+          onSay={announce}
           onResize={resize}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}
