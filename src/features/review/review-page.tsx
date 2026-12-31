@@ -15,7 +15,7 @@ import { erase, eraseItem } from '../../lib/erase';
 import { useCached } from '../../lib/cache';
 import { notifyDataChanged, setItemHidden, useDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
-import { Link } from '../../lib/router';
+import { Link, useLeaveGuard } from '../../lib/router';
 import { settle } from '../../lib/settle';
 import { supabase } from '../../lib/supabase';
 import { useNow } from '../../lib/use-now';
@@ -241,6 +241,8 @@ export function ReviewPage() {
   const [editing, setEditing] = useState<Record<string, P>>({});
   // The past-due chip, where the user flipped it: item id → add as done.
   const [marks, setMarks] = useState<Record<string, boolean>>({});
+  const isEdited = (i: Item) => i.id in marks || (i.id in editing && JSON.stringify(editing[i.id]) !== JSON.stringify(i.payload));
+  useLeaveGuard(visible.some(isEdited));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [syncMessage, setSyncMessage] = useState('');

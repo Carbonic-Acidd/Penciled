@@ -60,6 +60,55 @@ test('Inbox editor: a typed date is kept as typed, and a cleared time stops the 
   expect((await added()).map((c) => Date.parse(c.due_at))).toEqual([zonedToUtc('2035-01-09', '17:15', NY).getTime()]);
 });
 
+test('Inbox editor: leaving with changes asks first, and staying keeps what was typed', async ({ page }) => {
+  await openInbox(page, [TITLES[0]]);
+  const answers: boolean[] = [];
+  let asked = 0;
+  page.on('dialog', async (d) => {
+    asked++;
+    expect(d.message()).toContain('Leave without saving?');
+    await (answers.shift() ? d.accept() : d.dismiss());
+  });
+  const toClasses = async () => {
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await page.getByRole('link', { name: 'Classes', exact: true }).filter({ visible: true }).click();
+  };
+  const openEditor = () => card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();
+
+  await test.step('an editor opened but not touched never asks', async () => {
+    await openEditor();
+    await toClasses();
+    await expect(page).toHaveURL(/\/classes$/);
+    expect(asked).toBe(0);
+  });
+
+  await page.goBack();
+  await openEditor();
+  await editing(page).getByLabel('Type').selectOption('quiz');
+  await editing(page).getByLabel('Date').fill('2035-03-01');
+  answers.push(false);
+  await toClasses();
+  await expect(page).toHaveURL(/\/review$/);
+  expect(asked).toBe(1);
+  await expect(editing(page).getByLabel('Date')).toHaveValue('2035-03-01');
+  await proofShot(page, 'inbox-edit-kept');
+
+  answers.push(true);
+  await toClasses();
+  await expect(page).toHaveURL(/\/classes$/);
+  expect(asked).toBe(2);
+
+  await test.step('approving the changes leaves nothing to ask about', async () => {
+    await page.goBack();
+    await openEditor();
+    await approveAs(page, 'E2E Inbox Renamed');
+    await expect(page.locator('.toast')).toContainText('Approved: E2E Inbox Renamed');
+    await toClasses();
+    await expect(page).toHaveURL(/\/classes$/);
+    expect(asked).toBe(2);
+  });
+});
+
 test('Inbox editor: a blank title is asked for in plain words, and the toast names the new one', async ({ page }) => {
   await openInbox(page, [TITLES[0]]);
   await card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();
