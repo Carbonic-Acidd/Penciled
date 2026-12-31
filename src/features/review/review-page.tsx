@@ -15,7 +15,7 @@ import { erase, eraseItem } from '../../lib/erase';
 import { useCached } from '../../lib/cache';
 import { notifyDataChanged, setItemHidden, useDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDateTime, formatWallTime, WEEKDAY_NAMES } from '../../lib/format';
-import { Link } from '../../lib/router';
+import { Link, useLeaveGuard } from '../../lib/router';
 import { settle } from '../../lib/settle';
 import { supabase } from '../../lib/supabase';
 import { useNow } from '../../lib/use-now';
@@ -193,6 +193,12 @@ function SwipeCard({ className, disabled, onSwipe, children }: { className: stri
   );
 }
 
+const hasEdits = (edit: P, payload: P) => Object.keys(edit).some((field) => {
+  if (field === 'due') return false;
+  if (field === 'due_at') return Date.parse(String(edit.due_at)) !== Date.parse(String(payload.due_at));
+  return JSON.stringify(edit[field] ?? null) !== JSON.stringify(payload[field] ?? null);
+});
+
 const NO_CLASSES: ClassRow[] = [];
 
 async function fetchReview() {
@@ -241,6 +247,12 @@ export function ReviewPage() {
   const [editing, setEditing] = useState<Record<string, P>>({});
   // The past-due chip, where the user flipped it: item id → add as done.
   const [marks, setMarks] = useState<Record<string, boolean>>({});
+  const isEdited = (i: Item) => {
+    const payload = i.payload as P;
+    const edit = editing[i.id] ?? {};
+    return hasEdits(edit, payload) || (i.id in marks && marks[i.id] !== doneOnApprove({ ...payload, ...edit }, now));
+  };
+  useLeaveGuard(visible.some(isEdited));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [syncMessage, setSyncMessage] = useState('');

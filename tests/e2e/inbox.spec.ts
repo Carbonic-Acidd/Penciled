@@ -60,6 +60,94 @@ test('Inbox editor: a typed date is kept as typed, and a cleared time stops the 
   expect((await added()).map((c) => Date.parse(c.due_at))).toEqual([zonedToUtc('2035-01-09', '17:15', NY).getTime()]);
 });
 
+test('Inbox editor: leaving with changes asks first, and staying keeps what was typed', async ({ page }) => {
+  await openInbox(page, [TITLES[0]]);
+  const answers: boolean[] = [];
+  let asked = 0;
+  page.on('dialog', async (d) => {
+    asked++;
+    expect(d.message()).toContain('Leave without saving?');
+    await (answers.shift() ? d.accept() : d.dismiss());
+  });
+  const tapTab = async (name: string | RegExp) => {
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name }).click();
+  };
+  const toClasses = () => tapTab('Classes');
+  const openEditor = () => card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();
+
+  await test.step('an editor opened but not touched never asks', async () => {
+    await openEditor();
+    await toClasses();
+    await expect(page).toHaveURL(/\/classes$/);
+    expect(asked).toBe(0);
+  });
+
+  await page.goBack();
+  await openEditor();
+  await editing(page).getByLabel('Type').selectOption('quiz');
+  const date = editing(page).getByLabel('Date');
+  const asSent = await date.inputValue();
+
+  await test.step('a date changed and put back has nothing to lose', async () => {
+    await date.fill('2035-03-01');
+    await date.fill(asSent);
+    await editing(page).getByLabel('Type').selectOption('assignment');
+    await toClasses();
+    await expect(page).toHaveURL(/\/classes$/);
+    expect(asked).toBe(0);
+    await page.goBack();
+    await openEditor();
+  });
+
+  await date.fill('2035-03-01');
+  await tapTab(/^Inbox/);
+  expect(asked).toBe(0);
+  answers.push(false);
+  await toClasses();
+  await expect(page).toHaveURL(/\/review$/);
+  expect(asked).toBe(1);
+  await expect(editing(page).getByLabel('Date')).toHaveValue('2035-03-01');
+  await proofShot(page, 'inbox-edit-kept');
+
+  answers.push(true);
+  await toClasses();
+  await expect(page).toHaveURL(/\/classes$/);
+  expect(asked).toBe(2);
+
+  await test.step('approving the changes leaves nothing to ask about', async () => {
+    await page.goBack();
+    await openEditor();
+    await approveAs(page, 'E2E Inbox Renamed');
+    await expect(page.locator('.toast')).toContainText('Approved: E2E Inbox Renamed');
+    await toClasses();
+    await expect(page).toHaveURL(/\/classes$/);
+    expect(asked).toBe(2);
+  });
+});
+
+test('Inbox: leaving asks about a flipped past-due chip, and not once it is flipped back', async ({ page }) => {
+  await openInbox(page, [TITLES[0]]);
+  await service.from('review_items').update({ payload: { title: TITLES[0], kind: 'assignment', class_id: MATH_ID, due_at: zonedToUtc('2026-01-10', '23:59', NY).toISOString() } }).eq('user_id', DEV_USER_ID).throwOnError();
+  await page.reload();
+  const chip = card(page, TITLES[0]).getByRole('button', { name: 'Past due' });
+  const classes = page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name: 'Classes' });
+  let asked = 0;
+  page.on('dialog', async (d) => {
+    asked++;
+    await d.dismiss();
+  });
+  await chip.click();
+  await classes.click();
+  await expect(page).toHaveURL(/\/review$/);
+  expect(asked).toBe(1);
+  await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await chip.click();
+  await classes.click();
+  await expect(page).toHaveURL(/\/classes$/);
+  expect(asked).toBe(1);
+});
+
 test('Inbox editor: a blank title is asked for in plain words, and the toast names the new one', async ({ page }) => {
   await openInbox(page, [TITLES[0]]);
   await card(page, TITLES[0]).getByRole('button', { name: 'Edit' }).click();

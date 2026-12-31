@@ -50,7 +50,7 @@ window.addEventListener('popstate', () => {
 });
 
 export function navigate(to: string, replace = false) {
-  if (!canLeave()) return;
+  if (to !== at() && !canLeave()) return;
   if (replace) history.replaceState(history.state, '', to);
   else history.pushState({ fromApp: true }, '', to);
   window.dispatchEvent(new PopStateEvent('popstate'));
