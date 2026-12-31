@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { addDays, todayIn, zonedToUtc } from '../../shared/time';
 import { formatDate } from '../../src/lib/format';
-import { keepSignedIn, NY, phone, proofShot, signIn, signInWithForm, startClean } from './helpers';
+import { DEV_USER_ID, keepSignedIn, NY, phone, proofShot, SEMESTER_ID, service, signIn, signInWithForm, startClean, TITLE, WORK } from './helpers';
 
 test.beforeEach(startClean);
 
@@ -309,5 +309,39 @@ test('the calendar’s header keeps its height and fits its row as the months, w
       expect({ width, shown, lines, wide, overlaps }).toEqual({ width, shown, lines: 1, wide: false, overlaps: false });
     }
     expect([...heights], `header heights at ${width}px`).toHaveLength(1);
+  }
+});
+
+test('a pasted meeting link or one long word wraps in the calendar list and the Inbox, never widening the page', async ({ page }) => {
+  const LINK = 'https://northeastern.zoom.us/j/98765432101?pwd=Qk1sZGh3dHlTbnJ4VmZtR2p1cEFzbEtOa0JhUT09';
+  const NAME = `E2E ${'Wide'.repeat(40)}`;
+  const day = addDays(todayIn(NY), 1);
+  await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
+  const { data: cls } = await service.from('classes')
+    .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: day, end_date: day }).select('id').single().throwOnError();
+  const spill = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  try {
+    await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, location: LINK, starts_at: zonedToUtc(day, '16:00', NY).toISOString(), duration_minutes: 60 }).throwOnError();
+    await service.from('review_items').insert([
+      { user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: cls.id, payload: { title: WORK, kind: 'assignment', due_at: zonedToUtc(day, '23:59', NY).toISOString() } },
+      { user_id: DEV_USER_ID, source: 'syllabus', kind: 'office_hours', class_id: cls.id, payload: { weekdays: [2], start_time: '13:00', end_time: '14:00', location: LINK } },
+    ]).throwOnError();
+    await signIn(page);
+    for (const view of ['month', 'week', 'day']) {
+      await page.goto(`/?view=${view}&date=${day}`);
+      const shown = page.locator('.chip, .hg-block, .agenda-item', { hasText: TITLE }).first();
+      await shown.scrollIntoViewIfNeeded();
+      await expect(shown).toBeVisible();
+      await proofShot(page, `long-link-${view}`);
+      expect(await spill()).toBeLessThanOrEqual(0);
+    }
+    await page.goto('/review');
+    await expect(page.locator('.review-item', { hasText: WORK }).locator('.class-tag')).toBeVisible();
+    await expect(page.locator('.review-when', { hasText: LINK })).toBeVisible();
+    await proofShot(page, 'long-name-inbox');
+    expect(await spill()).toBeLessThanOrEqual(0);
+  } finally {
+    await service.from('classes').delete().eq('id', cls.id);
+    await startClean();
   }
 });

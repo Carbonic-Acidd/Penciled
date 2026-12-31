@@ -23,7 +23,7 @@ button.agenda-date { min-height: 32px; align-items: center; }
 @media (hover: hover) { .agenda-open:hover { background: color-mix(in srgb, var(--sheet-2) 60%, transparent); } }
 .agenda-item .what { flex: 1; min-width: 0; }
 .agenda-item .title { font-weight: 600; display: block; overflow-wrap: anywhere; }
-.agenda-item .meta { display: block; color: var(--ink-soft); font-size: var(--text-sm); margin-top: 1px; }
+.agenda-item .meta { display: block; color: var(--ink-soft); font-size: var(--text-sm); margin-top: 1px; overflow-wrap: anywhere; }
 .agenda-item.done .agenda-open { color: var(--ink-soft); }
 .agenda-item.done .meta { color: var(--ink-faint); }
 .agenda-item.done .edge, .item-head.done .edge { background: var(--graphite); }
