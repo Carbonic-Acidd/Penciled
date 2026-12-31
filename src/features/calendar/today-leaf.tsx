@@ -8,7 +8,7 @@ export function TodayLeaf({ today, onToday }: { today: string; onToday?: () => v
     </span>
   );
   if (onToday) {
-    return <button type="button" className="cal-leaf" aria-label={`Today, ${formatDate(today, { month: 'short', day: 'numeric' })}`} onClick={onToday}>{leaf}</button>;
+    return <button type="button" className="cal-leaf" aria-keyshortcuts="T" aria-label={`Today, ${formatDate(today, { month: 'short', day: 'numeric' })}`} onClick={onToday}>{leaf}</button>;
   }
   return (
     <p className="cal-leaf now">

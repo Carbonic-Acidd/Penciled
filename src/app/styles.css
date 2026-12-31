@@ -35,6 +35,7 @@
 @import '../features/scratch-pad/scratch-pad.css';
 @import '../features/scratch-pad/found-line.css';
 @import './phone-keyboard.css';
+@import './key-hints.css';
 @import '../features/review/review-page.css';
 @import '../features/review/review-card.css';
 @import '../features/settings/settings-page.css';

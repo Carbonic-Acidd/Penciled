@@ -40,7 +40,8 @@ function catchSecondTap({ left, top, width, height }: DOMRect) {
   setTimeout(() => shield.remove(), SECOND_TAP_MS);
 }
 
-const UNDO_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Command Z' : 'Control Z';
+const APPLE = /Mac|iPhone|iPad/.test(navigator.userAgent);
+const UNDO_KEY = APPLE ? 'Command Z' : 'Control Z';
 
 type Props = {
   children: ReactNode;
@@ -204,6 +205,7 @@ export function Toast({ children, onClose, undo, undoLabel = 'Undo', undoKey, ac
         <button
           type="button"
           className={`toast-action${color ? ' item-color' : ''}`}
+          aria-keyshortcuts={undo && (APPLE ? 'Meta+Z' : 'Control+Z')}
           style={color ? ({ '--c': color } as CSSProperties) : undefined}
           onClick={() => {
             if (undo) undone.current = true;

@@ -475,7 +475,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
       {variant === 'fab'
         ? !hidden && <button type="button" ref={fab} className={`fab${open ? ' open' : ''}`} aria-label="Add" aria-busy={!!pending} onClick={reopen}>{pending ? <Squig size={30} /> : <Icon name="plus" size={26} />}</button>
         : (
-          <button type="button" className={`add-anything${open ? ' open' : ''}`} aria-busy={!!pending} onClick={() => setOpen(true)}>
+          <button type="button" className={`add-anything${open ? ' open' : ''}`} aria-busy={!!pending} aria-keyshortcuts="N" onClick={() => setOpen(true)}>
             <span className="plus">{pending ? <Squig size={20} /> : <Icon name="plus" size={18} />}</span>Add anything<kbd aria-hidden>N</kbd>
           </button>
         )}

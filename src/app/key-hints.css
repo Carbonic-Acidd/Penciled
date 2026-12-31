@@ -1,0 +1,20 @@
+@property --drawn { syntax: '<angle>'; inherits: false; initial-value: 360deg; }
+.key-caps { position: fixed; inset: 0; z-index: 55; overflow: hidden; pointer-events: none; }
+.key-spot { position: absolute; transform: translate(-50%, -70%); }
+.key-spot.above { transform: translate(-50%, calc(-100% - 3px)); }
+.key-spot.kbd { transform: translate(-50%, -50%); }
+.key-cap {
+  display: grid; place-items: center; min-width: 22px; height: 20px; padding: 0 5px;
+  border: 1.5px solid var(--ink); border-radius: 6px 5px 7px 5px / 5px 7px 5px 6px;
+  background: var(--sheet); color: var(--ink); box-shadow: 0 2px 0 var(--ink);
+  font-size: var(--text-xs); font-weight: 800; line-height: 1; white-space: nowrap;
+  -webkit-mask-image: conic-gradient(from -70deg, #000 var(--drawn), transparent 0); mask-image: conic-gradient(from -70deg, #000 var(--drawn), transparent 0);
+  -webkit-mask-clip: no-clip; mask-clip: no-clip;
+  animation: draw-key var(--dur-slow) var(--ease-draw) calc(var(--i) * 28ms) backwards;
+}
+@keyframes draw-key { from { --drawn: 0deg; } }
+@media (min-width: 760px) {
+  .keys-button kbd { margin-left: auto; font: inherit; font-size: var(--text-xs); font-weight: 700; border: 1.5px solid var(--rule); border-radius: 5px; padding: 0 6px; }
+  @media (any-hover: none) { .keys-button { display: none; } }
+}
+@media (prefers-reduced-motion: reduce) { .key-cap { animation: none; } }
