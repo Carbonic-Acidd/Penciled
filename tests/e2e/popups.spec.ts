@@ -160,3 +160,52 @@ test('a final after the last day of class keeps its class’s color and name', a
     await cleanWork();
   }
 });
+
+test('going Back closes an item’s sheet, and it stays closed when its month comes round again', async ({ page }) => {
+  const day = '2035-03-14';
+  const { data: event } = await service.from('events')
+    .insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: zonedToUtc(day, '16:00', NY).toISOString(), duration_minutes: 60 }).select('id').single().throwOnError();
+  await signIn(page);
+  await page.goto('/?view=month&date=2035-02-01');
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const shown = page.locator('.chip, .agenda-item', { hasText: TITLE });
+  const sheet = page.getByRole('dialog', { name: TITLE });
+  await next.click();
+  if (phone(page)) await page.locator(`[data-date="${day}"]`).click();
+  await shown.click();
+  await expect(sheet).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/date=2035-02-01/);
+  await expect(sheet).toHaveCount(0);
+  await next.click();
+  await expect(page).toHaveURL(/date=2035-03-01/);
+  await expect(page.locator(`[data-date="${day}"] [data-item-id="${event.id}"]`)).toBeVisible();
+  await proofShot(page, 'month-came-round');
+  await expect(sheet).toHaveCount(0);
+  await startClean();
+});
+
+test('a quick add that lands while another item’s sheet is open leaves that sheet open', async ({ page }) => {
+  const day = todayIn(NY);
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: zonedToUtc(day, '16:00', NY).toISOString(), duration_minutes: 60 }).throwOnError();
+  let land = () => {};
+  const held = new Promise<void>((resolve) => (land = resolve));
+  await page.route('**/api/quick-add', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await signIn(page);
+  await openAddSheet(page);
+  await page.getByLabel('Quick add').fill(`${TITLE} lunch today at 8pm`);
+  await page.getByLabel('Quick add').press('Enter');
+  await expect(page.getByLabel('Quick add')).toHaveCount(0);
+  const sheet = page.getByRole('dialog', { name: TITLE, exact: true });
+  await page.locator('.chip, .agenda-item', { hasText: TITLE }).first().click();
+  await expect(sheet).toBeVisible();
+  land();
+  await expect(page).toHaveURL(new RegExp(`date=${day}`));
+  await page.waitForTimeout(500);
+  await expect(sheet).toBeVisible();
+  await startClean();
+});
