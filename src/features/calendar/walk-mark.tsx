@@ -34,8 +34,13 @@ export function WalkMark({ el, held }: { el: HTMLElement; held: boolean }) {
     measure();
     const resized = new ResizeObserver(measure);
     resized.observe(el);
+    if (el.offsetParent) resized.observe(el.offsetParent);
     return () => resized.disconnect();
   });
+  useLayoutEffect(() => {
+    if (el.dataset.itemKey) el.setAttribute('aria-keyshortcuts', 'X');
+    return () => el.removeAttribute('aria-keyshortcuts');
+  }, [el]);
   return el.offsetParent && createPortal(
     <svg className={`walk-mark${held ? ' held' : ''}`} width={box.w} height={box.h} style={{ left: box.x, top: box.y }} aria-hidden="true">
       <path d={loop(box.w, box.h)} pathLength={1} />

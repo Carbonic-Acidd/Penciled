@@ -6,6 +6,7 @@ import { WalkMark } from './walk-mark';
 const KEYS: Record<string, WalkKey> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const STOP = ':is(.month, .hg) :is([data-item-key], .more)';
 const OVERLAY = '[aria-modal=true], .menu-panel';
+const FIELD = 'input, textarea, select, [contenteditable]';
 const DRAGGING = '.hg-ghost, .resizing, .dragging';
 const CLEAR = 12;
 
@@ -39,23 +40,23 @@ export function Walk({ month, today, loaded, onTurn, onToggle, ...shown }: Shown
   const period = `${view} ${days[0]}`;
   const [marked, setMarked] = useState<{ id: string; el: HTMLElement; held: boolean } | null>(null);
   const picked = useRef<Stop | null>(null);
-  const looking = useRef<{ from: Stop | null; key: WalkKey; leaving?: string; period?: string } | null>(null);
+  const looking = useRef<{ from: Stop | null; key: WalkKey; leaving?: string; period?: string; empty?: boolean } | null>(null);
   const lastInput = useRef('');
 
   const ownDays = view === 'month' ? days.filter((d) => d.startsWith(month)) : days;
   const stopAt = (el: Element | null): Stop | null => {
     if (!el?.matches(STOP)) return null;
-    const day = el.closest<HTMLElement>('[data-date]')?.dataset.date;
     const key = el instanceof HTMLElement ? el.dataset.itemKey ?? 'more' : '';
-    if (picked.current?.key === key && (day ?? picked.current.day) === picked.current.day && days.includes(picked.current.day)) return picked.current;
-    return walkStops(shown).find((s) => s.key === key && (!day || s.day === day)) ?? null;
+    const day = el.closest<HTMLElement>('[data-date]')?.dataset.date ?? (picked.current?.key === key ? picked.current.day : undefined);
+    const same = walkStops(shown).filter((s) => s.key === key);
+    return same.find((s) => s.day === day) ?? same[0] ?? null;
   };
   const pick = (stop: Stop | undefined, held: boolean) => {
     const el = stop && elementOf(stop);
     if (!el) return;
+    el.focus({ preventScroll: true });
     looking.current = null;
     picked.current = stop;
-    el.focus({ preventScroll: true });
     reveal(el);
     setMarked({ id: `${stop.day} ${stop.key}`, el, held });
   };
@@ -75,15 +76,19 @@ export function Walk({ month, today, loaded, onTurn, onToggle, ...shown }: Shown
     if (look) {
       if (look.leaving === period) return;
       look.period ??= period;
-      if (look.period !== period) looking.current = null;
-      if (look.period !== period || !loaded) return;
+      const busy = document.querySelector(OVERLAY) || document.activeElement?.matches(FIELD);
+      if (busy || look.period !== period) looking.current = null;
+      if (!looking.current || look.empty || !loaded) return;
       const found = look.from ? nextStop({ stops: walkStops(shown), from: look.from, key: look.key, view }) : start();
-      if (found) pick(found, false);
-      else if (document.activeElement?.matches(STOP)) looking.current = null;
+      if (found) return pick(found, false);
+      look.empty = true;
+      if (document.activeElement?.matches(STOP)) looking.current = null;
       return;
     }
     if (!picked.current || document.activeElement !== document.body || document.querySelector(OVERLAY)) return;
+    const { key, day } = picked.current;
     if (elementOf(picked.current)) pick(picked.current, true);
+    else if (view === 'month' && byDate.get(day)?.some((i) => i.key === key)) pick(walkStops(shown).find((s) => s.kind === 'more' && s.day === day), true);
     else letGo();
   });
 
@@ -91,7 +96,7 @@ export function Walk({ month, today, loaded, onTurn, onToggle, ...shown }: Shown
     const onKey = (e: KeyboardEvent) => {
       lastInput.current = e.key;
       const target = e.target instanceof Element ? e.target : null;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || target?.closest('input, textarea, select, [contenteditable]') || document.querySelector(OVERLAY)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || target?.closest(FIELD) || document.querySelector(OVERLAY)) return;
       if (document.querySelector(DRAGGING)) return;
       const at = stopAt(document.activeElement);
       const walking = picked.current && at;
@@ -111,7 +116,8 @@ export function Walk({ month, today, loaded, onTurn, onToggle, ...shown }: Shown
       if (!key) return;
       const sideways = key === 'left' || key === 'right';
       if (sideways && (view === 'day' || !(walking || look?.from))) return;
-      e.preventDefault();
+      const first = !at && loaded && !sideways ? start() : undefined;
+      if (at || sideways || first || !loaded) e.preventDefault();
       if (look && !loaded && e.repeat) return;
       const by = key === 'left' || key === 'up' ? -1 : 1;
       const turn = (from: Stop) => {
@@ -120,7 +126,7 @@ export function Walk({ month, today, loaded, onTurn, onToggle, ...shown }: Shown
       };
       if (look?.from && sideways) return turn({ ...look.from, day: by === 1 ? ownDays[ownDays.length - 1] : ownDays[0] });
       if (!at) {
-        if (loaded) pick(start(), e.repeat);
+        if (loaded) pick(first, e.repeat);
         else looking.current ??= { from: null, key, period };
         return;
       }
@@ -133,10 +139,12 @@ export function Walk({ month, today, loaded, onTurn, onToggle, ...shown }: Shown
       if (!(e.target instanceof Element) || !e.target.closest(`${OVERLAY}, .toast`)) letGo();
     };
     const onFocus = (e: FocusEvent) => {
-      if (!(e.target instanceof HTMLElement) || e.target.closest(`${OVERLAY}, .toast`)) return;
+      if (!(e.target instanceof HTMLElement)) return;
       const tabbed = lastInput.current === 'Tab';
-      if (e.target.matches(STOP)) return tabbed ? pick(stopAt(e.target) ?? undefined, false) : undefined;
-      if (tabbed) return letGo();
+      if (tabbed || !e.target.matches('h1, #main')) looking.current = null;
+      if (e.target.closest(`${OVERLAY}, .toast`)) return;
+      if (tabbed && e.target.matches(STOP)) return pick(stopAt(e.target) ?? undefined, false);
+      if (picked.current && elementOf(picked.current) === e.target) return;
       picked.current = null;
       setMarked(null);
     };

@@ -239,4 +239,113 @@ test.describe('walking the calendar with the arrow keys', () => {
     await focused(page, 'dinner');
     await expect(mark(page)).toHaveCount(1);
   });
+
+  const arrive = async (page: Page, ...items: ReturnType<typeof event>[]) => {
+    await service.from('events').insert(items).throwOnError();
+    await page.evaluate(() => window.dispatchEvent(new Event('penciled:data-changed')));
+  };
+
+  for (const week of ['empty', 'loading']) {
+    test(`typing keeps its focus when an item arrives in the ${week} week walked into`, async ({ page }) => {
+      await service.from('events').insert(event('gym', '2031-03-05', '09:00')).throwOnError();
+      await signIn(page);
+      await open(page, 'week', '2031-03-05');
+      await press(page, 'ArrowDown');
+      await focused(page, 'gym');
+      let load = () => {};
+      if (week === 'loading') {
+        const held = new Promise<void>((done) => (load = done));
+        await page.route('**/rest/v1/events?select=*', async (route) => {
+          await held;
+          await route.continue();
+        });
+      }
+      await press(page, 'ArrowRight');
+      await expect(page).toHaveURL(/date=2031-03-12/);
+      if (week === 'empty') await page.waitForLoadState('networkidle');
+      await press(page, 'n');
+      const field = page.getByLabel('Quick add');
+      await expect(field).toBeFocused();
+      await page.keyboard.type('Dentist');
+      await arrive(page, event('surprise', '2031-03-12', '09:00'));
+      load();
+      await expect(page.locator('.hg-block', { hasText: 'surprise' })).toHaveCount(1);
+      await page.keyboard.type(' at noon');
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue('Dentist at noon');
+    });
+  }
+
+  test('an item that arrives later in an empty week is not picked, and the same arrow carries on', async ({ page }) => {
+    await service.from('events').insert([event('gym', '2031-03-05', '09:00'), event('far', '2031-03-19', '09:00')]).throwOnError();
+    await signIn(page);
+    await open(page, 'week', '2031-03-05');
+    await press(page, 'ArrowDown', 'ArrowRight');
+    await expect(page).toHaveURL(/date=2031-03-12/);
+    await page.waitForLoadState('networkidle');
+    await arrive(page, event('surprise', '2031-03-12', '09:00'));
+    await expect(page.locator('.hg-block', { hasText: 'surprise' })).toHaveCount(1);
+    await nothingFocused(page);
+    await press(page, 'ArrowRight');
+    await focused(page, 'far');
+  });
+
+  test('month: the loop follows its item when only the height of the window changes', async ({ page }) => {
+    await service.from('events').insert(event('gym', '2031-03-26', '09:00')).throwOnError();
+    await signIn(page);
+    await open(page, 'month', '2031-03-01');
+    await press(page, 'ArrowDown');
+    await markSitsOn(page);
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    await markSitsOn(page);
+  });
+
+  test('focus that moves on without Tab takes the loop off and shows its own outline', async ({ page }) => {
+    await service.from('events').insert([event('gym', '2031-03-05', '09:00'), event('dinner', '2031-03-05', '18:00')]).throwOnError();
+    await signIn(page);
+    await open(page, 'week', '2031-03-05');
+    await press(page, 'ArrowDown');
+    await page.locator('.hg-block', { hasText: 'dinner' }).focus();
+    await expect(mark(page)).toHaveCount(0);
+    await expect(page.locator(':focus')).toHaveCSS('outline-style', 'solid');
+    await press(page, 'ArrowRight');
+    await expect(page).toHaveURL(/date=2031-03-12/);
+  });
+
+  test('an item picked in month keeps its time for left and right after switching to week', async ({ page }) => {
+    await service.from('events').insert([event('choir', '2031-03-05', '18:00'), event('run', '2031-03-06', '08:00'), event('dance', '2031-03-06', '18:00')]).throwOnError();
+    await signIn(page);
+    await open(page, 'month', '2031-03-05');
+    await press(page, 'ArrowDown');
+    await focused(page, 'choir');
+    await expect(page.locator('[data-item-key][aria-keyshortcuts="X"]')).toHaveCount(1);
+    await press(page, 'w');
+    await expect(page.locator('.hg')).toBeVisible();
+    await focused(page, 'choir');
+    await press(page, 'ArrowRight');
+    await focused(page, 'dance');
+    await expect(page.locator(':focus')).toHaveAttribute('aria-keyshortcuts', 'X');
+    await press(page, 'Escape');
+    await expect(page.locator('[data-item-key][aria-keyshortcuts]')).toHaveCount(0);
+  });
+
+  test('month: a picked item pushed under “+N more” leaves that picked', async ({ page }) => {
+    await service.from('events').insert(event('gym', '2031-03-05', '20:00')).throwOnError();
+    await signIn(page);
+    await open(page, 'month', '2031-03-05');
+    await press(page, 'ArrowDown');
+    await arrive(page, ...['09', '10', '11', '12'].map((hour) => event(`at ${hour}`, '2031-03-05', `${hour}:00`)));
+    await expect(page.locator(':focus')).toHaveText('+1 more');
+    await expect(mark(page)).toHaveCount(1);
+  });
+
+  test('up and down still scroll the page when there is nothing to pick', async ({ page }) => {
+    await signIn(page);
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await page.goto('/?view=week&date=2031-08-06');
+    await expect(page.locator('.page:not(.sketching):not(.inking) > .hg')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await press(page, 'ArrowDown');
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  });
 });
