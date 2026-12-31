@@ -80,8 +80,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const [said, setSaid] = useState('');
   const openParam = params.get('open');
   // Notification and toast links open an item with ?open=<item key>.
-  const dateParam = params.get('date');
-  useEffect(() => setSelectedKey(openParam), [openParam, view, dateParam]);
+  useEffect(() => setSelectedKey(openParam), [openParam, from, to]);
   const hidden = useMemo(() => profile?.hidden_types ?? [], [profile?.hidden_types]);
   // First run: no classes at all (any semester), so the calendar points to the Classes page.
   const classCount = useCached('class-count', countClasses, { keep: 1 }).data ?? null;
