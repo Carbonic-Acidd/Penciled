@@ -6,11 +6,11 @@ import { ItemChip, shortTitle } from './item-chip';
 import { useMonthDrag } from './month-drag';
 import { markShape, packMarks, type MarkShape } from './month-marks';
 
-const MAX_PER_DAY = 4;
+export const MAX_PER_DAY = 4;
 const STEP: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
 // Deadlines first, so weekly classes never push them into "+N more"; then by time.
-const dueFirst = (a: CalendarItem, b: CalendarItem) => Number(b.isMarker) - Number(a.isMarker) || a.startsAt.getTime() - b.startsAt.getTime();
+export const dueFirst = (a: CalendarItem, b: CalendarItem) => Number(b.isMarker) - Number(a.isMarker) || a.startsAt.getTime() - b.startsAt.getTime();
 const color = (i: CalendarItem) => ({ '--c': i.color }) as CSSProperties;
 const NOUNS: [MarkShape, string, string][] = [['bar', 'class or event', 'classes or events'], ['diamond', 'exam or quiz', 'exams or quizzes'], ['dot', 'assignment or project', 'assignments or projects']];
 /** The phone cell's marks, in words: ", 1 class or event, 2 exams or quizzes". */

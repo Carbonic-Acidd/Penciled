@@ -56,6 +56,10 @@ describe('hidden pencil strokes leave no dot on iOS', () => {
     expect(css).toMatch(/@keyframes inbox-untick \{ to \{ stroke-dashoffset: [\d.]+; opacity: 0; \}/);
     expect(css).toMatch(/\.done-chip\[aria-pressed='false'\] path \{[^}]*opacity: 0;/);
   });
+  it('loop round the picked item', () => {
+    expectHidden(dashes('\\.walk-mark path'), num(/@keyframes walk-loop \{ from \{ stroke-dashoffset: ([\d.]+)/), 1);
+    expect(css).toMatch(/@keyframes walk-loop \{ from \{ stroke-dashoffset: [\d.]+; opacity: 0; \}/);
+  });
   it('squiggle loader', () => {
     const d = dashes('\\.squiggle svg');
     // The squiggle path is about 80 units long; 100 leaves room.

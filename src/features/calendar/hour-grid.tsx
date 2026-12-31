@@ -52,7 +52,7 @@ function part(item: CalendarItem, date: string, tz: string) {
 }
 
 /** Lay out one day's items; anything near midnight (an 11:59pm deadline) sits at the bottom of its day. Overlaps share the width in lanes. */
-function layout(items: CalendarItem[], date: string, tz: string): Placed[] {
+export function layout(items: CalendarItem[], date: string, tz: string): Placed[] {
   const placed = items
     .map((item) => {
       const { start, end, before, after } = part(item, date, tz);
@@ -269,7 +269,7 @@ export function HourGrid(props: {
         </div>
         <div className="hg-cols" ref={cols} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (setDrag(null), setPencil(null), setStretch(null))}>
           {days.map((date, c) => (
-            <div key={date} className={`hg-col${date === today ? ' is-today' : ''}`} onPointerDown={(e) => startPencil(e, date)}>
+            <div key={date} className={`hg-col${date === today ? ' is-today' : ''}`} data-date={date} onPointerDown={(e) => startPencil(e, date)}>
               {layout(timed[c], date, tz).map((q) => {
                 const pulling = stretched && stretch.date === date && stretched.key === q.item.key;
                 const p = pulling ? layout([stretched], date, tz)[0] : q;
