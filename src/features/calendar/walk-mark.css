@@ -1,0 +1,11 @@
+.page > .month:not(.compact) { position: relative; }
+.hg { overflow-x: hidden; }
+.page:has(.walk-mark) :is(.chip, .more, .hg-block, .hg-span):focus-visible { outline: none; }
+.cal-h1:focus { outline: none; }
+.walk-mark {
+  position: absolute; z-index: 3; overflow: visible; pointer-events: none;
+  fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+}
+.walk-mark path { stroke-dasharray: 1 1.2; animation: walk-loop 240ms var(--ease-draw) both; }
+.walk-mark.held path { animation: none; }
+@keyframes walk-loop { from { stroke-dashoffset: 1.1; opacity: 0; } 10% { opacity: 1; } }

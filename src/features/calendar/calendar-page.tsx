@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { addDays, todayIn, zonedToUtc } from '../../../shared/time';
+import { addDays, dateRange, todayIn, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
@@ -35,6 +35,7 @@ import { savedAhead } from './saved-ahead';
 import { TodayLeaf } from './today-leaf';
 import { useTurn } from './turn';
 import { useCalendarData } from './use-calendar-data';
+import { Walk } from './walk-keys';
 
 const TYPE_LABELS: Record<string, string> = { class: 'Classes', assignment: 'Assignments', quiz: 'Quizzes', exam: 'Exams', project: 'Projects', event: 'Events' };
 /** Days of agenda under the phone month grid, starting at the selected day. */
@@ -380,6 +381,9 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           headings={view !== 'day'}
           empty={view === 'day' && isThisRange && !error ? emptyDay : undefined}
         />
+      )}
+      {!notSaved && (view === 'month' ? wide : hourGrid) && (
+        <Walk view={view} days={dateRange(from, to)} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} loaded={isThisRange} onTurn={(by) => go(view, step(view, anchor, by, today))} onToggle={checkOff} />
       )}
       {selected && (
         <ItemPopup item={selected} tz={tz} onClose={closeItem} onChanged={notifyDataChanged} onMove={(date) => move(selected, movedTo(selected, date, tz))} onComplete={(done) => complete(selected, done).then(closeItem)} onUndoFailed={(text) => setToast({ text })} />
