@@ -36,11 +36,12 @@ export function KeyHints() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '?' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof Element && e.target.closest(FIELD)) || document.querySelector(COVERED)) return;
       e.preventDefault();
-      setOn((was) => !was);
+      if (on) announce('Keys hidden.');
+      setOn(!on);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [on]);
 
   return (
     <>
@@ -66,6 +67,7 @@ function KeyCaps({ button, onAway }: { button: RefObject<HTMLButtonElement | nul
       frame = requestAnimationFrame(follow);
     };
     follow();
+    if (!frame) return;
     announce(`Keys: ${readHints().map((h) => `${spokenKey(h.key)}, ${h.label}`).join('. ')}. Escape hides them.`);
     return () => cancelAnimationFrame(frame);
   }, []);

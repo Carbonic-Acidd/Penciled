@@ -39,6 +39,7 @@ test('? draws each key on its control, and every key shown does its job', async 
   test.skip(phone(page), 'laptop keys');
   await signIn(page);
   const layout = () => page.locator('[aria-keyshortcuts], .cal-h1, .month').evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())));
+  await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
   await atRest(page);
   const before = await layout();
   await page.keyboard.press('?');
@@ -95,8 +96,9 @@ test('Escape, ? again or a click hides the keys, and a click still lands', async
   await expect(caps(page).first()).toBeVisible();
   await page.keyboard.press('?');
   await expect(caps(page)).toHaveCount(0);
+  await expect(page.locator('body > .sr-only[aria-live]')).toHaveText('Keys hidden.');
   await page.keyboard.press('?');
-  await expect(caps(page).first()).toBeVisible();
+  await expect(page.locator('body > .sr-only[aria-live]')).toHaveText(/^Keys: /);
   await page.keyboard.press('Escape');
   await expect(caps(page)).toHaveCount(0);
   await expect(page.locator('body > .sr-only[aria-live]')).toHaveText('Keys hidden.');
@@ -113,6 +115,13 @@ test('Escape, ? again or a click hides the keys, and a click still lands', async
   await page.keyboard.press('?');
   await expect(page.locator('.menu-panel')).toBeVisible();
   await expect(caps(page)).toHaveCount(0);
+  const heard = page.locator('body > .sr-only[aria-live]');
+  await heard.evaluate((el) => (el.textContent = ''));
+  await keysButton(page).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  await expect(caps(page)).toHaveCount(0);
+  await expect(heard).toHaveText('');
 });
 
 test('with reduced motion the keys are just there', async ({ page }) => {
