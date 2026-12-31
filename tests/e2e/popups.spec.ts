@@ -160,3 +160,27 @@ test('a final after the last day of class keeps its class’s color and name', a
     await cleanWork();
   }
 });
+
+test('going Back closes an item’s sheet, and it stays closed when its month comes round again', async ({ page }) => {
+  const day = '2035-03-14';
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: zonedToUtc(day, '16:00', NY).toISOString(), duration_minutes: 60 }).throwOnError();
+  await signIn(page);
+  await page.goto('/?view=month&date=2035-02-01');
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const shown = page.locator('.chip, .agenda-item', { hasText: TITLE });
+  const sheet = page.getByRole('dialog', { name: TITLE });
+  await next.click();
+  if (phone(page)) await page.locator(`[data-date="${day}"]`).click();
+  await shown.click();
+  await expect(sheet).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/date=2035-02-01/);
+  await expect(sheet).toHaveCount(0);
+  await next.click();
+  await expect(page).toHaveURL(/date=2035-03-01/);
+  await expect(page.locator(`[data-date="${day}"] [data-item-id]`).first()).toBeVisible();
+  await proofShot(page, 'month-came-round');
+  await expect(sheet).toHaveCount(0);
+  await startClean();
+});
