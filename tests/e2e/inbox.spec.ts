@@ -86,7 +86,21 @@ test('Inbox editor: leaving with changes asks first, and staying keeps what was 
   await page.goBack();
   await openEditor();
   await editing(page).getByLabel('Type').selectOption('quiz');
-  await editing(page).getByLabel('Date').fill('2035-03-01');
+  const date = editing(page).getByLabel('Date');
+  const asSent = await date.inputValue();
+
+  await test.step('a date changed and put back has nothing to lose', async () => {
+    await date.fill('2035-03-01');
+    await date.fill(asSent);
+    await editing(page).getByLabel('Type').selectOption('assignment');
+    await toClasses();
+    await expect(page).toHaveURL(/\/classes$/);
+    expect(asked).toBe(0);
+    await page.goBack();
+    await openEditor();
+  });
+
+  await date.fill('2035-03-01');
   await tapTab(/^Inbox/);
   expect(asked).toBe(0);
   answers.push(false);
@@ -110,6 +124,28 @@ test('Inbox editor: leaving with changes asks first, and staying keeps what was 
     await expect(page).toHaveURL(/\/classes$/);
     expect(asked).toBe(2);
   });
+});
+
+test('Inbox: leaving asks about a flipped past-due chip, and not once it is flipped back', async ({ page }) => {
+  await openInbox(page, [TITLES[0]]);
+  await service.from('review_items').update({ payload: { title: TITLES[0], kind: 'assignment', class_id: MATH_ID, due_at: zonedToUtc('2026-01-10', '23:59', NY).toISOString() } }).eq('user_id', DEV_USER_ID).throwOnError();
+  await page.reload();
+  const chip = card(page, TITLES[0]).getByRole('button', { name: 'Past due' });
+  const classes = page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name: 'Classes' });
+  let asked = 0;
+  page.on('dialog', async (d) => {
+    asked++;
+    await d.dismiss();
+  });
+  await chip.click();
+  await classes.click();
+  await expect(page).toHaveURL(/\/review$/);
+  expect(asked).toBe(1);
+  await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await chip.click();
+  await classes.click();
+  await expect(page).toHaveURL(/\/classes$/);
+  expect(asked).toBe(1);
 });
 
 test('Inbox editor: a blank title is asked for in plain words, and the toast names the new one', async ({ page }) => {

@@ -481,6 +481,7 @@ test('a new version never reloads the app in view: it swaps in once the app is o
       await expect(card.getByLabel('Title')).toHaveValue(`${TITLE} essay, final`);
     });
     await test.step('a Canvas link typed but not saved is still there', async () => {
+      page.once('dialog', (d) => void d.accept());
       await page.getByRole('link', { name: 'Settings' }).first().click();
       const link = page.locator('#canvas-feed');
       await link.fill('https://example.instructure.com/feeds/x.ics');
