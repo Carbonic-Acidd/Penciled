@@ -319,12 +319,13 @@ test('a pasted meeting link or one long word wraps in the calendar list and the 
   await service.from('classes').delete().eq('user_id', DEV_USER_ID).eq('name', NAME);
   const { data: cls } = await service.from('classes')
     .insert({ user_id: DEV_USER_ID, semester_id: SEMESTER_ID, name: NAME, start_date: day, end_date: day }).select('id').single().throwOnError();
-  await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, location: LINK, starts_at: zonedToUtc(day, '16:00', NY).toISOString(), duration_minutes: 60 }).throwOnError();
-  await service.from('review_items').insert({
-    user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: cls.id, payload: { title: WORK, kind: 'assignment', due_at: zonedToUtc(day, '23:59', NY).toISOString() },
-  }).throwOnError();
   const spill = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   try {
+    await service.from('events').insert({ user_id: DEV_USER_ID, title: TITLE, location: LINK, starts_at: zonedToUtc(day, '16:00', NY).toISOString(), duration_minutes: 60 }).throwOnError();
+    await service.from('review_items').insert([
+      { user_id: DEV_USER_ID, source: 'syllabus', kind: 'coursework_new', class_id: cls.id, payload: { title: WORK, kind: 'assignment', due_at: zonedToUtc(day, '23:59', NY).toISOString() } },
+      { user_id: DEV_USER_ID, source: 'syllabus', kind: 'office_hours', class_id: cls.id, payload: { weekdays: [2], start_time: '13:00', end_time: '14:00', location: LINK } },
+    ]).throwOnError();
     await signIn(page);
     for (const view of ['month', 'week', 'day']) {
       await page.goto(`/?view=${view}&date=${day}`);
@@ -336,6 +337,7 @@ test('a pasted meeting link or one long word wraps in the calendar list and the 
     }
     await page.goto('/review');
     await expect(page.locator('.review-item', { hasText: WORK }).locator('.class-tag')).toBeVisible();
+    await expect(page.locator('.review-when', { hasText: LINK })).toBeVisible();
     await proofShot(page, 'long-name-inbox');
     expect(await spill()).toBeLessThanOrEqual(0);
   } finally {

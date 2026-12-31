@@ -19,7 +19,7 @@
 .class-tag .color-dot { width: 9px; height: 9px; }
 .review-source { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-faint); font-size: var(--text-xs); font-weight: 600; }
 .review-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; margin: 4px 8px 0 0; font-size: var(--text-md); }
-.review-when strong { font-weight: 700; }
+.review-when strong { font-weight: 700; overflow-wrap: anywhere; }
 .review-when s { color: var(--ink-faint); text-decoration-color: var(--graphite); }
 /* Past due: goes in done unless this is flipped off. Pressed it's a gray done check; off it turns warning yellow. */
 .done-chip {
