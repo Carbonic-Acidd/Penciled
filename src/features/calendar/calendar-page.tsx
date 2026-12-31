@@ -302,13 +302,13 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
         <div className="cal-nav">
           <div className="seg" role="group" aria-label="View">
             {(['month', 'week', 'day'] as View[]).map((v) => (
-              <button key={v} type="button" aria-pressed={v === view} onClick={() => go(v, anchor, true)}>{v[0].toUpperCase() + v.slice(1)}</button>
+              <button key={v} type="button" aria-pressed={v === view} aria-keyshortcuts={v[0].toUpperCase()} onClick={() => go(v, anchor, true)}>{v[0].toUpperCase() + v.slice(1)}</button>
             ))}
           </div>
           <span className="spacer" />
-          {view === 'day' && !showsToday && <button type="button" className="today-pill" onClick={() => go(view, today)}>Today</button>}
-          <button type="button" className="icon-button" aria-label="Previous" onClick={() => go(view, step(view, anchor, -1, today))}><Icon name="left" /></button>
-          <button type="button" className="icon-button" aria-label="Next" onClick={() => go(view, step(view, anchor, 1, today))}><Icon name="right" /></button>
+          {view === 'day' && !showsToday && <button type="button" className="today-pill" aria-keyshortcuts="T" onClick={() => go(view, today)}>Today</button>}
+          <button type="button" className="icon-button" aria-label="Previous" aria-keyshortcuts="ArrowLeft" onClick={() => go(view, step(view, anchor, -1, today))}><Icon name="left" /></button>
+          <button type="button" className="icon-button" aria-label="Next" aria-keyshortcuts="ArrowRight" onClick={() => go(view, step(view, anchor, 1, today))}><Icon name="right" /></button>
         </div>
         <div className="cal-tools">
           <Menu label="Show or hide types" button={<><Icon name="filter" />{hidden.length > 0 && <span className="menu-dot" />}</>}>

@@ -32,6 +32,7 @@ import { useProfileTheme } from '../lib/use-profile';
 import { useMediaQuery, WIDE } from '../lib/use-media-query';
 import { startMarks } from '../lib/waiting-marks';
 import { FindWithNotes } from './find-with-notes';
+import { KeyHints } from './key-hints';
 import { PhoneKeyboard } from './phone-keyboard';
 import { useLiveRefresh, useSaveWaitingMarks, usePendingReviewCount, useSyncOnOpen } from './use-app-sync';
 import { usePageFocus } from './use-page-focus';
@@ -173,7 +174,7 @@ export function App() {
           })}
         </nav>
         {wide && <DueSoon variant="side" />}
-        <div className="side-foot"><ScratchPad variant="side" /></div>
+        <div className="side-foot"><ScratchPad variant="side" />{wide && <KeyHints />}</div>
       </aside>
       <OfflineTag className="float" />
       <main className="main" id="main" tabIndex={-1}>{page}</main>
