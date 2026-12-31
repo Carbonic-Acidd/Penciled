@@ -7,6 +7,7 @@ export const DAYS_SHOWN = 14;
 
 export type Place = { start: Date; minutes?: number | null };
 export type Placement = Place & { edited: boolean };
+export type Shown = Partial<Place> & { edited: boolean };
 
 export const canMove = (item: CalendarItem) => item.type !== 'class' && item.event?.repeat !== 'weekly';
 
@@ -43,9 +44,9 @@ export function movedTo({ coursework, cls, startsAt, endsAt }: CalendarItem, dat
   return minutes === (endsAt.getTime() - startsAt.getTime()) / 60_000 ? { start } : { start, minutes };
 }
 
-export function placeItem(data: CalendarData, item: CalendarItem, { start, minutes, edited }: Placement): CalendarData {
-  const at = start.toISOString();
+export function placeItem(data: CalendarData, item: CalendarItem, { start, minutes, edited }: Shown): CalendarData {
+  const at = start?.toISOString();
   return item.type === 'event'
-    ? { ...data, events: data.events.map((e) => (e.id === item.itemId ? { ...e, starts_at: at, duration_minutes: minutes ?? e.duration_minutes, is_edited: edited } : e)) }
-    : { ...data, coursework: data.coursework.map((c) => (c.id === item.itemId ? { ...c, due_at: at, duration_minutes: minutes === undefined ? c.duration_minutes : minutes, is_edited: edited } : c)) };
+    ? { ...data, events: data.events.map((e) => (e.id === item.itemId ? { ...e, starts_at: at ?? e.starts_at, duration_minutes: minutes ?? e.duration_minutes, is_edited: edited } : e)) }
+    : { ...data, coursework: data.coursework.map((c) => (c.id === item.itemId ? { ...c, due_at: at ?? c.due_at, duration_minutes: minutes === undefined ? c.duration_minutes : minutes, is_edited: edited } : c)) };
 }

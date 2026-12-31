@@ -1,0 +1,5 @@
+.hg-ghost { scroll-margin-bottom: 96px; }
+.hg-ghost .hg-time { scroll-margin-top: 160px; }
+.month-cell:has(> .carried) { position: relative; }
+.carried.by-key { position: absolute; z-index: 5; inset: 34px 8px auto 4px; width: auto; transform: rotate(-3deg); }
+.hg-span.moving { opacity: 0.35; }

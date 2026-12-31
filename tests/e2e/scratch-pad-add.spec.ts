@@ -61,13 +61,15 @@ test.beforeEach(clean);
 test.afterEach(clean);
 
 test('scratch pad: highlighted text goes to the calendar from the + by Undo, and the notification takes it back', async ({ page }) => {
-  const body = `errands\n- ${LINE} dentist thu 3pm\n\nbuy graph paper`;
+  const day = new Date(Date.now() + 2 * 86_400_000).toLocaleString('en-US', { timeZone: NY, weekday: 'short' });
+  const line = `${LINE} dentist ${day.toLowerCase()} 3pm`;
+  const body = `errands\n- ${line}\n\nbuy graph paper`;
   await start(page, body);
   await expect(plus(page)).toHaveAttribute('aria-disabled', 'true');
   await proofShot(page, 'add-gray');
   const gray = await plus(page).locator('span').evaluate((el) => getComputedStyle(el).backgroundColor);
 
-  await highlight(page, `- ${LINE} dentist thu 3pm`);
+  await highlight(page, `- ${line}`);
   await expect(plus(page)).toHaveAttribute('aria-disabled', 'false');
   await atRest(page);
   expect(await plus(page).locator('span').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(gray);
@@ -83,8 +85,8 @@ test('scratch pad: highlighted text goes to the calendar from the + by Undo, and
   await proofShot(page, 'add-sending');
   release();
 
-  await expect(toast(page)).toContainText(/Added E2E line dentist Thu 3.4pm/i);
-  expect(sent).toEqual([`${LINE} dentist thu 3pm`]);
+  await expect(toast(page)).toContainText(new RegExp(`Added ${LINE} dentist ${day} 3.4pm`, 'i'));
+  expect(sent).toEqual([line]);
   const button = (await plus(page).boundingBox())!;
   const flown = await strokes(page);
   expect(flown.map((s) => s.behindPad).sort()).toEqual([false, true]);
@@ -98,7 +100,7 @@ test('scratch pad: highlighted text goes to the calendar from the + by Undo, and
   expect(await highlighted(page)).toBe('');
   await expect(note(page)).toHaveValue(body);
   const rows = await made();
-  expect(rows.map((r) => [r.title.toLowerCase(), nyTime(r.starts_at)])).toEqual([[`${LINE} dentist`.toLowerCase(), 'Thu 3:00 PM']]);
+  expect(rows.map((r) => [r.title.toLowerCase(), nyTime(r.starts_at)])).toEqual([[`${LINE} dentist`.toLowerCase(), `${day} 3:00 PM`]]);
 
   await toast(page).getByRole('button', { name: 'Undo' }).hover();
   await atRest(page);

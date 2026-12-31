@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { addDays, daysBetween } from '../../../shared/time';
 import { itemDates, type CalendarItem } from './build-items';
-import { canMove } from './move-day';
+import { canMove, movedTo, type Place } from './move-day';
 
 const START_PX = 4;
 
@@ -10,7 +10,7 @@ type Drag = { key: string; from: string; x: number; y: number; width: number; mo
 const dayUnder = (e: PointerEvent) =>
   document.elementsFromPoint(e.clientX, e.clientY).map((el) => el.closest<HTMLElement>('.month-cell')?.dataset.date).find(Boolean);
 
-export function useMonthDrag({ byDate, tz, onMove }: { byDate: Map<string, CalendarItem[]>; tz: string; onMove?: (i: CalendarItem, date: string) => void }) {
+export function useMonthDrag({ byDate, tz, onMove }: { byDate: Map<string, CalendarItem[]>; tz: string; onMove?: (i: CalendarItem, to: Place) => void }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const swallowClick = useRef(false);
 
@@ -46,6 +46,7 @@ export function useMonthDrag({ byDate, tz, onMove }: { byDate: Map<string, Calen
   };
 
   return {
+    busy: !!drag,
     held,
     width: drag?.width,
     landsOn,
@@ -68,7 +69,7 @@ export function useMonthDrag({ byDate, tz, onMove }: { byDate: Map<string, Calen
         const last = follow(drag, e);
         swallowClick.current = last.moved;
         const item = heldItem(last);
-        if (item && last.to && last.to !== last.from) onMove?.(item, addDays(item.date, daysBetween(last.from, last.to)));
+        if (item && last.to && last.to !== last.from) onMove?.(item, movedTo(item, addDays(item.date, daysBetween(last.from, last.to)), tz));
       },
       onPointerCancel: () => setDrag(null),
       onClickCapture: (e: { stopPropagation: () => void }) => swallowClick.current && e.stopPropagation(),

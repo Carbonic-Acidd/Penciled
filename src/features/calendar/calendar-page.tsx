@@ -3,7 +3,7 @@ import { addDays, todayIn, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
-import { Toast } from '../../components/toast';
+import { announce, Toast } from '../../components/toast';
 import { settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
@@ -29,6 +29,7 @@ import { Agenda } from './list-view';
 import { dayAndTime, movedTo, type Place, type Placement } from './move-day';
 import { MonthView } from './month-view';
 import { NOT_SAVED_YET, NotSaved } from './not-saved';
+import { placeWhileSaving } from './placements';
 import { PullMark, usePullToRefresh } from './pull-to-refresh';
 import { rangeTitle, step, visibleRange, type View } from './range';
 import { savedAhead } from './saved-ahead';
@@ -72,7 +73,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
   const view = (['month', 'week', 'day'].includes(params.get('view') ?? '') ? params.get('view') : 'month') as View;
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
   const { from, to } = visibleRange(view, anchor);
-  const { data, isThisRange, error, notSaved, place, showLength } = useCalendarData(from, to, profile?.timezone);
+  const { data, isThisRange, error, notSaved } = useCalendarData(from, to, profile?.timezone);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuSpot | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
@@ -205,15 +206,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     void swipeDone(item, !item.isCompleted);
   }
   const save = (item: CalendarItem, to: Placement) => saveInOrder(item.itemId, () => moveItem(item, to, to.edited));
-  async function put(item: CalendarItem, to: Placement, from: Placement) {
-    place(item, to);
-    try {
-      await save(item, to);
-    } catch (e) {
-      place(item, from);
-      throw e;
-    }
-  }
+  const put = (item: CalendarItem, to: Placement, from: Placement) => placeWhileSaving(item, to, from, () => save(item, to));
   async function move(item: CalendarItem, target: Place, dropped = false) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     const row = item.event ?? item.coursework;
@@ -224,24 +217,16 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       edited: !!row?.is_edited,
     };
     try {
-      await (dropped ? put(item, to, from) : save(item, to));
+      await (dropped ? put(item, to, from) : save(item, to).finally(notifyDataChanged));
     } catch {
-      notifyDataChanged();
       return setToast({ text: `Couldn’t move ${item.title}. Check your connection and try again.` });
     }
-    notifyDataChanged();
     setToast({ text: `Moved to ${dayAndTime(to.start, today, tz)}`, undo: () => put(item, from, to) });
     void settled().then(() => itemElements(item.itemId).slice(0, 1).forEach(wash));
   }
-  async function saveLength(item: CalendarItem, to: Length, from: Length) {
-    showLength(item, to);
-    try {
-      await saveInOrder(item.itemId, () => resizeItem(item, to.minutes, to.edited));
-    } catch (e) {
-      showLength(item, from);
-      throw e;
-    }
-  }
+  const stuck = (text: string) => setToast({ text });
+  const drop = (item: CalendarItem, to: Place) => move(item, to, true);
+  const saveLength = (item: CalendarItem, to: Length, from: Length) => placeWhileSaving(item, to, from, () => saveInOrder(item.itemId, () => resizeItem(item, to.minutes, to.edited)));
   async function resize(item: CalendarItem, endsAt: Date) {
     if (!isOnline()) return setToast({ text: OFFLINE_EDIT });
     const row = item.event ?? item.coursework;
@@ -250,10 +235,8 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     try {
       await saveLength(item, to, from);
     } catch {
-      notifyDataChanged();
       return setToast({ text: `Couldn’t change when ${item.title} ends. Check your connection and try again.` });
     }
-    notifyDataChanged();
     setToast({ text: `Now ends at ${formatTime(endsAt, tz)}`, undo: () => saveLength(item, from, to) });
   }
   function pencilIn(date: string, start: string, end: string) {
@@ -273,7 +256,6 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     } catch {
       setToast({ text: `Couldn’t undo. Check your connection and try again.` });
     }
-    notifyDataChanged();
   }
 
   if (!profile) return <Squiggle />;
@@ -343,7 +325,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
       ) : view === 'month' ? (
         wide ? (
           <>
-            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={(item, date) => move(item, movedTo(item, date, tz), true)} onDay={(d) => go('day', d)} />
+            <MonthView from={from} to={to} month={anchor.slice(0, 7)} today={today} byDate={byDate} tz={tz} onOpen={open} onMove={drop} onStuck={stuck} onSay={announce} onDay={(d) => go('day', d)} />
             {start}
           </>
         ) : (
@@ -361,7 +343,9 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
           byDate={byDate}
           tz={tz}
           onOpen={open}
-          onMove={(item, start) => move(item, { start }, true)}
+          onMove={drop}
+          onStuck={stuck}
+          onSay={announce}
           onResize={resize}
           onPencil={pencilIn}
           onDay={view === 'week' ? (d) => go('day', d) : undefined}

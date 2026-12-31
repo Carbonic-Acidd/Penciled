@@ -1,10 +1,12 @@
-import type { CSSProperties, KeyboardEvent } from 'react';
+import { useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import { addDays, dateRange } from '../../../shared/time';
 import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
-import type { CalendarItem } from './build-items';
+import { itemDates, type CalendarItem } from './build-items';
 import { ItemChip, shortTitle } from './item-chip';
 import { useMonthDrag } from './month-drag';
+import type { Place } from './move-day';
 import { markShape, packMarks, type MarkShape } from './month-marks';
+import { useCarry } from './use-carry';
 
 const MAX_PER_DAY = 4;
 const STEP: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
@@ -34,12 +36,17 @@ export function MonthView(props: {
   byDate: Map<string, CalendarItem[]>;
   tz: string;
   onOpen: (i: CalendarItem) => void;
-  onMove?: (i: CalendarItem, date: string) => void;
+  onMove?: (i: CalendarItem, to: Place) => void;
+  onStuck?: (why: string) => void;
+  onSay?: (words: string) => void;
   onDay: (date: string) => void;
 }) {
-  const { from, to, month, today, selected, compact, byDate, tz, onOpen, onMove, onDay } = props;
-  const { held, width, landsOn, grab, grid } = useMonthDrag({ byDate, tz, onMove });
+  const { from, to, month, today, selected, compact, byDate, tz, onOpen, onMove, onStuck, onSay, onDay } = props;
+  const root = useRef<HTMLDivElement>(null);
+  const { busy, held, width, landsOn, grab, grid } = useMonthDrag({ byDate, tz, onMove });
   const dates = dateRange(from, to);
+  const { onKeyDown, ghost, carried } = useCarry({ root, view: 'month', days: dates, byDate, tz, busy, onMove, onStuck, onSay });
+  const landing = new Set(carried && !carried.back ? itemDates(carried.item, from, to, tz) : []);
   // Phone: one Tab stop for the whole grid (the selected day, else today, else the 1st); arrow keys move the day.
   const stop = [selected, today, `${month}-01`].find((d) => d && dates.includes(d));
   const move = (e: KeyboardEvent<HTMLButtonElement>, date: string) => {
@@ -51,7 +58,7 @@ export function MonthView(props: {
     requestAnimationFrame(() => grid?.querySelector<HTMLElement>(`[data-date="${next}"]`)?.focus());
   };
   return (
-    <div className={`month${compact ? ' compact' : ''}${held ? ' dragging' : ''}`} {...grid}>
+    <div className={`month${compact ? ' compact' : ''}${held ? ' dragging' : ''}`} ref={root} onKeyDown={compact ? undefined : onKeyDown} {...grid}>
       {WEEKDAY_NAMES.map((d) => (
         <div key={d} className="month-head" aria-hidden>{compact ? d[0] : d}</div>
       ))}
@@ -79,16 +86,21 @@ export function MonthView(props: {
           );
         }
         return (
-          <div key={date} className={`${cls}${landsOn(date) ? ' landing' : ''}`} data-date={date}>
+          <div key={date} className={`${cls}${landsOn(date) || landing.has(date) ? ' landing' : ''}`} data-date={date}>
             {/* Out of the Tab order (about 35 stops): D opens day view and the chips stay focusable. */}
             <button type="button" className="day-num" tabIndex={-1} aria-label={`${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${date === today ? ', today' : ''}`} aria-current={date === today ? 'date' : undefined} onClick={() => onDay(date)}>
               {Number(date.slice(8))}
             </button>
             {items.slice(0, MAX_PER_DAY).map((i) => (
-              <ItemChip key={i.key} item={i} date={date} tz={tz} onOpen={onOpen} onGrab={grab(i, date)} lifted={i.key === held?.key} />
+              <ItemChip key={i.key} item={i} date={date} tz={tz} onOpen={onOpen} onGrab={grab(i, date)} lifted={i.key === (held ?? carried)?.key} />
             ))}
             {items.length > MAX_PER_DAY && (
               <button type="button" className="more" aria-label={`${items.length - MAX_PER_DAY} more on ${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}`} onClick={() => onDay(date)}>+{items.length - MAX_PER_DAY} more</button>
+            )}
+            {carried?.date === date && (
+              <div ref={ghost} className={`chip carried by-key${carried.item.isCompleted ? ' done' : ''}`} style={color(carried.item)} aria-hidden="true">
+                <span className="chip-text"><span className="ink">{shortTitle(carried.item)}</span></span>
+              </div>
             )}
           </div>
         );
