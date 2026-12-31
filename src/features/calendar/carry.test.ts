@@ -109,6 +109,7 @@ describe('where a carried item lands', () => {
   it('draws an exam cut off at midnight at its full length once it moves up', () => {
     const exam = work('exam', '2026-12-31', '23:59', 120);
     expect(landed(exam, { start: zonedToUtc('2026-12-31', '20:00', NY) }, NY).endsAt).toEqual(zonedToUtc('2026-12-31', '22:00', NY));
+    expect(landed(work('exam', '2026-12-31', '23:59'), { start: zonedToUtc('2026-12-31', '20:00', NY) }, NY).endsAt).toEqual(zonedToUtc('2026-12-31', '21:00', NY));
     expect(landed(work('quiz', '2026-12-31', '23:59'), { start: zonedToUtc('2026-12-31', '20:00', NY) }, NY).endsAt).toBeNull();
   });
 });

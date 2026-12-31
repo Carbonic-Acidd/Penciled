@@ -27,8 +27,9 @@ export function useCarry({ root, view, days, byDate, tz, busy, onMove, onStuck, 
   const page = days.join();
   const find = (key?: string) => [...byDate.values()].flat().find((i) => i.key === key);
   const item = carry?.page === page ? find(carry.key) : undefined;
-  const held = carry && item && item.startsAt.getTime() === carry.startsAt ? { ...carry, item } : null;
-  if (carry && !held) setCarry(null);
+  const again = item && pickUp(item, days, view, tz);
+  const isSame = again && 'by' in again && again.by === carry?.by && item?.startsAt.getTime() === carry.startsAt;
+  const held = carry && item && isSame ? { ...carry, item } : null;
 
   const to = held && carriedTo(held.item, held, tz);
   const moved = held && to && landed(held.item, to, tz);
@@ -46,15 +47,16 @@ export function useCarry({ root, view, days, byDate, tz, busy, onMove, onStuck, 
     e.preventDefault();
     const picked = pickUp(target, days, view, tz);
     if ('stuck' in picked) return onStuck?.(picked.stuck);
-    step(target, { ...picked, key: target.key, startsAt: target.startsAt.getTime(), page }, e.key, (when) => `Moving ${target.title}. ${when}. Let go of Shift to drop it.`);
+    step(target, { ...picked, key: target.key, startsAt: target.startsAt.getTime(), page }, e.key, (when) => `Moving ${target.title}. ${when}. Let go of Shift to drop it, or press Escape to put it back.`);
   };
 
   useEffect(() => {
-    if (!held || !to) return;
+    if (!carry) return;
     const putBack = () => {
       setCarry(null);
       onSay?.('Put back.');
     };
+    if (!held || !to) return putBack();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Shift') return;
       if (e.key !== 'Escape' && !isStep(e)) return putBack();
@@ -91,7 +93,7 @@ export function useCarry({ root, view, days, byDate, tz, busy, onMove, onStuck, 
   useLayoutEffect(() => {
     if (!dropped.current || document.activeElement !== document.body) return;
     const { id, date } = dropped.current;
-    const shown = root.current?.querySelector<HTMLElement>(`[data-item-id="${id}"], [data-date="${date}"] .more`);
+    const shown = root.current?.querySelector<HTMLElement>(`[data-item-id="${id}"]`) ?? root.current?.querySelector<HTMLElement>(`[data-date="${date}"] .more`);
     if (shown) shown.focus();
     else dropped.current = null;
   });

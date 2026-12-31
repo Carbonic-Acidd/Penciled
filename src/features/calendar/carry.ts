@@ -4,6 +4,7 @@ import { isAllDay, itemDates, type CalendarItem } from './build-items';
 import { canMove, movedTo, type Place } from './move-day';
 
 const SNAP = 15;
+const EXAM_MINUTES = 60;
 const LAST_MINUTE = 24 * 60 - 1;
 const DAY_STEP: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 const WEEK_STEP: Record<string, number> = { ArrowUp: -7, ArrowDown: 7 };
@@ -50,6 +51,6 @@ export function carriedTo(item: CalendarItem, { by, from, at }: Held, tz: string
 
 export function landed(item: CalendarItem, { start, minutes }: Place, tz: string): CalendarItem {
   const kept = item.endsAt && (item.endsAt.getTime() - item.startsAt.getTime()) / 60_000;
-  const length = item.endsAt && (minutes ?? item.event?.duration_minutes ?? item.coursework?.duration_minutes ?? kept);
+  const length = item.endsAt && (minutes ?? item.event?.duration_minutes ?? item.coursework?.duration_minutes ?? (item.type === 'exam' ? EXAM_MINUTES : kept));
   return { ...item, date: utcToZoned(start, tz).date, startsAt: start, endsAt: length ? new Date(start.getTime() + length * 60_000) : null };
 }

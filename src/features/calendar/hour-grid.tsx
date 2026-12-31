@@ -95,7 +95,7 @@ function spanBars(items: CalendarItem[], days: string[], tz: string) {
 
 function Ghost({ item, tz, start, top, height, className = '', ref }: { item: CalendarItem; tz: string; start: Date; top: number; height: number; className?: string; ref?: Ref<HTMLDivElement> }) {
   return (
-    <div ref={ref} className={`hg-block hg-ghost${className}`} style={{ '--c': item.color, top, height } as CSSProperties}>
+    <div ref={ref} className={`hg-block hg-ghost${className}`} style={{ '--c': item.color, top, height } as CSSProperties} aria-hidden="true">
       <span className="hg-title">{item.title}</span>
       <span className="hg-time">{formatTime(start, tz)}</span>
     </div>
