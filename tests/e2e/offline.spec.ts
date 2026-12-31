@@ -110,6 +110,8 @@ test.describe('marking done offline', () => {
     await expect(page.getByRole('button', { name: new RegExp(`${WORK} essay`) })).toBeVisible();
     await page.goto('/classes');
     await expect(page.locator('.notebook', { hasText: `${WORK} essay` })).toBeVisible();
+    await page.goto(day.replace('view=day', 'view=month'));
+    await expect(item(page, `${WORK} essay`)).toBeVisible();
     await page.goto(day);
     await expect(item(page, `${WORK} essay`)).toBeVisible();
     await page.getByRole('button', { name: 'Find' }).click();
