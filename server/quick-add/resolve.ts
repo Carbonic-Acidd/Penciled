@@ -58,7 +58,7 @@ export function planRuleRequest({ said, parsed: given, rule }: QuickAddRequest, 
   return [planAdd(said, { ...parsed, date }, rule, snap, rulesOnly)];
 }
 
-function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAddPlan {
+function resolveAdd(action: PlanAction, snap: Snapshot, input: string, keepTitle = false): QuickAddPlan {
   const title = action.title?.trim();
   if (!title) throw unclear();
   const coursework = action.op === 'add_coursework';
@@ -78,7 +78,7 @@ function resolveAdd(action: PlanAction, snap: Snapshot, input: string): QuickAdd
   };
   const rule = readRule(action.said ?? input, snap.now, snap.tz);
   const repeat = !coursework && action.repeatWeekdays?.length ? { weekdays: action.repeatWeekdays, until: action.repeatUntil ?? null } : null;
-  return planAdd(action.said ?? title, parsed, rule, snap, false, repeat);
+  return planAdd(action.said ?? title, parsed, rule, snap, false, repeat, keepTitle);
 }
 
 const MOVES = /\b(?:mov|push|shift|switch|chang|reschedul|bump|postpon|delay|swap)\w*|\b(?:instead|back|now|earlier|later)\b/i;
@@ -87,7 +87,7 @@ function addedAgain(action: PlanAction, snap: Snapshot, input: string): QuickAdd
   if (!startsWithAdd(input) || MOVES.test(action.said ?? input) || !action.toDate) return null;
   const { events: [event] } = byIds(targetOf(action), snap);
   if (!event || event.repeat === 'weekly') return null;
-  return [resolveAdd({ op: 'add_event', said: action.said, title: event.title, date: action.toDate, time: action.toTime, color: action.color, notes: action.notes }, snap, input)];
+  return [resolveAdd({ op: 'add_event', said: action.said, title: event.title, date: action.toDate, time: action.toTime, color: action.color, notes: action.notes }, snap, input, true)];
 }
 
 function targetOf(action: PlanAction): PlanTarget {

@@ -180,7 +180,7 @@ export type QuickAddItem = {
 export const UNCLEAR_MESSAGE = 'Didn’t catch that, so nothing was added.';
 
 /** Only these leading words are stripped. Never "generate": it's a club name. */
-const TRIGGER = /^(add|create|schedule)\b[\s:,-]*/i;
+const TRIGGER = /^(add|create|schedule)\b(?!\/)[\s:,-]*/i;
 export function stripTrigger(text: string): string {
   return text.trim().replace(TRIGGER, '').trim();
 }

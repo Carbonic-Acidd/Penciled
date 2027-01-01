@@ -1,6 +1,7 @@
 import * as chrono from 'chrono-node';
 import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
 import { addDays, daysBetween, pad, utcToZoned, weekdayOf } from '../../shared/time.js';
+import { capitalizeFirst, maskLinks } from './tidy-title.js';
 import { editDistance, isTypo } from './fuzzy.js';
 import { missingDay } from './missing-day.js';
 import { endsAtNoon, readTimeRange, spellOutTwelve } from './time-range.js';
@@ -173,7 +174,7 @@ export function isDoneSentence(text: string): boolean {
   return doneCue(text) !== null;
 }
 
-const LEAD_IN = /^(i\s+have|i've\s+got|i\s+got|i've|there's|there\s+is)\s+((a|an|my)\s+)?/i;
+const LEAD_IN = /^(?!(?:i\s+have|i've\s+got|i\s+got)\s+to\b|i\s+have\s+a\s+dream\b)(i\s+have|i've\s+got|i\s+got|i've|there's|there\s+is)\s+((a|an|my)\s+)?/i;
 const FILLER = new Set('um umm uh uhh hmm hm erm er ah oh ok okay like so yeah yes hey hi hello the a an and i you well'.split(' '));
 const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].flatMap((r) => [r, [...r].reverse().join('')]);
 /** Keyboard mashing: 4+ neighbouring keys ("asdf", "hjkl") or 5+ letters with no vowel ("sdfgx"). */
@@ -289,7 +290,13 @@ export function isPastTense(text: string): boolean {
  * Rule-based parser (chrono-node). Used when no Gemini key is set, and in tests.
  * `asAdd` reads the sentence as a new item even if it has a done cue (a weak cue whose item wasn't found).
  */
-export function parseRule(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
+export function parseRule(input: string, now: Date, tz: string, options: { asAdd?: boolean } = {}): QuickAddParse {
+  const { masked, restore } = maskLinks(input);
+  const read = readSentence(masked, now, tz, options);
+  return { ...read, title: restore(read.title), location: read.location && restore(read.location) };
+}
+
+function readSentence(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
   const { text: normalized, originals } = normalizeWithOriginals(stripTrigger(input));
   const typed = pinWeekdays(normalized, now, tz).replace(/[.!]+$/, '');
   const text = isDeleteCommand(typed) ? typed.replace(OFF_CALENDAR, '') : typed;
@@ -368,7 +375,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
   title = title.replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim() || text;
   // Spelling fixes are for reading the sentence only: the title keeps what was typed ("Completely Kids", "tues").
   title = title.replace(/\p{L}+/gu, (w) => originals.get(w.toLowerCase()) ?? w);
-  title = title[0].toUpperCase() + title.slice(1);
+  title = capitalizeFirst(title);
   // A weak cue starting a capitalized name with a clock time is a new event ("No Frills cooking club thu 6pm").
   if (intent === 'done' && time && doneCue(text) === 'weak' && CAPITALIZED_NAME.test(stripTrigger(input))) {
     return parseRule(input, now, tz, { asAdd: true });
