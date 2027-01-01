@@ -90,6 +90,17 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
     // Undoing again does nothing: the items are pending now.
     expect(await decideReviews(user, DEV_USER_ID, 'undo', ids)).toMatchObject({ undone: 0, failed: [] });
   });
+
+  it('approving a moved due date keeps the title and type the student gave the item', async () => {
+    const mine = { title: 'Problem set with Maya', kind: 'project' as const };
+    await user.from('coursework').update(mine).eq('user_id', DEV_USER_ID).eq('canvas_assignment_id', 70101).throwOnError();
+    await syncCanvas(service, DEV_USER_ID, fixtureFeed({ 70101: { due: approvedDue } }));
+    const change = (await pending()).find((i) => i.external_key === 'canvas:70101')!;
+    expect(await decideReviews(user, DEV_USER_ID, 'approve', [change.id])).toMatchObject({ approved: 1, failed: [] });
+    const item = (await canvasCoursework()).find((c) => c.canvas_assignment_id === 70101)!;
+    expect(item).toMatchObject(mine);
+    expect(new Date(item.due_at).toISOString()).toBe(approvedDue);
+  });
 });
 
 describe.skipIf(!supabaseUp)('Canvas exams and quizzes on a class day take the class slot', () => {

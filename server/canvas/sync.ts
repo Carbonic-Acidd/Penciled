@@ -52,7 +52,7 @@ export async function syncCanvas(service: Db, userId: string, feed?: string | nu
 
   const [coursework, reviews] = await Promise.all([
     selectAll((from, to) => service.from('coursework').select('id, canvas_assignment_id, canvas_fingerprint, title, due_at, kind').eq('user_id', userId).not('canvas_assignment_id', 'is', null).order('id').range(from, to)),
-    selectAll((from, to) => service.from('review_items').select('id, external_key, fingerprint, status, class_id, created_at').eq('user_id', userId).eq('source', 'canvas').order('id').range(from, to)),
+    selectAll((from, to) => service.from('review_items').select('id, external_key, fingerprint, status, class_id, created_at, payload').eq('user_id', userId).eq('source', 'canvas').order('id').range(from, to)),
   ]);
   const plan = diffCanvas(assignments, classByCourse, coursework, reviews);
 

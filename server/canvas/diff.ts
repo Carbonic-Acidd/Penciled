@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Json } from '../../shared/database.types.js';
 import type { CanvasAssignment } from './feed.js';
 
 export type CanvasKind = 'assignment' | 'quiz' | 'exam';
@@ -16,7 +17,8 @@ export function fingerprint(a: CanvasAssignment): string {
 
 export type CanvasPayload = {
   title: string;
-  kind: CanvasKind;
+  canvas_title: string;
+  kind: string;
   due_at: string;
   class_id: string;
   canvas_assignment_id: number;
@@ -25,7 +27,7 @@ export type CanvasPayload = {
 };
 
 export type StoredCoursework = { id: string; canvas_assignment_id: number | null; canvas_fingerprint: string | null; title: string; due_at: string; kind: string };
-export type StoredReview = { id: string; external_key: string | null; fingerprint: string | null; status: string; class_id: string | null; created_at: string };
+export type StoredReview = { id: string; external_key: string | null; fingerprint: string | null; status: string; class_id: string | null; created_at: string; payload: Json };
 
 export type NewReview = {
   kind: 'coursework_new' | 'coursework_change';
@@ -39,6 +41,23 @@ export type NewReview = {
 
 export type ClassMove = { id: string; class_id: string };
 export type SyncPlan = { reviews: NewReview[]; supersededReviewIds: string[]; moves: ClassMove[] };
+
+function lastReviewedTitle(history: StoredReview[]): string | null {
+  const payload = history.find((r) => r.status !== 'pending')?.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const title = payload.canvas_title ?? payload.title;
+  return typeof title === 'string' ? title : null;
+}
+
+function nameAndType(a: CanvasAssignment, cw: StoredCoursework | undefined, history: StoredReview[]): { title: string; kind: string } {
+  const before = lastReviewedTitle(history);
+  const now = { title: a.name, kind: classify(a) };
+  if (!cw || before === null) return now;
+  return {
+    title: before === a.name ? cw.title : now.title,
+    kind: classify({ name: before }) === now.kind ? cw.kind : now.kind,
+  };
+}
 
 /**
  * Compare Canvas's current list with what's stored. Only new or changed items become review items:
@@ -86,7 +105,7 @@ export function diffCanvas(
       external_key: key,
       fingerprint: fp,
       payload: {
-        title: a.name, kind: classify(a), due_at: a.due_at, class_id: classId, canvas_assignment_id: a.id, canvas_url: a.html_url,
+        ...nameAndType(a, cw, history), canvas_title: a.name, due_at: a.due_at, class_id: classId, canvas_assignment_id: a.id, canvas_url: a.html_url,
         ...(!cw && new Date(a.due_at) < now && { is_completed: true }),
       },
       previous: cw ? { title: cw.title, due_at: cw.due_at, kind: cw.kind } : null,
