@@ -62,6 +62,45 @@ test('week view: dragging 11:59pm work to another day keeps its time', async ({ 
   }
 });
 
+for (const { how, nudge, lands } of [
+  { how: 'and then moving', nudge: 64, lands: '16:00' },
+  { how: 'without moving the mouse', nudge: 0, lands: '15:00' },
+]) {
+  test(`day view: dragging an event while scrolling the wheel, ${how}, drops it under the pointer`, async ({ page }) => {
+    test.skip(phone(page), 'dragging is on the laptop hour grid');
+    const date = '2031-03-05';
+    const { data: event } = await service.from('events')
+      .insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: zonedToUtc(date, '12:00', NY).toISOString(), duration_minutes: 60, source: 'manual' })
+      .select('id').single().throwOnError();
+    await signIn(page);
+    await page.goto(`/?view=day&date=${date}`);
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+    const block = page.locator('.hg-block', { hasText: TITLE });
+    await block.hover();
+    const box = (await block.boundingBox())!;
+    const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const scrollTop = () => page.locator('.hg').evaluate((el) => el.scrollTop);
+    const before = await scrollTop();
+
+    await page.mouse.down();
+    await page.mouse.wheel(0, 3 * 64);
+    await expect.poll(scrollTop).toBe(before + 3 * 64);
+    if (nudge) {
+      await page.mouse.move(pointer.x, pointer.y + nudge, { steps: 4 });
+      await expect(page.locator('.hg-ghost')).toContainText('4pm');
+      await proofShot(page, 'drag-while-scrolling');
+    }
+    await page.mouse.up();
+
+    await expect(page.locator('.toast')).toContainText('Moved');
+    await expect.poll(async () => {
+      const { data } = await service.from('events').select('starts_at').eq('id', event.id).single().throwOnError();
+      return new Date(data.starts_at).toISOString();
+    }).toBe(zonedToUtc(date, lands, NY).toISOString());
+    await proofShot(page, `dropped-after-scrolling-${nudge}`);
+  });
+}
+
 const day = (page: Page, date: string) => page.locator(`.month-cell[data-date="${date}"]`);
 
 async function lift(page: Page, title: string, from: string, to: string) {
