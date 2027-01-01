@@ -187,3 +187,25 @@ test.each([
 ])('a length between the pieces is kept: %s', (said) => {
   expect(parseRule(said, now, TZ)).toMatchObject({ title: 'Dentist', date: '2027-01-14', time: '15:00', durationMinutes: 120 });
 });
+
+describe('a second thing said with only a time', () => {
+  const both = (said: string) => parseRequests(said, now, TZ).map(({ rule }) => [rule.title, rule.date, rule.time]);
+
+  test.each([
+    ['gym friday 6am and dentist 3pm', ['Gym', '2027-01-15', '06:00'], ['Dentist', '2027-01-15', '15:00']],
+    ['friday gym 6am and dentist 3pm', ['Gym', '2027-01-15', '06:00'], ['Dentist', '2027-01-15', '15:00']],
+    ['tomorrow lunch at noon and gym at 6pm', ['Lunch', '2027-01-13', '12:00'], ['Gym', '2027-01-13', '18:00']],
+    ['jan 20 concert 8pm and dinner 6pm', ['Concert', '2027-01-20', '20:00'], ['Dinner', '2027-01-20', '18:00']],
+    ['gym next friday 6am then dentist 3pm', ['Gym', '2027-01-22', '06:00'], ['Dentist', '2027-01-22', '15:00']],
+  ])('%s is on the day just named', (said, first, second) => {
+    expect(both(said)).toEqual([first, second]);
+  });
+
+  test.each([
+    ['gym friday 6am and call mom in 20 min', '2027-01-12'],
+    ['gym friday 6am; call mom 3pm', '2027-01-12'],
+    ['gym friday 6am and dentist monday 3pm', '2027-01-18'],
+  ])('%s keeps its own day', (said, date) => {
+    expect(both(said)[1][1]).toBe(date);
+  });
+});
