@@ -62,6 +62,58 @@ test('week view: dragging 11:59pm work to another day keeps its time', async ({ 
   }
 });
 
+async function grabNoonEventAndScroll(page: Page, { nudge }: { nudge: number }) {
+  const date = '2031-03-05';
+  const { data: event } = await service.from('events')
+    .insert({ user_id: DEV_USER_ID, title: TITLE, starts_at: zonedToUtc(date, '12:00', NY).toISOString(), duration_minutes: 60, source: 'manual' })
+    .select('id').single().throwOnError();
+  await signIn(page);
+  await page.goto(`/?view=day&date=${date}`);
+  await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+  const block = page.locator('.hg-block', { hasText: TITLE });
+  await block.hover();
+  const box = (await block.boundingBox())!;
+  const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const scrollTop = () => page.locator('.hg').evaluate((el) => el.scrollTop);
+  const before = await scrollTop();
+  await page.mouse.down();
+  if (nudge) await page.mouse.move(pointer.x, pointer.y + nudge);
+  await page.mouse.wheel(0, 3 * 64);
+  await expect.poll(scrollTop).toBe(before + 3 * 64);
+  const storedStart = async () => {
+    const { data } = await service.from('events').select('starts_at').eq('id', event.id).single().throwOnError();
+    return new Date(data.starts_at).toISOString();
+  };
+  return { pointer, storedStart, at: (time: string) => zonedToUtc(date, time, NY).toISOString() };
+}
+
+test('day view: an event dragged while the wheel scrolls follows the pointer', async ({ page }) => {
+  test.skip(phone(page), 'dragging is on the laptop hour grid');
+  const { pointer, storedStart, at } = await grabNoonEventAndScroll(page, { nudge: 0 });
+  await page.mouse.move(pointer.x, pointer.y + 64, { steps: 4 });
+  await expect(page.locator('.hg-ghost')).toContainText('4pm');
+  await proofShot(page, 'drag-while-scrolling');
+  await page.mouse.up();
+  await expect.poll(storedStart).toBe(at('16:00'));
+  await expect(page.locator('.toast')).toContainText('Moved');
+  await proofShot(page, 'dropped-after-scrolling');
+});
+
+test('day view: an event let go right after the wheel scrolls lands under the pointer', async ({ page }) => {
+  test.skip(phone(page), 'dragging is on the laptop hour grid');
+  const { storedStart, at } = await grabNoonEventAndScroll(page, { nudge: 5 });
+  await page.mouse.up();
+  await expect.poll(storedStart).toBe(at('15:00'));
+});
+
+test('day view: clicking an event while the grid scrolls opens it instead of moving it', async ({ page }) => {
+  test.skip(phone(page), 'dragging is on the laptop hour grid');
+  const { storedStart, at } = await grabNoonEventAndScroll(page, { nudge: 0 });
+  await page.mouse.up();
+  await expect(page.getByRole('dialog')).toContainText(TITLE);
+  expect(await storedStart()).toBe(at('12:00'));
+});
+
 const day = (page: Page, date: string) => page.locator(`.month-cell[data-date="${date}"]`);
 
 async function lift(page: Page, title: string, from: string, to: string) {
