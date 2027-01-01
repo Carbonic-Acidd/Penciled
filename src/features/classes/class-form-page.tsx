@@ -250,7 +250,7 @@ function ClassForm({ id }: { id?: string }) {
       </div>
     );
   }
-  const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
+  const set = (patch: Partial<State>) => (setState((latest) => latest && { ...latest, ...patch }), setDirty(true));
   const setPattern = (i: number, patch: Partial<Pattern>) => set({ patterns: state.patterns.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   const addPattern = (kind: Pattern['kind']) => set({ patterns: [...state.patterns, emptyPattern(kind)] });
   const openOfficeHours = () => {

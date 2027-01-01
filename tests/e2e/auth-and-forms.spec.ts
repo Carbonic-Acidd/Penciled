@@ -312,6 +312,39 @@ for (const [form, label] of [['event', 'Choose a color'], ['class', 'Automatic']
   });
 }
 
+for (const { form, field, openWheel } of [
+  { form: 'event', field: 'Title', openWheel: openColorWheel },
+  { form: 'class', field: 'Name', openWheel: (page: Page) => page.getByRole('button', { name: 'Choose a color' }).click() },
+]) {
+  test(`color wheel: text typed in the ${form} form while a color saves is kept`, async ({ page }) => {
+    const NAME = `E2E Slow ${form}`;
+    const clean = () => service.from('saved_colors').delete().eq('user_id', DEV_USER_ID).eq('name', NAME).throwOnError();
+    await clean();
+    try {
+      await signIn(page);
+      await page.goto(form === 'event' ? '/events/new' : '/classes/new');
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(/\/rest\/v1\/saved_colors/, async (route) => {
+        if (route.request().method() === 'POST') await held;
+        await route.continue();
+      });
+      const text = page.getByLabel(field, { exact: true });
+      await text.fill('Bio');
+      await openWheel(page);
+      await page.getByLabel('Name to save this color as').fill(NAME);
+      await page.getByRole('button', { name: 'Save and use' }).click();
+      await text.fill('Biology review');
+      release();
+      await expect(page.getByRole('group', { name: 'Color' }).getByRole('button', { name: NAME })).toHaveAttribute('aria-pressed', 'true');
+      await expect(text).toHaveValue('Biology review');
+      await proofShot(page, `typed-while-color-saved-${form}`);
+    } finally {
+      await clean();
+    }
+  });
+}
+
 test('color wheel: a double tap on "Save and use" saves the color once', async ({ page }) => {
   const NAME = 'E2E Double Tap';
   const clean = () => service.from('saved_colors').delete().eq('user_id', DEV_USER_ID).ilike('name', NAME);
