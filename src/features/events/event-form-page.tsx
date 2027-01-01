@@ -99,7 +99,7 @@ function EventForm({ id, day }: Props) {
   }, [id, tz, date, start, end, setError]);
 
   if (!state || !tz) return error ? <div className="page"><p className="error">{error}</p></div> : <Squiggle />;
-  const set = (patch: Partial<State>) => (setState({ ...state, ...patch }), setDirty(true));
+  const set = (patch: Partial<State>) => (setState((latest) => latest && { ...latest, ...patch }), setDirty(true));
   const setStartDate = (startDate: string) => {
     if (isDate(state.startDate)) lastStartDate.current = state.startDate;
     set({ startDate, endDate: moveEndDate({ start: lastStartDate.current, end: state.endDate, newStart: startDate }) });
