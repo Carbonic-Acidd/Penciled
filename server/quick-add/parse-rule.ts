@@ -305,7 +305,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
   const spoken = intent === 'done' ? text.replace(/\b(?:turned|handed)\s+in\b/gi, ' ') : text;
   const { minutes, rest: said } = (intent === 'add' ? spokenLength(spoken) : null) ?? parseDuration(spoken);
 
-  const { rest, result } = readSpokenTimes(said, detectKind(text) !== 'event', (sentence) => {
+  const { rest, result } = readSpokenTimes(said, spoken, detectKind(text) !== 'event', (sentence) => {
     const rest = spellOutTwelve(sentence);
     return { rest, result: parseDate(rest, wallClock(now, tz)) };
   });
