@@ -39,7 +39,7 @@ function trimPunctuation(text: string): string {
 }
 
 const capitalized = (word: string | undefined) => !!word && /^\p{Lu}/u.test(word);
-const capitalizeFirst = (text: string) => text.replace(/^\p{Ll}(?!\p{Lu})/u, (c) => c.toUpperCase());
+export const capitalizeFirst = (text: string) => text.replace(/^\p{Ll}(?!\p{Lu})/u, (c) => c.toUpperCase());
 
 function dropPleasantry(text: string, sentence: string, shouted: boolean): string {
   const found = text.match(PLEASANTRY);

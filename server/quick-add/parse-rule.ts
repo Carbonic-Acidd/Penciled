@@ -3,7 +3,7 @@ import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
 import { addDays, daysBetween, pad, utcToZoned, weekdayOf } from '../../shared/time.js';
 import { editDistance, isTypo } from './fuzzy.js';
 import { missingDay } from './missing-day.js';
-import { maskLinks } from './tidy-title.js';
+import { capitalizeFirst, maskLinks } from './tidy-title.js';
 import { endsAtNoon, readTimeRange, spellOutTwelve } from './time-range.js';
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
@@ -370,7 +370,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
   title = title.replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim() || text;
   // Spelling fixes are for reading the sentence only: the title keeps what was typed ("Completely Kids", "tues").
   title = title.replace(/\p{L}+/gu, (w) => originals.get(w.toLowerCase()) ?? w);
-  title = title[0].toUpperCase() + title.slice(1);
+  title = capitalizeFirst(title);
   // A weak cue starting a capitalized name with a clock time is a new event ("No Frills cooking club thu 6pm").
   if (intent === 'done' && time && doneCue(text) === 'weak' && CAPITALIZED_NAME.test(stripTrigger(input))) {
     return parseRule(input, now, tz, { asAdd: true });

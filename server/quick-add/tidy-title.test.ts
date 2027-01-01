@@ -43,6 +43,7 @@ describe('a sentence lands on the calendar as a calendar entry', () => {
     ['NSBE THURSDAY 6PM', 'NSBE'],
     ['MATH 2341 REVIEW FRIDAY 4PM', 'MATH 2341 review'],
     ['dentist thursday 3pm 😬', 'Dentist 😬'],
+    ['iPhone repair friday at 1pm', 'iPhone repair'],
     ['dentist thursday 3pm ty', 'Dentist'],
     ["don't forget to pick up ty friday at 5", 'Pick up ty'],
     ['call ty thursday 3pm', 'Call ty'],
