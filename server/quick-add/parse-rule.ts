@@ -4,6 +4,7 @@ import { addDays, daysBetween, pad, utcToZoned, weekdayOf } from '../../shared/t
 import { editDistance, isTypo } from './fuzzy.js';
 import { missingDay } from './missing-day.js';
 import { endsAtNoon, readTimeRange, spellOutTwelve } from './time-range.js';
+import { hideNames, joinDayAndTime, pinDayPhrases } from './which-day.js';
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
 
@@ -226,12 +227,13 @@ function dayOfMonthReadings(day: number, today: string): string[] {
 
 const DAY_WORD = '(?:to|tomorrow|today|this|next|last|every|on|at|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)';
 const NAME_NIGHT = new RegExp(`(\\b(?!${DAY_WORD}\\b)\\p{L}+[\\s-]+)(nights?)\\b`, 'giu');
+const joined = (text: string, ref: Date) => joinDayAndTime(text, (said) => dateParser.parse(hideNames(said), ref, { forwardDate: true }), DURATION);
 
 /** chrono with forwardDate, except "last Monday", which forwardDate wrongly turns into next Monday. */
 function parseDate(input: string, ref: Date): chrono.ParsedResult | undefined {
   // "night" after a name ("poetry night thu 8pm", "game night friday") is part of the name, not a time of day;
   // after a day ("friday night", "tomorrow night") it is a time. Same length, so positions still line up.
-  const text = input.replace(NAME_NIGHT, (_m, before: string, night: string) => `${before}${night[0]}\u0131${night.slice(2)}`);
+  const text = hideNames(input.replace(NAME_NIGHT, (_m, before: string, night: string) => `${before}${night[0]}\u0131${night.slice(2)}`));
   const forward = dateParser.parse(text, ref, { forwardDate: true })[0];
   if (forward && /\b(?:last|past|previous)\b/i.test(forward.text)) return dateParser.parse(text, ref)[0] ?? forward;
   return forward;
@@ -248,11 +250,11 @@ const isDayOnly = (c: chrono.ParsedComponents) => c.isCertain('day') && !c.isCer
  * nearest. Anything else ("tomorrow", "last Monday", "Jan 5 2027") has one reading. Empty when no day is named.
  */
 export function dateReadings(input: string, now: Date, tz: string): string[] {
-  const text = pinWeekdays(normalizeWords(stripTrigger(input)), now, tz);
-  const result = parseDate(text, wallClock(now, tz));
+  const today = utcToZoned(now, tz).date;
+  const text = pinDayPhrases(pinWeekdays(normalizeWords(stripTrigger(input)), now, tz), today);
+  const result = parseDate(joined(text, wallClock(now, tz)), wallClock(now, tz));
   if (!result) return [];
   const s = result.start;
-  const today = utcToZoned(now, tz).date;
   if (s.isCertain('weekday') && !s.isCertain('day') && !/\b(?:last|past|previous|next|coming)\b/i.test(result.text)) {
     const upcoming = addDays(today, (s.get('weekday')! - weekdayOf(today) + 7) % 7);
     const previous = addDays(upcoming, -7);
@@ -291,7 +293,8 @@ export function isPastTense(text: string): boolean {
  */
 export function parseRule(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
   const { text: normalized, originals } = normalizeWithOriginals(stripTrigger(input));
-  const typed = pinWeekdays(normalized, now, tz).replace(/[.!]+$/, '');
+  const asSaid = pinDayPhrases(pinWeekdays(normalized, now, tz), utcToZoned(now, tz).date).replace(/[.!]+$/, '');
+  const typed = joined(asSaid, wallClock(now, tz));
   const text = isDeleteCommand(typed) ? typed.replace(OFF_CALENDAR, '') : typed;
   // Only obvious noise (filler, keyboard mashing); real gibberish ("asdf blorp") needs Gemini.
   const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
@@ -354,7 +357,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
   let location: string | null = null;
   const loc = remaining.match(/\s(?:in|at|@)\s+((?:(?!\s(?:in|at)\s).)+?)\s*$/i);
   if (loc) {
-    location = loc[1].trim() || null;
+    location = loc[1].replace(/\s+/g, ' ').trim() || null;
     remaining = remaining.slice(0, loc.index);
   }
 
@@ -365,7 +368,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
     remaining = remaining.replace(/\s*[/,;&+|]+\s*/g, ' ').replace(/^[\s\p{P}]*(?:(?:and|or|then|for|on|of)\s+)*/iu, '');
   }
   let title = remaining.replace(/\s+/g, ' ').trim().replace(LEAD_IN, '').replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim();
-  title = title.replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim() || text;
+  title = title.replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim() || (typed !== asSaid && location?.replace(/^(?:the|my)\s+/i, '')) || text;
   // Spelling fixes are for reading the sentence only: the title keeps what was typed ("Completely Kids", "tues").
   title = title.replace(/\p{L}+/gu, (w) => originals.get(w.toLowerCase()) ?? w);
   title = title[0].toUpperCase() + title.slice(1);

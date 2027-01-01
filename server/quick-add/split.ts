@@ -20,6 +20,9 @@ const REASON = /^(?:i\b|i'm|im\b|it\b|it's|its\b|because|bc\b|cuz|cause|since|so
 const DAY =
   /\b(?:(?:mon|tues?|wed(?:s|nes)?|thu(?:rs?)?|fri|satur|sat|sun)(?:day)?|today|tonight|tomorrow|tmrw|tmr|yesterday|\d{1,2}(?:st|nd|rd|th)|(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?\s+\d{1,2}|\d{1,2}\/\d{1,2})\b/i;
 const WEEKDAY = /^(?:(?:next|this|on)\s+)*(?:mon|tues?|wed(?:s|nes)?|thu(?:rs?)?|fri|satur|sat|sun)(?:day)?\b/i;
+const NAMED_DAY = new RegExp(`(?:\\b(?:next|this|last)\\s+)?${DAY.source}(?:\\s+(?:next|this|last)\\s+week\\b)?`, 'i');
+const FROM_NOW = /\b(?:in|within|now|ago)\b/i;
+const GOES_ON = /^\s*(?:,\s*(?:and\s+|then\s+|and\s+then\s+)?|and\s+|&\s+|then\s+|and\s+then\s+)$/i;
 const REPEATING = /\b(?:every|weekly|between|from)\b/i;
 const EMPTY_WORDS = new Set(
   'a an the my our on at in for by due to from with until till of and or too also then plus next this last week oh um uh ok okay please pls thanks i me'.split(' '),
@@ -78,7 +81,14 @@ function cut(left: string, separator: string, following: string[], context: Cont
     return { text: inheritVerb(left, right, context), inherited: soft };
   }
 
-  return bothDated(left, separator, following, context) ? own : null;
+  return bothDated(left, separator, following, context) ? { ...own, text: onSameDay(left, separator, right, context) } : null;
+}
+
+function onSameDay(left: string, separator: string, right: string, { now, tz }: Context): string {
+  const day = left.match(NAMED_DAY)?.[0];
+  const phrase = datePhrase(right, now, tz);
+  const saysOnlyTime = !!phrase && !DAY.test(normalizeWords(right)) && !FROM_NOW.test(phrase) && !!parseRule(right, now, tz).time;
+  return day && saysOnlyTime && GOES_ON.test(separator) ? `${right} ${day}` : right;
 }
 
 function startsCommand(right: string, context: Context): boolean {
