@@ -92,7 +92,7 @@ function spanBars(items: CalendarItem[], days: string[], tz: string) {
   });
 }
 
-type Drag = { item: CalendarItem; x: number; fromY: number; top: number; col: number; moved: boolean; toCol: number; toMin: number };
+type Drag = { item: CalendarItem; x: number; y: number; fromY: number; top: number; col: number; moved: boolean; toCol: number; toMin: number };
 type Stretch = { item: CalendarItem; date: string; fromY: number; endsAt: Date; moved: boolean };
 type Pencil = { date: string; fromY: number; toY: number };
 
@@ -156,7 +156,7 @@ export function HourGrid(props: {
     if (e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey || !canMove(p.item) || p.before) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const top = minutesOf(p.item.startsAt, tz); // a block pinned to the bottom still moves from its real time
-    setDrag({ item: p.item, x: e.clientX, fromY: gridY(e), top, col, moved: false, toCol: col, toMin: top });
+    setDrag({ item: p.item, x: e.clientX, y: e.clientY, fromY: gridY(e), top, col, moved: false, toCol: col, toMin: top });
   }
   const gridY = (e: PointerEvent) => e.clientY - cols.current!.getBoundingClientRect().top;
   function grabEnd(e: PointerEvent, item: CalendarItem, date: string) {
@@ -184,12 +184,10 @@ export function HourGrid(props: {
     if (drag) setDrag(dragTo(e, drag));
   }
   function dragTo(e: PointerEvent, drag: Drag): Drag {
-    const dx = e.clientX - drag.x;
-    const dy = gridY(e) - drag.fromY;
-    if (!drag.moved && Math.hypot(dx, dy) < 4) return drag;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return drag;
     const rect = cols.current!.getBoundingClientRect();
     const toCol = Math.min(days.length - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * days.length)));
-    return { ...drag, moved: true, toCol, toMin: dropMinute(drag.top, dy) };
+    return { ...drag, moved: true, toCol, toMin: dropMinute(drag.top, gridY(e) - drag.fromY) };
   }
   function up(e: PointerEvent) {
     if (pencil) {
