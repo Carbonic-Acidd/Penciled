@@ -1,9 +1,9 @@
 import * as chrono from 'chrono-node';
 import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
 import { addDays, daysBetween, pad, utcToZoned, weekdayOf } from '../../shared/time.js';
+import { capitalizeFirst, maskLinks } from './tidy-title.js';
 import { editDistance, isTypo } from './fuzzy.js';
 import { missingDay } from './missing-day.js';
-import { capitalizeFirst, maskLinks } from './tidy-title.js';
 import { endsAtNoon, readTimeRange, spellOutTwelve } from './time-range.js';
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
@@ -290,9 +290,14 @@ export function isPastTense(text: string): boolean {
  * Rule-based parser (chrono-node). Used when no Gemini key is set, and in tests.
  * `asAdd` reads the sentence as a new item even if it has a done cue (a weak cue whose item wasn't found).
  */
-export function parseRule(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
-  const { masked, restore } = maskLinks(stripTrigger(input));
-  const { text: normalized, originals } = normalizeWithOriginals(masked);
+export function parseRule(input: string, now: Date, tz: string, options: { asAdd?: boolean } = {}): QuickAddParse {
+  const { masked, restore } = maskLinks(input);
+  const read = readSentence(masked, now, tz, options);
+  return { ...read, title: restore(read.title), location: read.location && restore(read.location) };
+}
+
+function readSentence(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
+  const { text: normalized, originals } = normalizeWithOriginals(stripTrigger(input));
   const typed = pinWeekdays(normalized, now, tz).replace(/[.!]+$/, '');
   const text = isDeleteCommand(typed) ? typed.replace(OFF_CALENDAR, '') : typed;
   // Only obvious noise (filler, keyboard mashing); real gibberish ("asdf blorp") needs Gemini.
@@ -376,7 +381,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
     return parseRule(input, now, tz, { asAdd: true });
   }
 
-  return { intent, title: restore(title), kind: detectKind(text), date, time, durationMinutes: duration, location: location && restore(location), ...(deletes ? { deletes } : {}), ...(refusal ? { refusal } : {}) };
+  return { intent, title, kind: detectKind(text), date, time, durationMinutes: duration, location, ...(deletes ? { deletes } : {}), ...(refusal ? { refusal } : {}) };
 }
 
 /**
