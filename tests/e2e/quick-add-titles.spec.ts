@@ -23,7 +23,7 @@ test('a messy sentence lands on the calendar as a calendar entry', async ({ page
     await expect(page.locator('.toast', { hasText: `Added ${title}` })).toBeVisible();
   };
   await add(`put ${TAG} dentist on my calendar for ${day} at 10am`, `${TAG} dentist`);
-  await add(`please add a ${TAG} checkup on ${day} at 12pm thanks`, `${TAG} checkup`);
+  await add(`please add a checkup ${TAG} on ${day} at 12pm thanks`, `Checkup ${TAG}`);
   await add(`remind me to ${TAG} zoom ${LINK} ${day} 2pm`, `${TAG} zoom`);
   await page.locator('.toast', { hasText: `${TAG} zoom` }).getByRole('button', { name: 'Undo' }).focus();
   await proofShot(page, 'tidy-titles-confirmation');
@@ -31,11 +31,11 @@ test('a messy sentence lands on the calendar as a calendar entry', async ({ page
   const { data } = await service.from('events').select('title, location').eq('user_id', DEV_USER_ID).ilike('title', `%${TAG}%`).order('starts_at');
   expect(data).toEqual([
     { title: `${TAG} dentist`, location: null },
-    { title: `${TAG} checkup`, location: null },
+    { title: `Checkup ${TAG}`, location: null },
     { title: `${TAG} zoom`, location: LINK },
   ]);
 
   await page.goto(`/?view=day&date=${date}`);
-  await expect(item(page, `${TAG} checkup`)).toBeVisible();
+  await expect(item(page, `Checkup ${TAG}`)).toBeVisible();
   await proofShot(page, 'tidy-titles-day');
 });

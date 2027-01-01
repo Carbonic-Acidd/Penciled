@@ -45,7 +45,7 @@ export function planAdd(
   const { tz, today, now, past, saved, classes } = snap;
   const cls = classes.find((c) => c.id === parsed.classId) ?? matchClass(text, classes);
   const heard = parsed;
-  if (!keepTitle) parsed = { ...parsed, title: tidyTitle(parsed.title, text), location: tidyPlace(parsed.location) };
+  if (!keepTitle) parsed = { ...parsed, title: tidyTitle(parsed.title, text), location: tidyPlace(parsed.location, text) };
 
   if (!repeat && parsed.kind !== 'event' && cls) {
     const date = parsed.date ?? today;
@@ -67,7 +67,8 @@ export function planAdd(
   if (linked) parsed = { ...parsed, ...linked };
   const split = splitLocation(parsed.title, parsed.location) ?? (parsed.location ? null : splitLocation(parsed.title, rule.location, { atOnly: true }));
   if (split) parsed = { ...parsed, title: split.title, location: parsed.location ?? split.location };
-  const learned = learnDefaults(parsed.title, past, tz);
+  let learned = learnDefaults(parsed.title, past, tz);
+  if (!Object.keys(learned).length) learned = learnDefaults(splitLocation(heard.title, heard.location)?.title ?? heard.title, past, tz);
   const rulesRead = rulesOnly || !geminiEnabled();
   if (!repeat && rulesRead && !parsed.date && !parsed.time && !heard.location && !parsed.durationMinutes && !Object.keys(learned).length) {
     throw new HttpError(422, UNCLEAR_MESSAGE, 'unclear');
