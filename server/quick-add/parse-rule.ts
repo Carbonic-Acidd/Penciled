@@ -3,6 +3,7 @@ import { stripTrigger, type QuickAddParse } from '../../shared/quick-add.js';
 import { addDays, daysBetween, pad, utcToZoned, weekdayOf } from '../../shared/time.js';
 import { editDistance, isTypo } from './fuzzy.js';
 import { missingDay } from './missing-day.js';
+import { halfDayOf, readSpokenTimes, spokenLength } from './spoken-time.js';
 import { endsAtNoon, readTimeRange, spellOutTwelve } from './time-range.js';
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
@@ -237,8 +238,6 @@ function parseDate(input: string, ref: Date): chrono.ParsedResult | undefined {
   return forward;
 }
 
-const afternoon = (c: chrono.ParsedComponents) => (!c.isCertain('meridiem') && c.get('hour')! >= 1 && c.get('hour')! <= 6 ? 12 : 0);
-
 const isDayOnly = (c: chrono.ParsedComponents) => c.isCertain('day') && !c.isCertain('month') && !c.isCertain('weekday');
 
 /**
@@ -303,11 +302,14 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
   const intent = !addsIt && isDoneSentence(text) ? 'done' : 'add';
   const deletes = intent === 'done' && isDeleteCommand(text);
   // "turned in my statics design problem 4" is not a place.
-  const { minutes, rest: said } = parseDuration(intent === 'done' ? text.replace(/\b(?:turned|handed)\s+in\b/gi, ' ') : text);
+  const spoken = intent === 'done' ? text.replace(/\b(?:turned|handed)\s+in\b/gi, ' ') : text;
+  const { minutes, rest: said } = (intent === 'add' ? spokenLength(spoken) : null) ?? parseDuration(spoken);
 
-  const rest = spellOutTwelve(said);
-  const result = parseDate(rest, wallClock(now, tz));
-  const range = result ? readTimeRange(result, { sentence: rest, afternoonHours: afternoon(result.start), untilNoon: endsAtNoon(said) }) : null;
+  const { rest, result } = readSpokenTimes(said, spoken, detectKind(text) !== 'event', (sentence) => {
+    const rest = spellOutTwelve(sentence);
+    return { rest, result: parseDate(rest, wallClock(now, tz)) };
+  });
+  const range = result ? readTimeRange(result, { sentence: rest, afternoonHours: halfDayOf(result.start, rest), untilNoon: endsAtNoon(said) }) : null;
   const namesDay = !!result && (result.start.isCertain('day') || result.start.isCertain('weekday'));
   const missing = missingDay(rest, {
     today: utcToZoned(now, tz).date,
@@ -331,8 +333,8 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
       const today = utcToZoned(now, tz).date;
       date = addDays(today, (s.get('weekday')! - weekdayOf(today) + 7) % 7);
     }
-    if (s.isCertain('hour')) time = range?.time ?? `${pad(s.get('hour')! + afternoon(s))}:${pad(s.get('minute') ?? 0)}`;
-    if (!range?.time && time && afternoon(s) && intent === 'add') {
+    if (s.isCertain('hour')) time = range?.time ?? `${pad(s.get('hour')! + halfDayOf(s, rest))}:${pad(s.get('minute') ?? 0)}`;
+    if (!range?.time && time && halfDayOf(s, rest) && intent === 'add') {
       const { date: today, time: clockNow } = utcToZoned(now, tz);
       const onlyTime = !namesDay && !s.isCertain('month') && !s.isCertain('year');
       const skippedToday = onlyTime || (s.isCertain('weekday') && !s.isCertain('day') && date === addDays(today, 7) && !/\bnext\b/i.test(result.text) && !/\bfollowing\b/i.test(rest));
@@ -341,7 +343,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
     if (range?.time && intent === 'add') {
       const { date: today, time: clockNow } = utcToZoned(now, tz);
       const isGone = range.time < clockNow;
-      if (!namesDay && range.guessedWrong) date = isGone ? addDays(today, 1) : today;
+      if (!namesDay && (range.guessedWrong || halfDayOf(s, rest))) date = isGone ? addDays(today, 1) : today;
       else if (date === today && isGone && range.time < '06:00' && /\btonight\b/i.test(result.text)) date = addDays(today, 1);
     }
     remaining = rest.slice(0, result.index) + ' ' + rest.slice(result.index + result.text.length);
