@@ -1,16 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fixtureFeed, fixtureItems } from '../../server/canvas/client-fixture.js';
+import { fixtureFeed } from '../../server/canvas/client-fixture.js';
 import { syncCanvas } from '../../server/canvas/sync.js';
 import { decideReviews } from '../../server/review/apply.js';
 import { createServiceClient, createUserClient, type Db } from '../../server/supabase.js';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time.js';
 import { accessToken, CS_3500_ID, DEV_USER_ID, MATH_2331_ID, signIn, supabaseUp } from './helpers.js';
-
-const lab9Due = (daysLater: number) => {
-  const due = new Date(fixtureItems().find((i) => i.id === 70002)!.due);
-  due.setUTCDate(due.getUTCDate() + daysLater);
-  return due.toISOString();
-};
 
 async function clean(service: Db) {
   await service.from('review_items').delete().eq('user_id', DEV_USER_ID).eq('source', 'canvas');
@@ -22,6 +16,8 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   let service: Db;
   let user: Db;
   const pending = async () => (await service.from('review_items').select('*').eq('user_id', DEV_USER_ID).eq('source', 'canvas').eq('status', 'pending')).data!;
+  const daysAhead = (days: number) => zonedToUtc(addDays(todayIn('America/New_York'), days), '23:59', 'America/New_York').toISOString();
+  const [rejectedDue, approvedDue] = [daysAhead(20), daysAhead(21)];
   const canvasCoursework = async () => (await service.from('coursework').select('*').eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null)).data!;
 
   beforeAll(async () => {
@@ -59,7 +55,7 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   });
 
   it('a change goes to review; rejecting it keeps it hidden on the next sync', async () => {
-    const moved = fixtureFeed({ 70002: { due: lab9Due(1) } });
+    const moved = fixtureFeed({ 70002: { due: rejectedDue } });
     expect(await syncCanvas(service, DEV_USER_ID, moved)).toMatchObject({ newItems: 0, changedItems: 1 });
     const [change] = await pending();
     expect(change.kind).toBe('coursework_change');
@@ -68,12 +64,11 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   });
 
   it('approving a later change updates the calendar item', async () => {
-    const due = lab9Due(2);
-    await syncCanvas(service, DEV_USER_ID, fixtureFeed({ 70002: { due } }));
+    await syncCanvas(service, DEV_USER_ID, fixtureFeed({ 70002: { due: approvedDue } }));
     const [change] = await pending();
     await decideReviews(user, DEV_USER_ID, 'approve', [change.id]);
     const lab = (await canvasCoursework()).find((c) => c.canvas_assignment_id === 70002)!;
-    expect(new Date(lab.due_at).toISOString()).toBe(due);
+    expect(new Date(lab.due_at).toISOString()).toBe(approvedDue);
   });
 
   it('undo reverses approvals and rejections and puts the items back in the list', async () => {

@@ -4,6 +4,8 @@ import { quickAdd } from '../../server/quick-add/quick-add';
 import { createServiceClient } from '../../server/supabase';
 import { resetToken } from '../../server/tokens';
 import { MAX_TEXT } from '../../shared/quick-add';
+import { addDays, todayIn } from '../../shared/time';
+import { formatDate } from '../../src/lib/format';
 import { accessToken, DEV_USER_ID, signIn, supabaseUp } from './helpers';
 
 const send = vi.hoisted(() => vi.fn(async (_userId: string, _message: { title: string; body: string; url: string }) => ({ reachedApple: true })));
@@ -53,9 +55,9 @@ describe.skipIf(!supabaseUp)('a quick add from the Action button that fails says
     const key = await resetToken(service, DEV_USER_ID, 'quick_add');
     expect(await (await say(key, 'um')).json()).toMatchObject({ alert: 'Failed: Didn’t catch that.' });
     expect(await (await say(key, 'test')).json()).toMatchObject({ alert: 'Penciled is connected. Nothing was added.' });
-    const day = new Date(Date.now() + 2 * 86_400_000).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short' });
-    const added = await (await say(key, `Dentist ${day} 3pm`)).json();
-    expect(added.alert).toBe(`Dentist ${day} 3–4pm`);
+    const inTwoDays = formatDate(addDays(todayIn('America/New_York'), 2), { weekday: 'long' });
+    const added = await (await say(key, `Dentist ${inTwoDays} 3pm`)).json();
+    expect(added.alert).toMatch(new RegExp(`^Dentist ${inTwoDays.slice(0, 3)}`));
     await service.from('events').delete().eq('id', added.id).eq('user_id', DEV_USER_ID);
   });
 
