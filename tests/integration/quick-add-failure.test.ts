@@ -53,8 +53,9 @@ describe.skipIf(!supabaseUp)('a quick add from the Action button that fails says
     const key = await resetToken(service, DEV_USER_ID, 'quick_add');
     expect(await (await say(key, 'um')).json()).toMatchObject({ alert: 'Failed: Didn’t catch that.' });
     expect(await (await say(key, 'test')).json()).toMatchObject({ alert: 'Penciled is connected. Nothing was added.' });
-    const added = await (await say(key, 'Dentist friday 3pm')).json();
-    expect(added.alert).toMatch(/^Dentist Fri/);
+    const day = new Date(Date.now() + 2 * 86_400_000).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short' });
+    const added = await (await say(key, `Dentist ${day} 3pm`)).json();
+    expect(added.alert).toBe(`Dentist ${day} 3–4pm`);
     await service.from('events').delete().eq('id', added.id).eq('user_id', DEV_USER_ID);
   });
 
