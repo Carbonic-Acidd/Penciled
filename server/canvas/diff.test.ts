@@ -147,7 +147,7 @@ describe('a Canvas change to an item the student renamed or retyped', () => {
     expect(proposed({ ...original, ...later }, [editedInInbox])).toMatchObject({ ...mine, ...later });
   });
 
-  it('keeps them for items approved before Canvas’s own title was stored', () => {
+  it('keeps them for items renamed on the calendar and approved before Canvas’s own title was stored', () => {
     const older = { ...approved, payload: { title: original.name, kind: 'exam' } };
     expect(proposed({ ...original, ...later }, [older])).toMatchObject({ ...mine, ...later });
   });

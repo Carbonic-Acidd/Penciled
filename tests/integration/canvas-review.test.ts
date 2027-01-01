@@ -101,6 +101,17 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
     expect(item).toMatchObject(mine);
     expect(new Date(item.due_at).toISOString()).toBe(approvedDue);
   });
+
+  it('approving a moved due date keeps a title and type changed while the move waited in the Inbox', async () => {
+    await syncCanvas(service, DEV_USER_ID, fixtureFeed({ 70102: { due: approvedDue } }));
+    const change = (await pending()).find((i) => i.external_key === 'canvas:70102')!;
+    const mine = { title: 'Last problem set', kind: 'project' as const };
+    await user.from('coursework').update(mine).eq('user_id', DEV_USER_ID).eq('canvas_assignment_id', 70102).throwOnError();
+    expect(await decideReviews(user, DEV_USER_ID, 'approve', [change.id])).toMatchObject({ approved: 1, failed: [] });
+    const item = (await canvasCoursework()).find((c) => c.canvas_assignment_id === 70102)!;
+    expect(item).toMatchObject(mine);
+    expect(new Date(item.due_at).toISOString()).toBe(approvedDue);
+  });
 });
 
 describe.skipIf(!supabaseUp)('Canvas exams and quizzes on a class day take the class slot', () => {

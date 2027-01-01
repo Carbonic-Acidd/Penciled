@@ -60,11 +60,15 @@ async function changeFor(db: Db, userId: string, item: Tables<'review_items'>, p
       const { data: old, error } = await db.from('coursework')
         .select('title, due_at, duration_minutes, kind, canvas_url, canvas_fingerprint').eq('id', item.coursework_id!).eq('user_id', userId).single();
       if (error) throw error;
-      const slot = await placeInClass(db, userId, item, p, editedDue, old);
+      const atSync = item.previous as Payload | null;
+      const title = p.title === atSync?.title ? old.title : p.title;
+      const kind = p.kind === atSync?.kind ? old.kind : p.kind;
+      const resolved: Payload = { ...payload, kind };
+      const slot = await placeInClass(db, userId, item, resolved as Record<string, never>, editedDue, old);
       const duration = slot ? slot.duration_minutes : (p.duration_minutes ?? undefined);
       return {
         change: {
-          title: p.title, due_at: slot?.due_at ?? p.due_at, kind: p.kind,
+          title, due_at: slot?.due_at ?? p.due_at, kind,
           ...(duration !== undefined && { duration_minutes: duration }),
           ...(payload.canvas_url ? { canvas_url: payload.canvas_url } : {}),
           ...(item.source === 'canvas' && { canvas_fingerprint: item.fingerprint }),
