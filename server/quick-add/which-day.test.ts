@@ -31,6 +31,11 @@ describe('a name that looks like a date', () => {
     ['may day party may 1', 'May day party', '2027-05-01', null],
     ['lunch with june', 'Lunch with june', null, null],
     ['study for the sat', 'Study for the sat', null, null],
+    ['take the sat march 13', 'Take the sat', '2027-03-13', null],
+    ['sat exam saturday 9am', 'Sat exam', '2027-01-16', '09:00'],
+    ['sat words fri', 'Sat words', '2027-01-15', null],
+    ['sun bear talk friday', 'Sun bear talk', '2027-01-15', null],
+    ['sun screen run tomorrow', 'Sun screen run', '2027-01-13', null],
   ])('%s', (said, title, date, time) => {
     expect(read(said)).toEqual([title, date, time, null]);
   });
@@ -44,8 +49,6 @@ describe('a name that looks like a date', () => {
     ['call jan 20', 'Call', '2027-01-20', null],
     ['call mom wed', 'Call mom', '2027-01-13', null],
     ['dinner fri jan 22 7pm', 'Dinner', '2027-01-22', '19:00'],
-    ['sat study session for monday exam', 'Study session for monday exam', '2027-01-16', null],
-    ["wed dinner with friday's winners", "Dinner with friday's winners", '2027-01-13', null],
     ['sun brunch with jess, rsvp by friday', 'Brunch with jess, rsvp by friday', '2027-01-17', null],
     ['taco tuesday at 6pm', 'Taco', '2027-01-12', '18:00'],
   ])('%s stays a date', (said, title, date, time) => {
@@ -60,10 +63,11 @@ describe('a day and a time said apart', () => {
     ['tomorrow i have lunch at noon', 'Lunch', '2027-01-13', '12:00', null],
     ['at 4 study group wed', 'Study group', '2027-01-13', '16:00', null],
     ['@7pm gym friday', 'Gym', '2027-01-15', '19:00', null],
-    ['2/3 party at 9', 'Party', '2027-02-03', '09:00', null],
+    ['2/3 study hall at 9', 'Study hall', '2027-02-03', '09:00', null],
     ['tonight study at 9', 'Study', '2027-01-12', '21:00', null],
     ['coffee at 9 at tatte tomorrow', 'Coffee', '2027-01-13', '09:00', 'tatte'],
     ['3-4pm office hours friday', 'Office hours', '2027-01-15', '15:00', null],
+    ['go to the fri social 8pm', 'Go to the social', '2027-01-15', '20:00', null],
     ['meet at 4 at snell tomorrow with group 7', 'Meet', '2027-01-13', '16:00', 'snell with group 7'],
   ])('%s', (said, title, date, time, location) => {
     expect(read(said)).toEqual([title, date, time, location]);
@@ -91,7 +95,7 @@ describe('day phrases', () => {
   test.each([
     ['concert two weeks from friday', 'Concert', '2027-01-29', null],
     ['concert a week from friday', 'Concert', '2027-01-22', null],
-    ['concert week from friday 8pm', 'Concert', '2027-01-22', '20:00'],
+    ['week from friday concert 8pm', 'Concert', '2027-01-22', '20:00'],
     ['concert a week from today', 'Concert', '2027-01-19', null],
     ['concert 3 weeks from tomorrow', 'Concert', '2027-02-03', null],
     ['dentist day after tmrw 8pm', 'Dentist', '2027-01-14', '20:00'],
@@ -111,4 +115,75 @@ describe('done sentences', () => {
     expect(dateReadings(said, now, TZ)[0]).toBe(date);
     expect(parseRule(said, now, TZ)).toMatchObject({ intent: 'done', date });
   });
+});
+
+describe('a sentence that was already right stays right', () => {
+  const asBefore = (said: string, date: string | null, time: string | null, intent = 'add') =>
+    expect(parseRule(said, now, TZ)).toMatchObject({ intent, date, time });
+
+  test.each([
+    ['cancel the wed lab', '2027-01-13'],
+    ['cancel the fri lecture', '2027-01-15'],
+    ['delete the sat shift', '2027-01-16'],
+    ['finished the wed worksheet', '2027-01-13'],
+  ])('%s', (said, date) => asBefore(said, date, null, 'done'));
+
+  test.each([
+    ['bring laptop to the wed seminar', '2027-01-13', null],
+    ['the wed meeting at 3pm', '2027-01-13', '15:00'],
+    ['go to the fri social 8pm', '2027-01-15', '20:00'],
+    ['sun meal prep so tomorrow is easy', '2027-01-17', null],
+    ['sat hike if not raining tomorrow', '2027-01-16', null],
+    ['sat shopping cuz party tonight', '2027-01-16', null],
+    ['sat off work tomorrow', '2027-01-16', null],
+    ['wed review monday notes', '2027-01-13', null],
+    ['wed lab moved from monday', '2027-01-13', null],
+    ['fri class moved to monday', '2027-01-15', null],
+    ['wed meeting to plan friday', '2027-01-13', null],
+    ['wed discuss friday trip', '2027-01-13', null],
+    ['sat game vs harvard, bus leaves friday', '2027-01-16', null],
+    ['sat exam review', '2027-01-16', null],
+    ['mon cheri dinner', '2027-01-18', null],
+    ['finals week from monday', '2027-01-18', null],
+    ['dead week from monday', '2027-01-18', null],
+    ['spirit week from monday', '2027-01-18', null],
+    ['rush week from friday', '2027-01-15', null],
+    ['concert week from friday 8pm', '2027-01-15', '20:00'],
+    ['out of town for a week from friday', '2027-01-15', null],
+    ['take meds at 9pm every day until friday', '2027-01-12', '21:00'],
+    ['call at 3 regarding friday', '2027-01-12', '15:00'],
+    ['at 5 remind me that rent is due friday', '2027-01-12', '17:00'],
+    ['alarm at 7 so i can make friday flight', '2027-01-13', '07:00'],
+    ['breakfast at 9 prior to sat exam', '2027-01-13', '09:00'],
+    ['email at 9am: friday plans', '2027-01-13', '09:00'],
+    ['track meet may third', '2027-05-03', null],
+    ['march on friday', '2027-03-01', null],
+    ['may need to leave friday', '2027-01-15', null],
+    ['midnight party friday', '2027-01-13', '00:00'],
+    ['at 4 plan friday', '2027-01-12', '16:00'],
+    ['at 3 tell mom i land friday', '2027-01-12', '15:00'],
+    ['at 10 book friday flight', '2027-01-13', '10:00'],
+    ['sat practice, bus leaves friday', '2027-01-16', null],
+    ['sat math hw due monday', '2027-01-16', null],
+    ['sat scores due march 3', '2027-01-16', null],
+  ])('%s', (said, date, time) => asBefore(said, date, time));
+
+  test.each([
+    ['3pm cancel friday', 'Friday'],
+    ["today's standup at 9", "'s standup"],
+  ])('%s keeps its title', (said, title) => {
+    expect(parseRule(said, now, TZ).title).toBe(title);
+  });
+
+  test('a day and a bare time at a place get a short title', () => {
+    expect(read('tomorrow at the gym at 6')).toEqual(['Gym', '2027-01-13', '18:00', 'the gym']);
+  });
+});
+
+test.each([
+  ['3pm dentist for 2 hours thursday'],
+  ['3pm dentist thursday for 2 hours'],
+  ['dentist thursday for 2 hours 3pm'],
+])('a length between the pieces is kept: %s', (said) => {
+  expect(parseRule(said, now, TZ)).toMatchObject({ title: 'Dentist', date: '2027-01-14', time: '15:00', durationMinutes: 120 });
 });

@@ -227,6 +227,7 @@ function dayOfMonthReadings(day: number, today: string): string[] {
 
 const DAY_WORD = '(?:to|tomorrow|today|this|next|last|every|on|at|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)';
 const NAME_NIGHT = new RegExp(`(\\b(?!${DAY_WORD}\\b)\\p{L}+[\\s-]+)(nights?)\\b`, 'giu');
+const joined = (text: string, ref: Date) => joinDayAndTime(text, (said) => dateParser.parse(hideNames(said), ref, { forwardDate: true }), DURATION);
 
 /** chrono with forwardDate, except "last Monday", which forwardDate wrongly turns into next Monday. */
 function parseDate(input: string, ref: Date): chrono.ParsedResult | undefined {
@@ -237,8 +238,6 @@ function parseDate(input: string, ref: Date): chrono.ParsedResult | undefined {
   if (forward && /\b(?:last|past|previous)\b/i.test(forward.text)) return dateParser.parse(text, ref)[0] ?? forward;
   return forward;
 }
-
-const joined = (text: string, ref: Date) => joinDayAndTime(text, (said) => dateParser.parse(hideNames(said), ref, { forwardDate: true }));
 
 const afternoon = (c: chrono.ParsedComponents) => (!c.isCertain('meridiem') && c.get('hour')! >= 1 && c.get('hour')! <= 6 ? 12 : 0);
 
@@ -294,7 +293,8 @@ export function isPastTense(text: string): boolean {
  */
 export function parseRule(input: string, now: Date, tz: string, { asAdd = false } = {}): QuickAddParse {
   const { text: normalized, originals } = normalizeWithOriginals(stripTrigger(input));
-  const typed = pinDayPhrases(pinWeekdays(normalized, now, tz), utcToZoned(now, tz).date).replace(/[.!]+$/, '');
+  const asSaid = pinDayPhrases(pinWeekdays(normalized, now, tz), utcToZoned(now, tz).date).replace(/[.!]+$/, '');
+  const typed = joined(asSaid, wallClock(now, tz));
   const text = isDeleteCommand(typed) ? typed.replace(OFF_CALENDAR, '') : typed;
   // Only obvious noise (filler, keyboard mashing); real gibberish ("asdf blorp") needs Gemini.
   const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
@@ -308,7 +308,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
   // "turned in my statics design problem 4" is not a place.
   const { minutes, rest: said } = parseDuration(intent === 'done' ? text.replace(/\b(?:turned|handed)\s+in\b/gi, ' ') : text);
 
-  const rest = joined(spellOutTwelve(said), wallClock(now, tz));
+  const rest = spellOutTwelve(said);
   const result = parseDate(rest, wallClock(now, tz));
   const range = result ? readTimeRange(result, { sentence: rest, afternoonHours: afternoon(result.start), untilNoon: endsAtNoon(said) }) : null;
   const namesDay = !!result && (result.start.isCertain('day') || result.start.isCertain('weekday'));
@@ -368,7 +368,7 @@ export function parseRule(input: string, now: Date, tz: string, { asAdd = false 
     remaining = remaining.replace(/\s*[/,;&+|]+\s*/g, ' ').replace(/^[\s\p{P}]*(?:(?:and|or|then|for|on|of)\s+)*/iu, '');
   }
   let title = remaining.replace(/\s+/g, ' ').trim().replace(LEAD_IN, '').replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim();
-  title = title.replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim() || text;
+  title = title.replace(/\s+(on|at|from|for|by|due)\s*$/i, '').trim() || (typed !== asSaid && location?.replace(/^(?:the|my)\s+/i, '')) || text;
   // Spelling fixes are for reading the sentence only: the title keeps what was typed ("Completely Kids", "tues").
   title = title.replace(/\p{L}+/gu, (w) => originals.get(w.toLowerCase()) ?? w);
   title = title[0].toUpperCase() + title.slice(1);
