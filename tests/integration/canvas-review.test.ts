@@ -16,6 +16,8 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   let service: Db;
   let user: Db;
   const pending = async () => (await service.from('review_items').select('*').eq('user_id', DEV_USER_ID).eq('source', 'canvas').eq('status', 'pending')).data!;
+  const daysAhead = (days: number) => zonedToUtc(addDays(todayIn('America/New_York'), days), '23:59', 'America/New_York').toISOString();
+  const [rejectedDue, approvedDue] = [daysAhead(20), daysAhead(21)];
   const canvasCoursework = async () => (await service.from('coursework').select('*').eq('user_id', DEV_USER_ID).not('canvas_assignment_id', 'is', null)).data!;
 
   beforeAll(async () => {
@@ -53,7 +55,7 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   });
 
   it('a change goes to review; rejecting it keeps it hidden on the next sync', async () => {
-    const moved = fixtureFeed({ 70002: { due: '2027-01-05T04:59:00Z' } });
+    const moved = fixtureFeed({ 70002: { due: rejectedDue } });
     expect(await syncCanvas(service, DEV_USER_ID, moved)).toMatchObject({ newItems: 0, changedItems: 1 });
     const [change] = await pending();
     expect(change.kind).toBe('coursework_change');
@@ -62,11 +64,11 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
   });
 
   it('approving a later change updates the calendar item', async () => {
-    await syncCanvas(service, DEV_USER_ID, fixtureFeed({ 70002: { due: '2027-01-06T04:59:00Z' } }));
+    await syncCanvas(service, DEV_USER_ID, fixtureFeed({ 70002: { due: approvedDue } }));
     const [change] = await pending();
     await decideReviews(user, DEV_USER_ID, 'approve', [change.id]);
     const lab = (await canvasCoursework()).find((c) => c.canvas_assignment_id === 70002)!;
-    expect(lab.due_at).toBe('2027-01-06T04:59:00+00:00');
+    expect(new Date(lab.due_at).toISOString()).toBe(approvedDue);
   });
 
   it('undo reverses approvals and rejections and puts the items back in the list', async () => {
@@ -87,6 +89,28 @@ describe.skipIf(!supabaseUp)('Canvas sync → review list → calendar', () => {
 
     // Undoing again does nothing: the items are pending now.
     expect(await decideReviews(user, DEV_USER_ID, 'undo', ids)).toMatchObject({ undone: 0, failed: [] });
+  });
+
+  it('approving a moved due date keeps the title and type the student gave the item', async () => {
+    const mine = { title: 'Problem set with Maya', kind: 'project' as const };
+    await user.from('coursework').update(mine).eq('user_id', DEV_USER_ID).eq('canvas_assignment_id', 70101).throwOnError();
+    await syncCanvas(service, DEV_USER_ID, fixtureFeed({ 70101: { due: approvedDue } }));
+    const change = (await pending()).find((i) => i.external_key === 'canvas:70101')!;
+    expect(await decideReviews(user, DEV_USER_ID, 'approve', [change.id])).toMatchObject({ approved: 1, failed: [] });
+    const item = (await canvasCoursework()).find((c) => c.canvas_assignment_id === 70101)!;
+    expect(item).toMatchObject(mine);
+    expect(new Date(item.due_at).toISOString()).toBe(approvedDue);
+  });
+
+  it('approving a moved due date keeps a title and type changed while the move waited in the Inbox', async () => {
+    await syncCanvas(service, DEV_USER_ID, fixtureFeed({ 70102: { due: approvedDue } }));
+    const change = (await pending()).find((i) => i.external_key === 'canvas:70102')!;
+    const mine = { title: 'Last problem set', kind: 'project' as const };
+    await user.from('coursework').update(mine).eq('user_id', DEV_USER_ID).eq('canvas_assignment_id', 70102).throwOnError();
+    expect(await decideReviews(user, DEV_USER_ID, 'approve', [change.id])).toMatchObject({ approved: 1, failed: [] });
+    const item = (await canvasCoursework()).find((c) => c.canvas_assignment_id === 70102)!;
+    expect(item).toMatchObject(mine);
+    expect(new Date(item.due_at).toISOString()).toBe(approvedDue);
   });
 });
 

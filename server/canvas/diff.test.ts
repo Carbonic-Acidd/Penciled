@@ -12,6 +12,7 @@ const cw = (assignment: CanvasAssignment, extra: Partial<StoredCoursework> = {})
 });
 const review = (assignment: CanvasAssignment, status: string, id = `r-${assignment.id}-${status}`): StoredReview => ({
   id, external_key: `canvas:${assignment.id}`, fingerprint: fingerprint(assignment), status, class_id: 'class-1', created_at: '2026-12-01T00:00:00Z',
+  payload: { title: assignment.name, kind: classify(assignment), canvas_title: assignment.name },
 });
 
 describe('classify', () => {
@@ -126,5 +127,45 @@ describe('diffCanvas', () => {
     const inClass2 = (r: StoredReview) => ({ ...r, class_id: 'class-2' });
     for (const status of ['approved', 'rejected']) expect(diffCanvas([x], classes, [], [inClass2(review(x, status))]).moves).toEqual([]);
     expect(diffCanvas([later], classes, [cw(x)], [inClass2(review(later, 'pending'))])).toEqual({ reviews: [], supersededReviewIds: [], moves: [] });
+  });
+});
+
+describe('a Canvas change to an item the student renamed or retyped', () => {
+  const original = a(1, { name: 'Unit 3 Assessment' });
+  const mine = { title: 'Unit 3 test (bring calculator)', kind: 'exam' };
+  const onCalendar = cw(original, mine);
+  const later = { due_at: '2026-12-22T04:59:00Z' };
+  const proposed = (now: CanvasAssignment, history: StoredReview[]) => diffCanvas([now], classes, [onCalendar], history).reviews[0].payload;
+  const approved = review(original, 'approved');
+
+  it('keeps the student’s title and type when only the due date moved', () => {
+    expect(proposed({ ...original, ...later }, [approved])).toMatchObject({ ...mine, ...later });
+  });
+
+  it('keeps them when the student made the edit in the Inbox', () => {
+    const editedInInbox = { ...approved, payload: { ...mine, canvas_title: original.name } };
+    expect(proposed({ ...original, ...later }, [editedInInbox])).toMatchObject({ ...mine, ...later });
+  });
+
+  it('keeps them for items renamed on the calendar and approved before Canvas’s own title was stored', () => {
+    const older = { ...approved, payload: { title: original.name, kind: 'exam' } };
+    expect(proposed({ ...original, ...later }, [older])).toMatchObject({ ...mine, ...later });
+  });
+
+  it('proposes a new name from Canvas, and keeps the student’s type unless the name says otherwise', () => {
+    expect(proposed({ ...original, name: 'Unit 3 and 4 Assessment' }, [approved])).toMatchObject({ title: 'Unit 3 and 4 Assessment', kind: 'exam' });
+    expect(proposed({ ...original, name: 'Unit 3 Quiz' }, [approved])).toMatchObject({ title: 'Unit 3 Quiz', kind: 'quiz' });
+  });
+
+  it('still proposes a new name nobody has reviewed when the due date moves too', () => {
+    const renamed = { ...original, name: 'Unit 3 and 4 Assessment' };
+    const unseen = { ...review(renamed, 'pending'), created_at: '2026-12-02T00:00:00Z' };
+    expect(proposed({ ...renamed, ...later }, [unseen, approved])).toMatchObject({ title: 'Unit 3 and 4 Assessment', ...later });
+  });
+
+  it('does not propose a rejected name again when the due date moves', () => {
+    const renamed = { ...original, name: 'Unit 3 and 4 Assessment' };
+    const turnedDown = { ...review(renamed, 'rejected'), created_at: '2026-12-02T00:00:00Z' };
+    expect(proposed({ ...renamed, ...later }, [turnedDown, approved])).toMatchObject({ ...mine, ...later });
   });
 });
