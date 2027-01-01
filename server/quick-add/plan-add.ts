@@ -7,6 +7,7 @@ import { DAYS, type Snapshot } from './context.js';
 import { learnDefaults, matchSavedColor } from './learned-defaults.js';
 import { matchClass } from './match-class.js';
 import { shortDay } from './plan-done.js';
+import { isLink, takeLink, tidyPlace, tidyTitle } from './tidy-title.js';
 import { splitLocation } from './title-location.js';
 
 export function summarize(
@@ -39,10 +40,12 @@ function weekly(repeat: { weekdays: number[]; until: string | null }, start: str
 
 export function planAdd(
   text: string, parsed: QuickAddParse, rule: QuickAddParse, snap: Snapshot, rulesOnly: boolean,
-  repeat?: { weekdays: number[]; until: string | null } | null,
+  repeat?: { weekdays: number[]; until: string | null } | null, keepTitle = false,
 ): QuickAddAddPlan {
   const { tz, today, now, past, saved, classes } = snap;
   const cls = classes.find((c) => c.id === parsed.classId) ?? matchClass(text, classes);
+  const heard = parsed;
+  if (!keepTitle) parsed = { ...parsed, title: tidyTitle(parsed.title, text), location: tidyPlace(parsed.location) };
 
   if (!repeat && parsed.kind !== 'event' && cls) {
     const date = parsed.date ?? today;
@@ -60,11 +63,13 @@ export function planAdd(
     };
   }
 
+  const linked = parsed.location || keepTitle ? null : takeLink(parsed.title);
+  if (linked) parsed = { ...parsed, ...linked };
   const split = splitLocation(parsed.title, parsed.location) ?? (parsed.location ? null : splitLocation(parsed.title, rule.location, { atOnly: true }));
   if (split) parsed = { ...parsed, title: split.title, location: parsed.location ?? split.location };
   const learned = learnDefaults(parsed.title, past, tz);
   const rulesRead = rulesOnly || !geminiEnabled();
-  if (!repeat && rulesRead && !parsed.date && !parsed.time && !parsed.location && !parsed.durationMinutes && !Object.keys(learned).length) {
+  if (!repeat && rulesRead && !parsed.date && !parsed.time && !heard.location && !parsed.durationMinutes && !Object.keys(learned).length) {
     throw new HttpError(422, UNCLEAR_MESSAGE, 'unclear');
   }
   const filled: string[] = [];
@@ -91,9 +96,10 @@ export function planAdd(
   if (color) filled.push('color');
   const start = zonedToUtc(date, time, tz);
   const end = new Date(start.getTime() + duration * 60_000);
+  const place = location && isLink(location) ? null : location;
   const summary = series
-    ? `${summarize({ title: [title, location && `at ${location}`, series.repeat.weekdays.map((d) => DAYS[d]).join(', ')].filter(Boolean).join(' '), date: today, start, end }, today, tz)} until ${shortDay(series.repeat.until)}`
-    : summarize({ title, date, location, start, end }, today, tz);
+    ? `${summarize({ title: [title, place && `at ${place}`, series.repeat.weekdays.map((d) => DAYS[d]).join(', ')].filter(Boolean).join(' '), date: today, start, end }, today, tz)} until ${shortDay(series.repeat.until)}`
+    : summarize({ title, date, location: place, start, end }, today, tz);
   return {
     action: 'add', type: 'event', title, kind: 'event', date, time, startsAt: start.toISOString(),
     durationMinutes: duration, location, color, notes: parsed.notes, class: null, filled, ...(series ? { repeat: series.repeat } : {}), summary,
