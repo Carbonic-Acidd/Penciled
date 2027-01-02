@@ -65,7 +65,7 @@ function EventForm({ id, day }: Props) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
-  const finish = useFinish();
+  const { finish, note } = useFinish(state);
   const [start, end, view] = ['start', 'end', 'view'].map((name) => params.get(name));
   const [newId] = useState(() => crypto.randomUUID());
   const date = params.get('date');
@@ -137,7 +137,7 @@ function EventForm({ id, day }: Props) {
       return fail('Couldn’t save the event. Check your connection and try again.');
     }
     if (!saved) return fail('This event has been deleted, so your changes can’t be saved.');
-    finish(savedEventPath(view, state.startDate));
+    finish(savedEventPath(view, state.startDate), state);
   }
 
   async function remove() {
@@ -149,7 +149,7 @@ function EventForm({ id, day }: Props) {
 
   return (
     <form className="form page" onSubmit={submit}>
-      <FormBar title={id ? 'Edit event' : 'New event'} busy={busy} />
+      <FormBar title={id ? 'Edit event' : 'New event'} note={note} busy={busy} />
       <label>Title<input required autoFocus={!id} value={state.title} onChange={(e) => set({ title: e.target.value })} /></label>
       <label>{state.multiDay ? 'Start date' : state.repeat === 'weekly' ? 'Starts' : 'Date'}<input type="date" required value={state.startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
       {state.multiDay && <label>End date<input type="date" required min={state.startDate} value={state.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>}

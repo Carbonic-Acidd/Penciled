@@ -427,6 +427,42 @@ test('forms: a save or delete that lands after you left never touches the next f
   }
 });
 
+for (const { form, path, field, table } of [
+  { form: 'event', path: '/events/new', field: 'Title', table: 'events' },
+  { form: 'coursework', path: `/coursework/new?class=${CS_ID}`, field: 'Title', table: 'coursework' },
+  { form: 'class', path: '/classes/new', field: 'Name', table: 'classes' },
+] as const) {
+  test(`${form} form: what you type while it saves is kept, and saved with a second Save`, async ({ page }) => {
+    await cleanTagged();
+    try {
+      await signIn(page);
+      await page.goto(path);
+      const text = page.getByLabel(field, { exact: true });
+      await text.fill(`${TAG} slow`);
+      if (form === 'class') await page.getByRole('button', { name: 'Monday' }).click();
+      const release = await hold(page, table, 'POST');
+      await save(page);
+      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+      await text.focus();
+      await text.pressSequentially(' and more');
+      release();
+      await expect(page.getByRole('alert')).toContainText('Saved, except what you changed since.');
+      await expect(text).toHaveValue(`${TAG} slow and more`);
+      await expect(text).toBeFocused();
+      expect(await tagged(table, 'slow and more')).toBe(0);
+      await proofShot(page, `typed-while-saving-${form}`);
+
+      await save(page);
+      await expect(page).not.toHaveURL(/\/new/);
+      expect(await tagged(table, 'slow')).toBe(1);
+      expect(await tagged(table, 'slow and more')).toBe(1);
+      if (form === 'class') expect((await service.from('class_patterns').select('id, classes!inner(name)').eq('user_id', DEV_USER_ID).eq('classes.name', `${TAG} slow and more`)).data).toHaveLength(1);
+    } finally {
+      await cleanTagged();
+    }
+  });
+}
+
 test('forms: Save again after a lost answer keeps one item', async ({ page }) => {
   await cleanTagged();
   const forms: [path: string, table: 'events' | 'coursework' | 'classes', label: string][] = [
