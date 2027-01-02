@@ -10,7 +10,8 @@
 .form-bar .text-button { min-height: 44px; padding-inline: 4px; }
 .form-bar h1 { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.01em; text-align: center; padding: 0 8px; }
 .form-bar > :first-child { justify-self: start; }
-.form-bar > :last-child { justify-self: end; }
+.form-bar > [type='submit'] { justify-self: end; }
+.form-note { grid-column: 1 / -1; margin: 6px 0 0; font-size: var(--text-sm); font-weight: 600; text-align: center; }
 @media (min-width: 760px) { .form-bar { margin: -24px -32px 28px; padding: 12px 32px; } }
 .form { max-width: 560px; }
 /* Form pages (new/edit coursework, event, class) sit in the middle of a laptop screen. */

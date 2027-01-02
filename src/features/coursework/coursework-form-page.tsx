@@ -50,7 +50,7 @@ function CourseworkForm({ id }: { id?: string }) {
   const [newId] = useState(() => crypto.randomUUID());
   const [showDetails, setShowDetails] = useState(false);
   const { error, setError, errorRef, fail } = useFormError();
-  const finish = useFinish(state, setError);
+  const { finish, note } = useFinish(state);
   const presetClass = params.get('class');
   const presetDate = params.get('date');
   // From a class meeting's sheet: that meeting's time and "exam".
@@ -162,7 +162,7 @@ function CourseworkForm({ id }: { id?: string }) {
 
   return (
     <form className="form page" onSubmit={submit}>
-      <FormBar title={id ? 'Edit coursework' : 'New coursework'} busy={busy} />
+      <FormBar title={id ? 'Edit coursework' : 'New coursework'} note={note} busy={busy} />
       <label>
         Class
         <select required value={state.classId} onChange={(e) => set({ classId: e.target.value })}>

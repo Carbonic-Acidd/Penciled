@@ -108,7 +108,7 @@ function ClassForm({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
-  const finish = useFinish(state, setError);
+  const { finish, note } = useFinish(state);
   const [newId] = useState(() => crypto.randomUUID());
   // A new class's syllabus, read into the form and waiting in the drafts folder until Save.
   const [draftPath, setDraftPath] = useState('');
@@ -231,7 +231,7 @@ function ClassForm({ id }: { id?: string }) {
   }, [readySemester, fillFromSyllabus]);
 
   // The form's bar stays put from the reading screen to the filled form; only what's under it changes.
-  const formBar = <FormBar title={id ? 'Edit class' : 'New class'} busy={busy || !!reading || fill.busy} leaveFreely={!!reading} />;
+  const formBar = <FormBar title={id ? 'Edit class' : 'New class'} note={note} busy={busy || !!reading || fill.busy} leaveFreely={!!reading} />;
   // While semesters load too, so the screen doesn't restart once they're in.
   if (reading && (!state || semesters.length)) {
     return (
@@ -343,9 +343,10 @@ function ClassForm({ id }: { id?: string }) {
     const parts = from.split('/');
     const to = `${parts[0]}/${classId}/${parts[parts.length - 1]}`;
     const moved = await supabase.storage.from('syllabi').move(from, to);
-    if (moved.error) return console.error(moved.error);
+    if (moved.error) return void console.error(moved.error);
     await supabase.from('classes').update({ syllabus_path: to }).eq('id', classId);
     void api('/api/syllabus', { classId, path: to, ...(section && { section }) }).then(() => notifyDataChanged(), (err) => console.error(err));
+    return true;
   }
 
   async function submit(e: FormEvent) {
@@ -407,8 +408,8 @@ function ClassForm({ id }: { id?: string }) {
       const lost = placed.find((r) => r.error);
       if (lost) return timesFailed(lost.error);
     }
-    if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, keptPicks(choice)) : '');
-    setDraftPath((path) => (path === draftPath ? '' : path));
+    const attached = draftPath && await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, keptPicks(choice)) : '');
+    if (attached) setDraftPath((path) => (path === draftPath ? '' : path));
     setBusy(false);
     finish(`/classes/${classId}`, state);
   }

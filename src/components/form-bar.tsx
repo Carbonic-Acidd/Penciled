@@ -14,7 +14,8 @@ export function useFormError() {
   return { error, setError, errorRef, fail };
 }
 
-export function useFinish<State>(state: State, setError: (message: string) => void) {
+export function useFinish<State>(state: State) {
+  const [note, setNote] = useState('');
   const open = useRef(false);
   const latest = useRef(state);
   useLayoutEffect(() => {
@@ -24,21 +25,23 @@ export function useFinish<State>(state: State, setError: (message: string) => vo
     open.current = true;
     return () => void (open.current = false);
   }, []);
-  return (to: string, saved?: State) => {
+  const finish = (to: string, saved?: State) => {
     notifyDataChanged();
     if (!open.current) return;
-    if (saved && latest.current !== saved) return setError('Saved, except what you changed since. Save again to keep that too.');
+    if (saved && latest.current !== saved) return setNote('Saved, except what you changed since. Save again to keep that too.');
     allowLeave();
     navigate(to);
   };
+  return { finish, note };
 }
 
-export function FormBar({ title, busy, leaveFreely }: { title: string; busy: boolean; leaveFreely?: boolean }) {
+export function FormBar({ title, busy, note, leaveFreely }: { title: string; busy: boolean; note: string; leaveFreely?: boolean }) {
   return (
     <div className="form-bar">
       <button type="button" className="text-button" onClick={() => (leaveFreely ? (allowLeave(), true) : canLeave()) && goBack()}>Cancel</button>
       <h1 className="display">{title}</h1>
       <button type="submit" className="btn primary small" disabled={busy}>Save</button>
+      {note && <p className="form-note" role="alert">{note}</p>}
     </div>
   );
 }
