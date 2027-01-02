@@ -12,6 +12,9 @@ const HOUR = 64; // px per hour
 const DAY = 24 * 60;
 const MIN_BLOCK = 45; // minutes of height the shortest block (and every due item) takes: room for its name and time
 const SNAP = 15;
+const HEAD = 40;
+const LINE = 16.25;
+const STEP = 10;
 
 export const dropMinute = (top: number, dy: number) => Math.min(Math.max(top + Math.round((dy / HOUR) * 60 / SNAP) * SNAP, 0), DAY - 1);
 
@@ -31,6 +34,55 @@ export function rangeLabel(start: number, end: number): string {
   return `${end < DAY && from.slice(-2) === to.slice(-2) ? from.slice(0, -2) : from}–${to}`;
 }
 
+type Span = { top: number; bottom: number };
+export type Slip = { lane: number; span: number; lanes: number; depth: number; clear: number };
+
+export function stack<T extends Span>(sorted: T[]): (T & Slip)[] {
+  const slips = sorted.map((s) => ({ ...s, lane: 0, span: 1, lanes: 1, depth: 0, clear: s.bottom - s.top }));
+  const meet = (a: Span, b: Span) => a.top < b.bottom && b.top < a.bottom;
+  const level = (a: Span, b: Span) => meet(a, b) && Math.abs(a.top - b.top) < HEAD;
+  const clusters: (typeof slips)[] = [];
+  let end = -1;
+  for (const s of slips) {
+    if (s.top >= end) clusters.push([]);
+    clusters[clusters.length - 1].push(s);
+    end = Math.max(end, s.bottom);
+  }
+  for (const cluster of clusters) {
+    let lanes = 0;
+    cluster.forEach((p, i) => {
+      const under = cluster.slice(0, i).filter((q) => meet(p, q));
+      const empty = Array.from({ length: lanes }, (_, l) => l).find((l) => under.every((q) => q.lane !== l));
+      if (empty !== undefined) p.lane = empty;
+      else while (under.some((q) => q.lane === p.lane && level(p, q))) p.lane++;
+      lanes = Math.max(lanes, p.lane + 1);
+    });
+    cluster.forEach((p) => {
+      p.lanes = lanes;
+      while (p.lane + p.span < lanes && !cluster.some((q) => q !== p && q.lane === p.lane + p.span && level(p, q))) p.span++;
+    });
+    cluster.forEach((p, i) => {
+      for (const q of cluster.slice(0, i)) {
+        if (!meet(p, q) || q.lane >= p.lane + p.span || p.lane >= q.lane + q.span) continue;
+        q.clear = Math.min(q.clear, p.top - q.top);
+        if (q.lane <= p.lane) p.depth = Math.max(p.depth, Math.min(q.depth + 1, 4));
+      }
+    });
+  }
+  return slips;
+}
+
+export function wholeLines(px: number, sliver = false): { title: number; time: number } {
+  const lines = Math.floor((px - 6) / (LINE + 1));
+  if (sliver) return { title: 1, time: Math.max(1, lines - 1) };
+  return { title: lines >= 3 ? 2 : 1, time: lines >= 4 ? 2 : 1 };
+}
+
+export function timeParts(from: string, to: string | null, sameDay: boolean): { start: string; suffix: string; end: string } {
+  const shared = !!to && sameDay && from.slice(-2) === to.slice(-2);
+  return { start: from.slice(0, -2), suffix: shared ? '' : from.slice(-2), end: to ? `–${to}` : '' };
+}
+
 let kept: { days: string; scrollTop: number } | null = null;
 const keepScroll = (at: typeof kept) => void (kept = at);
 
@@ -40,7 +92,7 @@ const minutesOf = (d: Date, tz: string) => {
 };
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 
-type Placed = { item: CalendarItem; top: number; bottom: number; lane: number; lanes: number; before: boolean; after: boolean };
+type Placed = { item: CalendarItem; top: number; bottom: number; before: boolean; after: boolean } & Slip;
 
 /** The part of an item on `date`, in minutes from midnight: after-midnight parts start at 0, parts that go on end at 24:00. */
 function part(item: CalendarItem, date: string, tz: string) {
@@ -51,31 +103,16 @@ function part(item: CalendarItem, date: string, tz: string) {
   return { start, end, before, after };
 }
 
-/** Lay out one day's items; anything near midnight (an 11:59pm deadline) sits at the bottom of its day. Overlaps share the width in lanes. */
 function layout(items: CalendarItem[], date: string, tz: string): Placed[] {
   const placed = items
     .map((item) => {
       const { start, end, before, after } = part(item, date, tz);
       const height = Math.max(end - start, MIN_BLOCK);
       const top = Math.min(start, DAY - height);
-      return { item, top, bottom: top + height, lane: 0, lanes: 1, before, after };
+      return { item, top, bottom: top + height, before, after };
     })
     .sort((a, b) => a.top - b.top || b.bottom - a.bottom);
-  let cluster: Placed[] = [];
-  let clusterEnd = -1;
-  const close = () => cluster.forEach((p) => (p.lanes = Math.max(...cluster.map((q) => q.lane)) + 1));
-  for (const p of placed) {
-    if (p.top >= clusterEnd) {
-      close();
-      cluster = [];
-    }
-    const used = new Set(cluster.filter((q) => q.bottom > p.top).map((q) => q.lane));
-    while (used.has(p.lane)) p.lane++;
-    cluster.push(p);
-    clusterEnd = Math.max(clusterEnd, p.bottom);
-  }
-  close();
-  return placed;
+  return stack(placed);
 }
 
 /** All day row: each span is one bar across the columns it covers, stacked in rows when they overlap. */
@@ -219,7 +256,20 @@ export function HourGrid(props: {
   };
 
   // An exam cut off at midnight shows only its start; the end would read "12am".
-  const time = (i: CalendarItem) => (i.isMarker ? `Due ${formatTime(i.startsAt, tz)}` : i.coursework && utcToZoned(i.endsAt!, tz).time === '00:00' ? formatTime(i.startsAt, tz) : `${formatTime(i.startsAt, tz)}–${formatTime(i.endsAt!, tz)}`);
+  const endOf = (i: CalendarItem) => (i.isMarker || (i.coursework && utcToZoned(i.endsAt!, tz).time === '00:00') ? null : i.endsAt);
+  const spoken = (i: CalendarItem) => [i.isMarker && 'due', formatTime(i.startsAt, tz)].filter(Boolean).join(' ') + (endOf(i) ? ` to ${formatTime(endOf(i)!, tz)}` : '');
+  const shown = (i: CalendarItem) => {
+    const end = endOf(i);
+    const { start, suffix, end: rest } = timeParts(formatTime(i.startsAt, tz), end && formatTime(end, tz), !!end && utcToZoned(end, tz).date === utcToZoned(i.startsAt, tz).date);
+    return (
+      <>
+        {i.isMarker && <span className="hg-due">Due </span>}
+        {start.split(/(?=:)/).map((digits) => <span key={digits}>{digits}</span>)}
+        {suffix && <span>{suffix}</span>}
+        {rest && <span className="hg-end">{rest}</span>}
+      </>
+    );
+  };
   const dragging = drag?.moved ? drag : null;
   const stretched = stretch?.moved && { ...stretch.item, endsAt: stretch.endsAt };
   const pencilled = pencil && pencilRange(pencil.fromY, pencil.toY);
@@ -276,31 +326,39 @@ export function HourGrid(props: {
                 const { item } = p;
                 const drags = canMove(item) && !p.before;
                 const isNow = date === today && running.includes(item.key);
-                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${pulling ? ' resizing' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${p.bottom - p.top < 60 ? ' short' : ''}${isNow ? ' is-now' : ''}`;
+                const cls = `hg-block${item.isCompleted ? ' done' : ''}${item.isCompleted && isRecent('struck', item.key) ? ' striking' : ''}${drags ? ' draggable' : ''}${dragging?.item.key === item.key ? ' moving' : ''}${pulling ? ' resizing' : ''}${p.before ? ' cont-before' : ''}${p.after ? ' cont-after' : ''}${isNow ? ' is-now' : ''}`;
+                const height = y(p.bottom - p.top) - 2;
+                const clear = Math.min(height, y(p.clear));
+                const share = days.length > 1 ? p.span / p.lanes : 1;
+                const fit = wholeLines(clear, share * 3 <= 1);
+                const step = p.depth * STEP;
                 const style = {
                   '--c': item.color,
+                  '--title-lines': fit.title,
+                  '--time-lines': fit.time,
+                  '--under': `${Math.max(2, height - clear)}px`,
                   top: y(p.top),
-                  height: y(p.bottom) - y(p.top) - 2,
-                  left: `calc(${(p.lane / p.lanes) * 100}% + 2px)`,
-                  width: `calc(${100 / p.lanes}% - 4px)`,
+                  height,
+                  left: `calc(${(p.lane / p.lanes) * 100}% + ${step + 2}px)`,
+                  width: `calc(${(p.span / p.lanes) * 100}% - ${step + 4}px)`,
                 } as CSSProperties;
                 // Week columns say which day; a due item says if it's overdue.
                 const day = days.length > 1 ? (date === today ? 'Today' : formatDate(date, { weekday: 'short' })) : '';
                 // The after-midnight part of an overnight event names the day it started on.
                 const from = p.before ? `from ${formatDate(item.date, { weekday: 'short' })}` : '';
-                const label = [item.title, isNow && 'now', day, from, item.isMarker ? time(item).replace('Due', 'due') : time(item).replace('–', ' to '),
+                const label = [item.title, isNow && 'now', day, from, spoken(item),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
-                  <button key={item.key} type="button" className={cls} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
+                  <button key={item.key} type="button" className={`${cls}${share * 2 <= 1 ? ' narrow' : ''}${share * 3 <= 1 ? ' tight' : ''}${clear < height ? ' covered' : ''}`} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
                     <span className="hg-title"><span className="ink">{item.title}</span></span>
-                    <span className="hg-time">{time(item)}</span>
+                    <span className="hg-time">{shown(item)}</span>
                     {item.location && <span className="hg-meta">{item.location}</span>}
                     {canResize(item, date, tz) && <span className="hg-edge" onPointerDown={(e) => grabEnd(e, item, date)} />}
                   </button>
                 );
               })}
               {dragging?.toCol === c && (
-                <div className="hg-block hg-ghost" style={{ '--c': dragging.item.color, top: y(dragging.toMin), height: y(dragging.item.isMarker ? MIN_BLOCK : (dragging.item.endsAt!.getTime() - dragging.item.startsAt.getTime()) / 60_000) - 2 } as CSSProperties}>
+                <div className="hg-block hg-ghost" style={{ '--c': dragging.item.color, top: y(dragging.toMin), height: y(dragging.item.isMarker ? MIN_BLOCK : Math.max(MIN_BLOCK, (dragging.item.endsAt!.getTime() - dragging.item.startsAt.getTime()) / 60_000)) - 2, '--title-lines': 1 } as CSSProperties}>
                   <span className="hg-title">{dragging.item.title}</span>
                   <span className="hg-time">{formatTime(zonedToUtc(days[c], hhmm(dragging.toMin), tz), tz)}</span>
                 </div>

@@ -270,7 +270,7 @@ test.describe('dragging the end of a block', () => {
     await expect(block(page, `${TITLE} choir`).locator('.hg-edge')).toHaveCount(0);
 
     await pullEnd(page, `${TITLE} pottery`, 44);
-    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2pm–4pm');
+    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2–4pm');
     await proofShot(page, 'event-length');
     await page.route('**/rest/v1/events?select=*', async (route) => {
       await new Promise((done) => setTimeout(done, 1500));
@@ -278,14 +278,14 @@ test.describe('dragging the end of a block', () => {
     });
     await page.mouse.up();
     await expect(page.locator('.toast', { hasText: 'Now ends at 4pm' })).toBeVisible();
-    expect(await block(page, `${TITLE} pottery`).locator('.hg-time').textContent()).toBe('2pm–4pm');
+    expect(await block(page, `${TITLE} pottery`).locator('.hg-time').textContent()).toBe('2–4pm');
     await expect(page.locator('.modal')).toHaveCount(0);
     expect(await stored('events')).toEqual([{ duration_minutes: 120, is_edited: true }]);
-    const [long, beside] = await Promise.all([block(page, `${TITLE} pottery`).boundingBox(), block(page, `${TITLE} dinner`).boundingBox()]);
-    expect(long!.x + long!.width).toBeLessThanOrEqual(beside!.x);
+    const [long, over] = await Promise.all([block(page, `${TITLE} pottery`).boundingBox(), block(page, `${TITLE} dinner`).boundingBox()]);
+    expect(over!.x - long!.x).toBeCloseTo(10, 0);
 
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2pm–3:20pm');
+    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2–3:20pm');
     expect(await stored('events')).toEqual([{ duration_minutes: 80, is_edited: false }]);
 
     await pullEnd(page, WORK, 32);
@@ -300,15 +300,15 @@ test.describe('dragging the end of a block', () => {
     await openLengthDay(page);
     const time = block(page, `${TITLE} pottery`).locator('.hg-time');
     await pullEnd(page, `${TITLE} pottery`, 60);
-    await expect(time).toHaveText('2pm–4:15pm');
+    await expect(time).toHaveText('2–4:15pm');
     await page.keyboard.press('Escape');
-    await expect(time).toHaveText('2pm–3:20pm');
+    await expect(time).toHaveText('2–3:20pm');
     await page.mouse.up();
     await expect(page.locator('.modal')).toHaveCount(0);
 
     await page.keyboard.down('Control');
     await pullEnd(page, `${TITLE} pottery`, 60);
-    await expect(time).toHaveText('2pm–3:20pm');
+    await expect(time).toHaveText('2–3:20pm');
     await page.mouse.up();
     await page.keyboard.up('Control');
     await expect(page.locator('.modal')).toHaveCount(0);
@@ -317,7 +317,7 @@ test.describe('dragging the end of a block', () => {
     await pullEnd(page, `${TITLE} pottery`, 60);
     await page.mouse.up();
     await expect(page.locator('.toast', { hasText: `Couldn’t change when ${TITLE} pottery ends` })).toBeVisible({ timeout: 20_000 });
-    await expect(time).toHaveText('2pm–3:20pm');
+    await expect(time).toHaveText('2–3:20pm');
 
     await pullEnd(page, `${TITLE} pottery`, 2);
     await page.mouse.up();
@@ -339,16 +339,16 @@ test.describe('dragging the end of a block', () => {
     await expect(page.locator('.toast', { hasText: 'Now ends at 4pm' })).toBeVisible();
 
     await pullEnd(page, `${TITLE} pottery`, -32);
-    await expect(time).toHaveText('2pm–3:30pm');
+    await expect(time).toHaveText('2–3:30pm');
     await page.mouse.up();
     await expect(page.locator('.toast', { hasText: 'Now ends at 3:30pm' })).toBeVisible();
     await expect(page.locator('.modal')).toHaveCount(0);
-    await expect(time).toHaveText('2pm–3:30pm');
+    await expect(time).toHaveText('2–3:30pm');
     expect(await stored('events')).toEqual([{ duration_minutes: 90, is_edited: true }]);
 
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect.poll(() => stored('events')).toEqual([{ duration_minutes: 120, is_edited: true }]);
-    await expect(time).toHaveText('2pm–4pm');
+    await expect(time).toHaveText('2–4pm');
     reload();
   });
 
@@ -361,7 +361,7 @@ test.describe('dragging the end of a block', () => {
     page.on('request', (r) => r.method() === 'PATCH' && saves.push(r.url()));
     await page.mouse.up();
     await page.keyboard.press('ArrowLeft');
-    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2pm–3:20pm');
+    await expect(block(page, `${TITLE} pottery`).locator('.hg-time')).toHaveText('2–3:20pm');
     expect(saves).toEqual([]);
     expect(await stored('events')).toEqual([{ duration_minutes: 80, is_edited: false }]);
   });
