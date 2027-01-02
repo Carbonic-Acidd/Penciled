@@ -27,16 +27,16 @@ const byTime = (a: CalendarItem, b: CalendarItem) => a.startsAt.getTime() - b.st
  * Lays out one phone month cell. Small marks share lines, so a busy day fits without "+N".
  * Deadlines come first: when the cell is full they keep at least two lines, and bars get what's left.
  */
-export function packMarks(items: CalendarItem[]): PackedMarks {
+export function packMarks(items: CalendarItem[], lines = MARK_LINES): PackedMarks {
   const sorted = [...items].sort(byTime);
   const small = [...sorted.filter((i) => markShape(i) === 'diamond'), ...sorted.filter((i) => markShape(i) === 'dot')];
   const bars = sorted.filter((i) => markShape(i) === 'bar');
   const smallRows = Math.ceil(small.length / MARKS_PER_ROW);
   let shownRows = smallRows;
   let shownBars = bars.length;
-  if (smallRows + bars.length > MARK_LINES) {
-    shownRows = Math.min(smallRows, Math.max(2, MARK_LINES - bars.length));
-    shownBars = Math.min(bars.length, MARK_LINES - shownRows);
+  if (smallRows + bars.length > lines) {
+    shownRows = Math.min(smallRows, Math.max(2, lines - bars.length));
+    shownBars = Math.min(bars.length, lines - shownRows);
   }
   let shownSmall = Math.min(small.length, shownRows * MARKS_PER_ROW);
   // A "+1" would take a line of its own: show the item there instead.

@@ -524,3 +524,25 @@ test('right-click menu: keyboard, clicking away, screen edges, touch and a faile
     await cleanWork();
   }
 });
+
+test('month view: a multi-day event is drawn once across its days, breaking only at the end of a week', async ({ page }) => {
+  await startClean();
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} trip`, starts_at: zonedToUtc('2031-03-07', '09:00', NY).toISOString(), duration_minutes: 4 * 1440, source: 'manual' }).throwOnError();
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} party`, starts_at: zonedToUtc('2031-03-19', '22:00', NY).toISOString(), duration_minutes: 180, source: 'manual' }).throwOnError();
+  try {
+    await signIn(page);
+    await openMonth(page, '2031-03-01');
+    const drawn = page.locator(phone(page) ? '.span-bar' : '.span-run');
+    await expect(drawn).toHaveCount(2);
+    const widths = await drawn.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width / el.closest('.month-cell')!.getBoundingClientRect().width));
+    expect(widths.map(Math.round)).toEqual([2, 3]);
+    if (!phone(page)) {
+      await expect(page.locator('.chip:not(.span)', { hasText: `${TITLE} party` })).toHaveCount(2);
+      await expect(drawn.filter({ hasText: 'trip' })).toHaveCount(2);
+      await expect(page.getByRole('button', { name: new RegExp(`${TITLE} trip, Mon, Mar 10 all day, continued from Fri, Mar 7`) })).toHaveCount(1);
+    }
+    await proofShot(page, 'month-span');
+  } finally {
+    await startClean();
+  }
+});

@@ -1,0 +1,47 @@
+.chip-gap, .chip.span { display: block; height: calc(0.8125rem * 1.25 + 6px); margin: 2px 0; }
+.chip.span, .chip.span.done { position: relative; overflow: visible; padding: 0; background: none; box-shadow: none; }
+.chip.span.moving { opacity: 0.35; }
+.span-run {
+  --lead: 0px; --tail: 0px;
+  position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--lead)); z-index: 1; pointer-events: none;
+  width: calc(var(--days) * (100% + 13px) - 13px + var(--lead) + var(--tail));
+  display: flex; align-items: center; gap: 5px; padding: 0 0 0 5px; border-radius: var(--r-chip);
+  background: color-mix(in srgb, var(--c) 9%, transparent);
+  --pencil-color: color-mix(in srgb, var(--c) 80%, var(--ink));
+}
+.span-run.before { --lead: 6px; padding-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.span-run.after { --tail: 6px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.chip .span-run .chip-text { flex: 0 1 auto; }
+.span-run i, .span-bar {
+  --stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 10' preserveAspectRatio='none'%3E%3Cpath d='M0 5.4C10 4.2 22 4.4 33 5.3S55 6.7 68 5.4S87 4.1 96 5.4' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 10'%3E%3Cpath d='M1.2 1.2C3 2.8 5.2 4.2 7 5.4C5 6.4 3.2 7.6 1.6 9' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 10'%3E%3Cpath d='M6.6 1.2C6 3.8 6.4 6.4 5.8 8.8' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.span-run i { height: 10px; background: var(--pencil-color); -webkit-mask: var(--shape) center / 100% 100% no-repeat; mask: var(--shape) center / 100% 100% no-repeat; }
+.span-run .span-line { --shape: var(--stroke); flex: 1 0 12px; -webkit-mask-size: 96px 10px; mask-size: 96px 10px; -webkit-mask-repeat: repeat-x; mask-repeat: repeat-x; -webkit-mask-position: left; mask-position: left; }
+.span-run .span-end { --shape: var(--tick); flex: none; width: 8px; margin: 0 3px 0 -7px; }
+.span-run.after .span-end { --shape: var(--arrow); margin-right: 1px; }
+.span-run .span-from { --shape: var(--arrow); flex: none; width: 8px; margin: 0 -1px 0 1px; rotate: 180deg; }
+.chip.span.done .span-run { --pencil-color: var(--graphite); background: color-mix(in srgb, var(--graphite) 10%, transparent); }
+@media (hover: hover) {
+  .chip.span:hover { background: none; }
+  .chip.span.hovered .span-run { background: color-mix(in srgb, var(--c) 20%, transparent); }
+  .chip.span.done.hovered .span-run { background: color-mix(in srgb, var(--graphite) 20%, transparent); }
+}
+.chip.span:focus-visible { outline: none; }
+.chip.span:focus-visible .span-run, .chip.span:not(.head):focus-visible { outline: 2.5px solid var(--focus); outline-offset: 1px; }
+.inking .chip.span { animation: none; }
+.inking .span-run { animation: ink-in 420ms var(--ease-draw) both; }
+
+.month.compact .span-gap, .month.compact .span-bar { flex: none; height: 8px; }
+.month.compact .span-bar {
+  --lead: 0px; --tail: 0px; --from: linear-gradient(transparent, transparent); --to: var(--tick);
+  position: relative; z-index: 1; pointer-events: none; border-radius: 0;
+  width: calc(var(--days) * (100% + 8px) - 8px + var(--lead) + var(--tail)); margin-left: calc(-1 * var(--lead));
+  background: color-mix(in srgb, var(--c) 85%, var(--ink));
+  -webkit-mask: var(--from) left / 7px 8px no-repeat, var(--to) right / 7px 8px no-repeat, var(--stroke) left / 96px 15px repeat-x;
+  mask: var(--from) left / 7px 8px no-repeat, var(--to) right / 7px 8px no-repeat, var(--stroke) left / 96px 15px repeat-x;
+}
+.month.compact .span-bar.before { --lead: 4px; --from: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 10'%3E%3Cpath d='M6.8 1.2C5 2.8 2.8 4.2 1 5.4C3 6.4 4.8 7.6 6.4 9' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.month.compact .span-bar.after { --tail: 4px; --to: var(--arrow); }
+.month.compact .span-bar.done { background: var(--graphite); opacity: 0.6; }
