@@ -5,7 +5,7 @@ import { addDays, dateRange, daysBetween, utcToZoned, zonedToUtc } from '../../s
 import { HttpError } from '../http.js';
 import { GENERIC_EVENT_WORDS, isTypo, matchTitle, NEUTRAL_WORDS, STOP_WORDS, SUBJECT_WORDS, tokens, WEAK_WORDS, wordSimilarity } from './fuzzy.js';
 import { classMatchScore, rankClasses, withoutClassNumbers } from './match-class.js';
-import { CANCEL, dateReadings, detectKind, isEmptyDoneTitle, normalizeWords, parseRule } from './parse-rule.js';
+import { CANCEL, dateReadings, detectKind, doneFallback, isEmptyDoneTitle, normalizeWords, parseRule } from './parse-rule.js';
 import type { DateSpan } from './span.js';
 
 export type CurrentClass = RecurringClass & { name: string };
@@ -332,19 +332,29 @@ const VAGUE_WORDS = new Set(['all', 'every', 'whole', 'entire', 'any', 'today', 
 const NEGATED = /\b(?:don['’]?t|do not|never|not)\s+(?:cancel|cancle|skip|mark)\b/i;
 const DO_NOT_DELETE = /\b(?:don['’]?t|do not|never|not)(?!\s+forget\b)(?:[\s,]+[\p{L}'’]+){0,3}[\s,]+(?:delete|remove)\b/iu;
 export const saysNotTo = (text: string) => [NEGATED, DO_NOT_DELETE].some((re) => re.test(normalizeWords(text)));
-const NOT_YET = /\b(?:not|never|almost|nearly|half|(?:is|are|was|were|has|have|had)n['’]?t)(?:\s+(?:yet|even|really|actually|quite|all|been|being|fully))*\s+/;
-const DONE_STATE = /\b(?:done|finished|completed?|submitted|turned in|handed in|called off|skipp(?:ed|ing))\b/;
+const NOT_YET = /\b(?:not|never|almost|nearly|half|no longer|ain['’]?t|won['’]?t|(?:is|are|was|were|has|have|had|did)n['’]?t)(?:\s+(?:going to|gonna|getting|be|yet|even|really|actually|quite|all|been|being|fully))*\s+/;
+const DONE_STATE = /\b(?:done|finished|completed?|submitted|turned in|handed in|called off|check(?:ed)? off|cross(?:ed)? off|skip(?:ped|ping)?)\b/;
 const SAYS_NOT_DONE = new RegExp(`(?:${NOT_YET.source}|\\bun[\\s-])(?:${CANCEL.source}|${DONE_STATE.source})`, 'i');
 const saysNotDone = (text: string) => SAYS_NOT_DONE.test(normalizeWords(text));
 const EXCEPT = /\b(?:except|but not|other than|besides|apart from|aside from|excluding|minus)\b/i;
 const sayWhichDays = () => new HttpError(422, 'Say which days, e.g. “cancel all my classes this week”, so nothing was marked done.');
 
 export function chooseMany(input: DoneInput): Candidate[] {
+  if (input.parsed.deletes || !saysNotDone(input.text)) return pickMany(input);
+  try {
+    pickMany(input);
+  } catch (e) {
+    const isNewEvent = e instanceof HttpError && e.code === 'not_found' && doneFallback(input.text, input.now, input.tz);
+    if (!(e instanceof HttpError) || isNewEvent) throw e;
+  }
+  throw new HttpError(422, 'That says it isn’t done or canceled, so nothing was marked done.');
+}
+
+function pickMany(input: DoneInput): Candidate[] {
   const { parsed } = input;
   const said = [parsed.title, input.altTitle ?? ''].flatMap(tokens);
   const vague = said.every((w) => STOP_WORDS.has(w) || WEAK_WORDS.has(w) || VAGUE_WORDS.has(w) || isSessionWord(w));
   if (saysNotTo(input.text)) throw new HttpError(422, 'That says not to, so nothing was marked done.');
-  if (!parsed.deletes && saysNotDone(input.text)) throw new HttpError(422, 'That says it isn’t done or canceled, so nothing was marked done.');
   if (EXCEPT.test(input.text)) throw new HttpError(422, 'Quick add can’t leave some out yet. Say which ones to mark done, so nothing was marked done.');
   const span = input.span ?? (parsed.every && input.dates.length ? { from: input.dates[0], to: input.dates[0] } : null);
   if (daysBetween(span?.from ?? input.today, span?.to ?? input.today) >= MAX_SPAN_DAYS) {
