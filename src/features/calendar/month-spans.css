@@ -1,5 +1,6 @@
 .chip-gap, .chip.span { display: block; height: calc(0.8125rem * 1.25 + 6px); margin: 2px 0; }
 .chip.span, .chip.span.done { position: relative; overflow: visible; padding: 0; background: none; box-shadow: none; }
+.chip.span:not(.head)::before { content: ''; position: absolute; inset: 0 0 0 -13px; }
 .chip.span.moving { opacity: 0.35; }
 .span-run {
   --lead: 0px; --tail: 0px;
