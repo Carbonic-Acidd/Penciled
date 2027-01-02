@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 
-export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>, onDismiss: (escaped: boolean) => void) {
+export function useDismiss(open: boolean, inside: RefObject<Pick<Node, 'contains'> | null>, onDismiss: (escaped: boolean) => void) {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
