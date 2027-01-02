@@ -3,7 +3,7 @@ import { addDays, todayIn, zonedToUtc } from '../../../shared/time';
 import { Icon } from '../../components/icon';
 import { Menu } from '../../components/menu';
 import { Squiggle } from '../../components/squiggle';
-import { Toast } from '../../components/toast';
+import { Toast, UNDO_FAILED } from '../../components/toast';
 import { settled, useCached } from '../../lib/cache';
 import { notifyDataChanged, useHiddenItems } from '../../lib/data-events';
 import { formatDate, formatTime } from '../../lib/format';
@@ -271,7 +271,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     try {
       await toast.undo();
     } catch {
-      setToast({ text: `Couldn’t undo. Check your connection and try again.` });
+      setToast({ text: UNDO_FAILED, undo: toast.undo });
     }
     notifyDataChanged();
   }

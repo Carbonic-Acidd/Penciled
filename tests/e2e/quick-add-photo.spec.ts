@@ -159,6 +159,10 @@ for (const theme of ['light', 'dark']) {
       work: [{ title: `${TITLE} problem set`, class_id: CS_ID, kind: 'assignment', due_at: zonedToUtc(soon(4), '23:59', NY).toISOString(), source: 'quick_add' }],
     });
 
+    await page.route(/\/rest\/v1\/(events|coursework)/, (route) => (route.request().method() === 'DELETE' ? route.abort('failed') : route.fallback()));
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await expect(toast).toContainText('Couldn’t undo. Check your connection and try again.');
+    await page.unroute(/\/rest\/v1\/(events|coursework)/);
     await toast.getByRole('button', { name: 'Undo' }).click();
     await expect.poll(stored).toEqual(before);
   });

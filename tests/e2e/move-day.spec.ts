@@ -51,7 +51,17 @@ test('an event moves to another day in two taps and keeps its time, and Undo put
     expect(await stored()).toEqual([at(to, '15:00'), 90, true]);
     expect(saves).toBe(1);
   });
-  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await test.step('an Undo that fails can be tried again', async () => {
+    const undo = page.locator('.toast').getByRole('button', { name: 'Undo' });
+    await page.route('**/rest/v1/events*', (route) => (route.request().method() === 'PATCH' ? route.abort('failed') : route.fallback()));
+    await undo.click();
+    await expect(page.locator('.toast')).toContainText('Couldn’t undo. Check your connection and try again.');
+    expect(await stored()).toEqual([at(to, '15:00'), 90, true]);
+    await undo.focus();
+    await proofShot(page, 'undo-failed-move');
+    await page.unroute('**/rest/v1/events*');
+    await undo.click();
+  });
   await expect.poll(stored).toEqual([at(from, '15:00'), 90, false]);
   await expect(item(page, TITLE)).toBeVisible();
 

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 /** How long every notification stays: its action button's fill (or the bar under a plain message) runs out over it. */
 export const TOAST_MS = 6000;
+export const UNDO_FAILED = 'Couldn’t undo. Check your connection and try again.';
 
 // Notifications stack in one column at the bottom of the screen, newest on top (CSS), oldest nearest the edge.
 const host = document.createElement('div');
