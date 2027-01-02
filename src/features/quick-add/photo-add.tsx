@@ -82,7 +82,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     try {
       await removePhotoItems(drafts);
     } catch {
-      setAdded({ kind: 'added', drafts, undoFailed: true });
+      setAdded((now) => now ?? { kind: 'added', drafts, undoFailed: true });
     }
     notifyDataChanged();
   }

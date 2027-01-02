@@ -271,7 +271,7 @@ export function CalendarPage({ tools }: { tools?: ReactNode }) {
     try {
       await toast.undo();
     } catch {
-      setToast({ text: UNDO_FAILED, undo: toast.undo });
+      setToast((now) => now ?? { text: UNDO_FAILED, undo: toast.undo });
     }
     notifyDataChanged();
   }

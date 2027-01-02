@@ -364,6 +364,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function undoAll() {
     if (!result?.undo) return;
     setResult(null);
+    setMessage('');
+    setFailedUndo(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
     const undone = await undoInTurn(result);
     if (undone.failed) {
@@ -381,11 +383,12 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function undoDay(date: string) {
     if (!result || !picking || picking.includes(date)) return;
     if (daysLeft.length === 1) return undoAll();
+    setFailedUndo(null);
     setUndoneDays({ of: result, dates: [...picking, date] });
-    const { message, left, failed: isStuck } = await undoInTurn(result, date);
+    const { message, left } = await undoInTurn(result, date);
     if (left) announce(`Undone: ${fullDay(date)}`);
     else setUndoneDays((now) => (now?.of === result ? { of: result, dates: now.dates.filter((d) => d !== date) } : now));
-    setMessage(isStuck ? UNDO_FAILED : message);
+    setMessage(message);
     notifyDataChanged();
   }
 
