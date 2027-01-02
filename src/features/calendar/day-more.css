@@ -10,6 +10,6 @@
 @media (hover: hover) { .day-note-day:hover, .day-note-close:hover { background: var(--sheet-2); } }
 .day-note-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
 .day-note .chip { display: flex; align-items: baseline; gap: 8px; min-height: 28px; padding-block: 5px; }
-.day-note .chip-time { display: block; flex: none; min-width: 56px; font-size: var(--text-xs); color: var(--ink-soft); }
+.day-note .chip-time { display: block; flex: none; min-width: 72px; font-size: var(--text-xs); color: var(--ink-soft); }
 .day-note .chip .chip-text { white-space: normal; overflow-wrap: anywhere; }
 .day-note .chip-time::first-letter { text-transform: uppercase; }
