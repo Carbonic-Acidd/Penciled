@@ -104,7 +104,7 @@ function normalizeWithOriginals(text: string): { text: string; originals: Map<st
 }
 
 // Cancel and its usual typos: cancel(l)ed, cancle(d), canel, cancelling, cancellation. Not "cancer" or "canal".
-const CANCEL = /\bcan(?:cel|cle|el|cl)l?(?:s|e?d|ing|ation)?\b/i;
+export const CANCEL = /\bcan(?:cel|cle|el|cl)l?(?:s|e?d|ing|ation)?\b/i;
 // A class, lecture, practice… "no" counts only before one of these, so "No diff eq class Monday" keeps the class name.
 const SESSION = /\b(?:class(?:es)?|clases|calss|clas|lecture|lectures|lab|recitation|seminar|discussion|section|practice|meeting|lesson)\b/i;
 const DELETE_WORD = /\b(?:delete|remove)\b/i;
