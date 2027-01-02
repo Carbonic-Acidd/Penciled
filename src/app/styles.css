@@ -20,6 +20,7 @@
 @import '../features/calendar/pull-to-refresh.css';
 @import '../features/calendar/item-chip.css';
 @import '../features/calendar/month-view.css';
+@import '../features/calendar/day-more.css';
 @import '../features/calendar/list-view.css';
 @import '../features/calendar/calendar-loading.css';
 @import '../features/calendar/not-saved.css';

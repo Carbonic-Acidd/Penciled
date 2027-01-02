@@ -2,6 +2,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { addDays, dateRange } from '../../../shared/time';
 import { formatDate, WEEKDAY_NAMES } from '../../lib/format';
 import type { CalendarItem } from './build-items';
+import { DayMore } from './day-more';
 import { ItemChip, shortTitle } from './item-chip';
 import { useMonthDrag } from './month-drag';
 import { markShape, packMarks, type MarkShape } from './month-marks';
@@ -88,7 +89,7 @@ export function MonthView(props: {
               <ItemChip key={i.key} item={i} date={date} tz={tz} onOpen={onOpen} onGrab={grab(i, date)} lifted={i.key === held?.key} />
             ))}
             {items.length > MAX_PER_DAY && (
-              <button type="button" className="more" aria-label={`${items.length - MAX_PER_DAY} more on ${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}`} onClick={() => onDay(date)}>+{items.length - MAX_PER_DAY} more</button>
+              <DayMore key={month} hidden={items.length - MAX_PER_DAY} date={date} items={byDate.get(date)!} tz={tz} onOpen={onOpen} onDay={onDay} />
             )}
           </div>
         );
