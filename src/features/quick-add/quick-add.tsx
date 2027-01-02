@@ -6,7 +6,7 @@ import { Icon } from '../../components/icon';
 import { Modal } from '../../components/modal';
 import { openSystemKeyboard, SketchKeyboard } from '../../components/sketch-keyboard/sketch-keyboard';
 import { Squig } from '../../components/squig';
-import { TOAST_MS, Toast, announce } from '../../components/toast';
+import { TOAST_MS, Toast, UNDO_FAILED, announce } from '../../components/toast';
 import { onAddFrom, type AddFrom } from '../../lib/add-from';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
@@ -102,6 +102,8 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   const [undoneDays, setUndoneDays] = useState<{ of: QuickAddResult; dates: string[] } | null>(null);
   const picking = !!result && undoneDays?.of === result ? undoneDays.dates : null;
   const days = picking && result ? undoByDay(result.undo) : [];
+  const [failedUndo, setFailedUndo] = useState<QuickAddResult | null>(null);
+  const undoNote = result && failedUndo === result ? UNDO_FAILED : '';
   const undoing = useRef<Promise<unknown>>(Promise.resolve());
   const notUndone = useRef<{ of: QuickAddResult; left: QuickAddResult } | null>(null);
   const daysLeft = days.filter((d) => !picking?.includes(d.date));
@@ -362,8 +364,14 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function undoAll() {
     if (!result?.undo) return;
     setResult(null);
+    setMessage('');
+    setFailedUndo(null);
     // Undoing a done says nothing: the item turning back on the calendar is enough.
-    setMessage((await undoInTurn(result)).message);
+    const undone = await undoInTurn(result);
+    if (undone.failed) {
+      setFailedUndo(result);
+      setResult((now) => now ?? result);
+    } else setMessage(undone.message);
     notifyDataChanged();
   }
 
@@ -375,6 +383,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
   async function undoDay(date: string) {
     if (!result || !picking || picking.includes(date)) return;
     if (daysLeft.length === 1) return undoAll();
+    setFailedUndo(null);
     setUndoneDays({ of: result, dates: [...picking, date] });
     const { message, left } = await undoInTurn(result, date);
     if (left) announce(`Undone: ${fullDay(date)}`);
@@ -603,7 +612,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                   </button>
                 ))}
               </span>
-              {message && <span className="toast-note muted">{message}</span>}
+              {(undoNote || message) && <span className="toast-note muted">{undoNote || message}</span>}
             </span>
           ) : result ? (
             <span className="added">
@@ -619,6 +628,7 @@ export function QuickAdd({ variant, hidden = false }: { variant: 'fab' | 'sideba
                 <button type="button" className={`link${items.length > 1 ? ' several' : ''}`} onClick={() => (navigate(items[0].url), close())}>{items.length === 1 && items[0].action === 'add' ? `Added ${result.summary}` : result.summary}</button>
                 {result.skipped?.map((line, i) => <span key={i} className="toast-note muted">{line}</span>)}
                 {shownFilled.length > 0 && <span className="toast-note muted">Filled in from past events: {shownFilled.join(', ')}</span>}
+                {undoNote && <span className="toast-note">{undoNote}</span>}
               </span>
             </span>
           ) : (

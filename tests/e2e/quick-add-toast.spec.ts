@@ -85,6 +85,36 @@ test('“delete” takes an event off the calendar, “cancel” only crosses it
   }
 });
 
+test('an Undo that fails keeps its button, and the next try brings the deleted event back', async ({ page }) => {
+  const PIANO = `${TITLE} piano`;
+  const { data: piano } = await service.from('events')
+    .insert({ user_id: DEV_USER_ID, title: PIANO, starts_at: new Date(Date.now() + 86_400_000).toISOString() }).select('id').single().throwOnError();
+  const row = async () => (await service.from('events').select('title').eq('id', piano!.id).maybeSingle().throwOnError()).data;
+  const toast = page.locator('.toast');
+  const undo = toast.getByRole('button', { name: 'Undo' });
+  const batches = '**/rest/v1/quick_add_batches*';
+  try {
+    await signIn(page);
+    await openAddSheet(page);
+    await page.getByLabel('Quick add').fill(`delete ${PIANO}`);
+    await page.getByLabel('Quick add').press('Enter');
+    await expect(toast).toContainText(`Deleted: ${PIANO}`);
+    await page.route(batches, (route) => route.fulfill({ status: 500, json: { message: 'upstream error' } }));
+    await undo.click();
+    await expect(toast).toContainText('Couldn’t undo. Check your connection and try again.');
+    await expect(toast).toContainText(`Deleted: ${PIANO}`);
+    expect(await row()).toBeNull();
+    await undo.focus();
+    await proofShot(page, 'undo-failed-delete');
+    await page.unroute(batches);
+    await undo.click();
+    await expect.poll(row).toEqual({ title: PIANO });
+    await expect(toast).toHaveCount(0);
+  } finally {
+    await cleanQuickAdds();
+  }
+});
+
 test('a quick add from the Shortcut is undone from its notification', async ({ page }) => {
   const key = await resetToken(service, DEV_USER_ID, 'quick_add');
   try {

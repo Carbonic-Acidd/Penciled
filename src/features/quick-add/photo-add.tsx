@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
 import { PHOTO_EMPTY, PHOTO_UNREADABLE, photoDraftSchema, photoRows, type PhotoContext, type PhotoItem } from '../../../shared/photo';
 import { Icon } from '../../components/icon';
-import { Toast } from '../../components/toast';
+import { Toast, UNDO_FAILED } from '../../components/toast';
 import { api } from '../../lib/api';
 import { notifyDataChanged } from '../../lib/data-events';
 import { useOnline } from '../../lib/online';
@@ -15,7 +15,7 @@ type State =
   | { kind: 'failed'; message: string }
   | { kind: 'reading'; photo: string | null }
   | { kind: 'found'; photo: string; context: PhotoContext; list: Listed[]; editing: string | null; saving: boolean; error: string };
-type Added = { kind: 'added'; drafts: PhotoDraft[] } | { kind: 'stuck'; message: string };
+type Added = { kind: 'added'; drafts: PhotoDraft[]; undoFailed?: true } | { kind: 'stuck'; message: string };
 
 const IDLE: State = { kind: 'idle' };
 
@@ -82,7 +82,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
     try {
       await removePhotoItems(drafts);
     } catch {
-      setAdded({ kind: 'stuck', message: 'Couldn’t undo that. Your items are still on the calendar.' });
+      setAdded((now) => now ?? { kind: 'added', drafts, undoFailed: true });
     }
     notifyDataChanged();
   }
@@ -161,7 +161,7 @@ export function usePhotoAdd(open: boolean, { onStart, onAdded }: { onStart: () =
 
   const toast = added && (
     <Toast onClose={() => setAdded(null)} undo={added.kind === 'added' ? () => void undo(added.drafts) : undefined}>
-      <span className="added-text">{added.kind === 'added' ? `Added ${added.drafts.length} from your photo` : added.message}</span>
+      <span className="added-text">{added.kind === 'added' ? `Added ${added.drafts.length} from your photo` : added.message}{added.kind === 'added' && added.undoFailed && <span className="toast-note">{UNDO_FAILED}</span>}</span>
     </Toast>
   );
 
