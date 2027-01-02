@@ -524,3 +524,52 @@ test('right-click menu: keyboard, clicking away, screen edges, touch and a faile
     await cleanWork();
   }
 });
+
+test('month view: a multi-day event is drawn once across its days, breaking only at the end of a week', async ({ page }) => {
+  await startClean();
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} trip`, starts_at: zonedToUtc('2031-03-07', '09:00', NY).toISOString(), duration_minutes: 4 * 1440, source: 'manual' }).throwOnError();
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} party`, starts_at: zonedToUtc('2031-03-19', '22:00', NY).toISOString(), duration_minutes: 180, source: 'manual' }).throwOnError();
+  try {
+    await signIn(page);
+    await openMonth(page, '2031-03-01');
+    const drawn = page.locator(phone(page) ? '.span-bar' : '.span-run');
+    await expect(drawn).toHaveCount(2);
+    const widths = await drawn.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width / el.closest('.month-cell')!.getBoundingClientRect().width));
+    expect(widths.map(Math.round)).toEqual([2, 3]);
+    if (!phone(page)) {
+      await expect(page.locator('.chip:not(.span)', { hasText: `${TITLE} party` })).toHaveCount(2);
+      await expect(drawn.filter({ hasText: 'trip' })).toHaveCount(2);
+      await expect(page.getByRole('button', { name: new RegExp(`${TITLE} trip, Mon, Mar 10 all day, continued from Fri, Mar 7`) })).toHaveCount(1);
+    }
+    await proofShot(page, 'month-span');
+  } finally {
+    await startClean();
+  }
+});
+
+test('month view: an erased multi-day event never flashes back', async ({ page }) => {
+  test.skip(phone(page));
+  await startClean();
+  await service.from('events').insert({ user_id: DEV_USER_ID, title: `${TITLE} trip`, starts_at: zonedToUtc('2031-03-07', '09:00', NY).toISOString(), duration_minutes: 4 * 1440, source: 'quick_add' }).throwOnError();
+  try {
+    await signIn(page);
+    await openMonth(page, '2031-03-01');
+    const line = (await page.locator('.span-run').first().boundingBox())!;
+    await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2);
+    await expect(page.getByRole('dialog')).toContainText(`${TITLE} trip`);
+    await page.evaluate(() => {
+      new MutationObserver((changes) => {
+        for (const added of changes.flatMap((c) => [...c.addedNodes])) {
+          if (!(added instanceof HTMLElement) || !added.matches('.chip.span[aria-hidden="true"]')) continue;
+          const shown = [...added.querySelectorAll('.span-run')].some((run) => getComputedStyle(run).visibility !== 'hidden');
+          document.body.dataset.ghosts = `${document.body.dataset.ghosts ?? ''}${shown ? 'shown ' : 'hidden '}`;
+        }
+      }).observe(document.querySelector('.month')!, { childList: true });
+    });
+    await page.getByRole('dialog').getByRole('button', { name: 'Undo add' }).click();
+    await expect(page.locator('.chip.span')).toHaveCount(0);
+    expect(await page.locator('body').getAttribute('data-ghosts')).not.toContain('shown');
+  } finally {
+    await startClean();
+  }
+});
