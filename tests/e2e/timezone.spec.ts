@@ -19,11 +19,11 @@ test('a weekly event keeps its hour after a timezone change, and can be marked d
   const marks = async () => (await service.from('occurrence_completions').select('occurrence_date').eq('event_id', id).throwOnError()).data.map((r) => r.occurrence_date);
   await signIn(page);
   await page.goto('/?view=day&date=2027-01-19');
-  await expect(item(page, TITLE)).toContainText('10pm');
+  await expect(item(page, TITLE)).toContainText(/10(pm|–11pm)/);
   await setZone('Europe/London');
 
   await page.goto('/?view=day&date=2027-01-20');
-  await expect(item(page, TITLE)).toContainText('3am');
+  await expect(item(page, TITLE)).toContainText(/3(am|–4am)/);
   await item(page, TITLE).scrollIntoViewIfNeeded();
   await proofShot(page, 'weekly-event-in-london');
   await item(page, TITLE).click();

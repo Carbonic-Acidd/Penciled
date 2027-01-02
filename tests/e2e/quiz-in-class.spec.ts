@@ -23,7 +23,7 @@ test('a quiz in class takes the class’s place; deleting it brings the class ba
       await expect(cell).toHaveAttribute('aria-label', /1 exam or quiz/);
     }
     await page.goto(`/?view=day&date=${day}`);
-    const slot = /10:30am.*11:35am/;
+    const slot = /10:30.*11:35am/;
     const quiz = item(page, `${WORK} quiz`);
     await expect(quiz).toContainText(slot);
     await expect(item(page, 'MATH 2331')).toHaveCount(0);
@@ -76,7 +76,7 @@ test('manual exam or quiz: pick a class meeting, or start from the class on the 
     await expect(page).not.toHaveURL(/\/coursework\//);
     expect(new Date((await stored(`${WORK} quiz`)).due_at).getTime()).toBe(zonedToUtc(day, '10:30', NY).getTime());
     await page.goto(`/?view=day&date=${day}`);
-    await expect(item(page, `${WORK} quiz`)).toContainText(/10:30am.*11:35am/);
+    await expect(item(page, `${WORK} quiz`)).toContainText(/10:30.*11:35am/);
     await expect(item(page, 'MATH 2331')).toHaveCount(0);
     await cleanWork();
 
