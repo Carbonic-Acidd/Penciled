@@ -46,11 +46,11 @@ function CourseworkForm({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
-  const finish = useFinish();
   const loaded = useRef<{ state: State; edits: ReturnType<typeof trackEdits<ReturnType<typeof rowOf>>> }>(null);
   const [newId] = useState(() => crypto.randomUUID());
   const [showDetails, setShowDetails] = useState(false);
   const { error, setError, errorRef, fail } = useFormError();
+  const finish = useFinish(state, setError);
   const presetClass = params.get('class');
   const presetDate = params.get('date');
   // From a class meeting's sheet: that meeting's time and "exam".
@@ -150,7 +150,7 @@ function CourseworkForm({ id }: { id?: string }) {
       return fail('Couldn’t save it. Check your connection and try again.');
     }
     if (!saved) return fail('This item has been deleted, so your changes can’t be saved.');
-    finish(`/?date=${state.date}`);
+    finish(`/?date=${state.date}`, state);
   }
 
   async function remove() {

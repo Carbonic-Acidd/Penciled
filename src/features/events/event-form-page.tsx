@@ -65,7 +65,7 @@ function EventForm({ id, day }: Props) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
-  const finish = useFinish();
+  const finish = useFinish(state, setError);
   const [start, end, view] = ['start', 'end', 'view'].map((name) => params.get(name));
   const [newId] = useState(() => crypto.randomUUID());
   const date = params.get('date');
@@ -137,7 +137,7 @@ function EventForm({ id, day }: Props) {
       return fail('Couldn’t save the event. Check your connection and try again.');
     }
     if (!saved) return fail('This event has been deleted, so your changes can’t be saved.');
-    finish(savedEventPath(view, state.startDate));
+    finish(savedEventPath(view, state.startDate), state);
   }
 
   async function remove() {

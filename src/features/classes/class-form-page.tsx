@@ -108,7 +108,7 @@ function ClassForm({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useLeaveGuard(dirty);
-  const finish = useFinish();
+  const finish = useFinish(state, setError);
   const [newId] = useState(() => crypto.randomUUID());
   // A new class's syllabus, read into the form and waiting in the drafts folder until Save.
   const [draftPath, setDraftPath] = useState('');
@@ -408,8 +408,9 @@ function ClassForm({ id }: { id?: string }) {
       if (lost) return timesFailed(lost.error);
     }
     if (draftPath) await attachSyllabus(classId, draftPath, choice ? sectionLine(choice.sections, keptPicks(choice)) : '');
+    setDraftPath((path) => (path === draftPath ? '' : path));
     setBusy(false);
-    finish(`/classes/${classId}`);
+    finish(`/classes/${classId}`, state);
   }
 
   async function remove() {

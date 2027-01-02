@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { notifyDataChanged } from '../lib/data-events';
 import { allowLeave, canLeave, goBack, navigate } from '../lib/router';
@@ -14,15 +14,20 @@ export function useFormError() {
   return { error, setError, errorRef, fail };
 }
 
-export function useFinish() {
+export function useFinish<State>(state: State, setError: (message: string) => void) {
   const open = useRef(false);
+  const latest = useRef(state);
+  useLayoutEffect(() => {
+    latest.current = state;
+  }, [state]);
   useEffect(() => {
     open.current = true;
     return () => void (open.current = false);
   }, []);
-  return (to: string) => {
+  return (to: string, saved?: State) => {
     notifyDataChanged();
     if (!open.current) return;
+    if (saved && latest.current !== saved) return setError('Saved, except what you changed since. Save again to keep that too.');
     allowLeave();
     navigate(to);
   };
