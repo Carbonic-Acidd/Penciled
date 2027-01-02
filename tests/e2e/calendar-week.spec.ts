@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { addDays, todayIn, weekdayOf, zonedToUtc } from '../../shared/time';
 import { cleanWork, CS_ID, DEV_USER_ID, firstClassId, MATH_ID, NY, phone, proofShot, service, signIn, startClean, TITLE, WORK } from './helpers';
 
@@ -231,10 +231,10 @@ const stored = async (table: 'events' | 'coursework') =>
   (await service.from(table).select('duration_minutes, is_edited').eq('user_id', DEV_USER_ID).in('title', [`${TITLE} pottery`, WORK])).data;
 const block = (page: Page, title: string) => page.locator('.hg-block', { hasText: title });
 
-async function pullEnd(page: Page, title: string, by: number) {
+async function pullEnd(page: Page, title: string, by: number, fromLeft?: number) {
   await block(page, title).scrollIntoViewIfNeeded();
   const box = (await block(page, title).boundingBox())!;
-  const [x, y] = [box.x + box.width / 2, box.y + box.height - 3];
+  const [x, y] = [box.x + (fromLeft ?? box.width / 2), box.y + box.height - 3];
   await page.mouse.move(x, y);
   expect(await page.evaluate(([px, py]) => getComputedStyle(document.elementFromPoint(px, py)!).cursor, [x, y])).toBe('ns-resize');
   await page.mouse.down();
@@ -338,7 +338,8 @@ test.describe('dragging the end of a block', () => {
     await page.mouse.up();
     await expect(page.locator('.toast', { hasText: 'Now ends at 4pm' })).toBeVisible();
 
-    await pullEnd(page, `${TITLE} pottery`, -32);
+    const besideTheBlockOverIt = 6;
+    await pullEnd(page, `${TITLE} pottery`, -32, besideTheBlockOverIt);
     await expect(time).toHaveText('2–3:30pm');
     await page.mouse.up();
     await expect(page.locator('.toast', { hasText: 'Now ends at 3:30pm' })).toBeVisible();
@@ -523,4 +524,57 @@ test('right-click menu: keyboard, clicking away, screen edges, touch and a faile
   } finally {
     await cleanWork();
   }
+});
+
+test.describe('a crowded hour of the week', () => {
+  const DAY = '2031-03-12';
+  const add = (name: string, time: string, minutes: number) => ({ user_id: DEV_USER_ID, title: `${TITLE} ${name}`, starts_at: zonedToUtc(DAY, time, NY).toISOString(), duration_minutes: minutes, source: 'manual' });
+  const fill = (...events: ReturnType<typeof add>[]) => service.from('events').insert(events).throwOnError();
+  const openWeek = async (page: Page) => {
+    await signIn(page);
+    await page.goto(`/?view=week&date=${DAY}`);
+    await expect(page.locator('.hg-block').first()).toBeVisible();
+    await expect(page.locator('.page.sketching, .page.inking')).toHaveCount(0);
+  };
+  test.beforeEach(async ({ page }) => {
+    test.skip(phone(page));
+    await startClean();
+  });
+  test.afterEach(startClean);
+
+  const startShown = (block: Locator) => block.evaluate((el) => {
+    const time = el.querySelector('.hg-time')!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    const start = el.querySelector('.hg-start')!.getBoundingClientRect();
+    if (start.top >= Math.min(time.bottom, box.bottom) - 1 || start.left >= box.right - 1) return 'hidden';
+    return start.right <= box.right + 0.5 && start.bottom <= box.bottom + 0.5 ? 'whole' : 'cut';
+  });
+
+  test('every block keeps room to click, and a start time is whole or not there', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 820 });
+    await fill(add('a', '09:00', 480), add('b', '10:00', 420), add('c', '11:00', 360), add('d', '12:30', 45), add('e', '12:30', 45), add('f', '12:30', 45));
+    await openWeek(page);
+    const blocks = page.locator('.hg-block', { hasText: TITLE });
+    await expect(blocks).toHaveCount(6);
+    for (const block of await blocks.all()) {
+      expect((await block.boundingBox())!.width).toBeGreaterThan(18);
+      expect(await startShown(block)).not.toBe('cut');
+    }
+    await expect(blocks.filter({ hasText: `${TITLE} d` }).locator('.hg-start')).toHaveText('12:30');
+  });
+
+  test('a click on the name of a block opens that block, not the end of the one beneath', async ({ page }) => {
+    await fill(add('under', '12:00', 80), add('over', '13:00', 60));
+    await openWeek(page);
+    const over = (await page.locator('.hg-block', { hasText: `${TITLE} over` }).boundingBox())!;
+    await page.mouse.click(over.x + over.width / 2, over.y + 16);
+    await expect(page.getByRole('dialog')).toContainText(`${TITLE} over`);
+  });
+
+  test('larger browser text keeps the start time', async ({ page }) => {
+    await fill(add('short', '12:00', 45), add('with quite a long name here', '14:00', 60));
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '20px')));
+    await openWeek(page);
+    for (const block of await page.locator('.hg-block', { hasText: TITLE }).all()) expect(await startShown(block)).toBe('whole');
+  });
 });

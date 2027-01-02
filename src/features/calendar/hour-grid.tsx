@@ -6,6 +6,7 @@ import { useNow } from '../../lib/use-now';
 import { isAllDay, itemDates, type CalendarItem } from './build-items';
 import { canResize, draggedEnd } from './event-length';
 import { canMove } from './move-day';
+import { shortTitle } from './item-chip';
 import { nowAt } from './now';
 
 const HOUR = 64; // px per hour
@@ -72,15 +73,14 @@ export function stack<T extends Span>(sorted: T[]): (T & Slip)[] {
   return slips;
 }
 
-export function wholeLines(px: number, sliver = false): { title: number; time: number } {
-  const lines = Math.floor((px - 6) / (LINE + 1));
-  if (sliver) return { title: 1, time: Math.max(1, lines - 1) };
-  return { title: lines >= 3 ? 2 : 1, time: lines >= 4 ? 2 : 1 };
+export function titleLines(px: number, rem = 16): number {
+  const lines = Math.floor((px - 5) / (LINE * (rem / 16) + 1));
+  return lines >= 5 ? 3 : lines >= 3 ? 2 : 1;
 }
 
-export function timeParts(from: string, to: string | null, sameDay: boolean): { start: string; suffix: string; end: string } {
+export function timeParts(from: string, to: string | null, sameDay: boolean): { start: string; end: string } {
   const shared = !!to && sameDay && from.slice(-2) === to.slice(-2);
-  return { start: from.slice(0, -2), suffix: shared ? '' : from.slice(-2), end: to ? `–${to}` : '' };
+  return { start: shared ? from.slice(0, -2) : from, end: to ? `–${to}` : '' };
 }
 
 let kept: { days: string; scrollTop: number } | null = null;
@@ -150,6 +150,7 @@ export function HourGrid(props: {
 }) {
   const { days, today, byDate, tz, onOpen, onMove, onResize, onPencil, onDay } = props;
   const now = useNow();
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [stretch, setStretch] = useState<Stretch | null>(null);
   const [pencil, setPencil] = useState<Pencil | null>(null);
@@ -260,12 +261,11 @@ export function HourGrid(props: {
   const spoken = (i: CalendarItem) => [i.isMarker && 'due', formatTime(i.startsAt, tz)].filter(Boolean).join(' ') + (endOf(i) ? ` to ${formatTime(endOf(i)!, tz)}` : '');
   const shown = (i: CalendarItem) => {
     const end = endOf(i);
-    const { start, suffix, end: rest } = timeParts(formatTime(i.startsAt, tz), end && formatTime(end, tz), !!end && utcToZoned(end, tz).date === utcToZoned(i.startsAt, tz).date);
+    const { start, end: rest } = timeParts(formatTime(i.startsAt, tz), end && formatTime(end, tz), !!end && utcToZoned(end, tz).date === utcToZoned(i.startsAt, tz).date);
     return (
       <>
         {i.isMarker && <span className="hg-due">Due </span>}
-        {start.split(/(?=:)/).map((digits) => <span key={digits}>{digits}</span>)}
-        {suffix && <span>{suffix}</span>}
+        <span className="hg-start">{start}</span>
         {rest && <span className="hg-end">{rest}</span>}
       </>
     );
@@ -330,17 +330,17 @@ export function HourGrid(props: {
                 const height = y(p.bottom - p.top) - 2;
                 const clear = Math.min(height, y(p.clear));
                 const share = days.length > 1 ? p.span / p.lanes : 1;
-                const fit = wholeLines(clear, share * 3 <= 1);
-                const step = p.depth * STEP;
+                const narrow = share * 2 <= 1;
+                const lane = (p.span / p.lanes) * 100;
+                const step = `min(${p.depth * STEP}px, ${lane / 4}%)`;
                 const style = {
                   '--c': item.color,
-                  '--title-lines': fit.title,
-                  '--time-lines': fit.time,
-                  '--under': `${Math.max(2, height - clear)}px`,
+                  '--title-lines': titleLines(clear, rem),
+                  '--under': `${Math.max(1, height - clear)}px`,
                   top: y(p.top),
                   height,
-                  left: `calc(${(p.lane / p.lanes) * 100}% + ${step + 2}px)`,
-                  width: `calc(${(p.span / p.lanes) * 100}% - ${step + 4}px)`,
+                  left: `calc(${(p.lane / p.lanes) * 100}% + ${step} + 2px)`,
+                  width: `calc(${lane}% - ${step} - 4px)`,
                 } as CSSProperties;
                 // Week columns say which day; a due item says if it's overdue.
                 const day = days.length > 1 ? (date === today ? 'Today' : formatDate(date, { weekday: 'short' })) : '';
@@ -349,8 +349,8 @@ export function HourGrid(props: {
                 const label = [item.title, isNow && 'now', day, from, spoken(item),
                   item.location, item.isCompleted ? 'done' : item.isMarker && item.startsAt < new Date() && 'overdue'].filter(Boolean).join(', ');
                 return (
-                  <button key={item.key} type="button" className={`${cls}${share * 2 <= 1 ? ' narrow' : ''}${share * 3 <= 1 ? ' tight' : ''}${clear < height ? ' covered' : ''}`} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
-                    <span className="hg-title"><span className="ink">{item.title}</span></span>
+                  <button key={item.key} type="button" className={`${cls}${narrow ? ' narrow' : ''}${share * 3 <= 1 ? ' tight' : ''}${clear < height ? ' covered' : ''}`} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
+                    <span className="hg-title"><span className="ink">{narrow ? shortTitle(item) : item.title}</span></span>
                     <span className="hg-time">{shown(item)}</span>
                     {item.location && <span className="hg-meta">{item.location}</span>}
                     {canResize(item, date, tz) && <span className="hg-edge" onPointerDown={(e) => grabEnd(e, item, date)} />}

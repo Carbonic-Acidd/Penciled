@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropMinute, pencilRange, rangeLabel, stack, timeParts, wholeLines } from './hour-grid';
+import { dropMinute, pencilRange, rangeLabel, stack, timeParts, titleLines } from './hour-grid';
 
 describe('dropMinute', () => {
   it('keeps the time when a drag only changes the day', () => {
@@ -91,23 +91,21 @@ describe('stack', () => {
   });
 });
 
-describe('wholeLines', () => {
-  it('keeps a line for the time before giving the name a second one', () => {
-    expect(wholeLines(46)).toEqual({ title: 1, time: 1 });
-    expect(wholeLines(62)).toEqual({ title: 2, time: 1 });
-    expect(wholeLines(94)).toEqual({ title: 2, time: 2 });
+describe('titleLines', () => {
+  it('gives the name another line only when the time still fits', () => {
+    expect([46, 62, 94].map((px) => titleLines(px))).toEqual([1, 2, 3]);
   });
 
-  it('gives a sliver’s extra lines to the time, so it can wrap', () => {
-    expect(wholeLines(62, true)).toEqual({ title: 1, time: 2 });
+  it('counts fewer lines when the browser text is larger', () => {
+    expect([62, 94].map((px) => titleLines(px, 20))).toEqual([1, 2]);
   });
 });
 
 describe('timeParts', () => {
   it('says am or pm once when both ends share it on one day', () => {
-    expect(timeParts('10:30am', '11:35am', true)).toEqual({ start: '10:30', suffix: '', end: '–11:35am' });
-    expect(timeParts('11:45am', '1:25pm', true)).toEqual({ start: '11:45', suffix: 'am', end: '–1:25pm' });
-    expect(timeParts('11pm', '1pm', false)).toEqual({ start: '11', suffix: 'pm', end: '–1pm' });
-    expect(timeParts('5pm', null, false)).toEqual({ start: '5', suffix: 'pm', end: '' });
+    expect(timeParts('10:30am', '11:35am', true)).toEqual({ start: '10:30', end: '–11:35am' });
+    expect(timeParts('11:45am', '1:25pm', true)).toEqual({ start: '11:45am', end: '–1:25pm' });
+    expect(timeParts('11pm', '1pm', false)).toEqual({ start: '11pm', end: '–1pm' });
+    expect(timeParts('5pm', null, false)).toEqual({ start: '5pm', end: '' });
   });
 });
