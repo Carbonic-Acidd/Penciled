@@ -61,6 +61,14 @@ test('“delete” takes an event off the calendar, “cancel” only crosses it
   try {
     await signIn(page);
     await page.goto('/?view=day');
+    await say(`${PIANO} is not canceled`);
+    await expect(page.getByRole('dialog', { name: 'Add' }).getByRole('alert')).toContainText('That says it isn’t done or canceled');
+    expect((await row())?.is_completed).toBe(false);
+    await proofShot(page, 'not-canceled-refused');
+    await page.getByLabel('Quick add').fill('');
+    await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog', { name: 'Add' })).toHaveCount(0);
+
     await say(`cancel ${PIANO}`);
     await expect(toast).toContainText(`Marked done: ${PIANO}`);
     await toast.getByRole('button', { name: 'Undo' }).focus();
