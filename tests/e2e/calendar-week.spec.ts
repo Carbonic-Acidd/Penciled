@@ -571,10 +571,25 @@ test.describe('a crowded hour of the week', () => {
     await expect(page.getByRole('dialog')).toContainText(`${TITLE} over`);
   });
 
-  test('larger browser text keeps the start time', async ({ page }) => {
-    await fill(add('short', '12:00', 45), add('with quite a long name here', '14:00', 60));
-    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '20px')));
-    await openWeek(page);
-    for (const block of await page.locator('.hg-block', { hasText: TITLE }).all()) expect(await startShown(block)).toBe('whole');
+  for (const size of ['20px', '24px']) {
+    test(`browser text at ${size} keeps the start time`, async ({ page }) => {
+      await fill(add('short', '12:00', 45), add('with quite a long name here', '14:00', 60));
+      await page.addInitScript((fontSize) => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = fontSize)), size);
+      await openWeek(page);
+      for (const block of await page.locator('.hg-block', { hasText: TITLE }).all()) expect(await startShown(block)).toBe('whole');
+    });
+  }
+
+  test('a deadline lying over something keeps its time', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 820 });
+    await cleanWork();
+    try {
+      await fill(add('shift', '09:00', 240));
+      await service.from('coursework').insert({ user_id: DEV_USER_ID, class_id: await firstClassId(), kind: 'assignment', title: WORK, due_at: zonedToUtc(DAY, '10:30', NY).toISOString(), source: 'manual' }).throwOnError();
+      await openWeek(page);
+      expect(await startShown(page.locator('.hg-block', { hasText: WORK }))).toBe('whole');
+    } finally {
+      await cleanWork();
+    }
   });
 });

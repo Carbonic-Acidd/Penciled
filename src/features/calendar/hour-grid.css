@@ -33,12 +33,12 @@
 .hg-block {
   position: absolute; display: flex; flex-flow: column wrap; align-content: flex-start; gap: 1px 20px; overflow: hidden;
   padding: 4px 4px var(--under, 1px) 11px; border: none; border-radius: var(--r-control); text-align: left; font: inherit; color: var(--ink);
-  font-size: 0.8125rem; line-height: 1.25; cursor: pointer;
+  font-size: min(0.8125rem, 16px); line-height: 1.25; cursor: pointer;
   background: color-mix(in srgb, var(--c) calc(var(--tint) + 6%), var(--sheet));
   box-shadow: inset 4px 0 0 var(--c), 0 0 0 2px var(--sheet);
 }
-.hg-block.narrow { padding-left: 7px; padding-right: 2px; font-size: 0.75rem; }
-.hg-block.narrow .hg-due, .hg-block.tight :is(.hg-end, .hg-meta) { display: none; }
+.hg-block.narrow { padding-left: 7px; padding-right: 2px; font-size: min(0.75rem, 15px); }
+.hg-block.tight :is(.hg-end, .hg-meta) { display: none; }
 .hg-block.tight { padding-left: 4px; padding-right: 0; font-size: 0.625rem; letter-spacing: -0.04em; }
 .hg-block:focus-visible, .hg-block.covered:has(.hg-title:hover, .hg-time:hover) { z-index: 2; padding-bottom: 1px; }
 @media (hover: hover) { .hg-block:hover { background: color-mix(in srgb, var(--c) calc(var(--tint) + 14%), var(--sheet)); } }

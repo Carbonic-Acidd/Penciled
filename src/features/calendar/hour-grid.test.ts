@@ -78,6 +78,10 @@ describe('stack', () => {
     expect(late).toMatchObject({ lane: 1, span: 2, lanes: 3, depth: 0 });
   });
 
+  it('leaves part of every block’s end in view, so it can still be dragged', () => {
+    expect(slips(at(9, 9.75), at(9.25, 11), at(10, 12))).toMatchObject([{ lane: 0 }, { lane: 1 }, { lane: 0, span: 1 }]);
+  });
+
   it('never covers the first 40 minutes of anything', () => {
     const day = [at(9, 17), at(9.25, 10), at(9.75, 12), at(10, 11), at(10.75, 11.5), at(11.5, 12.5)];
     for (const s of stack(day)) expect(s.clear).toBeGreaterThanOrEqual(Math.min(40, s.bottom - s.top));

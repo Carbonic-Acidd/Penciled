@@ -15,6 +15,7 @@ const MIN_BLOCK = 45; // minutes of height the shortest block (and every due ite
 const SNAP = 15;
 const HEAD = 40;
 const LINE = 16.25;
+const LARGEST_REM = 16 / 0.8125;
 const STEP = 10;
 
 export const dropMinute = (top: number, dy: number) => Math.min(Math.max(top + Math.round((dy / HOUR) * 60 / SNAP) * SNAP, 0), DAY - 1);
@@ -58,9 +59,10 @@ export function stack<T extends Span>(sorted: T[]): (T & Slip)[] {
       else while (under.some((q) => q.lane === p.lane && level(p, q))) p.lane++;
       lanes = Math.max(lanes, p.lane + 1);
     });
-    cluster.forEach((p) => {
+    cluster.forEach((p, i) => {
       p.lanes = lanes;
-      while (p.lane + p.span < lanes && !cluster.some((q) => q !== p && q.lane === p.lane + p.span && level(p, q))) p.span++;
+      const taken = (lane: number) => cluster.some((q, k) => q !== p && q.lane === lane && (k < i ? meet(p, q) : level(p, q)));
+      while (p.lane + p.span < lanes && !taken(p.lane + p.span)) p.span++;
     });
     cluster.forEach((p, i) => {
       for (const q of cluster.slice(0, i)) {
@@ -150,7 +152,7 @@ export function HourGrid(props: {
 }) {
   const { days, today, byDate, tz, onOpen, onMove, onResize, onPencil, onDay } = props;
   const now = useNow();
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const rem = Math.min(parseFloat(getComputedStyle(document.documentElement).fontSize), LARGEST_REM);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [stretch, setStretch] = useState<Stretch | null>(null);
   const [pencil, setPencil] = useState<Pencil | null>(null);
@@ -259,12 +261,12 @@ export function HourGrid(props: {
   // An exam cut off at midnight shows only its start; the end would read "12am".
   const endOf = (i: CalendarItem) => (i.isMarker || (i.coursework && utcToZoned(i.endsAt!, tz).time === '00:00') ? null : i.endsAt);
   const spoken = (i: CalendarItem) => [i.isMarker && 'due', formatTime(i.startsAt, tz)].filter(Boolean).join(' ') + (endOf(i) ? ` to ${formatTime(endOf(i)!, tz)}` : '');
-  const shown = (i: CalendarItem) => {
+  const shown = (i: CalendarItem, sayDue: boolean) => {
     const end = endOf(i);
     const { start, end: rest } = timeParts(formatTime(i.startsAt, tz), end && formatTime(end, tz), !!end && utcToZoned(end, tz).date === utcToZoned(i.startsAt, tz).date);
     return (
       <>
-        {i.isMarker && <span className="hg-due">Due </span>}
+        {i.isMarker && sayDue && <span className="hg-due">Due </span>}
         <span className="hg-start">{start}</span>
         {rest && <span className="hg-end">{rest}</span>}
       </>
@@ -351,7 +353,7 @@ export function HourGrid(props: {
                 return (
                   <button key={item.key} type="button" className={`${cls}${narrow ? ' narrow' : ''}${share * 3 <= 1 ? ' tight' : ''}${clear < height ? ' covered' : ''}`} data-item-id={item.itemId} data-item-key={item.key} style={style} aria-label={label} onPointerDown={(e) => down(e, p, c)} onClick={() => click(item)}>
                     <span className="hg-title"><span className="ink">{narrow ? shortTitle(item) : item.title}</span></span>
-                    <span className="hg-time">{shown(item)}</span>
+                    <span className="hg-time">{shown(item, days.length === 1 || (!p.depth && p.span === p.lanes))}</span>
                     {item.location && <span className="hg-meta">{item.location}</span>}
                     {canResize(item, date, tz) && <span className="hg-edge" onPointerDown={(e) => grabEnd(e, item, date)} />}
                   </button>
